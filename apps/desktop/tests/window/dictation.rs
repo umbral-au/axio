@@ -26,7 +26,15 @@ async fn until(
     panic!("no {what}");
 }
 
+// A keyboard sends Ctrl on its own before Space.
 fn key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str, down: bool) {
+    if down && name == "ctrl-space" {
+        control(handle, cx, true);
+    }
+    alone(handle, cx, name, down);
+}
+
+fn alone(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str, down: bool) {
     let keystroke = Keystroke::parse(name).unwrap();
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
@@ -211,6 +219,68 @@ async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
+// X11 can lose the release that ends a hold. If Ctrl was down before the prompt
+// had the keyboard, nothing else would end it, so none begins and Axio says so.
+async fn control_from_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let refused = |cx: &mut AsyncApp, when: &str| {
+        for repeat in 0..3 {
+            alone(handle, cx, "ctrl-space", true);
+            handle
+                .read_with(cx, |app, _| {
+                    let idle = app.voice.active.is_none() && !app.space.down();
+                    assert!(idle, "a hold began {when}, repeat {repeat}");
+                    assert_eq!(app.notice.text, "Let go and press Ctrl+Space again.");
+                })
+                .unwrap();
+        }
+        handle.update(cx, |app, _, _| app.notice.settle()).unwrap();
+    };
+    let begins = |cx: &mut AsyncApp, when: &str| {
+        key(handle, cx, "ctrl-space", true);
+        handle
+            .update(cx, |app, _, _| {
+                assert!(app.voice.holding(Mode::Dictate), "no hold began {when}");
+                assert!(app.notice.text.is_empty());
+                app.drop_voice();
+                app.space.reset();
+            })
+            .unwrap();
+    };
+    let leaves = |cx: &mut AsyncApp| handle.update(cx, |app, _, _| app.leave_keys()).unwrap();
+
+    control(handle, cx, false);
+    leaves(cx);
+    refused(cx, "with Ctrl from before");
+    begins(cx, "after Ctrl went down");
+    // Ctrl stays down between two holds.
+    begins(cx, "with the same Ctrl");
+    // It is still down when the keyboard comes back.
+    leaves(cx);
+    refused(cx, "after the keyboard came back");
+    // Shift tells that Ctrl is down, not that it went down.
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            let modifiers = gpui::Modifiers {
+                control: true,
+                shift: true,
+                ..Default::default()
+            };
+            w.dispatch_event(
+                gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                    modifiers,
+                    capslock: Default::default(),
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    control(handle, cx, true);
+    refused(cx, "after Shift");
+    control(handle, cx, false);
+    begins(cx, "after both were let go");
+    control(handle, cx, false);
+}
+
 // Removing the model brings the offer back.
 async fn remove_model(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
@@ -281,6 +351,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     if cfg!(target_os = "linux") {
         repeats_come_apart(handle, cx).await;
+    }
+    if cx.update(|cx| cx.compositor_name()) == "X11" {
+        control_from_before(handle, cx).await;
+        eprintln!("Ctrl from before passed.");
     }
 
     // Another key makes it a shortcut, which ends the hold without a word.

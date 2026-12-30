@@ -28,7 +28,11 @@ it goes down alone. Any other key ends the hold, also one bound to a
 command, without a message when it was brief. macOS and Windows report
 which of two modifiers was pressed. Linux does not, so it uses Control and
 Space. X11 repeats a held key as releases and presses, so there a release
-counts only when no press follows within 30 ms. Axio asks macOS for the
+counts only when no press follows within 30 ms. GPUI on X11 also drops the
+release of Space when Control comes up with it, and then the end of Control
+ends the hold. X11 reports that end only if Control went down while the
+prompt had the keyboard. So on X11 a hold begins only then, and otherwise
+Axio asks for the keys again. Axio asks macOS for the
 microphone only from the button that a refused hold shows.
 
 The [dictation crate](../../../apps/desktop/dictation/src/lib.rs) records, recognises

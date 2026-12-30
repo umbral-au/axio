@@ -79,6 +79,13 @@ fn held(space: bool) -> bool {
     }
 }
 
+// GPUI on X11 drops the release of Space when Control comes up with it. The end
+// of Control then has to end the hold, and X11 reports that only if Control
+// went down here.
+fn loses_releases(cx: &gpui::App) -> bool {
+    cfg!(target_os = "linux") && cx.compositor_name() == "X11"
+}
+
 #[derive(Debug, PartialEq)]
 enum Change {
     Ignore,
@@ -100,6 +107,12 @@ fn change(before: Modifiers, now: Modifiers, holding: bool, control: bool, right
         (false, true) if right && before.number_of_modifiers() == 0 => Change::Press,
         (false, _) => Change::Ignore,
     }
+}
+
+// Another modifier can be the first to tell that Control is down already.
+fn control_went_down(before: Modifiers, now: Modifiers) -> bool {
+    let one_more = now.number_of_modifiers() == before.number_of_modifiers() + 1;
+    one_more && now.control && !before.control
 }
 
 // The dictation key repeats while it is held, and Escape has its own binding
@@ -134,6 +147,8 @@ pub struct Space {
     pressed: Option<Instant>,
     repeats: bool,
     control_up: bool,
+    // Control went down here, not before the prompt had the keyboard.
+    control_seen: bool,
     // Counts releases, so that a later press can take back the last one.
     releases: u64,
     rising: bool,
@@ -185,6 +200,7 @@ impl Space {
     pub fn reset(&mut self) {
         *self = Self {
             releases: self.releases,
+            control_seen: self.control_seen,
             ..Self::default()
         };
     }
@@ -272,6 +288,7 @@ impl Axio {
     fn modifiers_changed(&mut self, now: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
         let before = std::mem::replace(&mut self.modifiers, now);
         self.space.control_up |= before.control && !now.control;
+        self.space.control_seen |= control_went_down(before, now);
         let space = self.uses_space();
         let control = space || !cfg!(target_os = "macos");
         let right = !space && right_key();
@@ -296,9 +313,27 @@ impl Axio {
         cx.notify();
     }
 
+    /// The keyboard went somewhere else, where these keys can come up.
+    pub fn leave_keys(&mut self) {
+        self.space.reset();
+        self.space.control_seen = false;
+        self.modifiers = Modifiers::default();
+    }
+
     // A listener would never hear of a key that is bound to a shortcut, and the
     // microphone would stay on.
-    pub fn end_with_other_keys(cx: &mut Context<Self>) {
+    pub fn end_with_other_keys(prompt: &Editor, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = prompt.view.focus_handle(cx);
+        cx.on_blur(&focus, window, |app, _, cx| {
+            if loses_releases(cx) {
+                app.space.control_seen = false;
+                // A hold still needs them to end.
+                if !app.holding_key() {
+                    app.leave_keys();
+                }
+            }
+        })
+        .detach();
         let this = cx.weak_entity();
         cx.intercept_keystrokes(move |event, _, cx| {
             let _ = this.update(cx, |app, cx| {
@@ -319,6 +354,14 @@ impl Axio {
             )
             // A held key repeats. Only its first press starts a recording.
             .on_action(cx.listener(|app, _: &HoldDictate, window, cx| {
+                if loses_releases(cx) && !app.space.control_seen {
+                    // A repeat can still arrive after the window went back.
+                    if app.can_dictate(window) {
+                        app.tell("Let go and press Ctrl+Space again.");
+                        cx.notify();
+                    }
+                    return;
+                }
                 if app.space.press(true, Instant::now()) == Press::First {
                     app.act(
                         Command::Voice(voice::Command::Input(Input::KeyDown)),
@@ -437,6 +480,26 @@ mod tests {
         assert_eq!(space.press(true, at(700)), Press::Repeat);
         assert_eq!(space.press(true, at(740)), Press::Repeat);
         assert_eq!(space.press(true, at(3000)), Press::Repeat);
+    }
+
+    #[test]
+    fn control_counts_as_pressed_here_only_if_it_went_down_itself() {
+        let none = Modifiers::default();
+        let control = Modifiers::control();
+        let shift = Modifiers::shift();
+        let both = Modifiers {
+            shift: true,
+            ..control
+        };
+        assert!(control_went_down(none, control) && control_went_down(shift, both));
+        for (before, now) in [
+            (none, both),
+            (control, both),
+            (both, control),
+            (none, shift),
+        ] {
+            assert!(!control_went_down(before, now), "{before:?} to {now:?}");
+        }
     }
 
     #[test]
