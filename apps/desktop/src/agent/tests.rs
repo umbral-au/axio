@@ -138,9 +138,10 @@ fn an_attached_stop_waits_for_the_grace_period_when_the_lock_is_unreadable() {
     let data = fixture();
     let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &[]);
     drop(engine);
-    let lock = dir.join("lock");
-    std::fs::remove_file(&lock).unwrap();
-    std::fs::create_dir(&lock).unwrap();
+    // A directory itself can be locked. A file with two names cannot be
+    // read as an engine lock on either platform.
+    std::fs::hard_link(dir.join("lock"), dir.join("other")).unwrap();
+    assert_eq!(run::Lock::of(&dir, None).state(), run::State::Unknown);
     let mut a = Agent::default();
     a.attach(&dir).unwrap();
     let id = a.target().unwrap();
