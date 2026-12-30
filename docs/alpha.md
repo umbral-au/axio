@@ -143,9 +143,13 @@ compares the glibc version there with
 Rust's standard library names two functions that came with glibc 2.39. It
 uses them only where they exist, but naming them is enough for an older
 system to refuse the file. `scripts/older-linux.ld` tells the linker that
-they are missing. Axio never needs them. If packaging stops after an update
-of Rust or of GitHub's machine, look up the function behind the version that
-it names:
+they are missing. Axio never needs them. This works only with Rust's own
+linker, LLD: with GNU ld both would seem to exist, at an address where a call
+crashes, and the check of the versions would not notice. A test links a small
+program with the release's own command and is red then.
+
+If packaging stops after an update of Rust or of GitHub's machine, look up
+the function behind the version that it names:
 
 - If the program uses it only where it exists, as Rust does with `weak!`,
   add it to that file.

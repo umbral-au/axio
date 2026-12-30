@@ -245,7 +245,10 @@ see [target architecture](../target-architecture.md#distribution).
   [packaging](../alpha.md#older-linux-systems) stops above glibc 2.35, as
   `test_a_linux_file_for_newer_systems_only_is_refused` and
   `test_only_a_packed_linux_command_is_checked_for_older_systems` in
-  `scripts/test_rehearse.py` check. On 30 December 2026 a file packed on
+  `scripts/test_rehearse.py` check.
+  `test_the_linker_makes_what_older_systems_lack_missing` there checks that
+  the linker leaves out two functions which only newer systems have. On
+  30 December 2026 a file packed on
   Debian 13 ran in the official x86-64 images of Ubuntu 22.04 and 24.04 and
   Debian 12 and 13: a scripted task with an edit and a command, a continued
   session, the terminal and HTTPS to a local server. The Debian 12 image

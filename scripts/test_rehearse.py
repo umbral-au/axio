@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +16,26 @@ import zipfile
 import mac_app
 import notices
 import rehearse
+
+
+# Looks both functions up as Rust's library does, through the table of
+# addresses that the linker fills in. A linker may answer other ways differently.
+PROBE = """
+fn main() {
+    let (spawnp, getpid): (usize, usize);
+    unsafe {
+        std::arch::asm!(
+            ".weak pidfd_spawnp",
+            ".weak pidfd_getpid",
+            "mov {spawnp}, qword ptr [rip + pidfd_spawnp@GOTPCREL]",
+            "mov {getpid}, qword ptr [rip + pidfd_getpid@GOTPCREL]",
+            spawnp = out(reg) spawnp,
+            getpid = out(reg) getpid,
+        );
+    }
+    println!("{spawnp:#x} {getpid:#x}");
+}
+"""
 
 
 class Rehearsal(unittest.TestCase):
@@ -126,6 +148,28 @@ class Rehearsal(unittest.TestCase):
                 script = Path(extra[2].removeprefix("link-arg="))
                 self.assertTrue(script.is_file())
                 self.assertEqual(len(extra), 3)
+
+    @unittest.skipUnless((platform.system(), platform.machine()) == ("Linux", "x86_64"),
+                         "links and runs a program for Linux on x86-64, the only Linux release")
+    def test_the_linker_makes_what_older_systems_lack_missing(self):
+        """The release's own build command, with a small program in place of axio.
+        Any other address than 0 looks like a function, and calling it crashes."""
+        cargo = (rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        profile = re.search(r"(?ms)^\[profile\.ship\]\n.*?(?=^\[|\Z)", cargo)[0]
+        package = '[package]\nname = "axio"\nversion = "0.0.0"\n'
+        for name, text in (("Cargo.toml", f'{package}edition = "2024"\n\n{profile}'),
+                           ("Cargo.lock", f"version = 4\n\n[{package.replace(']', ']]', 1)}"),
+                           ("src/main.rs", PROBE)):
+            (self.root / name).parent.mkdir(exist_ok=True)
+            (self.root / name).write_text(text, encoding="utf-8")
+        cargo, rustc, *rest = rehearse.build(rehearse.LINUX)
+        # From the checkout, so its toolchain and settings count here too.
+        subprocess.run([cargo, rustc, "--quiet", "--manifest-path", self.root / "Cargo.toml",
+                        "--target-dir", self.root / "target", *rest],
+                       cwd=rehearse.ROOT, check=True)
+        found = subprocess.run([self.root / "target/ship/axio"], check=True, capture_output=True,
+                               text=True).stdout
+        self.assertEqual(found, "0x0 0x0\n", "scripts/older-linux.ld needs Rust's own linker.")
 
     def test_an_archive_with_other_files_is_refused(self):
         for target in rehearse.TARGETS:
