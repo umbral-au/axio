@@ -103,7 +103,7 @@ impl Axio {
 
     // A button belongs to one request. A click counts once that request has
     // been on screen in full.
-    fn has_read(&self, id: u64, request: u64) -> bool {
+    pub(crate) fn has_read(&self, id: u64, request: u64) -> bool {
         self.asked
             .as_ref()
             .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))

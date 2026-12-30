@@ -141,6 +141,9 @@ space                HeldSpace
 enter                SubmitField
 escape               CancelField
 
+[Axio > AnswerField]
+enter                NextQuestion
+
 [Axio > Transcript]
 enter                ActivateLink
 

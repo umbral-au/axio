@@ -1358,6 +1358,136 @@ fn an_end_that_nobody_asked_for_gives_its_reason_and_is_no_failure() {
     }
 }
 
+// Questions the agent has, under the next number.
+fn wants(request: u64, questions: Value) -> Value {
+    json!({"type":"desktop.question","request":request,"questions":questions})
+}
+
+fn tables() -> Value {
+    json!([
+        {"text":"Which table should stay?","options":[{"label":"The long one","detail":"It has every harbour"},{"label":"The short one"}],"many":false,"free":true},
+        {"text":"Which checks?","options":[{"label":"Tides"},{"label":"Boats"}],"many":true,"free":false}
+    ])
+}
+
+#[test]
+fn questions_wait_for_the_user_in_every_kind_of_turn_and_go_out_together() {
+    for mode in [Mode::ReadOnly, Mode::Review, Mode::Alone] {
+        let mut turn = Turn::new(mode);
+        turn.says(wants(1, tables()));
+        assert!(!turn.broken());
+        assert_eq!(turn.answer().status, "Needs you");
+        assert_eq!(
+            crate::state::turn(&turn.chat),
+            Some(crate::state::State::NeedsYou)
+        );
+        assert!(turn.chat.waiting().review.is_some());
+        assert_eq!(turn.chat.agent.stance(), "waiting for your answer");
+        // Nothing answers them for the user, whatever the turn may do.
+        assert!(!turn.chat.agent.approve_unasked(|_| false));
+        turn.step(1, json!({"kind":"read","status":"done"}));
+        assert!(!turn.dir.join("answer-1").exists(), "something answered");
+        let (run, asked) = turn.chat.agent.questions().unwrap();
+        assert_eq!((asked.who.as_str(), asked.all.len()), ("Harbour", 2));
+        assert_eq!(turn.answer().status, "Needs you");
+
+        let agent = &mut turn.chat.agent;
+        assert!(agent.reply(run, 1, true).is_err(), "sent without an answer");
+        let asked = agent.questions_mut(run, 1).unwrap();
+        assert!(asked.go(true).is_err() && asked.at == 0);
+        asked.choose(1);
+        asked.all[0].words = " the blue one\n".into();
+        asked.go(true).unwrap();
+        assert!(asked.last());
+        asked.choose(0);
+        asked.choose(1);
+        // Another number or turn is another question.
+        assert!(agent.questions_mut(run, 2).is_none() && agent.questions_mut(run + 1, 1).is_none());
+        assert_eq!(replied(&turn, 1), None);
+        turn.chat.agent.reply(run, 1, true).unwrap();
+        assert_eq!(
+            replied(&turn, 1).unwrap(),
+            json!({"request":1,"answers":[{"options":[1],"text":"the blue one"},{"options":[0,1]}]})
+        );
+        assert!(turn.chat.agent.asks().is_none());
+        assert!(turn.chat.agent.reply(run, 1, true).is_err());
+        turn.end("completed", json!({}));
+        assert_eq!(turn.answer().status, "Complete");
+        assert_eq!(turn.answer().notice, "", "an answer is no action");
+    }
+}
+
+#[test]
+fn not_answering_is_an_answer_of_its_own_and_blocks_nothing() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let (run, _) = turn.chat.agent.questions().unwrap();
+    turn.chat.agent.reply(run, 1, false).unwrap();
+    assert_eq!(
+        replied(&turn, 1).unwrap(),
+        json!({"request":1,"allow":false})
+    );
+    // Actions and questions share their numbers, and only one waits.
+    turn.says(asks(2, json!({})));
+    assert!(turn.chat.agent.pending_review().is_some());
+    assert!(turn.chat.agent.decide(run, 2, true) || allow(&mut turn, false));
+    turn.end("completed", json!({}));
+    assert_eq!(turn.answer().status, "Complete");
+}
+
+#[test]
+fn a_question_goes_with_its_number_its_answer_or_its_turn() {
+    let mut turn = Turn::new(Mode::Review);
+    let mut asked = wants(1, tables());
+    asked["actor"] = json!({"id":"R/1","name":"Check"});
+    turn.says(asked);
+    assert_eq!(turn.chat.agent.questions().unwrap().1.who, "Helper “Check”");
+    turn.says(json!({"type":"request.withdrawn","request":1}));
+    assert!(turn.chat.agent.questions().is_none());
+    assert!(
+        turn.shown()
+            .contains("Helper “Check” no longer asks for this.")
+    );
+
+    // Another window answered first.
+    turn.says(wants(2, tables()));
+    std::fs::write(
+        turn.dir.join("answer-2"),
+        "{\"request\":2,\"allow\":false}\n",
+    )
+    .unwrap();
+    turn.chat.agent.pump();
+    assert!(turn.chat.agent.questions().is_none());
+
+    turn.says(wants(3, tables()));
+    let (run, _) = turn.chat.agent.questions().unwrap();
+    assert!(turn.chat.agent.stop_target(run));
+    assert!(turn.chat.agent.asks().is_none());
+
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    turn.end("interrupted", json!({}));
+    assert!(turn.chat.agent.asks().is_none());
+}
+
+#[test]
+fn a_question_that_cannot_be_right_is_not_shown() {
+    for events in [
+        vec![wants(2, tables())],
+        vec![wants(1, json!([]))],
+        vec![wants(1, tables()), wants(2, tables())],
+        vec![wants(1, tables()), asks(2, json!({}))],
+        vec![asks(1, json!({})), wants(2, tables())],
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        for event in &events {
+            turn.says(event.clone());
+        }
+        assert!(turn.broken(), "{events:?}");
+        assert!(turn.chat.agent.asks().is_none());
+    }
+}
+
 #[test]
 fn a_second_request_never_looks_like_a_first_one() {
     const SAID: &str = "This may already have run in part.";
@@ -1445,6 +1575,161 @@ fn the_longest_notice_of_an_agent_shows_whole() {
     let long: String = words.chars().cycle().take(499).chain(['.']).collect();
     turn.says(json!({"type":"agent.notice","text":long}));
     assert!(turn.shown().contains(&long));
+}
+
+#[test]
+fn an_answer_to_a_question_stays_in_the_conversation() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.step(1, json!({"target":"first","status":"done"}));
+    turn.says(wants(1, tables()));
+    let (run, _) = turn.chat.agent.questions().unwrap();
+    let asked = turn.chat.agent.questions_mut(run, 1).unwrap();
+    asked.choose(1);
+    asked.all[0].words = "the blue\none".into();
+    asked.go(true).unwrap();
+    asked.choose(0);
+    asked.choose(1);
+    turn.chat.agent.reply(run, 1, true).unwrap();
+    turn.step(2, json!({"target":"second","status":"done"}));
+    turn.says(wants(2, tables()));
+    turn.chat.agent.reply(run, 2, false).unwrap();
+    let said = "Which table should stay?\nThe short one, the blue\none\n\nWhich checks?\nTides, Boats\nYour answer to Harbour";
+    let none =
+        "Which table should stay?\nNo answer\n\nWhich checks?\nNo answer\nYour answer to Harbour";
+    let whole = |shown: String| {
+        let at = |text: &str| {
+            shown
+                .find(text)
+                .unwrap_or_else(|| panic!("{text} in {shown}"))
+        };
+        assert!(at("first") < at(said) && at(said) < at("second") && at("second") < at(none));
+        assert_eq!(shown.matches("Your answer").count(), 2);
+    };
+    whole(turn.shown());
+    // The next launch finds it in the folder, and the saved chat has none.
+    let mut chat = Chat::default();
+    chat.agent.attach(&turn.dir).unwrap();
+    chat.agent.catch_up(Instant::now() + Duration::from_secs(5));
+    let blocks = crate::transcript::blocks(&chat, false);
+    let texts: Vec<_> = blocks.iter().map(|block| block.text()).collect();
+    whole(texts.join("\n"));
+    chat.agent.leave();
+}
+
+#[test]
+fn a_reply_that_the_turns_process_refuses_is_no_answer() {
+    let mut turn = Turn::new(Mode::Review);
+    let good = |n: u64| json!({"request":n,"answers":[{"options":[1]},{"options":[0,1]}]});
+    let with = |at: usize, answer: Value| {
+        move |n| {
+            let mut reply = good(n);
+            reply["answers"][at] = answer.clone();
+            reply
+        }
+    };
+    let bad: [Box<dyn Fn(u64) -> Value>; 12] = [
+        Box::new(|n| json!({"request":n})),
+        Box::new(|n| json!({"request":n,"allow":true})),
+        Box::new(|n| json!({"request":n,"allow":false,"note":"no"})),
+        Box::new(|n| json!({"request":n,"answers":[]})),
+        Box::new(|n| json!({"request":n,"answers":[{"options":[1]}]})),
+        Box::new(move |n| good(n + 1)),
+        Box::new(with(0, json!({"options":[0,1]}))),
+        Box::new(with(0, json!({"options":[9]}))),
+        Box::new(with(0, json!({"options":[]}))),
+        Box::new(with(0, json!({"options":[1],"more":1}))),
+        Box::new(with(1, json!({"options":[0,0]}))),
+        Box::new(with(1, json!({"options":[0],"text":"in words"}))),
+    ];
+    let mut request = 0;
+    for reply in &bad {
+        request += 1;
+        turn.says(wants(request, tables()));
+        let reply = reply(request);
+        let file = turn.dir.join(format!("answer-{request}"));
+        std::fs::write(file, format!("{reply}\n")).unwrap();
+        turn.chat.agent.pump();
+        assert!(turn.chat.agent.questions().is_some(), "{reply}");
+        assert!(!turn.shown().contains("Your answer"), "{reply}");
+        turn.says(json!({"type":"request.withdrawn","request":request}));
+    }
+    request += 1;
+    turn.says(wants(request, tables()));
+    let file = turn.dir.join(format!("answer-{request}"));
+    std::fs::write(file, format!("{}\n", good(request))).unwrap();
+    turn.chat.agent.pump();
+    assert!(turn.chat.agent.questions().is_none());
+    assert!(turn.shown().contains("Your answer to Harbour"));
+}
+
+#[test]
+fn an_answer_that_came_too_late_says_so_also_after_a_stop() {
+    let late = "Your answer to Harbour. Didn’t arrive.";
+    for stops in [false, true] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(wants(1, tables()));
+        let (run, _) = turn.chat.agent.questions().unwrap();
+        turn.chat.agent.reply(run, 1, false).unwrap();
+        assert!(!turn.shown().contains(late));
+        if stops {
+            assert!(turn.chat.agent.stop_target(run));
+        }
+        turn.says(json!({"type":"request.withdrawn","request":1}));
+        let shown = turn.shown();
+        assert!(shown.contains(late), "{shown}");
+        assert!(!shown.contains("had stopped asking"), "{shown}");
+        // The next launch reads both from the folder.
+        let mut chat = Chat::default();
+        chat.agent.attach(&turn.dir).unwrap();
+        chat.agent.catch_up(Instant::now() + Duration::from_secs(5));
+        let blocks = crate::transcript::blocks(&chat, false);
+        assert!(blocks.iter().any(|block| block.text() == late));
+        chat.agent.leave();
+    }
+
+    // The turn's process ends before it says what came of the answer.
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let (run, _) = turn.chat.agent.questions().unwrap();
+    turn.chat.agent.reply(run, 1, false).unwrap();
+    turn.gone();
+    let shown = turn.shown();
+    assert!(
+        shown.contains("Your answer to Harbour. Axio can’t tell whether this arrived."),
+        "{shown}"
+    );
+}
+
+// A link to itself can be read by nobody, whatever they may do.
+#[cfg(unix)]
+#[test]
+fn an_answer_is_in_doubt_when_nobody_can_tell_about_a_stop() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let (run, _) = turn.chat.agent.questions().unwrap();
+    turn.chat.agent.reply(run, 1, false).unwrap();
+    turn.step(1, json!({}));
+    std::os::unix::fs::symlink("stop", turn.dir.join("stop")).unwrap();
+    turn.gone();
+    let shown = turn.shown();
+    assert!(
+        shown.contains("Your answer to Harbour. Axio can’t tell whether this arrived."),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_turn_that_has_to_stop_takes_no_reply() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    std::fs::write(turn.dir.join("stop"), "").unwrap();
+    let (run, _) = turn.chat.agent.questions().unwrap();
+    assert_eq!(
+        turn.chat.agent.reply(run, 1, false),
+        Err("This turn has to stop. Nothing was sent.")
+    );
+    assert_eq!(replied(&turn, 1), None);
+    assert!(turn.chat.agent.asks().is_none());
 }
 
 #[test]
@@ -1797,8 +2082,7 @@ fn an_answer_counts_only_as_the_turns_process_reads_it() {
     }
 }
 
-// This version cannot show a question to choose from yet, but it has a number
-// like every other one.
+// A question in an unfamiliar format still has a number like every other one.
 #[test]
 fn a_question_that_cannot_be_shown_still_takes_a_number() {
     let question = |n: u64| {

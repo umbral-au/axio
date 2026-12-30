@@ -3,7 +3,7 @@
 use super::agents::{asks, ready};
 use super::interaction::{draw, press_approve, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::runner::prepare_viewport;
+use crate::runner::{drawn, prepare_viewport, press};
 use crate::turns;
 use serde_json::{Value, json};
 use std::fs::File;
@@ -242,6 +242,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
         assert_eq!(turn.answer(5), allowed);
     }
 
+    questions(handle, cx, &mut turn).await;
+
     handle
         .update(cx, |app, _, _| {
             app.project_mut().chat_mut().agent = Default::default();
@@ -251,4 +253,115 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     std::fs::remove_dir_all(&turn.dir).unwrap();
     draw(handle, cx);
     eprintln!("Another agent passed.");
+}
+
+// The second press of a double click, whose first one was for something else.
+fn press_again(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: gpui::ElementId) {
+    let position = drawn(handle, cx, &id).unwrap().center();
+    let events = [
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position,
+            click_count: 2,
+            ..Default::default()
+        }),
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position,
+            click_count: 2,
+            ..Default::default()
+        }),
+    ];
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            for event in events {
+                w.dispatch_event(event, cx);
+            }
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+// Two questions with choices and words of the user's own.
+async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
+    let id = |name: &str, run: u64, at: usize| {
+        gpui::ElementId::Name(format!("{name}-{run}-6-{at}").into())
+    };
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("a later thought");
+        })
+        .unwrap();
+    turn.says(json!({"type":"desktop.question","request":6,"questions":[
+        {"text":"Which table should stay?","free":true,"options":[
+            {"label":"The long one","detail":"It has every harbour"},{"label":"The short one"}]},
+        {"text":"Which checks?","many":true,"options":[{"label":"Tides"},{"label":"Boats"}]}]}));
+    until(handle, cx, "the questions", |app| {
+        app.project().chat().agent.questions().is_some()
+    })
+    .await;
+    let run = handle
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx), "the question took the keyboard");
+            // As after a launch that found this turn.
+            app.capture();
+            let run = app.project().chat().agent.questions().unwrap().0;
+            app.arrivals = Some(crate::meanwhile::Arrivals::of(run));
+            app.show_arrivals(false, w, cx);
+            assert!(app.arrivals.is_none(), "nothing was said about the turn");
+            assert!(!app.covered(), "a page hid the questions");
+            app.notice.settle();
+            run
+        })
+        .unwrap();
+    press_again(handle, cx, id("no-answer", run, 0));
+    assert_eq!(turn.answer(6), None, "a double click refused to answer");
+    // A number chooses only while the choices have the keyboard.
+    crate::runner::list_key(handle, cx, "2");
+    let chosen = |cx: &AsyncApp, at: usize| {
+        handle
+            .read_with(cx, |app, _| {
+                let (_, asked) = app.project().chat().agent.questions().unwrap();
+                asked.now().options[at].chosen
+            })
+            .unwrap()
+    };
+    assert!(!chosen(cx, 1), "a number in the draft chose something");
+    handle
+        .update(cx, |app, w, cx| w.focus(&app.choices_focus, cx))
+        .unwrap();
+    crate::runner::list_key(handle, cx, "2");
+    assert!(chosen(cx, 1) && !chosen(cx, 0));
+    handle
+        .update(cx, |app, w, cx| {
+            let field = gpui::Focusable::focus_handle(&app.answer.view, cx);
+            w.focus(&field, cx);
+            app.answer.raw.borrow_mut().insert("the blue one");
+        })
+        .unwrap();
+    press(handle, cx, id("next-question", run, 0));
+    // What was written comes back with its question.
+    press(handle, cx, id("last-question", run, 1));
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.answer.text(), "the blue one"))
+        .unwrap();
+    press(handle, cx, id("next-question", run, 0));
+    crate::runner::list_key(handle, cx, "1");
+    press(handle, cx, id("send-answers", run, 1));
+    assert_eq!(turn.answer(6), None, "sent before anybody read it");
+    ready(handle, cx).await;
+    press(handle, cx, id("send-answers", run, 1));
+    assert_eq!(
+        turn.answer(6),
+        Some(
+            json!({"request":6,"answers":[{"options":[1],"text":"the blue one"},{"options":[0]}]})
+        )
+    );
+    handle
+        .update(cx, |app, _, cx| {
+            let draft = app.editor.text();
+            assert!(draft.starts_with("a later thought"), "{draft}");
+            app.editor.set("", (3, "Agent prompt"), 0, "", cx);
+            app.capture();
+        })
+        .unwrap();
 }

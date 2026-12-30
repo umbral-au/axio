@@ -41,13 +41,13 @@ impl Flight {
             self.kill();
             // It can read no answer from here on.
             answer.see_last_answer(&self.run);
-            answer.review = None;
+            answer.unask();
             if self.stopped.is_none() {
                 answer.status = error;
             }
         } else {
             self.error = Some(UNREADABLE);
-            answer.review = None;
+            answer.unask();
             answer.notice.clear();
             answer.status = UNREADABLE;
         }
@@ -209,7 +209,7 @@ impl Agent {
             f.stop();
             f.stopped = Some(Instant::now());
             let answer = self.history.last_mut().unwrap();
-            answer.review = None;
+            answer.unask();
             answer.notice.clear();
             answer.status = "Stopping";
             answer.stopped = true;

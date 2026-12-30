@@ -160,7 +160,17 @@ impl Fit {
         line: gpui::Pixels,
         rows: Rows,
     ) -> bool {
-        Self::ROOMY.extra(rows) + px(72.) <= Self::spare(viewport, panel, false, line)
+        Self::question_room(viewport, panel, line, rows) >= px(0.)
+    }
+
+    // The height that is left for a question beside `rows`.
+    pub(super) fn question_room(
+        viewport: gpui::Pixels,
+        panel: bool,
+        line: gpui::Pixels,
+        rows: Rows,
+    ) -> gpui::Pixels {
+        Self::spare(viewport, panel, false, line) - Self::ROOMY.extra(rows) - px(72.)
     }
 
     // Height beyond CHROME and PROMPT_CHROME. Negative once padding is reclaimed.

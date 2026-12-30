@@ -568,7 +568,8 @@ ORC-029 is about coding agents that are not Axio's own.
   one that it finds when it starts, and keeps the agent's plan above the
   message box while it works: `apps/desktop/src/agent/other/tests.rs`.
   It also shows what such an agent asks to do, and hands it a yes, a no or a
-  note: `apps/desktop/tests/window/other_agents.rs`. It neither starts a turn
-  nor answers an agent's own questions, so statement 9 is open, and so is
-  statement 8.
+  note. The user can also answer questions with choices and their own
+  words or decline to answer. See `apps/desktop/tests/window/other_agents.rs`
+  and `apps/desktop/src/agent/questions.rs`. Desktop cannot start such a turn
+  yet, so statement 9 remains open along with statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)

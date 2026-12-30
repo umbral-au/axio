@@ -54,6 +54,7 @@ const PLACES: &[&str] = &[
     #[cfg(feature = "voice-local")]
     "Axio > VoicePrompt Holding SpaceKey SpaceDown",
     "Axio > ChatField",
+    "Axio > AnswerField",
     "Axio > Transcript",
     "Axio > FileEditor",
     "Axio > FileEditor DocumentFind",

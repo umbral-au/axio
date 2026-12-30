@@ -14,9 +14,13 @@ impl Mode {
 /// Whether a decline can carry `note`: one visible line of at most 1024 bytes,
 /// with no space around it, that does not look like it holds a credential.
 pub fn valid_decline_note(note: &str) -> bool {
-    review_text::note(note)
-        && !crate::drafts::sensitive("prompt", note)
-        && !note
+    review_text::note(note) && !secret(note)
+}
+
+// Whether words for an agent look like they hold a credential.
+pub(super) fn secret(words: &str) -> bool {
+    crate::drafts::sensitive("prompt", words)
+        || words
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
             .any(redact::token::secret)
 }
@@ -45,6 +49,16 @@ impl Answer {
         self.status = if allow { "Running action" } else { "Declined" };
     }
 
+    pub(super) fn waits(&self) -> bool {
+        self.review.is_some() || self.questions.is_some()
+    }
+
+    // Nobody can answer any more.
+    pub(super) fn unask(&mut self) {
+        self.review = None;
+        self.questions = None;
+    }
+
     pub(super) fn open_review(&mut self) {
         if let Some(review) = &mut self.review {
             review.open = true;
@@ -54,6 +68,10 @@ impl Answer {
     // Another window can answer first, and a turn picked up again may have
     // been answered long ago.
     pub(super) fn see_answer(&mut self, run: &run::Run) -> bool {
+        if let Some(asked) = &self.questions {
+            let reply = run.reply(asked.request, self.longest()).ok().flatten();
+            return reply.is_some_and(|reply| self.keep_reply(&reply, !run.may_be_stopping()));
+        }
         let request = self.review.as_ref().map(|review| review.request);
         let Some(Ok(Some(allow))) = request.map(|n| run.answered(n, self.longest())) else {
             return false;
@@ -69,6 +87,9 @@ impl Answer {
         let longest = self.longest();
         if !self.see_answer(run) && request.is_some_and(|n| run.answered(n, longest).is_err()) {
             self.unsettled();
+        }
+        if self.outcome.is_none() {
+            self.doubt_reply(run.may_be_stopping());
         }
     }
 
@@ -291,6 +312,7 @@ impl Agent {
     pub fn asks(&self) -> Option<(u64, u64)> {
         self.pending_review()
             .map(|(run, review)| (run, review.request))
+            .or_else(|| self.questions().map(|(run, it)| (run, it.request)))
     }
 
     pub fn show_review(&mut self, id: u64, request: u64, open: bool) {

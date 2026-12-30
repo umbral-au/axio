@@ -143,6 +143,10 @@ CommentLine: as usual
 ReviewAction: click not the second of two
 DecideAction: click not the second of two
 AllowInChat: click not the second of two
+ChooseOption: as usual
+TurnQuestion: as usual
+AnswerQuestions: click not the second of two
+MakeRoom: as usual
 ForgetAllowed: as usual
 TogglePlan: as usual
 ApiKey: as usual

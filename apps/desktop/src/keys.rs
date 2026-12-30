@@ -154,6 +154,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("l"), FocusChat, None),
         bind(shortcut!("shift-l"), JumpLatest, None),
         bind("enter", SubmitField, Some("ChatField")),
+        bind("enter", NextQuestion, Some("AnswerField")),
         bind(shortcut!("shift-e"), FocusFile, None),
         bind(shortcut!("1"), ShowFiles, None),
         bind(shortcut!("2"), ShowChanges, None),

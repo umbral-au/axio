@@ -68,7 +68,7 @@ impl Agent {
                         self.stood.ended |= answer.outcome.is_some() || f.error.is_some();
                     }
                     // Another program can ask for the stop.
-                    if answer.review.is_some() || answer.outcome.is_some() {
+                    if answer.waits() || answer.outcome.is_some() {
                         answer.stopped |= f.run.stopping();
                     }
                     if f.goes_on.is_some() {
@@ -100,7 +100,7 @@ impl Agent {
                     changed |= answer.see_answer(&f.run);
                     // Nothing in the record says that another program asked
                     // for a stop while the question was open.
-                    if answer.review.is_some() {
+                    if answer.waits() {
                         answer.stopped |= f.run.stopping();
                     }
                     break;
@@ -118,7 +118,7 @@ impl Agent {
                     // The engine may have died after an answer let it act.
                     answer.see_last_answer(&f.run);
                     answer.stopped |= f.run.stopping();
-                    answer.review = None;
+                    answer.unask();
                     answer.notice.clear();
                     // A turn can finish before Stop reaches it. Any other
                     // result may only describe the interruption.

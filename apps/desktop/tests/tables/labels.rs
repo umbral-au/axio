@@ -167,6 +167,10 @@ labels! {
     "ReviewAction" [Command::Turns(turns::Command::ReviewAction(..))] => Command::Turns(turns::Command::ReviewAction(1, 1, true));
     "DecideAction" [Command::Turns(turns::Command::DecideAction(..))] => Command::Turns(turns::Command::DecideAction(1, 1, true));
     "AllowInChat" [Command::Turns(turns::Command::AllowInChat(..))] => Command::Turns(turns::Command::AllowInChat(1, 1));
+    "ChooseOption" [Command::Turns(turns::Command::ChooseOption(..))] => Command::Turns(turns::Command::ChooseOption(1, 1, 0, 0));
+    "TurnQuestion" [Command::Turns(turns::Command::TurnQuestion(..))] => Command::Turns(turns::Command::TurnQuestion(1, 1, 0, true));
+    "AnswerQuestions" [Command::Turns(turns::Command::AnswerQuestions(..))] => Command::Turns(turns::Command::AnswerQuestions(1, 1, true));
+    "MakeRoom" [Command::Turns(turns::Command::MakeRoom)];
     "ForgetAllowed" [Command::Turns(turns::Command::ForgetAllowed)];
     "TogglePlan" [Command::Turns(turns::Command::TogglePlan)];
     "ApiKey" [Command::Settings(settings::Command::ApiKey(_))] => Command::Settings(settings::Command::ApiKey(PROVIDERS[0]));

@@ -18,7 +18,12 @@ impl Axio {
             height: room,
         }: gpui::Size<gpui::Pixels>,
         (margin, pictures): (gpui::Pixels, gpui::Pixels),
-        (card, said, plan): (Option<&question::Card>, Option<Said>, Option<bool>),
+        (card, form, said, plan): (
+            Option<&question::Card>,
+            Option<gpui::Pixels>,
+            Option<Said>,
+            Option<bool>,
+        ),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -252,7 +257,8 @@ impl Axio {
             .when_some(card, |s, card| {
                 s.child(self.question_card(card, question_width(width)))
             })
-            .child(self.composer_actions(width, card.is_some(), window, cx))
+            .children(form.and_then(|height| self.questions_form(height, window, cx)))
+            .child(self.composer_actions(width, (card.is_some(), form.is_some()), window, cx))
             // The box looks like one field, so a press beside the text or
             // between the buttons goes to the text. A button keeps its press.
             .on_mouse_down(

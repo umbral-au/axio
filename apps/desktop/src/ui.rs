@@ -12,6 +12,7 @@ mod messages;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
+mod questions;
 mod room;
 mod turn;
 use super::*;
@@ -101,6 +102,14 @@ impl Render for Axio {
             composer && Fit::takes_question(viewport.height, self.work().panel, prompt.1, rows)
         });
         rows.question = card.as_ref().map_or(px(0.), |(_, height)| *height);
+        self.show_words(cx);
+        let asked = self.project().chat().agent.questions();
+        let form = asked.filter(|_| composer).and_then(|(_, it)| {
+            let space = Fit::question_room(viewport.height, self.work().panel, prompt.1, rows);
+            let space = space.min(viewport.height / 2.);
+            questions::height(it, turn::question_width(chat_width), space, scale)
+        });
+        rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
         // A question needs the room more, and so does the conversation.
         let plan = self
@@ -132,6 +141,11 @@ impl Render for Axio {
                 );
                 (turn, r.request, text)
             });
+        let asked = asked.or_else(|| {
+            let questions = self.project().chat().agent.questions();
+            let (turn, it) = questions.filter(|_| whole && form.is_some())?;
+            Some((turn, it.request, format!("{} {}", it.at, it.now().text)))
+        });
         question::Shown::note(&mut self.asked, asked, std::time::Instant::now());
         let fit = Fit::new(
             viewport.height,
@@ -359,7 +373,7 @@ impl Render for Axio {
                         editor_height,
                         size(chat_width, room),
                         (fit.margin, fit.pictures),
-                        (card.as_ref(), said.take_if(|_| near), plan),
+                        (card.as_ref(), form, said.take_if(|_| near), plan),
                         window,
                         cx,
                     )
@@ -548,6 +562,15 @@ impl Render for Axio {
             }))
             .on_action(cx.listener(|app, _: &PickPageDown, window, cx| {
                 app.page_picker(true, window, cx);
+            }))
+            .on_action(cx.listener(|app, _: &NextQuestion, window, cx| {
+                // Sending takes a press of its own.
+                let asked = app.project().chat().agent.questions();
+                if let Some((run, it)) = asked.filter(|(_, it)| !it.last()) {
+                    let next =
+                        Command::Turns(turns::Command::TurnQuestion(run, it.request, it.at, true));
+                    app.act(next, window, cx);
+                }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
                 app.choose(window, cx);

@@ -33,13 +33,16 @@ mod events;
 mod lifetime;
 mod other;
 mod pump;
+mod questions;
 mod report;
 mod run;
 mod start;
 pub use asks::{Asks, Review};
+use decisions::secret;
 pub use decisions::valid_decline_note;
 use events::{session, stop};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
+pub use questions::{CHOICES, Choice, Questions};
 use report::{
     blocked, cause, declined, evidence, grouped, hint, money, one_line, only_reads, retrying,
     spent, unreviewable, wait, without_notes,
@@ -162,6 +165,8 @@ pub struct Answer {
     // The item ids of the steps past `STEPS`.
     unlisted: Vec<u64>,
     pub review: Option<Review>,
+    /// What another agent wants to know. Only one of the two waits at once.
+    pub questions: Option<Questions>,
     last_request: u64,
     receipt: Option<String>,
     // The app started it with rules that only let it read.

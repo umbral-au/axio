@@ -147,6 +147,7 @@ actions!(
         FocusChat,
         FocusFile,
         FocusNext,
+        NextQuestion,
         FocusPrevious,
         ActivateLink,
         NextRegion,
@@ -279,6 +280,10 @@ struct Axio {
     find: find::Find,
     pulls: changes::pull_request::Pulls,
     field: Editor,
+    // The answer field belongs to one turn, request and question at a time.
+    answer: Editor,
+    answer_for: Option<(u64, u64, usize)>,
+    choices_focus: gpui::FocusHandle,
     picker: Option<picker::Picker>,
     transcript: transcript::Transcript,
     // The question an agent asks, once its whole text is on screen.
@@ -445,8 +450,13 @@ impl Axio {
             document.view.reserve_action::<ToggleLineComment>();
         }
         let field = Editor::new(window, cx);
+        let answer = Editor::new(window, cx);
+        answer.set("", (36, "Your own words"), 0, "", cx);
+        #[cfg(axio_appkit)]
+        answer.view.reserve_action::<NextQuestion>();
         let find = find::Find::new(window, cx);
-        for view in [&editor, &document, &field] {
+        for view in [&editor, &document, &field, &answer] {
+            let is_answer = std::ptr::eq(view, &answer);
             #[cfg(axio_appkit)]
             let is_file = std::ptr::eq(view, &document);
             let is_composer = std::ptr::eq(view, &editor);
@@ -481,7 +491,9 @@ impl Axio {
                     let edited = changes.next().await;
                     if this
                         .update_in(cx, |app, window, cx| {
-                            if edited && app.picker.is_some() {
+                            if is_answer {
+                                app.keep_answer();
+                            } else if edited && app.picker.is_some() {
                                 app.update_picker(0, window, cx);
                             } else if edited {
                                 app.find_in_edited_file();
@@ -658,6 +670,9 @@ impl Axio {
             page: None,
             file_browser: ui::Browser::new(cx),
             dock_focus: cx.focus_handle(),
+            answer,
+            answer_for: None,
+            choices_focus: cx.focus_handle().tab_stop(true),
             confirming: false,
             restoring_files: false,
             creating_worktree: false,
@@ -747,7 +762,7 @@ impl Axio {
         self.text_size = size;
         #[cfg(axio_appkit)]
         {
-            for editor in [&self.editor, &self.document, &self.field]
+            for editor in [&self.editor, &self.document, &self.field, &self.answer]
                 .into_iter()
                 .chain(areas::texts(self))
                 .chain(self.pulls.editors())
@@ -1185,35 +1200,7 @@ fn opened_by_macos() -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::Notice;
-
-    #[test]
-    fn a_later_status_can_be_read_without_losing_an_undismissed_error() {
-        let mut notice = Notice::default();
-        notice.failure("Could not reload.".into());
-        notice.confirm("Copy saved".into());
-        assert_eq!(notice.problem.as_deref(), Some("Could not reload."));
-        assert_eq!(notice.text, "Copy saved");
-        notice.settle();
-        assert!(notice.text.is_empty());
-        assert_eq!(notice.problem.as_deref(), Some("Could not reload."));
-    }
-
-    #[test]
-    fn errors_stay_until_dismissed_and_confirmations_clear_themselves() {
-        let mut error = Notice::default();
-        error.failure("Could not reload.".into());
-        error.settle();
-        assert_eq!(error.problem.as_deref(), Some("Could not reload."));
-        let mut confirmation = Notice {
-            text: "Reply copied".into(),
-            ..Default::default()
-        };
-        confirmation.settle();
-        assert!(confirmation.text.is_empty());
-    }
-}
+mod tests;
 
 #[cfg(test)]
 mod platform_test;

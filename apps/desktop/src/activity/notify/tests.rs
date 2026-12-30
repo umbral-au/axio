@@ -507,6 +507,25 @@ fn a_turn_somebody_asked_to_stop_is_never_told_about() {
     assert_eq!(turn.tells(asks(1)), None);
 }
 
+#[test]
+fn a_question_of_another_agent_is_told_until_somebody_asks_for_a_stop() {
+    let data = project::fixture();
+    let asked = serde_json::json!({"type":"desktop.question","request":1,"questions":[
+        {"text":"Which table?","options":[{"label":"The long one"},{"label":"The short one"}],"many":false,"free":true}
+    ]});
+    let begun = serde_json::json!({"type":"turn.started","session":"bay","version":1});
+    let left = agent::tests::left_by_other(&data, agent::Mode::Review, None, &[begun]);
+    let (dir, engine) = left;
+    let chat = project::Chat::default();
+    let mut turn = Left { dir, engine, chat }.attach();
+    turn.writes(&[asked]);
+    let waits = |agent: &agent::Agent| agent.questions().is_some();
+    assert_eq!(turn.tells(waits), Some(Kind::Needs));
+    std::fs::write(turn.dir.join("stop"), "").unwrap();
+    turn.chat.agent.pump();
+    assert_eq!(turn.tells(waits), None);
+}
+
 // A link to itself can be read by nobody, whatever they may do.
 #[cfg(unix)]
 #[test]
