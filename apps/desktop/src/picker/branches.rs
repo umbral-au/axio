@@ -143,7 +143,7 @@ impl Axio {
                 let Some(branch) = &at.branch else {
                     return;
                 };
-                self.compare_with(Reference::Branch(branch.clone()), window, cx);
+                return self.compare_with(Reference::Branch(branch.clone()), window, cx);
             }
             None => return,
         }
