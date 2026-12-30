@@ -289,7 +289,7 @@ the target architecture.
   hash. Evidence: `crates/axio-runtime/src/files/tests.rs`
   `an_exact_unique_edit_applies_and_reports_a_diff` and
   `a_whole_file_write_keeps_endings_and_reports_a_diff`;
-  `src/interactive/wording/tests.rs`
+  `src/turn/wording/tests.rs`
   `diff_rows_number_each_line_and_keep_its_sign`; on Linux and macOS,
   `tests/cli/interactive.rs`
   `an_edit_waits_for_approval_with_its_diff_and_yes_applies_it` and

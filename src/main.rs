@@ -29,6 +29,7 @@ mod sessions;
 mod settings;
 mod speech_model;
 mod stdio;
+mod turn;
 mod usage;
 
 const MAX_PROMPT: usize = 65_536;

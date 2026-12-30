@@ -1075,9 +1075,10 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   `an_applied_diff_folds_after_twenty_rows_and_its_details_hold_the_rest`),
   `crates/axio-runtime/src/files/tests.rs`
   (`review_keeps_the_complete_hunk_and_the_original_preview`)
-  and `src/interactive/wording/tests.rs`
-  (`diff_rows_number_each_line_and_keep_its_sign` and
-  `applied_diffs_over_twenty_lines_fold_after_their_first_hunk`).
+  `src/turn/wording/tests.rs`
+  (`diff_rows_number_each_line_and_keep_its_sign`) and
+  `src/interactive/wording/tests.rs`
+  (`applied_diffs_over_twenty_lines_fold_after_their_first_hunk`).
   · **Docs.** [Review and permission](../interaction.md#review-and-permission)
 
 ## TUI-035 · Activity rows in plain sentences
@@ -1104,7 +1105,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   message below it. `axio ask` writes the same rows to stderr without
   `--json`, and running rows count their seconds (TUI-044). Grouping,
   the next key in failure rows and the redacted local record are not
-  built. Evidence: `src/interactive/wording/tests.rs`
+  built. Evidence: `src/turn/wording/tests.rs`
   (`each_tool_has_running_done_and_approval_wording`) and `tests/cli.rs`
   (`ask_runs_a_task_that_its_rules_allow`).
   · **Docs.** [Activity rows](../interaction.md#showing-work)
@@ -1169,7 +1170,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   (`a_running_command_shows_its_latest_lines_and_time_and_its_details_open_later`),
   `crates/axio-term/src/control/tests.rs`
   (`ctrl_o_asks_for_details_unless_a_picker_or_prompt_is_open`) and
-  `src/interactive/wording/tests.rs`
+  `src/turn/wording/tests.rs`
   (`details_name_the_call_and_hold_what_the_model_received`).
   · **Docs.** [Surfaces](../interaction.md#surfaces)
 

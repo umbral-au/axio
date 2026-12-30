@@ -4088,7 +4088,7 @@ files), reporting files changed by shell commands as untracked without
 restoring them, keeping completed edits from interrupted turns undoable,
 and summarising intact, externally modified and command-changed files on
 resume. The
-[wording tests](../src/interactive/wording/tests.rs) cover each tool's
+[wording tests](../src/turn/wording/tests.rs) cover each tool's
 running, done and approval sentences and the numbered diff rows.
 
 ## Headless tasks

@@ -96,7 +96,7 @@ mod sessions;
 mod status;
 mod themes;
 mod undo;
-pub(crate) mod wording;
+mod wording;
 mod worker;
 mod workspace;
 
