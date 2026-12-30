@@ -1,7 +1,6 @@
-import subprocess
 import sys
 import time
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 15
 UNIX_ONLY = True
@@ -31,9 +30,9 @@ while True:
             sys.exit(said)
 """)
     tool.chmod(0o700)
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", reef, "--test-sign-in"], cwd=ctx.root,
-                         env=dict(ctx.env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_SIGN_IN=str(tool)),
-                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", reef, "--test-sign-in"], cwd=ctx.root,
+                    env=dict(ctx.env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_SIGN_IN=str(tool)),
+                    timeout=90)
     verify(run)
     if b"Sign-in passed." not in run.stdout:
         sys.exit("The sign-in trial did not finish.")

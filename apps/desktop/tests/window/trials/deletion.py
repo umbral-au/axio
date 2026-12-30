@@ -1,7 +1,7 @@
 import json
 import subprocess
 import sys
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 14
 
@@ -18,8 +18,8 @@ def run(ctx):
     subprocess.run([ctx.engine.resolve(), "ask", "--new-session", "cut", "Off?"], cwd=state, env=own,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=15)
     (state / "sessions/cut.jsonl").rename(state / "sessions/cut.deleting")
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", shelf, "--test-deletion"], cwd=ctx.root, env=own,
-                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", shelf, "--test-deletion"], cwd=ctx.root, env=own,
+                    timeout=90)
     verify(run)
     if (b"Deletion passed." not in run.stdout or list((state / "sessions").glob("[!.]*"))
             or list((state / "blobs").iterdir())):

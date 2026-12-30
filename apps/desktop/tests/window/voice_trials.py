@@ -1,7 +1,6 @@
 """Drive the voice controls of the app in a real window, for `check.sh --voice-window`.
 
-trials.py takes `app` and `verify` from here, so a change to either is checked
-with both scripts.
+Both scripts share the program, timeout diagnostics and completion check.
 """
 import os
 from pathlib import Path
@@ -11,9 +10,23 @@ import sys
 app = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug" / ("axio-desktop.exe" if os.name == "nt" else "axio-desktop")
 
 
-def verify(run):
-    sys.stdout.buffer.write(run.stdout)
+def show(output):
+    sys.stdout.buffer.write(output or b"")
     sys.stdout.flush()
+
+
+def run_trial(command, *, cwd, env, timeout, stdin=None):
+    try:
+        return subprocess.run(command, cwd=cwd, env=env, timeout=timeout, stdin=stdin,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired as error:
+        # run kills and waits for the app, collecting the reader's output on Windows.
+        show(error.stdout)
+        raise
+
+
+def verify(run):
+    show(run.stdout)
     run.check_returncode()
     # The native event loop can exit successfully even after a failed assertion.
     if b"Window script completed." not in run.stdout.splitlines():
@@ -30,8 +43,8 @@ def main(root):
     env.update(AXIO_DIR=str(root), AXIO_VOSK_MODEL=str(root), AXIO_VOICE_SOURCE="sample-conversation")
     for option, done in [("--test-voice-settings", b"Voice settings passed."),
                          ("--test-dictation", b"Dictation key passed.")]:
-        run = subprocess.run([app.resolve(), "--window-trial", "-", option],
-                             cwd=root, env=env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = run_trial([app.resolve(), "--window-trial", "-", option],
+                        cwd=root, env=env, timeout=90)
         verify(run)
         if done not in run.stdout:
             sys.exit(f"{option} did not finish.")
