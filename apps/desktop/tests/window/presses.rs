@@ -535,6 +535,18 @@ async fn renaming(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         act(handle, cx, Command::Chats(chats::Command::Rename));
         // The field takes the keyboard only with the next frame.
         wait(cx, 200).await;
+        // Windows draws no frame for a hidden window, so this does what it would.
+        #[cfg(windows)]
+        {
+            handle
+                .update(cx, |app, w, cx| {
+                    w.focus(&gpui::Focusable::focus_handle(&app.field.view, cx), cx);
+                    app.field.focus_text();
+                    cx.notify();
+                })
+                .unwrap();
+            draw(handle, cx);
+        }
         handle
             .update(cx, |app, w, cx| {
                 assert!(app.input.is_some() && app.field.focused(w, cx));
