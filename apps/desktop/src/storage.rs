@@ -16,6 +16,7 @@ pub(crate) mod dictionary;
 pub(crate) mod last_choice;
 pub(crate) mod layout;
 pub(crate) mod notifications;
+pub(crate) mod place;
 pub(crate) mod preferences;
 pub(crate) mod recent;
 pub(crate) mod setup;
@@ -25,6 +26,7 @@ pub(crate) mod unfinished;
 #[cfg(windows)]
 pub(crate) mod windows;
 pub(crate) use layout::{Layout, Panes};
+pub(crate) use place::{Keep, Left, Place, Row};
 pub(crate) use store::{Store, Version};
 
 pub(crate) const TTL: u64 = 7 * 24 * 3600;

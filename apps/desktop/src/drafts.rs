@@ -6,7 +6,8 @@ use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
 pub(crate) use crate::storage::{
-    Layout, Panes, dictionary, notifications, now, private, setup, speech, unfinished,
+    Keep, Layout, Left, Panes, Place, Row, dictionary, notifications, now, private, setup, speech,
+    unfinished,
 };
 use crate::storage::{Location, Store, TTL, Version, apart, layout, session_key};
 pub(crate) use axio_files::digest::fingerprint;
@@ -17,7 +18,7 @@ use std::fs;
 use std::io;
 #[cfg(all(test, unix))]
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 mod chats;
@@ -25,7 +26,6 @@ pub use chats::Organization;
 mod controls;
 mod forget;
 mod place;
-pub use place::{Keep, Left, Place, Row};
 mod queues;
 pub use queues::Queues;
 #[cfg(test)]
