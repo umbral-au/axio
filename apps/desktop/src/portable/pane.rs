@@ -96,6 +96,7 @@ impl Pane {
             cx.on_blur(&focus, window, |this, _, cx| {
                 this.state.focused.set(false);
                 this.drag = None;
+                this.state.released();
                 let mut d = this.raw.borrow_mut();
                 d.end_run();
                 d.stamp += 1;
@@ -170,7 +171,7 @@ impl Pane {
                 let anchor = if m.shift { d.anchor } else { at };
                 d.select(anchor, at);
                 if d.mode == 13 {
-                    self.state.following.set(false);
+                    self.state.scroll_away();
                     d.top_row = None;
                 }
                 self.goal = goal.map(|x| (d.stamp, x));
@@ -208,6 +209,7 @@ impl Pane {
         if !d.text.is_char_boundary(i) {
             return;
         }
+        self.state.pressed.set(d.mode == 13);
         let mut anchor = if e.modifiers.shift { d.anchor } else { i };
         let mut end = i;
         if e.click_count >= 3 {
@@ -378,7 +380,7 @@ impl Pane {
         let width = (b.size.width - gutter - px(6.)).max(px(8.));
         // Keep the old top character in view while a wrapped paragraph
         // reflows. A new buffer, explicit reveal or live tail takes priority.
-        let anchor = if (d.mode == 1 || (d.mode == 13 && !self.state.following.get()))
+        let anchor = if (d.mode == 1 || (d.mode == 13 && !self.state.follows(d)))
             && !d.reveal
             && (resized || width != self.width || d.revision != self.painted_revision)
         {
@@ -407,10 +409,12 @@ impl Pane {
         }
         // Larger text, a pane beside the chat or a longer prompt can push the
         // end out of view. None of them is somebody scrolling up to read.
-        if (resized || width != self.width || b.size.height != self.height)
+        if (resized
+            || width != self.width
+            || b.size.height != self.height
+            || d.revision != self.painted_revision)
             && d.mode == 13
-            && self.state.following.get()
-            && !self.state.searching.get()
+            && self.state.follows(d)
             && !d.reveal
         {
             d.scroll = usize::MAX;
@@ -507,8 +511,7 @@ impl Pane {
         }
         if d.mode == 13 {
             self.state
-                .following
-                .set(d.scroll == max && y <= height + d.scroll);
+                .painted(d, d.scroll == max && y <= height + d.scroll);
         }
         if d.mode == 3 && (self.state.height.replace(y) != y || resized) {
             self.state.line.set(f32::from(self.line_height) as usize);
@@ -676,11 +679,15 @@ impl Render for Pane {
             }))
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.drag = None),
+                cx.listener(|this, _, _, _| {
+                    this.drag = None;
+                    this.state.released();
+                }),
             )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseUpEvent, _, _| {
+                    this.state.released();
                     let i = this.hit(e.position);
                     if this.drag.take() == Some(i)
                         && this.raw.borrow().range().is_empty()
@@ -692,7 +699,7 @@ impl Render for Pane {
                             .find(|s| s.range.contains(&i))
                             .and_then(|s| s.link.clone())
                     {
-                        this.state.links.send(vec![link]);
+                        this.state.events.link(link);
                     }
                 }),
             )
@@ -701,7 +708,7 @@ impl Render for Pane {
                 d.reveal = false;
                 if d.mode == 13 {
                     // A reply can arrive before paint records the new scroll.
-                    this.state.following.set(false);
+                    this.state.scroll_away();
                     d.top_row = None;
                 }
                 if d.mode == 1 && d.unwrapped {

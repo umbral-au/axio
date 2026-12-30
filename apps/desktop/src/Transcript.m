@@ -1,5 +1,6 @@
 #import "TextScale.h"
 
+extern void axio_transcript_position(void *context, bool above);
 extern void axio_transcript_link(void *context, const char *href);
 
 // Marks the characters of one block that has a filled shape behind it. The
@@ -59,6 +60,7 @@ static const CGFloat kPad=12;
 @property(nonatomic) BOOL follow;
 @property(nonatomic) BOOL searching;
 @property(nonatomic) BOOL hold;
+@property(nonatomic) BOOL pressed;
 @end
 
 @implementation AxioTranscript {
@@ -66,6 +68,21 @@ static const CGFloat kPad=12;
     NSMutableArray<NSString *> *_lines;
     NSMutableArray<NSNumber *> *_starts;
     NSUInteger _shapes;
+    BOOL _resume;
+    CGFloat _pausedTop;
+}
+// AppKit tracks a drag inside mouseDown, before there is a selected range.
+- (void)mouseDown:(NSEvent *)event {
+    _pressed=YES;
+    @try { [super mouseDown:event]; }
+    @finally { self.pressed=NO; }
+}
+- (void)setPressed:(BOOL)pressed {
+    _pressed=pressed;
+    if (!pressed) [self positionChanged:nil];
+}
+- (BOOL)selecting {
+    return _pressed || self.selectedRange.length;
 }
 // Keep the text in a readable column, centred in a wide pane.
 - (void)setFrameSize:(NSSize)size {
@@ -77,7 +94,7 @@ static const CGFloat kPad=12;
 // height from it. Neither is somebody scrolling up to read.
 - (void)resizeWithOldSuperviewSize:(NSSize)old {
     CGFloat top=NSMinY(self.enclosingScrollView.contentView.bounds);
-    BOOL follow=!_searching && top+old.height>=NSHeight(self.frame)-24;
+    BOOL follow=!_searching && ![self selecting] && top+old.height>=NSHeight(self.frame)-0.5;
     CGFloat width=NSWidth(self.frame);
     AxioReadingPosition at=readingPosition(self);
     [super resizeWithOldSuperviewSize:old];
@@ -220,7 +237,14 @@ static const CGFloat kPad=12;
 
 - (BOOL)atEnd {
     NSClipView *clip=self.enclosingScrollView.contentView;
-    return NSMaxY(clip.bounds)>=NSHeight(self.frame)-24;
+    return NSMaxY(clip.bounds)>=NSHeight(self.frame)-0.5;
+}
+- (void)positionChanged:(NSNotification *)note {
+    if (_context && !_pressed) axio_transcript_position(_context, ![self atEnd]);
+}
+- (BOOL)following {
+    BOOL pausedHere=_resume && _pausedTop==NSMinY(self.enclosingScrollView.contentView.bounds);
+    return _follow || (!_searching && ![self selecting] && (pausedHere || [self atEnd]));
 }
 - (void)latest {
     [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
@@ -242,10 +266,14 @@ static const CGFloat kPad=12;
     if (!reset && same==_lines.count && same==lines.count) return;
     BOOL hold=_hold && !reset;
     _hold=NO;
-    BOOL follow=!hold && (reset||_follow||(!_searching && [self atEnd]));
+    BOOL follow=!hold && (reset || [self following]);
     NSPoint origin=self.enclosingScrollView.contentView.bounds.origin;
+    BOOL selecting=!reset && [self selecting];
+    _resume=selecting && !hold && !_searching &&
+        ([self atEnd] || (_resume && origin.y==_pausedTop));
+    _pausedTop=origin.y;
     NSRange selected=self.selectedRange;
-    NSString *match=_searching && selected.length ? [self.string substringWithRange:selected] : nil;
+    NSString *match=selecting && selected.length ? [self.string substringWithRange:selected] : nil;
     _follow=NO;
     NSTextStorage *storage=self.textStorage;
     NSUInteger start=same<_starts.count?_starts[same].unsignedIntegerValue:storage.length;
@@ -268,13 +296,16 @@ static const CGFloat kPad=12;
         [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
         [self sizeToFit];
         [self scrollPoint:origin];
-    } else if (_searching && !follow) {
-        if (match && NSMaxRange(selected)<=storage.length &&
-            [match isEqualToString:[storage.string substringWithRange:selected]]) self.selectedRange=selected;
+    } else if (!follow && (_searching || selecting)) {
+        if (NSMaxRange(selected)<=storage.length && (!match ||
+            [match isEqualToString:[storage.string substringWithRange:selected]])) self.selectedRange=selected;
+        [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
+        [self sizeToFit];
         [self scrollPoint:origin];
     } else if (follow) {
         [self latest];
     }
+    [self positionChanged:nil];
 }
 
 // Tab walks the links of a focused conversation, as it would on a page.
@@ -359,13 +390,16 @@ void *axio_transcript_create(void *context,const char *palette) {
     text.selectedTextAttributes=@{NSBackgroundColorAttributeName:colors[@"selection"]};
     text.accessibilityLabel=@"Conversation";
     scroll.documentView=text;
+    scroll.contentView.postsBoundsChangedNotifications=YES;
+    [NSNotificationCenter.defaultCenter addObserver:text selector:@selector(positionChanged:)
+        name:NSViewBoundsDidChangeNotification object:scroll.contentView];
     return (__bridge_retained void *)scroll;
 }
 void axio_transcript_scale(void *view,double scale) {
     AxioTranscript *text=transcript(view);
     if (scale==text.textScale) return;
     CGFloat ratio=scale/text.textScale;
-    BOOL follow=!text.searching && [text atEnd];
+    BOOL follow=!text.searching && ![text selecting] && [text atEnd];
     AxioReadingPosition at=readingPosition(text);
     text.textScale=scale;
     // Restyle the live runs in place. Rebuilding the conversation would
@@ -386,7 +420,7 @@ void axio_transcript_scale(void *view,double scale) {
 bool axio_transcript_reading(void *view, size_t *at, double *clipped, size_t *start, size_t *end) {
     AxioTranscript *text=transcript(view);
     NSRange selection=text.selectedRange;
-    if (!text.string.length || text.follow || (!selection.length && [text atEnd])) return false;
+    if (!text.string.length || [text following] || (!selection.length && (text.pressed || [text atEnd]))) return false;
     AxioReadingPosition row=readingPosition(text);
     *at=row.character;
     *clipped=row.offset;
@@ -407,6 +441,8 @@ void axio_transcript_restore(void *view, size_t at, double clipped, size_t start
 }
 
 void axio_transcript_release(void *view) {
+    [NSNotificationCenter.defaultCenter removeObserver:transcript(view)
+        name:NSViewBoundsDidChangeNotification object:((__bridge NSScrollView *)view).contentView];
     transcript(view).context=NULL;
     CFRelease(view);
 }
@@ -426,8 +462,7 @@ void axio_transcript_hold(void *view) {
 }
 // Whether the reader only waits for what comes next.
 bool axio_transcript_following(void *view) {
-    AxioTranscript *text=transcript(view);
-    return text.follow || (!text.searching && !text.selectedRange.length && [text atEnd]);
+    return [transcript(view) following];
 }
 void axio_transcript_start(void *view) {
     AxioTranscript *text=transcript(view);

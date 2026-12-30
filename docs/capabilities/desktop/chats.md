@@ -42,7 +42,15 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   checks a 120-paragraph conversation in both renderers. It switches
   chats and projects, changes status, inserts a tool step, replaces
   selected words and tests Find and Jump to latest during updates.
+  Both views keep a selection in the last paragraph as it grows.
   The portable trial also injects a wheel event before repaint.
+  [Native view tests](../../../apps/desktop/tests/TranscriptView.m) and the
+  [portable tests](../../../apps/desktop/src/portable/mod.rs) check the press
+  before a drag, resuming at the end and staying put after a scroll.
+  [Conversation events](../../../apps/desktop/src/transcript/events.rs)
+  check that new words below the view belong to the current chat. The
+  reading trial clicks Latest, checks the keyboard is in the message box
+  and checks that Find and the end of the reply hide the button.
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.

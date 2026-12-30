@@ -376,11 +376,18 @@ show:
 
 ### Keep your place
 
-Scroll up to read while a reply arrives. Switch chats or projects and
+Scroll up, press the mouse button or select words to pause following a
+reply, even in the paragraph being written. If you were at the end,
+following resumes when you release the button and clear the selection.
+Scroll up even a little to keep your place instead. Switch chats or projects and
 return to the same line and selected words. Desktop keeps your place
 in memory while the project stays open. If the text changes, Desktop
 checks the words again and drops a selection it can no longer identify.
-Choose **Jump to latest reply** to follow new replies again. An action
+
+Choose **Latest** or press ⇧⌘L (Ctrl+Shift+L on Windows and Linux) to
+return to the end and put the keyboard in the message box. **New below**
+means more words have arrived since you scrolled up. **Needs you**
+means a question is waiting. Find and open questions take priority. An action
 review opens at its beginning and keeps its selection separate from chat.
 If you open Find while a saved chat loads, the chat opens in the
 background and Find stays with the conversation you were reading.

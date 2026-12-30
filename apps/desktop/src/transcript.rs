@@ -1,6 +1,8 @@
 //! The conversation as one native, read-only text view, so any part of it
 //! can be selected, copied and read by assistive technology.
 
+mod events;
+pub use events::Events;
 mod reading;
 pub use reading::Reading;
 
@@ -15,15 +17,13 @@ use super::{
 };
 #[cfg(axio_appkit)]
 mod apple {
-    use super::{Block, Reading};
+    use super::{Block, Events, Reading};
     use crate::theme;
     use gpui::{App, Focusable, NativeView, Rgba, Window};
     use std::{
-        cell::RefCell,
         ffi::{CString, c_char, c_void},
         ptr::NonNull,
         rc::Rc,
-        task::{Poll, Waker},
     };
 
     unsafe extern "C" {
@@ -64,49 +64,28 @@ mod apple {
         }
     }
 
-    // Links followed in the view. AppKit reports them during GPUI dispatch, so
-    // they wait here for the foreground executor.
-    #[derive(Default)]
-    pub struct Links(RefCell<(Vec<String>, Option<Waker>)>);
-    impl Links {
-        pub async fn next(&self) -> Vec<String> {
-            std::future::poll_fn(|cx| {
-                let mut state = self.0.borrow_mut();
-                if state.0.is_empty() {
-                    state.1 = Some(cx.waker().clone());
-                    Poll::Pending
-                } else {
-                    Poll::Ready(std::mem::take(&mut state.0))
-                }
-            })
-            .await
-        }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn axio_transcript_position(context: *const Events, above: bool) {
+        // SAFETY: The view clears its main-thread callback before the Rc drops.
+        unsafe { &*context }.position(above);
     }
 
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn axio_transcript_link(context: *const Links, href: *const c_char) {
-        // SAFETY: Transcript holds the allocation for the lifetime of the
-        // callback, and the string is valid until this returns.
-        let (links, href) = unsafe { (&*context, std::ffi::CStr::from_ptr(href)) };
-        let waker = {
-            let mut state = links.0.borrow_mut();
-            state.0.push(href.to_string_lossy().into_owned());
-            state.1.take()
-        };
-        if let Some(w) = waker {
-            w.wake()
-        }
+    unsafe extern "C" fn axio_transcript_link(context: *const Events, href: *const c_char) {
+        // SAFETY: The view owns the callback and string until this returns.
+        let (events, href) = unsafe { (&*context, std::ffi::CStr::from_ptr(href)) };
+        events.link(href.to_string_lossy().into_owned());
     }
 
     pub struct Transcript {
         pub view: NativeView,
-        pub links: Rc<Links>,
+        pub events: Rc<Events>,
         pub(crate) raw: NonNull<c_void>,
     }
 
     impl Transcript {
         pub fn new(window: &mut Window, cx: &mut App) -> Self {
-            let links = Rc::new(Links::default());
+            let events = Rc::new(Events::default());
             let number = |c: Rgba| {
                 let byte = |v: f32| (v * 255.).round() as u32;
                 (byte(c.r) << 24) | (byte(c.g) << 16) | (byte(c.b) << 8) | byte(c.a)
@@ -128,14 +107,14 @@ mod apple {
             // SAFETY: The new scroll view is retained, unattached and main-thread
             // only. The palette is copied before the call returns.
             let raw = NonNull::new(unsafe {
-                axio_transcript_create(Rc::as_ptr(&links).cast_mut().cast(), palette.as_ptr())
+                axio_transcript_create(Rc::as_ptr(&events).cast_mut().cast(), palette.as_ptr())
             })
             .unwrap();
             let view =
                 unsafe { NativeView::new(raw, window, cx) }.expect("Attach conversation view");
             let _ = view.focus_handle(cx).tab_stop(true);
             view.set_background(theme::SURFACE_PANEL, cx);
-            Self { view, links, raw }
+            Self { view, events, raw }
         }
         pub fn set_scale(&self, scale: f32) {
             // SAFETY: the view belongs to this window on the main thread.
