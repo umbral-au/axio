@@ -3,6 +3,7 @@
 mod click;
 mod commands;
 mod output;
+mod panel;
 mod panes;
 mod session;
 mod tabs;
@@ -10,6 +11,8 @@ mod view;
 use super::*;
 pub(crate) use click::{Frame, TerminalPress};
 pub use output::OutputTarget;
+#[cfg(all(unix, any(test, feature = "window-trial")))]
+pub use panel::doctor;
 use panes::split_width;
 pub use session::*;
 pub use tabs::Terminals;
