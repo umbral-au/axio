@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) mod dictionary;
 pub(crate) mod last_choice;
+pub(crate) mod notifications;
 pub(crate) mod speech;
 mod store;
 #[cfg(windows)]

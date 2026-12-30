@@ -6,7 +6,7 @@ use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
 use crate::storage::{Location, Store, TTL, Version, apart, last_choice, session_key};
-pub(crate) use crate::storage::{dictionary, now, private, speech};
+pub(crate) use crate::storage::{dictionary, notifications, now, private, speech};
 pub(crate) use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
@@ -24,7 +24,6 @@ pub use chats::Organization;
 mod controls;
 mod forget;
 mod layout;
-pub mod notifications;
 mod place;
 mod preferences;
 pub use place::{Keep, Left, Place, Row};
@@ -40,7 +39,7 @@ mod order;
 #[cfg(test)]
 mod sealed;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DISK: u64 = 26 * 1024 * 1024;
