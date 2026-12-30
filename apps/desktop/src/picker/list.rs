@@ -255,7 +255,7 @@ impl Axio {
         if caret.is_none() && !text.is_empty() {
             self.field.select_all();
         }
-        self.type_in_list(window, cx);
+        self.type_in_field(window, cx);
     }
 
     pub(crate) fn show_choice(
@@ -283,13 +283,14 @@ impl Axio {
         });
     }
 
-    pub(super) fn type_in_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Gives the field of a list or of the chats the keyboard.
+    pub(crate) fn type_in_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Route keys immediately, even before the native field attaches on the next frame.
         window.focus(&self.field.view.focus_handle(cx), cx);
         let this = cx.weak_entity();
         window.on_next_frame(move |window, cx| {
             let _ = this.update(cx, |app, cx| {
-                if app.picker.is_some() && app.field.focused(window, cx) {
+                if app.field.focused(window, cx) {
                     app.field.focus_text();
                 }
             });

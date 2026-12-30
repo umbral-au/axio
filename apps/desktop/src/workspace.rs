@@ -350,15 +350,7 @@ impl Axio {
             "",
             cx,
         );
-        let this = cx.weak_entity();
-        window.on_next_frame(move |window, cx| {
-            let _ = this.update(cx, |app, cx| {
-                if app.input.is_some() {
-                    window.focus(&app.field.view.focus_handle(cx), cx);
-                    app.field.focus_text();
-                }
-            });
-        });
+        self.type_in_field(window, cx);
     }
     pub fn cancel_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_message_search();
