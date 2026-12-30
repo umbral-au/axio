@@ -197,6 +197,9 @@ pub enum Body {
         reads: Vec<Seen>,
         /// Their files are in the store's blob directory.
         pictures: Vec<Picture>,
+        /// The name of the folder under `runs/` of the turn it began, if it
+        /// has one. Empty if the log has something that is no such name.
+        run: Option<String>,
     },
     /// A finished item, in transcript order. A `done` result of a file
     /// call also names the file and the content the call left the model
@@ -541,6 +544,8 @@ pub struct Writer {
     spent: Vec<Spent>,
     /// The sequence numbers of the items written since the last prompt.
     items: Vec<u64>,
+    /// The folder of the turn that the next prompt begins.
+    run: Option<String>,
     line: Vec<u8>,
 }
 
@@ -732,6 +737,7 @@ impl Store {
             seen: Vec::new(),
             spent: Vec::new(),
             items: Vec::new(),
+            run: None,
             line: Vec::new(),
         };
         writer.append(&Entry::Header(&header))?;
@@ -842,6 +848,7 @@ impl Store {
             seen: Vec::new(),
             spent: Vec::new(),
             items: Vec::new(),
+            run: None,
             line: Vec::new(),
         };
         Ok((log, writer))

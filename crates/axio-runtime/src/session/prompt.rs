@@ -3,9 +3,16 @@
 use axio_core::Picture;
 
 use super::format::Entry;
-use super::{Error, Seen, Writer};
+use super::{Error, Seen, Writer, storage};
 
 impl Writer {
+    /// Names the folder under `runs/` of the turn that the next prompt
+    /// begins, so that a host which shows the turn from that folder knows
+    /// which prompt it is.
+    pub fn of_run(&mut self, id: &str) {
+        self.run = storage::valid_id(id).then(|| id.to_owned());
+    }
+
     /// Appends the user's prompt and returns its sequence number.
     pub fn prompt(&mut self, text: &str) -> Result<u64, Error> {
         self.prompt_with_reads(text, "", &[])
@@ -44,7 +51,15 @@ impl Writer {
         model: Option<&str>,
         pictures: &[Picture],
     ) -> Result<u64, Error> {
-        let seq = self.append(&Entry::Prompt(text, attachments, reads, model, pictures))?;
+        let run = self.run.take();
+        let seq = self.append(&Entry::Prompt(
+            text,
+            attachments,
+            reads,
+            model,
+            pictures,
+            run.as_deref(),
+        ))?;
         self.items.clear();
         Ok(seq)
     }

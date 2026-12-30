@@ -260,6 +260,7 @@ mod tests {
             reads: Vec::new(),
             model: None,
             pictures: Vec::new(),
+            run: None,
         }
     }
 
