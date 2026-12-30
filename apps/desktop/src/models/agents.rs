@@ -378,8 +378,9 @@ impl Axio {
         let sent = self.launch_shell(false)
             && self
                 .work_mut()
-                .shell_mut()
-                .is_some_and(|shell| shell.send(typed.as_bytes()).is_ok());
+                .terminals
+                .put_command(typed.as_bytes())
+                .is_ok();
         if sent {
             self.show_terminal(window, cx);
             return self.tell(format!(

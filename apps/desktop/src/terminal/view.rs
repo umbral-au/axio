@@ -100,8 +100,8 @@ impl Terminals {
     // command that was just typed there.
     fn accepts_key(&mut self, id: u64, event: &gpui::KeyDownEvent, down: question::Down) -> bool {
         let key = event.keystroke.key.as_str();
-        // A Return that came from another window cannot start a repeat here.
-        if key == "enter" && down == question::Down::Unsure {
+        // An uncertain press must not run a command Axio put at the prompt.
+        if key == "enter" && down == question::Down::Unsure && self.command_waiting() {
             self.last_key = None;
             return false;
         }
@@ -759,13 +759,41 @@ fn a_repeat_belongs_to_the_terminal_that_got_the_press() {
     );
     assert!(input(id, "enter", true));
     assert!(!input(id + 1, "enter", true));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_command_axio_typed_waits_for_a_new_return_even_after_an_edit() {
+    let dir = crate::project::fixture();
+    let mut tabs = Terminals::default();
+    tabs.fixture(Terminal::launch(&dir, &dir, 12, 80).unwrap());
+    let id = tabs.current().unwrap();
+    let mut keys = question::simulated_presses(true);
+    tabs.put_command(b"echo reef").unwrap();
 
     // A letter typed before switching windows says nothing about the
     // Return that was already down when this window came back.
-    assert!(input(id, "a", false));
+    assert!(tabs.accepts_key(id, &key_event("a", false), keys("a", false)));
+    tabs.sent(b"a", false);
     let back = keys("enter", true);
     assert_eq!(back, question::Down::Unsure);
-    assert!(!tabs.accepts_key(id, &key_event("enter", false), back));
+    let enter = key_event("enter", false);
+    assert!(!tabs.accepts_key(id, &enter, back));
+    assert!(!tabs.accepts_key(id, &enter, keys("enter", false)));
+    assert!(tabs.accepts_key(id, &key_event("b", false), keys("b", false)));
+    assert!(tabs.accepts_key(id, &enter, keys("enter", false)));
+    tabs.sent(b"\r", false);
+    assert!(tabs.accepts_key(id, &enter, keys("enter", true)));
+}
+
+#[test]
+fn returning_to_a_command_typed_by_hand_on_x11_takes_one_return() {
+    let mut tabs = Terminals::default();
+    let mut keys = question::simulated_presses(true);
+    assert!(tabs.accepts_key(1, &key_event("a", false), keys("a", false)));
+    let back = keys("enter", true);
+    assert_eq!(back, question::Down::Unsure);
+    assert!(tabs.accepts_key(1, &key_event("enter", false), back));
 }
 
 #[test]
