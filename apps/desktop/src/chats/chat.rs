@@ -265,13 +265,16 @@ impl Chat {
         known.unwrap_or_else(|| self.agent.history.last().map_or("Axio", |turn| turn.who()))
     }
 
+    /// The place of the first saved message that shows, or 0 if all do.
     pub fn saved_start(&self) -> usize {
-        self.transcript.as_ref().map_or(0, |parts| {
-            parts
-                .len()
-                .saturating_sub(RECENT_PARTS)
-                .saturating_sub(self.earlier_parts)
-        })
+        let shown: Vec<_> = self.saved_parts().map(|(at, _)| at).collect();
+        match shown
+            .len()
+            .saturating_sub(RECENT_PARTS + self.earlier_parts)
+        {
+            0 => 0,
+            hidden => shown[hidden],
+        }
     }
 
     pub fn earlier(&mut self, before: usize) -> bool {

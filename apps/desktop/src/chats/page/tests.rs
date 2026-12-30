@@ -301,6 +301,25 @@ fn nothing_stands_over_a_page_that_shows_nothing() {
 }
 
 #[test]
+fn a_long_turn_below_takes_no_room_on_the_page() {
+    let mut chat = chat(vec![turn(false, OURS, "go on")]);
+    let wave = |n: usize| (None, say(&format!("Wave {n}.")));
+    let ours = |_| (Some(OURS), say("Ours."));
+    chat.put_page(page(
+        (1, 1),
+        (0..210).map(wave).chain((0..250).map(ours)).collect(),
+    ));
+    let text = shown(&chat);
+    // The button counts what it brings, and the rest shows.
+    assert!(text.contains("Show earlier messages"));
+    assert!(!text.contains("Wave 9.") && text.contains("Wave 10."));
+    assert_eq!(chat.saved_start(), 10);
+    assert!(chat.earlier(10));
+    assert!(shown(&chat).contains("Wave 0."));
+    assert_eq!(chat.saved_start(), 0);
+}
+
+#[test]
 fn a_name_that_two_turns_here_have_hides_nothing() {
     for own in [true, false] {
         let mut chat = chat(vec![turn(own, OURS, "go on"), turn(own, OURS, "go on")]);
