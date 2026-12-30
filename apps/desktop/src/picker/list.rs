@@ -54,6 +54,16 @@ pub trait List: Any {
     fn choice(&self, rows: &Rows) -> Option<Command> {
         rows.command()
     }
+    /// The words for Return below the rows. None if the rows only show something.
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Open")
+    }
+    /// Whether its text is something a person writes rather than looks for.
+    /// Nothing takes the place of such a list by itself, even while it is empty,
+    /// and dismissing it clears the text. Another list in its place doesn't.
+    fn writes(&self) -> bool {
+        false
+    }
     fn look<'a>(&self, entry: &'a Entry) -> Look<'a> {
         Look {
             folder: "",
@@ -108,6 +118,15 @@ impl Rows {
 }
 
 impl Picker {
+    /// A list that comes with its rows.
+    pub fn with(list: impl List, rows: Rows) -> Self {
+        Self {
+            list: Some(Box::new(list)),
+            rows,
+            ..Self::default()
+        }
+    }
+
     /// The list that is open, if it answers for itself. It waits below while
     /// replacing shows its preview.
     pub fn list(&self) -> Option<&dyn List> {
@@ -150,12 +169,24 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.show_rows(list, Rows::default(), text, back, window, cx);
+    }
+
+    /// The same for a list that comes with its rows.
+    pub fn show_rows(
+        &mut self,
+        list: impl List,
+        rows: Rows,
+        text: &str,
+        back: Back,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let field = list.field();
         self.picker = Some(Picker {
-            list: Some(Box::new(list)),
             row: back.row,
             restore: back.restore,
-            ..Default::default()
+            ..Picker::with(list, rows)
         });
         self.field
             .set(text, field, text.encode_utf16().count(), "", cx);
@@ -164,6 +195,31 @@ impl Axio {
             self.field.select_all();
         }
         self.type_in_list(window, cx);
+    }
+
+    pub(super) fn show_choice(
+        &mut self,
+        mut picker: Picker,
+        text: &str,
+        field: (i32, &'static str),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        picker.restore = window.focused(cx);
+        self.picker = Some(picker);
+        self.field
+            .set(text, field, text.encode_utf16().count(), "", cx);
+        window.focus(&self.field.view.focus_handle(cx), cx);
+        // The native field attaches on the next frame.
+        let this = cx.weak_entity();
+        window.on_next_frame(move |window, cx| {
+            let _ = this.update(cx, |app, cx| {
+                if app.picker.is_some() {
+                    window.focus(&app.field.view.focus_handle(cx), cx);
+                    app.field.focus_text();
+                }
+            });
+        });
     }
 
     pub(super) fn type_in_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
