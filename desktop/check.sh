@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ $# -gt 1 || ( -n ${1:-} && ${1:-} != --voice-local && ${1:-} != --speech && ${1:-} != --models && ${1:-} != --window && ${1:-} != --voice-window ) ]]; then
-    echo "Usage: $0 [--voice-local | --speech | --models | --window | --voice-window]" >&2
+if [[ ( $# -gt 1 && $1 != --window ) || ( -n ${1:-} && ${1:-} != --voice-local && ${1:-} != --speech && ${1:-} != --models && ${1:-} != --window && ${1:-} != --voice-window ) ]]; then
+    echo "Usage: $0 [--voice-local | --speech | --models | --window [TRIAL...] | --voice-window]" >&2
     exit 2
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/axio-desktop-check.XXXXXXXX")
@@ -38,6 +38,9 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
         # No program below may wait for what a person types.
         python3 -B tests/window/voice_trials.py "$scratch" </dev/null
     else
+        shift
+        # A wrong name shows before the build, which takes minutes.
+        if (($#)); then python3 -B tests/window/trials.py --list "$@" </dev/null; fi
         if [[ $(uname -s) == Darwin ]]; then
             cargo build --locked --offline --features navigation-trial
             cp "$CARGO_TARGET_DIR/debug/axio-desktop" "$scratch/appkit-trial"
@@ -49,7 +52,7 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
             cd ..
             cargo build --locked --offline --target-dir "$engine_target" -p axio
         )
-        python3 -B tests/window/trials.py "$scratch" </dev/null
+        python3 -B tests/window/trials.py "$scratch" "$@" </dev/null
     fi
     finish
 fi

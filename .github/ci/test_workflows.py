@@ -402,7 +402,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("xvfb-run -a ./desktop/check.sh --window", job)
         gate = desktop("check.sh")
         self.assertIn("--features window-trial\n", gate)
-        self.assertIn('python3 -B tests/window/trials.py "$scratch" </dev/null\n', gate)
+        self.assertIn('python3 -B tests/window/trials.py "$scratch" "$@" </dev/null\n', gate)
         trials = desktop("tests/window/trials.py")
         self.assertIn("--window-trial", trials)
         self.assertIn("Window trial passed.", trials)

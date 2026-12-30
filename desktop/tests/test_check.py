@@ -68,7 +68,8 @@ class CheckTests(unittest.TestCase):
                        CALLS=str(home / "calls"), **extra)
             run = subprocess.run(["bash", str(desktop / "check.sh"), *args], env=env,
                                  input="typed by a person", capture_output=True, text=True)
-            return run, (home / "calls").read_text().splitlines()
+            calls = home / "calls"
+            return run, calls.read_text().splitlines() if calls.exists() else []
 
     def test_every_check_runs_and_passes(self):
         run, calls = self.check("--voice-local")
@@ -134,6 +135,21 @@ class CheckTests(unittest.TestCase):
                     run, _ = self.check(option, FAIL_TRIALS="A trial did not finish.", **going)
                     self.assertNotEqual(run.returncode, 0)
                     self.assertIn("A trial did not finish.", run.stderr)
+
+    def test_a_person_can_choose_window_trials_by_name(self):
+        run, calls = self.check("--window", "agents", "pictures")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        # A wrong name shows before the build, which takes minutes.
+        self.assertEqual(calls[0], "trials.py False ['agents', 'pictures'] ''")
+        self.assertEqual(calls[-1], "trials.py True ['agents', 'pictures'] ''")
+        self.assertEqual([call.split()[:2] for call in calls[1:-1]], [["cargo", "build"]] * 2)
+        run, calls = self.check("--window", "agent", FAIL_TRIALS="There is no trial.")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(len(calls), 1)
+        for args in (("--voice-window", "agents"), ("--voice-local", "agents"), ("agents",)):
+            with self.subTest(args=args):
+                run, calls = self.check(*args)
+                self.assertEqual((run.returncode, calls), (2, []))
 
     def test_a_person_sees_the_first_fault_at_once(self):
         run, calls = self.check("--voice-local", FAIL="clippy*")
