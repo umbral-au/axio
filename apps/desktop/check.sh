@@ -179,6 +179,7 @@ test_workspace() {
     # They need nothing of the speech engine, so it isn't built again.
     check cargo test --no-fail-fast --locked --offline -p axio-files -p axio-git -p axio-protocol \
         -p axio-worktrees
+    check cargo test --no-fail-fast --locked --offline --manifest-path=../../Cargo.toml -p axio-term
 }
 # The window trials are linted here, where the dependencies are checked anyway.
 if plain; then lint --features window-trial; fi

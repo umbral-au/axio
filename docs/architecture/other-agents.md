@@ -142,9 +142,11 @@ allowed because time ran out, a window closed or an
 answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
-step asks for the same under a new number or for another reason. The turn
-goes on after a no, and only a stop ends it. In a read-only turn the process
-declines every request itself. Codex gets none, as a command that a rule
+step asks for the same under a new number or for another reason. If the
+agent has begun with an action and asks to try it again, `tried` stands in
+the question and only a person can say yes, in the window and without one.
+The turn goes on after a no, and only a stop ends it. In a read-only turn
+the process declines every request itself. Codex gets none, as a command that a rule
 allows runs outside its sandbox. In Read only, Claude Code gets no commands,
 edits, helpers or external tool servers. It also loses web search and fetch
 because a web address could carry away what it read. Claude Code enforces
