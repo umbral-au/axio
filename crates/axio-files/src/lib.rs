@@ -7,6 +7,7 @@
 
 pub mod digest;
 pub mod disk;
+pub mod identity;
 pub mod names;
 pub mod secrets;
 pub mod text;

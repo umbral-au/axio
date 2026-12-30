@@ -10,10 +10,8 @@ use super::{
     verify, visible,
 };
 use crate::changes::{LISTING, TIME, git, line};
+pub(super) use axio_files::identity::{identity, number};
 use std::collections::BTreeSet;
-use std::fs::File;
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -451,19 +449,6 @@ fn filters(top: &Path, head: &str, deadline: Instant) -> Result<(), &'static str
     let mut values = run.out.split(|b| *b == 0).skip(2).step_by(3);
     let plain = values.all(|v| matches!(v, b"unspecified" | b"unset" | b"set"));
     plain.then_some(()).ok_or(FILTERS)
-}
-
-// Tells a repository from another one put in its place.
-pub(super) fn identity(folder: &Path) -> Option<(u64, u64)> {
-    number(&crate::disk::read(folder).ok()?)
-}
-
-pub(super) fn number(file: &File) -> Option<(u64, u64)> {
-    #[cfg(unix)]
-    let found = file.metadata().map(|m| (m.dev(), m.ino()));
-    #[cfg(windows)]
-    let found = crate::disk::info(file).map(|(volume, index, _)| (volume, index));
-    found.ok()
 }
 
 #[cfg(test)]
