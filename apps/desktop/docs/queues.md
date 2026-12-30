@@ -49,8 +49,8 @@ copied before queueing can remain in the previous draft snapshot until
 the next successful save.
 
 When you reopen a project, choose **Recover follow-ups…**. Each queue
-returns to its saved chat when that chat opens. **Load saved chats**
-shows the queued count beside each available matching chat. Settings
+returns to its saved chat when that chat opens. The sidebar shows
+the queued count beside each available matching chat. Settings
 shows how many follow-ups are still waiting. Unsaved chats get
 separate new chats. **Open in new chats** can recover pending messages
 if the original saved chat is unavailable. Axio keeps the current draft.

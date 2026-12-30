@@ -89,6 +89,7 @@ ApplyTitle: nothing
 Search: field=search “”
 CancelField: nothing
 LoadSaved: nothing
+ShowMore: nothing
 SearchSaved: nothing
 SearchMessages: nothing
 SavedPage: nothing
@@ -232,6 +233,7 @@ ApplyTitle: list=none, keyboard=FileEditor
 Search: list=none, field=search “”, keyboard=FileEditor
 CancelField: list=none, keeps=menu message dictation, keyboard=FileEditor
 LoadSaved: list=none, keyboard=FileEditor
+ShowMore: list=none, keyboard=FileEditor
 SearchSaved: list=none, keyboard=FileEditor
 SearchMessages: list=none, keyboard=FileEditor
 SavedPage: list=none, keyboard=FileEditor
@@ -375,6 +377,7 @@ ApplyTitle: page=closed, keyboard=FileEditor
 Search: field=search “”
 CancelField: keyboard=Page
 LoadSaved: nothing
+ShowMore: nothing
 SearchSaved: nothing
 SearchMessages: nothing
 SavedPage: nothing
@@ -518,6 +521,7 @@ ApplyTitle: page=closed, keyboard=Terminal TerminalGrid
 Search: field=search “”
 CancelField: nothing
 LoadSaved: nothing
+ShowMore: nothing
 SearchSaved: nothing
 SearchMessages: nothing
 SavedPage: nothing
@@ -661,6 +665,7 @@ ApplyTitle: page=closed, keyboard=ProjectFiles
 Search: field=search “”
 CancelField: keyboard=Page
 LoadSaved: nothing
+ShowMore: nothing
 SearchSaved: nothing
 SearchMessages: nothing
 SavedPage: nothing
@@ -804,6 +809,7 @@ ApplyTitle: find=none, keyboard=FileEditor
 Search: find=none, field=search “”, keyboard=FileEditor
 CancelField: find=none, keyboard=FileEditor
 LoadSaved: find=none, keyboard=FileEditor
+ShowMore: find=none, keyboard=FileEditor
 SearchSaved: find=none, keyboard=FileEditor
 SearchMessages: find=none, keyboard=FileEditor
 SavedPage: find=none, keyboard=FileEditor
@@ -947,6 +953,7 @@ ApplyTitle: find=none, reader=closed, keyboard=FileEditor
 Search: find=none, reader=closed, field=search “”, keyboard=FileEditor
 CancelField: find=none, reader=closed, keyboard=FileEditor
 LoadSaved: find=none, reader=closed, keyboard=FileEditor
+ShowMore: find=none, reader=closed, keyboard=FileEditor
 SearchSaved: find=none, reader=closed, keyboard=FileEditor
 SearchMessages: find=none, reader=closed, keyboard=FileEditor
 SavedPage: find=none, reader=closed, keyboard=FileEditor
@@ -1090,6 +1097,7 @@ ApplyTitle: nothing
 Search: field=none, keyboard=FileEditor
 CancelField: field=none, keyboard=FileEditor
 LoadSaved: field=none, keyboard=FileEditor
+ShowMore: field=none, keyboard=FileEditor
 SearchSaved: nothing
 SearchMessages: nothing
 SavedPage: nothing

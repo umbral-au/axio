@@ -15,6 +15,7 @@ impl Axio {
 
     pub(crate) fn display(&self, window: &mut Window, cx: &mut Context<Self>) {
         let p = self.project();
+        self.chat_browser.keep_place();
         self.display_chat(window, cx);
         if p.editing() {
             let buf = p.current().unwrap();

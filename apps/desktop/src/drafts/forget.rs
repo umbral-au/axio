@@ -171,7 +171,7 @@ impl Project {
             page.matches.remove(id);
         }
         // Each later page now starts one chat further on.
-        self.history.catalog.take_if(|page| page.paged());
+        self.history.invalidate_page();
         self.history.saved_matches.take_if(|(_, page)| page.paged());
     }
 }
