@@ -308,8 +308,8 @@ newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.
 
-After several merges in a row, wait until the newest commit has one
-complete run on Linux, Windows and the Mac, and merge nothing meanwhile.
+After several merges in a row, merge nothing until the newest commit
+passes a complete run on Linux, Windows and the Mac.
 Until that run is green, `main` does not count as good, and no alpha is
 published from it. For an alpha, the [release run](docs/alpha.md#release-a-draft)
 on the last merge's commit is that run, since it checks the same.
@@ -566,6 +566,6 @@ to authentication, data access, workflow permissions or publishing.
 The `main` ruleset requires a pull request, squash merging, `gate` and
 the engine's checks on Linux and Windows, of which a skipped one counts
 as passed. It refuses force pushes and
-deletion. Release rehearsal requires the engine and Desktop on all three
-platforms on the candidate revision.
+deletion. Both rehearsal and release require the engine and Desktop to
+pass on all three platforms on the candidate revision.
 Merging does not publish a release.

@@ -38,9 +38,9 @@ limits. CLI tests are in `apps/cli/tests/cli.rs`.
   inspect its results for the exact commit. Keep benchmarks and release
   builds on hosted runners.
 - For Desktop, run `./apps/desktop/fetch.sh && ./apps/desktop/check.sh`.
-  For Rust editor changes, also run `./apps/desktop/check.sh --window`
-  in a graphical session.
-  See [local checks](CONTRIBUTING.md#local-checks) for voice and packaging.
+  Window trials open windows. Do not run them on a computer someone is
+  using. See [local checks](CONTRIBUTING.md#local-checks) for window
+  trials, voice and packaging.
 - Check CI scripts with `python3 -B -m unittest discover -s .github/ci`.
 - Use synthetic inputs and clean up resources on every exit path. Keep
   personal identifiers and machine paths out of files and commit metadata.
