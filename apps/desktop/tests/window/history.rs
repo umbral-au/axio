@@ -696,6 +696,32 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             here
         })
         .unwrap();
+    // The new chat has no draft yet, and these letters were for the last one.
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, _, cx| {
+            assert!(app.editor.text().is_empty());
+            assert!(app.editor.insert(app.editor.draft_stamp(), "ok"));
+            app.capture();
+            cx.notify();
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(
+        !checking(handle, cx),
+        "a chat that just came up sent a message"
+    );
+    handle
+        .update(cx, |app, _, cx| {
+            let why = &app.notice.text;
+            assert!(why.starts_with("Nothing sent."), "{why:?}");
+            assert_eq!(app.editor.text(), "ok");
+            app.editor.set("", (3, "Agent prompt"), 0, "no draft", cx);
+            app.capture();
+        })
+        .unwrap();
     cx.background_executor().timer(settled).await;
     let back = Command::Chats(chats::Command::Show(here.0, here.1));
     handle

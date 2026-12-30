@@ -107,7 +107,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   user chose that in Settings. Another key sends in both cases. Return
   never sends while a word is being composed or ends one, while it is held
   down, from an open list, behind a question, or right after the keyboard,
-  another chat's draft, dictated words or the name of a dropped file came
+  another chat, dictated words or the name of a dropped file came
   to the box, and does nothing in an empty box. Pasted and dictated line
   breaks stay text. No key sends or queues while a dropped file is looked
   up, while Axio records or while words are written down. That goes on.

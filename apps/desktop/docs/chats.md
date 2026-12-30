@@ -53,11 +53,12 @@ dictate stay in the text.
 Return does nothing in an empty box and while you hold it down. It also
 does nothing in the first 0.7 seconds after the keyboard came to the
 box, for example from a question that closed or another app, or after
-another chat's draft, dictated words or the name of a dropped file came
-into it. So a key meant for something else
-sends nothing. While Axio still adds a file that you dropped, records you
-or writes down what you said, neither key sends, and Axio says what it
-waits for.
+another chat, dictated words or the name of a dropped file came into it.
+So a key meant for something else sends nothing. If there is a message,
+Axio says so, and you can press the key again.
+
+While Axio still adds a file that you dropped, records you or writes down
+what you said, neither key sends, and Axio says what it waits for.
 
 To type new lines with Return instead, choose **Settings → Return key**,
 then save your preferences to keep that for new windows. ⌘Return or

@@ -19,8 +19,9 @@ pub struct SendKey {
     since: Cell<Option<Instant>>,
     /// Whether the box had the keyboard in the last frame.
     had: Cell<bool>,
-    /// The `queue_version` of the chat whose draft was put in the box last.
-    shown: RefCell<Arc<()>>,
+    /// The project and chat whose draft was put in the box last, and its
+    /// `queue_version`.
+    shown: RefCell<((usize, usize), Arc<()>)>,
     /// The key that goes down now is the one that sends.
     pressed: Cell<bool>,
 }
@@ -50,9 +51,11 @@ impl SendKey {
 
     /// The draft of a chat goes into the box. One that wasn't there before has
     /// to be on screen for a moment before Return may send it.
-    pub fn fill(&self, chat: &Arc<()>, same: bool, empty: bool) {
-        let before = self.shown.replace(chat.clone());
-        if !empty && !(same && Arc::ptr_eq(&before, chat)) {
+    /// So has another chat without one, or what the user still types for the
+    /// chat before goes to its agent.
+    pub fn fill(&self, chat: (usize, usize), version: &Arc<()>, same: bool, empty: bool) {
+        let (place, before) = self.shown.replace((chat, version.clone()));
+        if place != chat || !empty && !(same && Arc::ptr_eq(&before, version)) {
             self.came();
         }
     }
@@ -115,10 +118,11 @@ impl Axio {
 
     /// Goes before the draft of the chat on screen is put in the box.
     pub(crate) fn note_draft(&self) {
+        let place = (self.index, self.project().selected);
         let chat = self.project().chat();
         let same = self.editor.text() == chat.note;
         self.send_key
-            .fill(&chat.queue_version, same, nothing_in(chat));
+            .fill(place, &chat.queue_version, same, nothing_in(chat));
     }
 
     /// What the key context of the message box says about Return.
@@ -162,8 +166,20 @@ impl Axio {
             return;
         }
         cx.stop_propagation();
-        if does == Does::Send {
-            self.act(crate::Command::Turns(turns::Command::Ask), window, cx);
+        match does {
+            Does::Send => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
+            Does::TooSoon => self.say_quietly(&too_soon()),
+            Does::Nothing | Does::Pass => {}
+        }
+        cx.notify();
+    }
+
+    // An announcement could reach an open microphone.
+    fn say_quietly(&mut self, text: &str) {
+        if self.voice.holding(voice::Mode::Dictate) {
+            self.notice.confirm(text.into());
+        } else {
+            self.tell(text);
         }
     }
 
@@ -190,12 +206,7 @@ impl Axio {
         if self.picker.is_some() {
             self.dismiss_picker(window, cx);
         }
-        if self.voice.holding(voice::Mode::Dictate) {
-            // An announcement could reach the open microphone.
-            self.notice.confirm(why.into());
-        } else {
-            self.tell(why);
-        }
+        self.say_quietly(why);
         cx.notify();
         true
     }
@@ -253,6 +264,12 @@ fn fresh(press: &KeyDownEvent, anew: bool) -> bool {
     anew && !press.is_held
 }
 
+/// Why a press right after the box changed sent nothing.
+fn too_soon() -> String {
+    let send = &names().send;
+    format!("Nothing sent. {send} came right after the message box changed. Press it again.")
+}
+
 fn on_its_way(adding: bool, recording: bool, writing: bool) -> Option<&'static str> {
     if adding {
         Some("Still adding the file.")
@@ -293,6 +310,8 @@ struct Pressed {
 enum Does {
     Send,
     Nothing,
+    /// Nothing either, but says why, since the user may have meant it.
+    TooSoon,
     /// The input method takes it.
     Pass,
 }
@@ -301,13 +320,10 @@ impl Pressed {
     fn does(&self) -> Does {
         if self.composing {
             Does::Pass
-        } else if self.covered
-            || self.ended
-            || !self.fresh
-            || self.empty
-            || self.here < question::READ
-        {
+        } else if self.covered || self.ended || !self.fresh || self.empty {
             Does::Nothing
+        } else if self.here < question::READ {
+            Does::TooSoon
         } else {
             Does::Send
         }
@@ -468,12 +484,24 @@ mod tests {
     #[test]
     fn return_does_nothing_right_after_the_keyboard_came_to_the_box() {
         for (here, does) in [
-            (Duration::ZERO, Does::Nothing),
-            (READ - Duration::from_millis(1), Does::Nothing),
+            (Duration::ZERO, Does::TooSoon),
+            (READ - Duration::from_millis(1), Does::TooSoon),
             (READ, Does::Send),
         ] {
             assert_eq!(Pressed { here, ..USUAL }.does(), does, "{here:?}");
         }
+        // Nobody asks why these did nothing.
+        for (empty, fresh) in [(true, true), (false, false)] {
+            let pressed = Pressed {
+                here: Duration::ZERO,
+                empty,
+                fresh,
+                ..USUAL
+            };
+            assert_eq!(pressed.does(), Does::Nothing);
+        }
+        let why = too_soon();
+        assert!(why.contains(keys::hint("Return", "Enter")), "{why}");
     }
 
     #[test]
@@ -493,10 +521,10 @@ mod tests {
 
     #[test]
     fn return_does_nothing_right_after_another_draft_came_into_the_box() {
-        let (reef, tide) = (Arc::default(), Arc::default());
-        let starts = |key: &SendKey, chat, same, empty| {
+        let (reef, tide) = ((1, 0, Arc::default()), (1, 1, Arc::default()));
+        let starts = |key: &SendKey, (project, chat, version): &(_, _, _), same, empty| {
             key.since.set(None);
-            key.fill(chat, same, empty);
+            key.fill((*project, *chat), version, same, empty);
             key.since.get().is_some()
         };
         let key = SendKey::default();
@@ -505,11 +533,19 @@ mod tests {
         // Two chats can hold the same words.
         assert!(starts(&key, &tide, true, false), "another chat");
         assert!(starts(&key, &tide, false, false), "a draft that was loaded");
-        // Whatever stands there next, the user types it.
+        // Whatever stands there next, the user types it here.
         assert!(!starts(&key, &tide, false, true), "a message went out");
-        assert!(!starts(&key, &reef, false, true), "a chat without a draft");
+        let queued = (1, 1, Arc::default());
+        assert!(!starts(&key, &queued, false, true), "a message was queued");
+        // What the user types may still be meant for the chat before.
+        assert!(starts(&key, &reef, false, true), "a chat without a draft");
         assert!(!starts(&key, &reef, true, false), "typed since");
         assert!(starts(&key, &tide, true, false), "another chat again");
+        let shore = (2, 1, Arc::default());
+        assert!(
+            starts(&key, &shore, true, true),
+            "a chat of another project"
+        );
     }
 
     #[test]
