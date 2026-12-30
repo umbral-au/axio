@@ -10,6 +10,7 @@ fn row(id: &str) -> Saved {
         title: "saved title".into(),
         turns: 1,
         state: "ready",
+        modified: String::new(),
     }
 }
 

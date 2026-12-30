@@ -1,6 +1,6 @@
 //! Questions that the system shows itself, such as a file panel. macOS puts a
 //! hidden window on the screen for one, so a trial never asks them.
-use gpui::App;
+use gpui::{App, PromptButton, PromptLevel, Window};
 use std::ffi::OsString;
 
 pub fn trial(mut args: impl Iterator<Item = OsString>) -> bool {
@@ -21,9 +21,51 @@ pub fn draw_questions(cx: &mut App) {
     let _ = cx;
 }
 
+/// A button and what pressing it means. The one that changes nothing is `None`.
+pub type Offer<T> = (Option<T>, &'static str);
+
+/// Asks, and gives what the pressed button stands for.
+pub fn choose<T: Copy + 'static>(
+    level: PromptLevel,
+    title: &str,
+    detail: &str,
+    offers: Vec<Offer<T>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    let buttons: Vec<_> = offers
+        .iter()
+        .map(|(means, label)| match means {
+            None => PromptButton::cancel(*label),
+            Some(_) => PromptButton::new(*label),
+        })
+        .collect();
+    let answer = window.prompt(level, title, Some(detail), &buttons, cx);
+    async move { meant(&offers, answer.await.ok()) }
+}
+
+// The buttons vary with what a question can offer, so a number alone would
+// mean one thing here and another there.
+fn meant<T: Copy>(offers: &[Offer<T>], pressed: Option<usize>) -> Option<T> {
+    offers.get(pressed?)?.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_is_what_its_button_says_and_nothing_else() {
+        let offers = [(None, "Cancel"), (Some('a'), "Close"), (Some('b'), "Keep")];
+        assert_eq!(meant(&offers, Some(1)), Some('a'));
+        assert_eq!(meant(&offers, Some(2)), Some('b'));
+        // The same number, once the question had one button less.
+        let fewer = [(None, "Cancel"), (Some('b'), "Keep")];
+        assert_eq!(meant(&fewer, Some(1)), Some('b'));
+        for nothing in [None, Some(0), Some(2)] {
+            assert_eq!(meant(&fewer, nothing), None);
+        }
+    }
 
     #[test]
     fn only_a_trial_build_started_as_a_trial_is_one() {

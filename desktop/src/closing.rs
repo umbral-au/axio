@@ -166,13 +166,15 @@ impl Axio {
             } else {
                 "Close workspace"
             };
-            let mut choices = vec![PromptButton::cancel("Cancel"), PromptButton::new(accept)];
-            choices.extend(offer.map(|_| PromptButton::new("Keep and quit")));
-            window.prompt(
+            // Whether to keep the work for the next window.
+            let mut offers = vec![(None, "Cancel"), (Some(false), accept)];
+            offers.extend(offer.map(|_| (Some(true), "Keep and quit")));
+            ask::choose(
                 PromptLevel::Warning,
                 "Close this workspace?",
-                Some(detail.trim_start()),
-                &choices,
+                detail.trim_start(),
+                offers,
+                window,
                 cx,
             )
         });
@@ -186,11 +188,11 @@ impl Axio {
             if let Some(first) = first {
                 match first.await {
                     // Some may have ended while that question was open.
-                    Ok(1) => {
+                    Some(false) => {
                         let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
                         next = asked.ok().flatten();
                     }
-                    Ok(2) => {
+                    Some(true) => {
                         let _ = this.update_in(cx, |app, window, cx| {
                             // Closing starts over, and may ask about agents.
                             app.closing = false;
@@ -203,7 +205,7 @@ impl Axio {
                         });
                         return;
                     }
-                    _ => answer = None,
+                    None => answer = None,
                 }
             }
             if let Some((asked, reply)) = next {
