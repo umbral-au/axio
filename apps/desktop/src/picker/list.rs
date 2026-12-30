@@ -158,6 +158,11 @@ impl Picker {
         }
     }
 
+    /// Goes on as another list, with the same rows, field and way back.
+    pub fn replace_list(&mut self, list: impl List) {
+        self.list = Some(Box::new(list));
+    }
+
     /// The list that is open, if it answers for itself. It waits below while
     /// replacing shows its preview.
     pub fn list(&self) -> Option<&dyn List> {

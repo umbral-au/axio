@@ -1,12 +1,14 @@
 //! Worktrees: switch to one, make one for a task, set new ones up, remove them.
 use super::*;
-use picker::setup::{Act, Change};
 use rules::{OnList, OnPage, Rules};
+use setup::{Act, Change};
 
 pub(crate) mod branches;
 pub(crate) mod group;
+mod launch;
 pub(crate) mod setup;
 pub(crate) mod steps;
+mod task;
 
 #[derive(Clone)]
 pub enum Command {
