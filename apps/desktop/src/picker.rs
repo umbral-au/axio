@@ -16,7 +16,7 @@ pub mod search;
 pub mod setup;
 mod shortcuts;
 pub use list::{Back, List, Look, Place};
-pub use outline::SymbolJump;
+pub use outline::{SymbolJump, folded};
 mod transfer;
 pub mod worktrees;
 pub use transfer::DraftTarget;
@@ -50,7 +50,7 @@ pub struct Entry {
     pub label: String,
     pub hint: String,
     pub command: Command,
-    searchable: String,
+    pub searchable: String,
     hidden: bool,
 }
 
@@ -452,11 +452,7 @@ impl Picker {
                         "Since split",
                         Branches(branches::Purpose::Compare),
                     ),
-                    (
-                        "Review a commit…",
-                        "Recent history",
-                        Branches(branches::Purpose::History),
-                    ),
+                    commits::OPEN,
                     ("Quick open file", keys::hint("⌘P", "Ctrl+P"), QuickOpen),
                     crate::search::FIND,
                     crate::search::NEXT,
@@ -739,11 +735,6 @@ impl Picker {
                 // and source text, can assemble an unrelated match.
                 let score = if exact {
                     exact_title(e).then_some(quick::Score::default())
-                } else if self.branches == Some(branches::Purpose::History) {
-                    search
-                        .split_whitespace()
-                        .all(|word| e.searchable.contains(word))
-                        .then_some(quick::Score::default())
                 } else if self.branches.is_some() {
                     e.searchable.contains(search).then_some((
                         u8::from(!search.is_empty() && search != e.searchable),
@@ -778,17 +769,10 @@ impl Picker {
             })
             .collect();
         hits.sort_unstable();
-        self.total = hits.len();
-        let limit = if self.shortcuts || self.branches == Some(branches::Purpose::History) {
-            self.total
-        } else {
-            ROW_LIMIT
-        };
-        self.matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
-        self.query = Some(query);
-        self.moved = false;
-        self.selected = 0;
-        self.scroll.scroll_to_item(0);
+        let total = hits.len();
+        let limit = if self.shortcuts { total } else { ROW_LIMIT };
+        let matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
+        self.show(query, matches, total);
     }
 
     fn finish_files(&mut self, query: &str) {
@@ -868,23 +852,17 @@ impl Picker {
     }
 
     fn choice(&self) -> Option<Command> {
+        if let Some(list) = self.list() {
+            return list.choice(self);
+        }
         // Held Return from Commands must not move a draft or pick a branch.
         if self.shortcuts
-            || ((self.moving_draft
-                || matches!(
-                    self.branches,
-                    Some(branches::Purpose::Compare | branches::Purpose::History)
-                ))
-                && !self.moved
-                && self.query.as_deref().is_none_or(str::is_empty))
+            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
+                && self.untouched())
         {
             return None;
         }
-        Some(
-            self.entries[*self.matches.get(self.selected)?]
-                .command
-                .clone(),
-        )
+        self.command()
     }
 }
 
@@ -1725,8 +1703,6 @@ impl Axio {
                 (29, "Terminal name")
             } else if matches!(kind, Command::CommitStaged) {
                 (28, "Commit message")
-            } else if matches!(kind, Command::Branches(branches::Purpose::History)) {
-                (30, "Commit title, date or ID")
             } else if matches!(kind, Command::Branches(_)) {
                 (26, "Local branch")
             } else if matches!(kind, Command::SwitchWorktree | Command::RemoveWorktree) {

@@ -5,7 +5,7 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, list_key, px};
 use crate::project::{self, Dock};
 use crate::tables::{compare::compare, labels::label};
-use crate::{Field, VoiceMessage, decision, find, search, theme};
+use crate::{Field, VoiceMessage, commits, decision, find, search, theme};
 use gpui::{Action, App, Context, Focusable, Window};
 use std::time::{Duration, Instant};
 
@@ -273,7 +273,7 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             "A branch to compare with",
             act!(Command::Branches(Purpose::Compare)),
         ),
-        ("Commits", act!(Command::Branches(Purpose::History))),
+        ("Commits", act!(Command::Commits(commits::Command::Open))),
         (
             "Changed lines",
             act!(
@@ -497,7 +497,7 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::SetUpAct(Act::Hide);
         Command::Branches(Purpose::NewTask);
         Command::Branches(Purpose::Compare);
-        Command::Branches(Purpose::History);
+        Command::Commits(commits::Command::Open);
         Command::CommitStaged;
         Command::NewFile, NewFile;
         Command::NewFolder, NewFolder;

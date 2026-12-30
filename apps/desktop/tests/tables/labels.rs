@@ -5,7 +5,7 @@
 //! what the label means now and, for a command that carries data, one of it.
 use crate::picker::{Filter, branches::Purpose, search::replace::Action as Edit, setup::Act};
 use crate::{Command, changes::Scope, notify::Kind, project::lines, turn_files};
-use crate::{find, search};
+use crate::{commits, find, search};
 #[cfg(test)]
 use sample::*;
 
@@ -78,8 +78,8 @@ labels! {
     "SetUpAct.Leave" [Command::SetUpAct(Act::Leave)];
     "Branches.NewTask" [Command::Branches(Purpose::NewTask)];
     "Branches.Compare" [Command::Branches(Purpose::Compare)];
-    "Branches.History" [Command::Branches(Purpose::History)];
-    "PickBase" [Command::PickBase(_)] => Command::PickBase(Arc::new(Choice::sample()));
+    "Branches.History" [Command::Commits(commits::Command::Open)];
+    "PickBase" [Command::PickBase(_) | Command::Commits(commits::Command::Pick(_))] => Command::PickBase(Arc::new(Choice::sample()));
     "IndexFile" [Command::IndexFile(_)] => Command::IndexFile(Arc::new(IndexTarget::sample()));
     "CommitStaged" [Command::CommitStaged];
     "ReviewCommit" [Command::ReviewCommit(_)] => Command::ReviewCommit(String::new());

@@ -6,6 +6,7 @@ mod attention;
 mod changes;
 mod choice;
 mod closing;
+mod commits;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod decision;
@@ -188,6 +189,7 @@ enum Command {
     AddPicture,
     RemovePicture(String),
     ProjectSearch(search::Command),
+    Commits(commits::Command),
     ProjectEdit(picker::search::replace::Action),
     Commands,
     Settings,
@@ -2031,6 +2033,8 @@ impl Axio {
             }
             Command::Find(cmd) => self.run_find(cmd, window, cx),
             Command::ProjectSearch(cmd) => self.run_search(cmd, window, cx),
+            // Picking one ends before this.
+            Command::Commits(_) => self.open_commits(window, cx),
             Command::RefreshChat => self.read_saved_page(workspace::SavedRead::Refresh, window, cx),
             Command::Latest => {
                 self.act(Command::Draft, window, cx);

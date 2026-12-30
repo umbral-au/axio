@@ -50,6 +50,10 @@ pub trait List: Any {
     fn waits(&self, _: &Rows) -> bool {
         false
     }
+    /// What Return does. The usual is what the selected row runs.
+    fn choice(&self, rows: &Rows) -> Option<Command> {
+        rows.command()
+    }
     fn look<'a>(&self, entry: &'a Entry) -> Look<'a> {
         Look {
             folder: "",
@@ -79,6 +83,27 @@ impl Rows {
     /// Whether they are complete and belong to this text.
     pub fn answer(&self, text: &str) -> bool {
         self.loading.is_none() && self.query.as_deref() == Some(text)
+    }
+
+    /// Whether nobody has typed or moved to a row since the list opened.
+    pub fn untouched(&self) -> bool {
+        !self.moved && self.query.as_deref().is_none_or(str::is_empty)
+    }
+
+    /// What the selected row runs.
+    pub fn command(&self) -> Option<Command> {
+        let entry = *self.matches.get(self.selected)?;
+        Some(self.entries[entry].command.clone())
+    }
+
+    /// Shows these rows for these words. `total` counts those left out as well.
+    pub fn show(&mut self, words: String, matches: Vec<usize>, total: usize) {
+        self.matches = matches;
+        self.total = total;
+        self.query = Some(words);
+        self.moved = false;
+        self.selected = 0;
+        self.scroll.scroll_to_item(0);
     }
 }
 

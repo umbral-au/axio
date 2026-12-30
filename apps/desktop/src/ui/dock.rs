@@ -478,7 +478,7 @@ impl Axio {
                     "review-history",
                     "History…",
                     None,
-                    Command::Branches(Purpose::History),
+                    Command::Commits(commits::Command::Open),
                     cx,
                 )
                 .aria_label("Review a recent commit"),

@@ -17,8 +17,9 @@ pub trait Act {
     fn icon(&self) -> ui::Icon {
         ui::Icon::Search
     }
-    /// Whether it may still run. A click can come from rows that were painted
-    /// before the list changed.
+    /// Whether to go on, asked while everything is still open. A click can come
+    /// from rows that were painted before the list changed. A command that closes
+    /// things itself does its work here.
     fn ready(&self, _: &mut Axio, _: &mut Window, _: &mut Context<Axio>) -> bool {
         true
     }
@@ -30,6 +31,7 @@ impl Command {
         match self {
             Self::Find(cmd) => Some(cmd),
             Self::ProjectSearch(cmd) => Some(cmd),
+            Self::Commits(cmd) => Some(cmd),
             _ => None,
         }
     }
