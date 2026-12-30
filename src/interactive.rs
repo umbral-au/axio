@@ -88,7 +88,7 @@ mod jobs;
 mod keys;
 mod layout;
 mod mentions;
-pub(crate) mod models;
+mod models;
 mod palette;
 mod permissions;
 mod session_search;
@@ -2283,7 +2283,7 @@ impl Session {
             return;
         }
         let rows = provider::catalogue().map(|catalogue| {
-            let mut rows = models::rows(
+            let mut rows = crate::models::rows::rows(
                 &catalogue.models,
                 &self.settings.endpoints(),
                 &provider::key_variable,
@@ -2292,7 +2292,7 @@ impl Session {
             );
             // A provider-qualified model resolves without the catalogue.
             if browse || !rest.contains(':') {
-                models::add_plan(&mut rows);
+                crate::models::rows::add_plan(&mut rows);
             }
             rows
         });
@@ -2311,7 +2311,7 @@ impl Session {
             let mut rows = rows;
             let missing = self.missing_model().map(|r| r.spec());
             if let Some(spec) = &missing {
-                models::with_active(&mut rows, spec);
+                crate::models::rows::with_active(&mut rows, spec);
             }
             let mut picker = models::Picker::new(rows, self.current_model());
             if rest.is_empty()
