@@ -274,6 +274,10 @@ struct Press {
     // When Return last came up.
     returned: Option<Instant>,
     anew: bool,
+    // Whether another key went down since Return did. If Return still seems to
+    // be down, a dialog of the system took the release. Only the message box
+    // may go by that. An answer has to know that the key came up.
+    typed: bool,
     // When the key went down that was tapped last.
     tap: Option<Instant>,
     // When a question began to wait for a new press, until some key went down
@@ -310,12 +314,11 @@ impl Press {
             self.tab_repeats = Self::still_down(self.tab.replace(at), at);
         }
         let Some(key) = Self::key(key) else {
-            // A key that is held repeats no more once another goes down. If it
-            // still seems to be, a dialog of the system took the release.
-            self.held = [None; 2];
+            // A key that is held repeats no more once another goes down.
             self.last = None;
             self.returned = None;
             self.anew = false;
+            self.typed = true;
             return;
         };
         let follows = self.last.is_some_and(|last| at - last < TAP / 4);
@@ -323,7 +326,12 @@ impl Press {
         self.began = (!again && !follows && !waits).then_some((key, at));
         // Space can still be coming up when Return ends a message.
         let bounced = self.returned.is_some_and(|last| at - last < TAP / 4);
-        self.anew = key == Self::RETURN && !again && !bounced;
+        if key == Self::RETURN {
+            self.anew = (!again || self.typed) && !bounced;
+            self.typed = false;
+        } else {
+            self.anew = false;
+        }
         self.last = Some(at);
     }
 
@@ -752,6 +760,23 @@ mod tests {
         keys.up("space", at(3050));
         keys.down("enter", at(3080));
         assert!(keys.anew, "Return was lost right after Space");
+    }
+
+    #[test]
+    fn a_key_that_was_down_before_tab_moved_the_keyboard_is_no_tap() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        for key in ["space", "enter"] {
+            let mut keys = Press::default();
+            keys.down(key, at(0));
+            for ms in [50, 100, 150] {
+                keys.down("tab", at(ms));
+                keys.up("tab", at(ms + 20));
+            }
+            keys.down(key, at(320));
+            keys.up(key, at(330));
+            assert_eq!(keys.tap, None, "{key} was down since before");
+        }
     }
 
     #[test]
