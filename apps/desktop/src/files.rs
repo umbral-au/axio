@@ -1,7 +1,13 @@
 //! Create a folder, or move or delete one file, from Files and the command
 //! list. The project module checks every path again before it changes disk.
+pub(crate) mod quick;
+mod refresh;
+mod view;
+
 use super::*;
 use project::Target;
+#[cfg(test)]
+pub(crate) use view::tab_titles;
 
 #[derive(Clone)]
 pub enum Command {
