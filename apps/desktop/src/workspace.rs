@@ -265,11 +265,10 @@ impl Axio {
                 if self.decision_pending(window) {
                     return;
                 }
-                let answer = ask::choose(
-                    PromptLevel::Info,
+                let answer = decision::ask(
                     "Open this link in your browser?",
                     &address,
-                    vec![(None, "Cancel"), (Some(()), "Open link")],
+                    vec![("Open link", ())],
                     window,
                     cx,
                 );
@@ -281,6 +280,7 @@ impl Axio {
                         if open {
                             cx.open_url(&address);
                         }
+                        cx.notify();
                     });
                 })
                 .detach();
