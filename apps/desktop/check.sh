@@ -80,6 +80,12 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
     fi
     finish
 fi
+# The tests start Git thousands of times on small folders. On GitHub's Windows
+# machines that is a quarter faster on the disk that has the runner's own
+# temporary files than on drive C:.
+if [[ ${GITHUB_ACTIONS:-} == true && ( $(uname -s) == MINGW* || $(uname -s) == MSYS* ) ]]; then
+    export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP"
+fi
 filtered() {
     # Cargo succeeds even when a filter matches no tests.
     "$@" | tee "$scratch/tests" || return $?

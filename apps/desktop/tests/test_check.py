@@ -20,6 +20,7 @@ if [[ $1 == metadata ]]; then
 fi
 echo "cargo $*" >> "$CALLS"
 echo "$CARGO_TARGET_DIR" >> "$CALLS.folders"
+echo "$1 ${TEMP:-} ${TMP:-}" >> "$CALLS.temporary"
 mkdir -p "$CARGO_TARGET_DIR"
 [[ -z ${AXIO_KEEP_GOING:-} ]] || echo "The setting reached Cargo." >> "$CALLS"
 if [[ -n ${FAIL:-} && $* == $FAIL ]]; then exit 7; fi
@@ -35,8 +36,10 @@ echo "build $*" >> "$CALLS"
 if [[ -n ${FAIL_BUILD:-} ]]; then exit 9; fi
 for folder in debug debug/Axio.app/Contents/Helpers; do
     mkdir -p "$CARGO_TARGET_DIR/$folder"
-    printf '#!/bin/sh\\n' > "$CARGO_TARGET_DIR/$folder/axio"
-    chmod 755 "$CARGO_TARGET_DIR/$folder/axio"
+    for name in axio axio.exe; do
+        printf '#!/bin/sh\\n' > "$CARGO_TARGET_DIR/$folder/$name"
+        chmod 755 "$CARGO_TARGET_DIR/$folder/$name"
+    done
 done
 """
 NATIVE = ("Quit.m", "TextViewReview.m", "TextViewUndo.m", "TranscriptView.m",
@@ -99,6 +102,7 @@ class CheckTests(unittest.TestCase):
                 (home / script).touch()
             for path, text in ((tools / "cargo", CARGO), (desktop / "build.sh", BUILD),
                                (tools / "xcrun", XCRUN), (tools / "codesign", "#!/bin/sh\n"),
+                               (tools / "cygpath", '#!/bin/sh\necho "$2"\n'),
                                (tools / "uname", f"#!/bin/sh\necho {system}\n")):
                 path.write_text(text)
                 path.chmod(0o755)
@@ -111,6 +115,9 @@ class CheckTests(unittest.TestCase):
                        CALLS=str(home / "calls"), **extra)
             run = subprocess.run(["bash", str(desktop / "check.sh"), *args], env=env,
                                  input="typed by a person", capture_output=True, text=True)
+            temporary = home / "calls.temporary"
+            self.temporary = [line.replace(str(home), "HOME").split() for line in
+                              temporary.read_text().splitlines()] if temporary.exists() else []
             folders = home / "calls.folders"
             self.folders = {os.path.relpath(line, home) for line in
                             folders.read_text().splitlines()} if folders.exists() else set()
@@ -153,6 +160,22 @@ class CheckTests(unittest.TestCase):
                                     GITHUB_ACTIONS="true")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertTrue(calls)
+
+    def test_only_a_hosted_windows_run_moves_the_files_of_its_tests(self):
+        own = dict(TEMP="/slow", TMP="/slow", RUNNER_TEMP="HOME/fast", CARGO_TARGET_DIR="HOME/target/desktop")
+        hosted = dict(own, GITHUB_ACTIONS="true")
+        for system, args, settings, folder in (
+            ("MINGW64_NT-10.0", ("--part", "plain"), hosted, "HOME/fast"),
+            ("MINGW64_NT-10.0", ("--part", "voice"), hosted, "HOME/fast"),
+            ("MSYS_NT-10.0", ("--shipped",), hosted, "HOME/fast"),
+            ("MINGW64_NT-10.0", ("--voice-local",), own, "/slow"),
+            ("MINGW64_NT-10.0", ("--window",), hosted, "/slow"),
+            ("Linux", ("--part", "plain"), hosted, "/slow"), ("Darwin", ("--shipped",), hosted, "/slow"),
+        ):
+            with self.subTest(system=system, args=args, settings=settings):
+                run, _ = self.check(*args, system=system, **settings)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual({tuple(places) for _, *places in self.temporary}, {(folder, folder)})
 
     def test_every_check_runs_and_passes(self):
         run, calls = self.check("--voice-local")
