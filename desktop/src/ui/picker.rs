@@ -275,7 +275,7 @@ impl Axio {
                 Command::Terminal => Icon::Terminal,
                 Command::WebSearch => Icon::Search,
                 Command::Choose(_) | Command::Access => Icon::Chat,
-                Command::NewChat => Icon::Note,
+                Command::NewChat | Command::NewChatHere => Icon::Note,
                 Command::Chat(..)
                 | Command::Returned(_)
                 | Command::NextUnread

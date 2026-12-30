@@ -1,0 +1,167 @@
+import subprocess
+import unittest
+from pathlib import Path
+
+import changes
+import sources
+
+ROOT = Path(__file__).resolve().parents[2]
+# Files with such a call that still need no Mac before the merge.
+EXCEPTIONS = {
+    "crates/axio-runtime/src/environment/mod.rs":
+        "It only asks Git what changed. How that process starts and ends is in process/.",
+}
+
+
+def repository():
+    listed = subprocess.run(["git", "ls-files", "-z", "--", "*.rs"], cwd=ROOT, check=True,
+                            capture_output=True).stdout.decode()
+    return {path: (ROOT / path).read_text(encoding="utf-8")
+            for path in listed.split("\0") if path}
+
+
+def runs_on_a_mac(path):
+    return changes.areas([changes.Change("M", "100644", "100644", path)], set(), ())["mac"]
+
+
+class SourceTests(unittest.TestCase):
+    def found(self, text, path="src/tide.rs"):
+        return sources.calls({path: text}).get(path, [])
+
+    def test_code_that_deletes_overwrites_starts_or_ends_something_is_found(self):
+        for text in (
+            "fs::remove_file(path)?;", "std::fs::remove_dir_all(dir)", "remove_dir(dir)",
+            "fs::rename(a, b)", "unsafe { libc::renamex_np(a, b, 0) }", "libc::unlinkat(d, p, 0)",
+            "Command::new(git)", "tokio::process::Command::new(sh)", "cmd.spawn()?",
+            "child.kill()", "libc::kill(pid, 9)", "libc::killpg(group, 9)", "libc::fork()",
+            "MoveFileExW(a, b, 0)", "DeleteFileW(a)", "TerminateJobObject(job, 1)",
+            "CreateProcessW(a)", "runtime.run_process(spec, &cancel)", "runtime\n    .start_process(spec)",
+            "children.spawn(process::run(job))",
+            "fs::write(path, text)?;", "std::fs::write(path, text)", "File::create(path)?",
+            "fs::File::create(path)", "File::options().write(true).truncate(true).open(path)",
+            "OpenOptions::new()\n    .truncate( true )", "file.set_len(0)?", "libc::ftruncate(fd, 0)",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(len(self.found(f"fn f() {{ {text} }}")), 1)
+
+    def test_other_code_is_not(self):
+        for text in (
+            "// fs::remove_file(path)", "/* Command::new(a)\n */", 'say("fs::rename(a, b)")',
+            'say(r#"child.kill() "now""#)', "editor.kill(range)", "tabs.rename(id, name)",
+            "thread::spawn(work)", "scope.spawn(|| work())", "fn rename(from: &str) {}",
+            "text.truncate(80)", "truncate(&mut line, width)", "options.truncate(false)",
+            "File::create_new(path)?", "file.write(bytes)", "fs::write",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.found(f"fn f() {{ {text} }}"), [])
+
+    def test_the_line_is_named(self):
+        self.assertEqual(self.found('/* a\n */\nfn f() {\n    say("\n");\n    child.kill();\n}'),
+                         ["src/tide.rs:6 .kill()"])
+
+    def test_only_test_code_is_left_out(self):
+        call = "fs::remove_file(path);"
+        for before, after in (
+            ("#[cfg(test)]\nmod tests { fn f() { ", " } }"),
+            ("#[cfg(all(test, unix))]\n#[allow(dead_code)]\nfn f(a: &str, b: u8) { ", " }"),
+            ("fn g() { #[cfg(test)] ", " }"),
+            ("fn g() { #[cfg(test)] { ", " } }"),
+        ):
+            with self.subTest(before=before):
+                self.assertEqual(self.found(before + call + after), [])
+                # What comes next counts again.
+                self.assertEqual(len(self.found(before + call + after + f" fn h() {{ {call} }}")), 1)
+        for gate in ("#[cfg(not(test))]", "#[cfg(any(test, unix))]", "#[cfg(unix)]"):
+            with self.subTest(gate=gate):
+                self.assertEqual(len(self.found(f"{gate}\nfn f() {{ {call} }}")), 1)
+
+    def test_test_files_are_left_out(self):
+        call = "fn f() { fs::remove_file(path); }"
+        files = {path: call for path in (
+            "tests/cli/tide.rs", "src/tide/tests.rs", "desktop/tests/window/tide.rs",
+            "src/wave/fault.rs", "src/wave/used.rs")}
+        files["src/wave.rs"] = "#[cfg(test)]\nmod fault;\nmod used;"
+        self.assertEqual(set(sources.calls(files)), {"src/wave/used.rs"})
+
+    def test_paths_that_leave_a_folder_are_found(self):
+        listed = {"src/wave.rs", "src/reef.rs", "crates/tide/Cargo.toml", "crates/tide/src/lib.rs",
+                  "scripts/sand.py", "app/src/wave.rs", "app/src/main.rs", "app/Cargo.toml"}
+        for path, text, found in (
+            ("app/src/main.rs", '#[path = "../../src/wave.rs"]', {"src/wave.rs"}),
+            ("app/src/deep/a.rs", 'include_str!("../../../src/wave.rs")', {"src/wave.rs"}),
+            # From the package, as `CARGO_MANIFEST_DIR` and the scripts have it.
+            ("app/src/deep/a.rs", 'concat!(env!("CARGO_MANIFEST_DIR"), "/../src/reef.rs")',
+             {"src/reef.rs"}),
+            ("app/check.sh", "python3 -B ../scripts/sand.py x", {"scripts/sand.py"}),
+            ("app/Cargo.toml", 'tide = { path = "../crates/tide" }', {"crates/tide/"}),
+            # The nearest file is meant, a folder counts only as a crate, and
+            # some paths are only text.
+            ("app/src/a.rs", 'include_str!("../src/wave.rs")', set()),
+            ("app/src/a.rs", '"cd ../../crates/tide"', set()),
+            ("app/src/a.rs", 'include_str!("../../src/none.rs")', set()),
+            ("app/src/a.rs", '"../../../../src/wave.rs"', set()),
+            ("src/wave.rs", 'include_str!("../src/reef.rs")', set()),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(set(sources.outside("app", {path: text}, listed)), found)
+
+    def test_paths_into_a_folder_are_found(self):
+        listed = {"app/Cargo.toml", "app/src/main.rs", "src/app/tide.rs"}
+        for path, text, found in (
+            ("scripts/a.py", 'ROOT / "app/Cargo.toml"', {"app/Cargo.toml"}),
+            ("scripts/a.py", '["./app/src/main.rs"]', {"app/src/main.rs"}),
+            ("src/a.rs", 'include_str!("../app/Cargo.toml")', {"app/Cargo.toml"}),
+            ("src/a.rs", 'open("src/app/tide.rs")', set()),
+            ("src/a.rs", 'open("app/none.rs")', set()),
+            ("app/src/a.rs", 'open("app/Cargo.toml")', set()),
+        ):
+            with self.subTest(path=path, text=text):
+                self.assertEqual(set(sources.inside("app", {path: text}, listed)), found)
+
+    def test_voice_code_and_what_it_uses_are_found(self):
+        gate = '#[cfg(feature = "voice-local")]\n'
+        files = {
+            "desktop/src/main.rs": gate + "mod reef;\nmod tide;",
+            "desktop/src/reef.rs": "use crate::{shell::Pearl, wave as w};\nfn f() { crate::sand::g() }",
+            "desktop/src/shell.rs": "", "desktop/src/wave/mod.rs": "", "desktop/src/sand.rs": "",
+            "desktop/src/tide.rs": "use crate::drift;", "desktop/src/drift.rs": "",
+            "desktop/src/coast.rs": 'if cfg!(feature = "voice-integrated") {}',
+            "desktop/src/fixture.rs": '#[cfg(all(test, feature = "audio-fixtures"))]\nmod t {}',
+            "desktop/src/trial.rs": '#[cfg(feature = "window-trial")]\nmod t {}',
+            "desktop/src/Talk.swift": "", "src/main.rs": gate,
+        }
+        self.assertEqual(set(sources.voice(files)), {f"desktop/src/{name}" for name in (
+            "main.rs", "reef.rs", "shell.rs", "wave/mod.rs", "sand.rs", "coast.rs", "fixture.rs",
+            "Talk.swift")})
+
+    def test_every_file_of_this_repository_is_read_to_its_end(self):
+        # A quote or bracket read wrongly could hide the rest of a file.
+        files = repository()
+        plain = sources.calls(files)
+        ended = sources.calls({path: text + "\nfn last() { fs::remove_file(path); }\n"
+                               for path, text in files.items()})
+        for path, lines in ended.items():
+            self.assertEqual(len(lines), len(plain.get(path, [])) + 1, path)
+        for path in ("src/main.rs", "src/usage.rs", "desktop/src/main.rs", "desktop/src/changes.rs",
+                     "crates/axio-runtime/src/process/unix/watcher.rs"):
+            self.assertIn(path, ended)
+
+    def test_risky_code_is_on_the_risky_list(self):
+        found = sources.calls(repository())
+        self.assertGreater(len(found), 30)
+        missing = [line for path, lines in found.items()
+                   if path not in EXCEPTIONS and not runs_on_a_mac(path) for line in lines]
+        self.assertEqual(missing, [], "Add each file to RISKY in changes.py, or to EXCEPTIONS "
+                                      "here with the reason why it needs no Mac.")
+
+    def test_no_exception_is_out_of_date(self):
+        found = sources.calls(repository())
+        for path, reason in EXCEPTIONS.items():
+            with self.subTest(path=path):
+                self.assertIn(path, found)
+                self.assertFalse(runs_on_a_mac(path))
+                self.assertGreater(len(reason.split()), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -324,6 +324,7 @@ impl Axio {
                     let mut refresh = false;
                     let mut signal = false;
                     let mut replies = Vec::new();
+                    let mut moved = Vec::new();
                     for (i, p) in app.projects.iter_mut().enumerate() {
                         let mut ended = false;
                         let mut assigned = Vec::new();
@@ -391,6 +392,12 @@ impl Axio {
                         if ended {
                             refresh |= i == app.index;
                         }
+                        if ended || update.refresh {
+                            moved.push(i);
+                        }
+                    }
+                    for i in moved {
+                        app.refresh_branch(i, cx);
                     }
                     for turn in &mut app.returned {
                         let before = turn.chat.waiting();
@@ -549,18 +556,8 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let here = (self.index, self.project().selected);
-        let target =
-            self.projects
-                .iter()
-                .enumerate()
-                .skip(1)
-                .flat_map(|(i, p)| {
-                    p.work.chats.iter().enumerate().filter_map(move |(n, c)| {
-                        (!c.archived && filter.includes(c)).then_some((i, n))
-                    })
-                })
-                .min_by_key(|&pos| (pos <= here, pos));
-        let Some((i, n)) = target else {
+        let waits = |&(i, n): &(usize, usize)| filter.includes(&self.projects[i].work.chats[n]);
+        let Some((i, n)) = group::after(&self.projects, here).into_iter().find(waits) else {
             let away = self.returned.iter().find(|r| filter.includes(&r.chat));
             if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
                 return self.open_returned(turn, window, cx);
@@ -592,19 +589,17 @@ impl Axio {
             self.project().root.display(),
             self.project().chat().label()
         );
-        let decision = window.prompt(
+        let decision = ask::choose(
             PromptLevel::Warning,
             "Stop this turn?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Stop turn"),
-            ],
+            &detail,
+            vec![(None, "Cancel"), (Some(()), "Stop turn")],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(decision.await, Ok(1));
+            let accepted = decision.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
                 if accepted
