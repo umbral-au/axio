@@ -331,7 +331,7 @@ impl Axio {
         }
         self.keep_answer();
         if let Some((run, request, _)) = self.answer_for
-            && now.is_none()
+            && now.is_none_or(|(id, n, _)| (id, n) != (run, request))
         {
             if self.answer.focused(window, cx) || self.choices_focus.contains_focused(window, cx) {
                 let chat = !self.covered()

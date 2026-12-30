@@ -1496,7 +1496,11 @@ impl Render for Axio {
             .on_action(cx.listener(|app, _: &NextQuestion, window, cx| {
                 // Sending takes a press of its own.
                 let asked = app.project().chat().agent.questions();
-                if let Some((run, it)) = asked.filter(|(_, it)| !it.last()) {
+                if let Some((run, it)) = asked.filter(|(_, it)| !it.last())
+                    && app.answer_for == Some((run, it.request, it.at))
+                    && app.answer.focused(window, cx)
+                    && app.has_read(run, it.request)
+                {
                     let next =
                         Command::Turns(turns::Command::TurnQuestion(run, it.request, it.at, true));
                     app.act(next, window, cx);

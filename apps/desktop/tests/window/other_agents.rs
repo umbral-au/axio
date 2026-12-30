@@ -429,7 +429,36 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
             (app.editor.text(), app.document.text())
         })
         .unwrap();
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().agent.questions().unwrap().1.at, 0);
+        })
+        .unwrap();
     turn.says(json!({"type":"request.withdrawn","request":7}));
+    turn.says(ask(8));
+    until(handle, cx, "the replacement question", shown(8)).await;
+    list_key(handle, cx, "1");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.transcript.focused(w, cx));
+            assert!(app.answer.text().is_empty());
+            assert!(app.notice.text.contains("not sent"));
+            assert!(
+                !app.project()
+                    .chat()
+                    .agent
+                    .questions()
+                    .unwrap()
+                    .1
+                    .now()
+                    .options[0]
+                    .chosen
+            );
+            w.focus(&app.choices_focus, cx);
+        })
+        .unwrap();
+    turn.says(json!({"type":"request.withdrawn","request":8}));
     until(handle, cx, "the withdrawal", |app| {
         app.project().chat().agent.questions().is_none()
     })
@@ -438,7 +467,6 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
     handle
         .update(cx, |app, w, cx| {
             assert!(app.transcript.focused(w, cx));
-            assert!(app.notice.text.contains("not sent"));
             assert_eq!((app.editor.text(), app.document.text()), before);
             app.layout.sidebar = sidebar;
             app.project_mut().dock = None;
@@ -446,5 +474,5 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
             app.focus_editor(w, cx);
         })
         .unwrap();
-    assert!(turn.answer(7).is_none());
+    assert!(turn.answer(7).is_none() && turn.answer(8).is_none());
 }
