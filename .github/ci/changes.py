@@ -58,7 +58,7 @@ DESKTOP = ("apps/desktop/", ".github/workflows/desktop.yml", ".github/ci/depende
 # test_changes.py finds voice code that is missing. On a Mac the variant is a
 # second round of the tests with the interface of the other systems. The voice
 # trial runs there whenever a Mac does.
-VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
+VARIANTS = ("crates/axio-protocol/src/speech.rs", ".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             ".github/workflows/desktop.yml",
             "apps/desktop/dictation/", "apps/desktop/src/Conversation.swift",
             "apps/desktop/src/LocalSpeech.swift", "apps/desktop/src/conversation.rs",

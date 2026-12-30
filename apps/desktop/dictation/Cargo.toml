@@ -8,6 +8,7 @@ publish = false
 license = "Apache-2.0"
 
 [dependencies]
+axio-protocol = { path = "../../../crates/axio-protocol" }
 cpal = "=0.18.2"
 sha2 = "0.11"
 transcribe-cpp = { version = "=0.6.0", default-features = false }

@@ -7,6 +7,7 @@ pub mod model;
 pub mod picture;
 pub mod provider;
 pub mod review_text;
+pub mod speech;
 pub mod token;
 pub mod words;
 
