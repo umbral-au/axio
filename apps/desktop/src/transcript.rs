@@ -258,8 +258,8 @@ fn label(text: impl Into<String>, style: u8) -> Block {
     Block::new(Kind::Label, vec![Run::new(text, style)])
 }
 // A reply's blocks, each code block carrying the action that copies it.
-fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
-    let mut blocks = markdown::parse(text);
+fn reply(text: &str, writing: bool, code: impl Fn(usize) -> String) -> Vec<Block> {
+    let mut blocks = markdown::parse_reply(text, writing, None);
     for (n, block) in blocks
         .iter_mut()
         .filter(|b| b.kind == Kind::Code)
@@ -641,7 +641,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 }
                 Part::Reply(text) => {
                     out.push(head(chat.answers(), "", 0, Vec::new()));
-                    out.extend(reply(text, |n| chat.saved_code_link(i, n)));
+                    out.extend(reply(text, false, |n| chat.saved_code_link(i, n)));
                 }
                 Part::Fragment {
                     question,
@@ -772,7 +772,8 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         }
         out.push(header);
         let mut codes = 0;
-        for piece in answer.pieces() {
+        let mut pieces = answer.pieces().into_iter().peekable();
+        while let Some(piece) = pieces.next() {
             match piece {
                 Piece::Steps(range) => {
                     let asked = answer.review.as_ref().and_then(|it| it.call());
@@ -800,7 +801,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 Piece::Text(text) => {
                     // The links count the code blocks of the whole answer.
                     let first = codes;
-                    let blocks = reply(text, |n| format!("axio:code/{}/{}", answer.id, first + n));
+                    let writing = working && pieces.peek().is_none();
+                    let blocks = reply(text, writing, |n| {
+                        format!("axio:code/{}/{}", answer.id, first + n)
+                    });
                     codes += blocks.iter().filter(|b| b.kind == Kind::Code).count();
                     out.extend(blocks);
                 }

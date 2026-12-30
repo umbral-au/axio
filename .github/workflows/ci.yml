@@ -32,6 +32,7 @@ jobs:
       desktop: ${{ steps.classify.outputs.desktop }}
       variants: ${{ steps.classify.outputs.variants }}
       mac: ${{ steps.classify.outputs.mac }}
+      mac_tests: ${{ steps.classify.outputs.mac_tests }}
       windows: ${{ steps.classify.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,7 +93,9 @@ jobs:
   # A pull request needs Windows for every change that is not documentation, and
   # a Mac only for sign-in and keys, processes, the release, manifests, code for
   # it, paths that changes.py does not know, and the label `full`. Otherwise the
-  # Mac runs after the merge. GitHub counts a skipped check as passed.
+  # Mac runs after the merge. Only the last two start its tests here: hosted Macs
+  # are few, so other pull requests leave them to the window trials, and somebody
+  # runs the tests on a Mac of their own. GitHub counts a skipped check as passed.
   windows:
     name: check (windows-latest)
     needs: [classify, tested]
@@ -111,7 +114,7 @@ jobs:
   macos:
     name: check (macos-latest)
     needs: [classify, tested]
-    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' && (needs.classify.result != 'success' || (needs.classify.outputs.engine != 'false' && needs.classify.outputs.mac != 'false')) }}
+    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' && (needs.classify.result != 'success' || (needs.classify.outputs.engine != 'false' && needs.classify.outputs.mac_tests != 'false')) }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-mac
       cancel-in-progress: false
@@ -136,6 +139,7 @@ jobs:
       linux: true
       windows: ${{ needs.classify.result != 'success' || needs.classify.outputs.windows != 'false' }}
       mac: false
+      mac_tests: false
       variants: ${{ needs.classify.result != 'success' || needs.classify.outputs.variants != 'false' }}
 
   desktop-mac:
@@ -149,6 +153,7 @@ jobs:
       linux: false
       windows: false
       mac: true
+      mac_tests: ${{ needs.classify.result != 'success' || needs.classify.outputs.mac_tests != 'false' }}
       variants: ${{ needs.classify.result != 'success' || needs.classify.outputs.variants != 'false' }}
 
   # The check that every pull request needs. `always()` runs it even if other

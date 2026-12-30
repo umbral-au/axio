@@ -74,7 +74,7 @@ A dependency used only in tests is marked as such.
 | [`axio-files`](../crates/axio-files/Cargo.toml) | File access, identity, text and credential screening | None |
 | [`axio-git`](../crates/axio-git/Cargo.toml) | Repository inspection, line comparisons, confirmed Git writes and pull requests | `axio-files`, `axio-protocol` |
 | [`axio-worktrees`](../crates/axio-worktrees/Cargo.toml) | Listing, making, removing and getting back worktrees | `axio-files`, `axio-git`, `axio-protocol` |
-| [`axio-desktop`](../apps/desktop/Cargo.toml) | Window layout, keyboard input, sound, drafts and queues | `axio-files`, `axio-git`, `axio-protocol`, `axio-worktrees`, `dictation` |
+| [`axio-desktop`](../apps/desktop/Cargo.toml) | Window layout, keyboard input, sound, drafts and queues | `axio-files`, `axio-git`, `axio-protocol`, `axio-term`, `axio-worktrees`, `dictation` |
 | [`dictation`](../apps/desktop/dictation/Cargo.toml) | Recording and local speech recognition | None |
 
 Libraries in `crates/` must not depend on packages in `apps/`. Only the CLI

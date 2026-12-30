@@ -2237,6 +2237,59 @@ fn what_nobody_agreed_to_is_never_allowed_alone_when_it_comes_again() {
 }
 
 #[test]
+fn a_second_try_always_waits_for_the_user() {
+    let first = |n, root: &PathBuf| asks(n, json!({"folder":root,"repeat":true}));
+    let second = |n, root: &PathBuf| asks(n, json!({"folder":root,"repeat":true,"tried":true}));
+    for (case, mode) in [
+        ("works alone", Mode::Alone),
+        ("goes on", Mode::Alone),
+        ("allowed in the chat", Mode::Review),
+        ("allowed in the chat and works alone", Mode::Alone),
+    ] {
+        for tried in [true, false] {
+            let mut turn = Turn::new(mode);
+            let root = folder(&turn);
+            match case {
+                "goes on" => {
+                    let run = turn.chat.agent.held().unwrap();
+                    assert!(turn.chat.agent.go_on(run).unwrap());
+                    turn.read();
+                }
+                _ if mode == Mode::Alone => {
+                    turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+                }
+                _ => {}
+            }
+            let mut n = 1;
+            if case.starts_with("allowed") {
+                turn.says(first(1, &root));
+                assert!(allow(&mut turn, true));
+                n = 2;
+            }
+            let ask = if tried { second } else { first };
+            turn.says(ask(n, &root));
+            let unasked = turn.chat.agent.approve_unasked(|_| false);
+            assert_eq!(unasked, !tried, "{case}");
+            if !tried {
+                continue;
+            }
+            assert_eq!(replied(&turn, n), None, "{case}");
+            assert_eq!(turn.chat.agent.stance(), "waiting for your answer");
+            assert_eq!(turn.answer().status, "Needs you", "{case}");
+            assert!(turn.chat.waiting().review.is_some(), "{case}");
+            // The yes counts for this try, not for the next one.
+            assert!(allow(&mut turn, false), "{case}");
+            turn.says(second(n + 1, &root));
+            assert!(!turn.chat.agent.approve_unasked(|_| false), "{case}");
+            assert!(allow(&mut turn, false), "{case}");
+            // Another first try goes on as before.
+            turn.says(first(n + 2, &root));
+            assert!(turn.chat.agent.approve_unasked(|_| false), "{case}");
+        }
+    }
+}
+
+#[test]
 fn a_line_that_wraps_is_heard_as_one_with_its_number() {
     let mut turn = Turn::new(Mode::Review);
     let long = format!("make {}", "tide ".repeat(20));
