@@ -213,18 +213,6 @@ impl Axio {
         cx.notify();
     }
 
-    pub(crate) fn choose_with_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.update_picker(0, window, cx);
-        let chosen = self.picker.as_ref().and_then(Picker::choice);
-        // The row stays selected, so a repeat would switch back what the press
-        // of a held key switched.
-        if let Some(Command::Settings(crate::settings::Command::ReturnKey)) = chosen {
-            self.once(crate::prompt::send_key::Once::Choose, window, cx);
-        } else {
-            self.choose(window, cx);
-        }
-    }
-
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_picker(0, window, cx);
         if let Some(picker) = &mut self.picker

@@ -83,6 +83,8 @@ fn put(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     choice(handle, cx).await;
     switch(handle, cx).await;
+    rows(handle, cx).await;
+    link(handle, cx).await;
     unseen(handle, cx).await;
     another_app(handle, cx).await;
     button(handle, cx).await;
@@ -154,6 +156,115 @@ async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 fn x11(cx: &AsyncApp) -> bool {
     cx.update(|cx| cx.compositor_name()) == "X11"
+}
+
+// A key that was held before the list had the keyboard chooses no row, whatever
+// the row does.
+async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let open = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.picker.is_some()).unwrap();
+    for row in ["Queue follow-up in this chat", "Focus prompt"] {
+        for key in ["enter", SENDS] {
+            pick(handle, cx, Command::Commands, row);
+            for marked in [true, false] {
+                // Only X11 doesn't mark the repeats.
+                if !marked && !x11(cx) {
+                    continue;
+                }
+                if !marked {
+                    handle
+                        .update(cx, |app, w, cx| app.back_from_another_app(w, cx))
+                        .unwrap();
+                    wait(cx, 850).await;
+                }
+                for _ in 0..3 {
+                    down(handle, cx, key, marked);
+                    assert!(open(cx), "a held {key} chose {row:?}, marked {marked}");
+                }
+                up(handle, cx, key);
+                wait(cx, 150).await;
+            }
+            if row != "Focus prompt" {
+                list_key(handle, cx, "escape");
+                continue;
+            }
+            down(handle, cx, key, false);
+            assert!(!open(cx), "the next {key} was lost");
+            up(handle, cx, key);
+            wait(cx, 150).await;
+        }
+    }
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    draw(handle, cx);
+    wait(cx, 800).await;
+}
+
+// A link in the conversation can send too.
+async fn link(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    const COPIED: &str = "Reply copied";
+    handle
+        .update(cx, |app, w, cx| {
+            let mut answer = crate::agent::Answer::default();
+            answer.prompt = "Look at the tide".into();
+            answer.status = "Complete";
+            answer.text = "It is low.".into();
+            app.project_mut().chat_mut().agent.history.push(answer);
+            app.sync_transcript();
+            app.notice.settle();
+            w.focus(&gpui::Focusable::focus_handle(&app.transcript.view, cx), cx);
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            let mut pane = app.transcript.raw.borrow_mut();
+            let at = pane.text.rfind("Copy").expect("no link to copy the reply");
+            pane.select(at, at + "Copy".len());
+            assert!(app.transcript.focused(w, cx));
+        })
+        .unwrap();
+    let copied = |cx: &mut AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.notice.text == COPIED)
+            .unwrap()
+    };
+    for marked in [true, false] {
+        if !marked && !x11(cx) {
+            continue;
+        }
+        if !marked {
+            handle
+                .update(cx, |app, w, cx| app.back_from_another_app(w, cx))
+                .unwrap();
+            wait(cx, 850).await;
+        }
+        for _ in 0..3 {
+            down(handle, cx, "enter", marked);
+        }
+        up(handle, cx, "enter");
+        // The link is followed a moment later.
+        wait(cx, 150).await;
+        assert!(!copied(cx), "a held Return followed it, marked {marked}");
+    }
+    down(handle, cx, "enter", false);
+    up(handle, cx, "enter");
+    until(handle, cx, "the reply to be copied", |app| {
+        app.notice.text == COPIED
+    })
+    .await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().chat_mut().agent.history.pop();
+            app.sync_transcript();
+            app.notice.settle();
+            app.focus_editor(w, cx);
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    wait(cx, 800).await;
 }
 
 // Its row stays selected, so every repeat would switch once more.

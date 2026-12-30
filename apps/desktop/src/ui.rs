@@ -593,7 +593,7 @@ impl Render for Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
-                app.choose_with_key(window, cx);
+                app.once(prompt::send_key::Once::Choose, window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
                 app.update_picker(0, window, cx);

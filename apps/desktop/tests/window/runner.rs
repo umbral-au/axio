@@ -133,20 +133,21 @@ thread_local! {
 /// Waits before Space or Return until 0.1 s after the last of the two came up.
 /// Nobody presses faster, so the app takes such a press for a repeat, also with
 /// another key in between.
-pub fn as_a_person(key: &'static str) {
+pub fn as_a_person(key: &str) {
     if let Some(at) = CAME_UP.get().filter(|_| decides(key)) {
         std::thread::sleep(Duration::from_millis(100).saturating_sub(at.elapsed()));
     }
 }
 
-pub fn came_up(key: &'static str) {
+pub fn came_up(key: &str) {
     if decides(key) {
         CAME_UP.set(Some(Instant::now()));
     }
 }
 
-fn decides(key: &'static str) -> bool {
-    ["space", "enter"].contains(&Keystroke::parse(key).unwrap().key.as_str())
+// Modifiers can stand before the key.
+fn decides(key: &str) -> bool {
+    key.ends_with("space") || key.ends_with("enter")
 }
 
 pub(super) fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str) {

@@ -70,15 +70,20 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(option, "--test-save");
     let window = AnyWindowHandle::from(handle);
     let key = |cx: &mut AsyncApp, name: &'static str| {
+        crate::runner::as_a_person(name);
         window
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);
+                let keystroke = Keystroke::parse(name).unwrap();
                 assert!(
-                    w.dispatch_keystroke(Keystroke::parse(name).unwrap(), cx),
+                    w.dispatch_keystroke(keystroke.clone(), cx),
                     "Unhandled key {name}"
                 );
+                let up = gpui::KeyUpEvent { keystroke };
+                w.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
             })
             .unwrap();
+        crate::runner::came_up(name);
     };
     let draft = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.editor.text()).unwrap();
     let undo = crate::keys::hint("cmd-z", "ctrl-z");

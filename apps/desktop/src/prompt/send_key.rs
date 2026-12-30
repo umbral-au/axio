@@ -40,7 +40,10 @@ pub struct SendKey {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Once {
     Ask,
+    /// The row that is selected in a list.
     Choose,
+    /// The link that is selected in the conversation.
+    Follow,
 }
 
 impl SendKey {
@@ -260,6 +263,9 @@ impl Axio {
             Once::Ask if self.editor.focused(window, cx) => self.send_from_box(window, cx),
             Once::Ask => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
             Once::Choose => self.choose(window, cx),
+            Once::Follow => {
+                self.transcript.activate();
+            }
         }
     }
 
@@ -410,11 +416,11 @@ enum Shortcut {
 }
 
 /// What the key that sends from everywhere does, or the one that chooses a row
-/// that stays selected.
+/// or a link. Those can send too, and a row can stay selected.
 fn shortcut(what: Once, down: Down, word: Word) -> Shortcut {
     match (what, down) {
-        (_, Down::Held) | (Once::Choose, Down::Unsure) => Shortcut::Nothing,
-        (Once::Choose, Down::New) => Shortcut::Goes,
+        (_, Down::Held) | (Once::Choose | Once::Follow, Down::Unsure) => Shortcut::Nothing,
+        (Once::Choose | Once::Follow, Down::New) => Shortcut::Goes,
         (Once::Ask, _) if word == Word::Open => {
             Shortcut::Says("Nothing sent. Finish the word that you are writing first.".into())
         }
@@ -682,9 +688,11 @@ mod tests {
                     Shortcut::Nothing => assert_eq!(down, Down::Held),
                     Shortcut::Goes => {}
                 }
-                // A row in a list has no word.
-                let row = shortcut(Once::Choose, down, word);
-                assert_eq!(row == Shortcut::Goes, down == Down::New, "{down:?}");
+                // A row in a list and a link have no word.
+                for what in [Once::Choose, Once::Follow] {
+                    let goes = shortcut(what, down, word) == Shortcut::Goes;
+                    assert_eq!(goes, down == Down::New, "{what:?}, {down:?}");
+                }
             }
         }
     }

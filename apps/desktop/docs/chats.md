@@ -46,9 +46,10 @@ output are not attached automatically.
 
 Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
 On Windows and Linux that is Enter, and Shift+Enter or Alt+Enter. In an
-open list Return picks the entry, and while you compose a word, as in
-Japanese, it only finishes that word. Line breaks that you paste or
-dictate stay in the text.
+open list Return picks the entry, once for each press. A Return that you
+still hold from before picks nothing and follows no link in the
+conversation. While you compose a word, as in Japanese, it only finishes
+that word. Line breaks that you paste or dictate stay in the text.
 
 Return does nothing in an empty box and while you hold it down. It also
 does nothing in the first 0.7 seconds after the keyboard came to the
