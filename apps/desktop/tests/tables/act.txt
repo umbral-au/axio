@@ -18,7 +18,7 @@ NextResult: list=empty, keyboard=Picker ProjectFind
 PreviousResult: list=empty, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Picker
 Settings: page=Settings, keyboard=Page > SettingsSearch
-Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Picker
+Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Picker
 RecentProjects: list=empty, keyboard=Picker
 SwitchWorktree: list=reading, keyboard=Picker
 RemoveWorktree: list=reading, keyboard=Picker
@@ -162,7 +162,7 @@ NextResult: keeps=menu message dictation
 PreviousResult: keeps=menu message dictation
 Commands: nothing
 Settings: list=none, page=Settings, keyboard=Page > SettingsSearch
-Shortcuts: list=109 from “Activate link · Transcript”
+Shortcuts: list=112 from “Activate link · Transcript”
 RecentProjects: list=empty
 SwitchWorktree: keeps=menu message dictation
 RemoveWorktree: list=reading
@@ -306,7 +306,7 @@ NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Page > Picker
 Settings: nothing
-Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Page > Picker
+Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
 SwitchWorktree: list=reading, page=closed, keyboard=Picker
 RemoveWorktree: list=reading, page=closed, keyboard=Picker
@@ -450,7 +450,7 @@ NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Page > Picker
 Settings: page=Settings, keyboard=Page > SettingsSearch
-Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Page > Picker
+Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
 SwitchWorktree: list=reading, page=closed, keyboard=Picker
 RemoveWorktree: list=reading, page=closed, keyboard=Picker
@@ -594,7 +594,7 @@ NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, keyboard=Page > Picker
 Settings: nothing
-Shortcuts: list=109 from “Activate link · Transcript”, keyboard=Page > Picker
+Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
 SwitchWorktree: list=reading, page=closed, keyboard=Picker
 RemoveWorktree: list=reading, page=closed, keyboard=Picker
@@ -738,7 +738,7 @@ NextResult: list=empty, find=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, find=none, keyboard=Picker
 Settings: page=Settings, find=none, keyboard=Page > SettingsSearch
-Shortcuts: list=109 from “Activate link · Transcript”, find=none, keyboard=Picker
+Shortcuts: list=112 from “Activate link · Transcript”, find=none, keyboard=Picker
 RecentProjects: list=empty, find=none, keyboard=Picker
 SwitchWorktree: list=reading, find=none, keyboard=Picker
 RemoveWorktree: list=reading, find=none, keyboard=Picker
@@ -882,7 +882,7 @@ NextResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, find=none, reader=closed, keyboard=Picker
 Settings: page=Settings, find=none, reader=closed, keyboard=Page > SettingsSearch
-Shortcuts: list=109 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
+Shortcuts: list=112 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
 RecentProjects: list=empty, find=none, reader=closed, keyboard=Picker
 SwitchWorktree: list=reading, find=none, reader=closed, keyboard=Picker
 RemoveWorktree: list=reading, find=none, reader=closed, keyboard=Picker
@@ -1026,7 +1026,7 @@ NextResult: list=empty, field=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, field=none, keyboard=Picker ProjectFind
 Commands: list=80 from “Save All Files”, field=none, keyboard=Picker
 Settings: page=Settings, field=none, keyboard=Page > SettingsSearch
-Shortcuts: list=109 from “Activate link · Transcript”, field=none, keyboard=Picker
+Shortcuts: list=112 from “Activate link · Transcript”, field=none, keyboard=Picker
 RecentProjects: list=empty, field=none, keyboard=Picker
 SwitchWorktree: list=reading, field=none, keyboard=Picker
 RemoveWorktree: list=reading, field=none, keyboard=Picker
