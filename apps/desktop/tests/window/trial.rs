@@ -1880,7 +1880,9 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
                     .as_ref()
                     .expect("project results should be visible");
                 assert_eq!(app.field.text(), "qa", "lost the project search");
-                picker.current_search("qa")
+                picker
+                    .shown::<crate::search::Found>()
+                    .is_some_and(|(_, rows)| rows.answer("qa"))
             })
             .unwrap()
         {
@@ -2008,7 +2010,8 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
     key(cx, "f4");
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.picker.as_ref().unwrap().project_search);
+            let list = app.picker.as_ref().unwrap();
+            assert!(list.shown::<crate::search::Found>().is_some());
             assert!(
                 app.field.text().is_empty(),
                 "a different project inherited the search"

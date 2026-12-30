@@ -11,11 +11,11 @@ pub struct Results {
 }
 
 impl Results {
-    pub(super) fn picked(picker: &Picker, query: String, target: &Hit) -> Option<Self> {
-        if !picker.current_search(&query) {
+    pub(super) fn picked(found: &Found, rows: &Rows, query: String, target: &Hit) -> Option<Self> {
+        if !rows.answer(&query) {
             return None;
         }
-        let lines: Vec<_> = picker
+        let lines: Vec<_> = rows
             .entries
             .iter()
             .filter_map(|e| match &e.command {
@@ -27,11 +27,11 @@ impl Results {
         // scan of the same query. Only accept a row from this exact scan.
         let selected = lines.iter().position(|at| Arc::ptr_eq(at, &target.at))?;
         Some(Self {
-            options: picker.search_options,
+            options: found.options,
             query,
             lines,
             selected,
-            partial: picker.partial,
+            partial: rows.partial,
         })
     }
 

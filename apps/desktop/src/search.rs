@@ -1,13 +1,14 @@
 //! Finds a phrase across the files of a project.
 use super::*;
 use keys::{bind, shortcut};
-use picker::{Entry, Picker, files};
+use picker::{Entry, Rows, files};
 use rules::{OnList, OnPage, Rules};
 use std::sync::Arc;
 mod list;
 mod results;
 mod scan;
 mod view;
+pub use list::Found;
 pub use results::Results;
 pub use scan::{Hit, Location};
 pub(crate) use scan::{Scan, newline, valid_query};
@@ -51,6 +52,13 @@ impl areas::Act for Command {
                 records_place: true,
                 ..Rules::default()
             },
+        }
+    }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Hit(_) => ui::Icon::File,
+            _ => ui::Icon::Search,
         }
     }
 
@@ -107,7 +115,7 @@ impl Axio {
     pub fn run_search(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {
             Command::Open if self.index == 0 => self.pick(false, window, cx),
-            Command::Open => self.open_picker(crate::Command::ProjectSearch(cmd), window, cx),
+            Command::Open => self.open_search(window, cx),
             Command::Next | Command::Previous if self.index == 0 => {
                 self.tell("Open a project to find text across files.");
             }

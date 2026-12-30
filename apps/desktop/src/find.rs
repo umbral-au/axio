@@ -224,6 +224,16 @@ pub struct Options {
     pub whole_word: bool,
 }
 
+impl Options {
+    pub fn switch(&mut self, case: bool) {
+        if case {
+            self.match_case = !self.match_case;
+        } else {
+            self.whole_word = !self.whole_word;
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Surface {
     Terminal,
@@ -459,9 +469,21 @@ impl Axio {
         }
     }
 
+    fn switch(&mut self, case: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            self.switch_search(case, window, cx);
+        } else if self.find.surface == Some(Surface::Document) {
+            self.find.options.switch(case);
+            self.update_find(4);
+            cx.notify();
+        }
+    }
+
     pub fn run_find(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(cmd, Command::MatchCase | Command::WholeWord) {
-            self.toggle_find_filter(matches!(cmd, Command::MatchCase), window, cx);
+            if !self.decision_pending(window) {
+                self.switch(matches!(cmd, Command::MatchCase), window, cx);
+            }
             return;
         }
         if matches!(cmd, Command::Close) {

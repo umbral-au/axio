@@ -1,9 +1,45 @@
-//! The bar above a file that a match of the search opened.
+//! What the search in a project shows: the additions to its list, and the bar
+//! above a file that one of its matches opened.
 use super::*;
 use crate::Command;
 use crate::theme::*;
-use crate::ui::{Icon, button, row};
+use crate::ui::{Icon, button, muted, row};
 use gpui::{Div, div};
+
+impl Found {
+    pub(super) fn switches(&self, field: Div, cx: &mut Context<Axio>) -> Div {
+        let field = find::filters(field, self.options, true, cx);
+        #[cfg(feature = "navigation-trial")]
+        let field = field.on_children_prepainted(|items, w, _| runner::measure_find(items, 1, w));
+        field
+    }
+
+    pub(super) fn warnings(&self, notes: Div) -> Div {
+        notes
+            .when_some(self.problem, |s, msg| {
+                s.child(muted(msg).text_color(STATUS_WARNING_FG))
+            })
+            .when(self.outdated, |s| {
+                s.child(
+                    muted("That result changed. Choose a line from the new search.")
+                        .text_color(STATUS_WARNING_FG),
+                )
+            })
+    }
+
+    pub(super) fn quick_open(foot: Div, cx: &mut Context<Axio>) -> Div {
+        foot.child(
+            button(
+                "project-quick-open",
+                "Quick open",
+                Icon::Search,
+                Command::QuickOpen,
+                cx,
+            )
+            .child(muted(keys::hint("⌘P", "Ctrl+P"))),
+        )
+    }
+}
 
 impl Axio {
     /// Steps through the matches while the file of the current one is open and

@@ -13,6 +13,10 @@ pub trait Act {
     fn rules(&self, _: &Open) -> Rules {
         Rules::default()
     }
+    /// The mark of a row that runs it.
+    fn icon(&self) -> ui::Icon {
+        ui::Icon::Search
+    }
     /// Whether it may still run. A click can come from rows that were painted
     /// before the list changed.
     fn ready(&self, _: &mut Axio) -> bool {

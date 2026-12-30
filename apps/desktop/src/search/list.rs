@@ -1,60 +1,143 @@
 //! The list of matches, and going from one to the next.
 use super::*;
 
-impl Axio {
-    pub fn toggle_find_filter(&mut self, case: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.decision_pending(window) {
-            return;
-        }
-        let options = if let Some(picker) = &mut self.picker {
-            if !picker.project_search {
-                return;
-            }
-            // Invalidate this scan even though the query text hasn't changed.
-            picker.query = None;
-            &mut picker.search_options
-        } else if self.find.surface == Some(find::Surface::Document) {
-            &mut self.find.options
+use picker::{List, Look, Place, Rows, list::Fill};
+use std::borrow::Cow;
+
+/// The list of matches.
+#[derive(Default)]
+pub struct Found {
+    pub options: find::Options,
+    /// Why replacing could not start.
+    pub problem: Option<&'static str>,
+    /// The match a person wanted next has changed.
+    pub outdated: bool,
+}
+
+impl List for Found {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Find in project".into()
+    }
+
+    fn field(&self) -> i32 {
+        12
+    }
+
+    fn keys(&self) -> &'static str {
+        "Picker ProjectFind"
+    }
+
+    fn count(&self, rows: &Rows, app: &Axio) -> Option<Cow<'static, str>> {
+        if rows.loading.is_some() {
+            Some("Searching…".into())
         } else {
+            app.field.text().is_empty().then_some("".into())
+        }
+    }
+
+    fn nothing(&self, _: &Rows, app: &Axio) -> &'static str {
+        if app.field.text().is_empty() {
+            "Search visible files and unsaved edits in this project."
+        } else {
+            "Try another phrase on one line, up to 1 KiB."
+        }
+    }
+
+    fn fill(&self) -> Option<Fill> {
+        Some(Axio::search_files)
+    }
+
+    fn waits(&self, _: &Rows) -> bool {
+        true
+    }
+
+    fn look<'a>(&self, entry: &'a Entry) -> Look<'a> {
+        let (folder, title, hint) = match &entry.command {
+            crate::Command::ProjectSearch(Command::Hit(hit)) => (
+                hit.at.path.as_str(),
+                hit.preview.as_str(),
+                format!("Line {}", hit.at.line),
+            ),
+            _ => ("", entry.label.as_str(), String::new()),
+        };
+        Look {
+            folder,
+            title,
+            hint: hint.into(),
+        }
+    }
+
+    fn leads_on(&self) -> bool {
+        false
+    }
+
+    fn add(&self, place: Place, to: gpui::Div, _: &Axio, cx: &mut Context<Axio>) -> gpui::Div {
+        match place {
+            Place::Field => self.switches(to, cx),
+            Place::Note => self.warnings(to),
+            Place::Foot => Self::quick_open(to, cx),
+        }
+    }
+
+    fn closed(&self, app: &mut Axio) {
+        // Escape or another list can beat the field's edit notification.
+        if app.field.text().is_empty() {
+            app.project_mut().results = None;
+        }
+    }
+}
+
+impl Axio {
+    pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(back) = self.leave_list(window, cx) else {
             return;
         };
-        if case {
-            options.match_case = !options.match_case;
-        } else {
-            options.whole_word = !options.whole_word;
-        }
-        if self.picker.is_some() {
-            self.update_picker(0, window, cx);
-        } else {
-            self.update_find(4);
-        }
+        let last = self.project().results.as_ref();
+        let text = last.map_or(String::new(), |r| r.query.clone());
+        let found = Found {
+            options: last.map(|r| r.options).unwrap_or_default(),
+            ..Default::default()
+        };
+        self.show_list(found, &text, back, window, cx);
+    }
+
+    pub fn switch_search(&mut self, case: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((found, rows)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Found>()) else {
+            return;
+        };
+        // Invalidate this scan even though the query text hasn't changed.
+        rows.query = None;
+        found.options.switch(case);
+        self.update_picker(0, window, cx);
         cx.notify();
     }
 
     pub fn search_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.field.text();
-        let picker = self.picker.as_mut().unwrap();
-        if picker.query.as_ref() == Some(&query) {
+        let Some((found, rows)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Found>()) else {
+            return;
+        };
+        if rows.query.as_ref() == Some(&query) {
             return;
         }
-        picker.outdated = false;
-        picker.replace_error = None;
-        picker.pending_open = None;
-        picker.entries.clear();
-        picker.matches.clear();
-        picker.selected = 0;
-        picker.total = 0;
-        picker.partial = false;
-        picker.scroll.scroll_to_item(0);
-        picker.loading = None;
-        picker.query = Some(query.clone());
+        found.outdated = false;
+        found.problem = None;
+        rows.pending_open = None;
+        rows.entries.clear();
+        rows.matches.clear();
+        rows.selected = 0;
+        rows.total = 0;
+        rows.partial = false;
+        rows.scroll.scroll_to_item(0);
+        rows.loading = None;
+        rows.query = Some(query.clone());
         if !valid_query(&query) {
             return;
         }
-        let options = picker.search_options;
+        let options = found.options;
         let lease = Arc::new(());
         let owner = Arc::downgrade(&lease);
-        picker.loading = Some(lease);
+        rows.loading = Some(lease);
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(180))
@@ -106,13 +189,13 @@ impl Axio {
     }
 
     pub fn remember_hit(&mut self, hit: &Hit) -> bool {
-        let Some(picker) = &self.picker else {
+        let Some((found, rows)) = self.picker.as_ref().and_then(|p| p.shown::<Found>()) else {
             return false;
         };
         if hit.at.root != self.project().root {
             return false;
         }
-        let Some(results) = Results::picked(picker, self.field.text(), hit) else {
+        let Some(results) = Results::picked(found, rows, self.field.text(), hit) else {
             return false;
         };
         self.project_mut().results = Some(results);
@@ -121,7 +204,7 @@ impl Axio {
 
     pub fn open_result(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(results) = &self.project().results else {
-            self.open_picker(crate::Command::ProjectSearch(Command::Open), window, cx);
+            self.open_search(window, cx);
             return;
         };
         let i = (results.selected as i32 + step).rem_euclid(results.lines.len() as i32) as usize;
@@ -131,9 +214,9 @@ impl Axio {
             .select_checked(&at.path, Some(&at.stamp))
             .is_err()
         {
-            self.open_picker(crate::Command::ProjectSearch(Command::Open), window, cx);
-            if let Some(picker) = &mut self.picker {
-                picker.outdated = true;
+            self.open_search(window, cx);
+            if let Some((found, _)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Found>()) {
+                found.outdated = true;
             }
             return;
         }

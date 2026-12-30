@@ -6,6 +6,7 @@ pub mod branches;
 mod decline;
 mod dictionary;
 mod launch;
+pub mod list;
 pub mod models;
 mod outline;
 mod paths;
@@ -14,6 +15,7 @@ mod removal;
 pub mod search;
 pub mod setup;
 mod shortcuts;
+pub use list::{Back, List, Look, Place};
 pub use outline::SymbolJump;
 mod transfer;
 pub mod worktrees;
@@ -88,6 +90,7 @@ pub struct Rows {
 #[derive(Default)]
 pub struct Picker {
     pub rows: Rows,
+    list: Option<Box<dyn List>>,
     pub recent: bool,
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
@@ -125,11 +128,7 @@ pub struct Picker {
     pub row: Option<(String, bool)>,
     pub go_to: Option<(usize, String)>,
     pub symbols: Option<Arc<project::lines::Target>>,
-    pub project_search: bool,
     pub preview: Option<search::replace::Panel>,
-    pub replace_error: Option<&'static str>,
-    pub search_options: find::Options,
-    pub outdated: bool,
     restore: Option<gpui::FocusHandle>,
 }
 
@@ -192,9 +191,6 @@ impl Picker {
         self.matches.clear();
         self.entries.clear();
         self.total = 0;
-    }
-    pub fn current_search(&self, query: &str) -> bool {
-        self.project_search && self.loading.is_none() && self.query.as_deref() == Some(query)
     }
     fn changes(owner: usize, snapshot: &changes::Snapshot) -> Self {
         let mut picker = Self {
@@ -1203,10 +1199,8 @@ impl Axio {
     }
 
     pub fn open_picker(&mut self, kind: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming {
-            return;
-        }
         if let Command::ActivityFilter(filter) = kind
+            && !self.confirming
             && let Some(picker) = self.picker.as_mut().filter(|p| p.activity.is_some())
         {
             picker.filter_activity(filter, &self.projects, &self.returned);
@@ -1215,11 +1209,9 @@ impl Axio {
             cx.notify();
             return;
         }
-        let row = self.focused_row(window, cx);
-        let mut restore = self
-            .finish_picker()
-            .or_else(|| self.page.as_ref()?.list.keyboard(window, cx))
-            .or_else(|| window.focused(cx));
+        let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
+            return;
+        };
         let jumping = matches!(kind, Command::GoToLine);
         let outline = matches!(kind, Command::GoToSymbol);
         if jumping || outline {
@@ -1235,7 +1227,6 @@ impl Axio {
         let inserting = matches!(kind, Command::InsertPath);
         let files_only = inserting || matches!(kind, Command::QuickOpen);
         let activity = matches!(kind, Command::ActivityFilter(_));
-        let in_project = matches!(kind, Command::ProjectSearch(crate::search::Command::Open));
         let creating = matches!(kind, Command::NewFile);
         let naming = files::Naming::from_command(&kind, self.index);
         let snapshot = self
@@ -1343,17 +1334,6 @@ impl Axio {
             self.settings()
         } else if matches!(kind, Command::DictationWords) {
             Picker::dictionary(&self.writing.words)
-        } else if in_project {
-            Picker {
-                project_search: true,
-                search_options: self
-                    .project()
-                    .results
-                    .as_ref()
-                    .map(|r| r.options)
-                    .unwrap_or_default(),
-                ..Default::default()
-            }
         } else if activity {
             Picker::activity(&self.projects, &self.returned)
         } else if files_only {
@@ -1719,9 +1699,6 @@ impl Axio {
         if jumping {
             initial = format!("{}:{}", self.document.line(), self.document.column());
         }
-        if in_project && let Some(results) = &self.project().results {
-            initial.clone_from(&results.query);
-        }
         if let Command::MoveTo(_, target, _) = &kind {
             initial.clone_from(&target.path);
         }
@@ -1770,8 +1747,6 @@ impl Axio {
                 34
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
                 15
-            } else if in_project {
-                12
             } else if files_only {
                 7
             } else if activity {
@@ -1793,27 +1768,19 @@ impl Axio {
         {
             self.git_error(reason);
         }
-        if in_project || jumping || inserting || matches!(kind, Command::RenameTerminal(_)) {
+        if jumping || inserting || matches!(kind, Command::RenameTerminal(_)) {
             self.update_picker(0, window, cx);
             if !inserting && !initial.is_empty() {
                 self.field.select_all();
             }
         }
-        // Route keys immediately, even before the native field attaches on the next frame.
-        window.focus(&self.field.view.focus_handle(cx), cx);
-        let this = cx.weak_entity();
-        window.on_next_frame(move |window, cx| {
-            let _ = this.update(cx, |app, cx| {
-                if app.picker.is_some() && app.field.focused(window, cx) {
-                    app.field.focus_text();
-                }
-            });
-        });
+        self.type_in_list(window, cx);
     }
 
     pub fn update_picker(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.as_ref().is_some_and(|p| p.project_search) {
-            self.search_files(window, cx);
+        let fill = self.picker.as_ref().and_then(|p| p.list()?.fill());
+        if let Some(fill) = fill {
+            fill(self, window, cx);
         }
         if let Some(picker) = &mut self.picker {
             if picker
@@ -1824,7 +1791,7 @@ impl Axio {
             }
             if picker.preview.is_some() {
                 picker.update_preview(&self.field.text(), self.field.revision());
-            } else if !picker.project_search {
+            } else if fill.is_none() {
                 picker.search(&self.field.text());
             }
             if step != 0 {
@@ -1874,7 +1841,7 @@ impl Axio {
         // jumps within the current file don't depend on the directory walk.
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
-            && (picker.project_search
+            && (picker.list().is_some_and(|list| list.waits(&picker.rows))
                 || (!picker.moved && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
         {
             picker.pending_open = Some((self.field.revision(), Pending::Choice));
@@ -1896,12 +1863,7 @@ impl Axio {
         let command = match pending {
             Pending::Replace => picker.start_replace(),
             Pending::Choice => picker.choice().filter(|cmd| {
-                matches!(
-                    cmd,
-                    Command::File(_)
-                        | Command::PlacePath(_)
-                        | Command::ProjectSearch(crate::search::Command::Hit(_))
-                )
+                picker.list().is_some() || matches!(cmd, Command::File(_) | Command::PlacePath(_))
             }),
         };
         if let Some(command) = command
@@ -2014,9 +1976,8 @@ impl Axio {
 
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
         let picker = self.picker.take()?;
-        // Escape or a different picker can beat the field's edit notification.
-        if picker.project_search && self.field.text().is_empty() {
-            self.project_mut().results = None;
+        if let Some(list) = picker.list() {
+            list.closed(self);
         }
         picker.restore
     }
