@@ -68,7 +68,7 @@ error output to `errors`. The
 format and one that was used before, and on macOS and Linux one that
 others can open. It then holds `lock` for as long as it lives. The system
 releases a lock however its process ends, so a turn that died never looks
-alive. Desktop [reads the record](../apps/desktop/src/agent/run.rs) from its
+alive. Desktop [reads the record](../apps/desktop/src/agent/run/record.rs) from its
 start, whether or not this app started the turn, and ignores a last line
 that was never finished. It deletes the folder once it has read the
 result and no other window is reading it.

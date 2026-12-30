@@ -1,24 +1,19 @@
 // The private folder of one turn. The engine's `runs` module says what each
 // file is for. Everything the app learns about a turn comes from here, so a
 // turn reads the same whether or not this app started it.
-use super::LIMIT;
 use crate::{disk, pictures::Picture};
 use serde_json::Value;
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc::SyncSender,
-    },
     time::{Duration, SystemTime},
 };
 
 mod about;
 mod folder;
 mod lock;
+mod record;
 
 pub use about::About;
 use about::about;
@@ -26,6 +21,7 @@ pub use folder::data;
 use folder::{clear, folder, make, new_id, renew, runs};
 use lock::START;
 pub use lock::{Lock, State};
+pub use record::{Output, follow};
 
 const ANSWER_LIMIT: u64 = 4096;
 const SHOWN: u64 = 16384;
@@ -338,64 +334,6 @@ fn delete(dir: &Path, age: Duration) -> bool {
     matches!(state, State::Starting | State::Ended)
         && made.is_ok_and(|made| made.elapsed().is_ok_and(|old| old > age))
         && fs::remove_dir_all(dir).is_ok()
-}
-
-pub enum Output {
-    Line(Vec<u8>),
-    Problem(&'static str),
-    // What the engine printed to its error output, and whether all of it.
-    Printed(Vec<u8>, bool),
-}
-
-/// Sends each line of the record, from its start until the engine has ended
-/// or `over` says that it has.
-pub fn follow(mut lock: Lock, dir: &Path, over: Arc<AtomicBool>, tx: &SyncSender<Output>) {
-    let Ok(record) = disk::read(&dir.join("record")) else {
-        let _ = tx.send(Output::Problem(super::INVALID));
-        return;
-    };
-    let mut record = BufReader::new(record);
-    let mut line = Vec::new();
-    let mut ended = false;
-    let mut wait = 4;
-    loop {
-        let room = LIMIT + 1 - line.len();
-        let read = record
-            .by_ref()
-            .take(room as u64)
-            .read_until(b'\n', &mut line);
-        if read.is_err() || line.len() > LIMIT {
-            let problem = if read.is_err() {
-                super::INVALID
-            } else {
-                super::OVERLONG
-            };
-            let _ = tx.send(Output::Problem(problem));
-            break;
-        }
-        if line.last() == Some(&b'\n') {
-            if tx.send(Output::Line(std::mem::take(&mut line))).is_err() {
-                return;
-            }
-            wait = 4;
-        } else if ended {
-            // The engine died while it wrote what is left.
-            break;
-        } else {
-            // Look once more after it ended, since it wrote before that.
-            ended = over.load(Ordering::Acquire) || lock.state() == State::Ended;
-            if !ended {
-                std::thread::sleep(Duration::from_millis(wait));
-                wait = (wait * 2).min(50);
-            }
-        }
-    }
-    if let Ok(errors) = disk::read(&dir.join("errors")) {
-        let whole = errors.metadata().is_ok_and(|meta| meta.len() <= SHOWN);
-        let mut bytes = Vec::new();
-        let _ = errors.take(SHOWN).read_to_end(&mut bytes);
-        let _ = tx.send(Output::Printed(bytes, whole));
-    }
 }
 
 #[cfg(test)]

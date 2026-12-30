@@ -5,7 +5,10 @@ use crate::project::fixture;
 use serde_json::json;
 #[cfg(unix)]
 use std::process::Command;
-use std::time::Instant;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
 
 fn about(mode: Mode) -> About {
     About {
