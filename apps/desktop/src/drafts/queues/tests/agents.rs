@@ -149,7 +149,7 @@ fn after_a_partial_save_the_last_sent_message_stays_gone() {
     p.save_queues(now()).unwrap();
     p.chat_mut().agent.choice.agent = Some(other());
     queue(&mut p, "sent");
-    p.queues.as_mut().unwrap().store.fail_cleanup = true;
+    crate::storage::queues::fail_cleanup(false);
     assert!(p.save_queues(now()).is_err());
     let own = FILE.path(&data, &p.root);
     let away = SECOND.path(&data, &p.root);
@@ -488,6 +488,61 @@ fn an_unreadable_file_still_counts_as_a_copy_after_deletion() {
     p.return_queue(&data, removed, 30 + TTL).unwrap();
     assert_eq!(p.queue_recovery(), "Copies found");
     assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn a_partial_deletion_restores_both_files_before_returning() {
+    for blocked in [true, false] {
+        let (root, data) = (fixture(), fixture());
+        let mut p = project(&root);
+        let at = now();
+        let key = fingerprint(b"chat");
+        let own = json!({"text":"one","queued":at-1});
+        let away = json!({"text":"two","queued":at,"agent":"claude"});
+        put_rows(
+            &data,
+            &p.root,
+            FILE,
+            vec![json!({"chat":key,"items":vec![own; MAX_FOLLOW_UPS]})],
+        );
+        put_rows(
+            &data,
+            &p.root,
+            SECOND,
+            vec![json!({"chat":key,"items":[away]})],
+        );
+        p.check_queues(&data, at);
+        crate::storage::queues::fail_cleanup(blocked);
+        assert!(p.take_chat(&data, p.selected, at).is_err());
+        assert_eq!(p.chat().agent.session.as_deref(), Some("chat"));
+        assert!(p.queues.is_none() && p.chat().follow_ups.is_empty());
+        if blocked {
+            let notice = p.deletion_problem();
+            assert!(
+                notice.contains("follow-ups") && !notice.contains("Nothing was deleted"),
+                "{notice}"
+            );
+            assert!(p.loses_follow_ups() && p.unkept());
+            assert!(p.save_queues(at).is_err());
+            fs::remove_dir(FILE.path(&data, &p.root).with_file_name("pending")).unwrap();
+            p.save_queues(at).unwrap();
+        }
+        assert!(!p.loses_follow_ups());
+        assert_eq!(p.unrecovered(&data, &key, at).unwrap(), MAX_FOLLOW_UPS + 1);
+        drop(p);
+        let mut p = project(&root);
+        assert_eq!(
+            p.enable_queues(&data, true, at).unwrap(),
+            (MAX_FOLLOW_UPS + 1, 0)
+        );
+        assert_eq!(texts(p.chat()), vec!["one"; MAX_FOLLOW_UPS]);
+        assert_eq!(texts(&p.work.chats[1]), ["two"]);
+        assert_eq!(
+            p.work.chats[1].follow_ups[0].agent.as_deref(),
+            Some("claude")
+        );
+        assert!(p.work.chats.iter().all(Chat::queue_paused));
+    }
 }
 
 #[test]

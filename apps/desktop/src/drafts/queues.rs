@@ -5,7 +5,7 @@ use super::*;
 use crate::project::{Chat, FollowUp, MAX_FOLLOW_UPS};
 #[cfg(test)]
 use crate::storage::queues::FILE;
-use crate::storage::queues::{Copies, Row, available, expired, open, too_many, write};
+use crate::storage::queues::{Copies, HeldCopies, Row, available, expired, open, too_many, write};
 use crate::{Axio, Context, Window, decision};
 #[cfg(test)]
 mod tests;
@@ -20,7 +20,7 @@ pub(super) struct Removed {
     // If deleting the chat made two files fit in one, reopening that file
     // would lose which messages came from which. Keep the lease until the
     // deletion has either finished or been undone.
-    split: Option<Box<(Copies, Vec<Row>)>>,
+    split: Option<HeldCopies>,
 }
 
 pub struct Queues {
@@ -199,6 +199,7 @@ impl Project {
         if self.queues.is_some() {
             return Err(reject());
         }
+        self.restore_queue_copies(now)?;
         let (store, mut rows) = open(data, &self.root, now)?;
         if !recover && !rows.is_empty() {
             // Another window can save copies after this folder was opened.
@@ -308,7 +309,7 @@ impl Project {
     pub fn save_queues(&mut self, now: u64) -> io::Result<usize> {
         match &mut self.queues {
             Some(active) => active.save(&mut self.work.chats, now, None),
-            None => Ok(0),
+            None => self.restore_queue_copies(now).map(|()| 0),
         }
     }
 
@@ -362,7 +363,15 @@ impl Project {
         };
         let split = too_many(&rows);
         let row = rows.remove(at);
-        write(&mut store, &rows)?;
+        if let Err(error) = write(&mut store, &rows) {
+            // The first file may already have changed. Only this lease knows
+            // which messages belonged to which file before the deletion.
+            rows.insert(at, row);
+            self.queue_undo = Some(Box::new((store, rows)));
+            self.queues_found = true;
+            self.restore_queue_copies(now)?;
+            return Err(error);
+        }
         self.queues_found = store.unreadable || !rows.is_empty();
         Ok(Some(Removed {
             row,
@@ -381,17 +390,28 @@ impl Project {
                 .save(&mut self.work.chats, now, Some(&removed.row))
                 .map(drop);
         }
-        let (mut store, mut rows) = match removed.split {
+        let (store, mut rows) = match removed.split {
             Some(split) => *split,
             None => open(data, &self.root, now)?,
         };
         rows.push(removed.row);
-        for row in &mut rows {
+        self.queue_undo = Some(Box::new((store, rows)));
+        self.queues_found = true;
+        self.restore_queue_copies(now)
+    }
+
+    // Retry only the old copies. Recovery remains off until the user asks.
+    fn restore_queue_copies(&mut self, now: u64) -> io::Result<()> {
+        let Some((store, rows)) = self.queue_undo.as_deref_mut() else {
+            return Ok(());
+        };
+        for row in rows.iter_mut() {
             row.items.retain(|item| !expired(item, now));
         }
         rows.retain(|row| !row.items.is_empty());
-        write(&mut store, &rows)?;
+        write(store, rows)?;
         self.queues_found = store.unreadable || !rows.is_empty();
+        self.queue_undo = None;
         Ok(())
     }
 
@@ -428,6 +448,7 @@ impl Project {
 
     // Finds out whether deletion can succeed before anything is deleted.
     pub(super) fn preflight_queues(&mut self, data: &Path) -> io::Result<Option<Copies>> {
+        self.restore_queue_copies(now())?;
         if let Some(active) = &mut self.queues {
             active.store.preflight_erase()?;
         } else if available(data, &self.root) {
@@ -455,11 +476,12 @@ impl Project {
     }
 
     pub fn loses_follow_ups(&self) -> bool {
-        self.work.chats.iter().any(|c| !c.follow_ups.is_empty())
-            && self
-                .queues
-                .as_ref()
-                .is_none_or(|q| q.failed || q.skipped > 0)
+        self.queue_undo.is_some()
+            || self.work.chats.iter().any(|c| !c.follow_ups.is_empty())
+                && self
+                    .queues
+                    .as_ref()
+                    .is_none_or(|q| q.failed || q.skipped > 0)
     }
 
     pub fn waiting_follow_ups(&self, chat: Option<&str>) -> usize {

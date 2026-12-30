@@ -70,6 +70,8 @@ fn read(doc: &Value, now: u64) -> io::Result<Vec<Row>> {
     Ok(rows)
 }
 
+pub(crate) type HeldCopies = Box<(Copies, Vec<Row>)>;
+
 // Both files live under the same directory lease. Keep a version for each
 // so changing a file in another window invalidates the next save.
 pub(crate) struct Copies {
@@ -79,8 +81,16 @@ pub(crate) struct Copies {
     // message where it was. Its immutable text survives a clock correction.
     original: Vec<Weak<str>>,
     pub(crate) unreadable: bool,
-    #[cfg(test)]
-    pub(crate) fail_cleanup: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_CLEANUP: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn fail_cleanup(block_retry: bool) {
+    FAIL_CLEANUP.set(Some(block_retry));
 }
 
 impl Copies {
@@ -90,8 +100,6 @@ impl Copies {
             other: None,
             original: Vec::new(),
             unreadable: false,
-            #[cfg(test)]
-            fail_cleanup: false,
         })
     }
 
@@ -199,7 +207,10 @@ pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
     put(&mut copies.file, rows)?;
     if !copies.unreadable && copies.other.is_some() {
         #[cfg(test)]
-        if std::mem::take(&mut copies.fail_cleanup) {
+        if let Some(block_retry) = FAIL_CLEANUP.take() {
+            if block_retry {
+                std::fs::create_dir(copies.file.path.with_file_name("pending")).unwrap();
+            }
             return Err(reject());
         }
         copies.flip();

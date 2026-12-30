@@ -66,6 +66,8 @@ pub struct Project {
     pub left: Vec<crate::drafts::Left>,
     pub queues: Option<crate::drafts::Queues>,
     pub queues_found: bool,
+    // A failed deletion must not turn recovery on or leave a partial copy.
+    pub(crate) queue_undo: Option<crate::storage::queues::HeldCopies>,
     pub positions: BTreeMap<String, usize>,
     pub panes: Option<crate::drafts::Panes>,
     pub work: crate::work::Work,
@@ -173,9 +175,11 @@ impl Project {
     }
 
     pub fn dirty(&self) -> bool {
-        self.work.chats.iter().any(|c| {
-            c.has_draft() || !c.follow_ups.is_empty() || c.agent.pending_prompt().is_some()
-        }) || self.buffers.values().any(Buffer::dirty)
+        self.queue_undo.is_some()
+            || self.work.chats.iter().any(|c| {
+                c.has_draft() || !c.follow_ups.is_empty() || c.agent.pending_prompt().is_some()
+            })
+            || self.buffers.values().any(Buffer::dirty)
     }
     // Unsaved work that closing the window would lose.
     pub fn unkept(&self) -> bool {

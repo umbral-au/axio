@@ -6,6 +6,16 @@ use crate::{Axio, Context, Window, decision, work};
 
 const BUSY: &str = "Axio could not clear what it keeps about this chat, such as its name or draft. Close other Axio windows, then try again. Nothing was deleted.";
 
+impl Project {
+    pub(super) fn deletion_problem(&self) -> &'static str {
+        if self.queue_undo.is_some() {
+            "The chat was kept, but some follow-ups may be in this window only. Check the free disk space and recover follow-ups before closing."
+        } else {
+            BUSY
+        }
+    }
+}
+
 impl Axio {
     /// Says what goes with the chat on screen and asks before any of it does.
     pub fn confirm_delete_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -48,7 +58,7 @@ impl Axio {
                 app.capture();
                 let p = app.project();
                 let Ok(unsent) = p.unsent(&data, n, &fingerprint(id.as_bytes()), now()) else {
-                    app.fail(BUSY);
+                    app.fail(p.deletion_problem());
                     return None;
                 };
                 let chat = p.chat();
@@ -113,6 +123,9 @@ impl Axio {
                     Outcome::Kept(why) => {
                         if p.put_back(&data, n, taken, now()).is_ok() {
                             app.fail(why);
+                        } else if p.queue_undo.is_some() {
+                            let problem = p.deletion_problem();
+                            app.fail(problem);
                         } else {
                             app.fail(format!("{why} Axio could not save its name, draft or follow-ups again, so copy important text."));
                         }
@@ -145,7 +158,7 @@ impl Axio {
         self.close_find();
         let (i, n) = (self.index, self.project().selected);
         let Ok(taken) = self.project_mut().take_chat(data, n, now()) else {
-            self.fail(BUSY);
+            self.fail(self.project().deletion_problem());
             return None;
         };
         self.reload_recent(data);

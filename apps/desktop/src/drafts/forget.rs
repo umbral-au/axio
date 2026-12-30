@@ -98,7 +98,8 @@ impl Project {
         };
         let queue = match taken.queue {
             Some(row) => self.return_queue(data, row, now),
-            None => self.save_queues(now).map(drop),
+            None if self.queues.is_some() => self.save_queues(now).map(drop),
+            None => Ok(()),
         };
         let drafts = self.return_drafts(data, taken.drafts, now);
         let shortcut = match taken.shortcut {
