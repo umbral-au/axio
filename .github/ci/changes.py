@@ -3,10 +3,11 @@
 `classify` runs before the check jobs. It compares the pull request's
 merge commit with its first parent, the base, in Git. `areas` answers
 whether the added, modified and deleted files need the engine's checks,
-Desktop's, Desktop's second variant, a Mac and Windows. For the rest,
-Linux checks privacy and the CI scripts and confirms in Git that the
-engine did not change. Any doubt and the label `full` run everything. A merge to main and
-the daily run always check everything.
+Desktop's, Desktop's second variant, a Mac and Windows. Everything but
+documentation needs Windows. For the rest, Linux checks privacy and the
+CI scripts and confirms in Git that the engine did not change. Any doubt
+and the label `full` run everything. A merge to main and the daily run
+always check everything.
 
 Documentation is regular Markdown that no skipped step reads.
 The public guide checks run in the privacy step even on docs-only PRs.
@@ -71,9 +72,10 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             "desktop/src/ui/dictation.rs", "desktop/src/voice.rs", "desktop/src/writing.rs",
             "desktop/tests/ConversationTrial.swift", "desktop/tests/SpeechTrial.swift",
             "desktop/tests/window/dictation.rs", "desktop/tests/window/voice_trials.py")
-# These need a Mac and Windows before the merge whatever changes in them, except
-# tests: each system does them in its own way, or the release depends on them. A
-# path covers everything that starts with it.
+# These need a Mac before the merge whatever changes in them, except tests: each
+# system does them in its own way, or the release depends on them. A path covers
+# everything that starts with it. test_sources.py finds files that delete,
+# overwrite, start or end something and holds those that a Mac can check later.
 RISKY = {
     "sign-in and keys": (
         "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
@@ -93,64 +95,12 @@ RISKY = {
         "scripts/sign.py",
     ),
 }
-# A fault here can cost someone their files or say, but a system does nothing in
-# its own way unless the file has code for it. So the Mac and Windows check these
-# after the merge. test_sources.py finds files that belong in one of the two lists
-# and are in none.
-LATER = {
-    "approvals and questions": (
-        "crates/axio-core/src/permission.rs", "crates/axio-core/src/step.rs",
-        "crates/axio-core/src/tool.rs", "crates/axio-runtime/src/settings/trust.rs",
-        "desktop/src/agent", "desktop/src/ask.rs", "desktop/src/closing.rs",
-        "desktop/src/decision.rs", "desktop/src/meanwhile.rs", "desktop/src/question.rs",
-        "src/ask", "src/interactive/permissions", "src/interactive/worker",
-    ),
-    "deleting and overwriting": (
-        "crates/axio-runtime/src/files/edit.rs", "crates/axio-runtime/src/files/ledger.rs",
-        "crates/axio-runtime/src/files/mod.rs", "crates/axio-runtime/src/files/snapshot.rs",
-        "crates/axio-runtime/src/files/undo.rs", "crates/axio-runtime/src/folders.rs",
-        "crates/axio-runtime/src/outputs/",
-        "crates/axio-runtime/src/session/", "crates/axio-runtime/src/settings/save.rs",
-        "desktop/dictation/src/model.rs",
-        "desktop/src/changes", "desktop/src/disk.rs", "desktop/src/drafts",
-        "desktop/src/files.rs", "desktop/src/picker/search/replace", "desktop/src/project",
-        "desktop/src/recovery.rs", "desktop/src/saved", "desktop/src/speech_model.rs",
-        "desktop/src/turn_files.rs", "src/interactive/undo.rs", "src/sessions",
-        "src/speech_model.rs",
-    ),
-    "agents and running work": (
-        "crates/axio-agents/", "crates/axio-runtime/src/lib.rs", "crates/axio-runtime/src/runs.rs",
-        "desktop/src/work", "src/agent", "src/runs.rs",
-    ),
-}
-
-
-class System(NamedTuple):
-    """What only this system does, or does in its own way."""
-    name: str
-    paths: str  # Files that are all about it.
-    code: str  # What marks code for it in other files. Git reads this by line.
-    tests: str  # The same for tests, or nothing if tests never count.
-
-
-# A test for Windows says nothing until Windows ran it. What only Linux and a Mac
-# build matters in code, since Windows builds the other side, but not in a test.
-WINDOWS = (r'cfg.*[^a-z_]windows[^a-z_]|cfg!\(unix|not\((any\()?unix|^ *(not\()?windows[),]*$'
-           r'|target_os *= *"windows"|not\(target_os *= *"linux"|target_(family|env)|os::windows'
-           r'|windows_sys|consts::(OS|EXE|FAMILY)|MAIN_SEPARATOR|os\.name|sys\.platform'
-           r'|platform\.system')
-UNIX = r'cfg.*[^a-z_]unix[^a-z_]|^ *unix[),]*$|target_os *= *"linux"|os::(unix|linux|fd)'
-SYSTEMS = {
-    "mac": System(
-        "the Mac", r"\.(entitlements|h|m|plist|swift)$",
-        r'target_os *= *"macos"|target_vendor *= *"apple"|axio_app(kit|le_voice)|extern "C" \{',
-        ""),
-    "windows": System(
-        "Windows",
-        r"\.(ps1|bat|cmd)$|(^|/)windows(/|\.rs$)|^\.github/(workflows/|ci/(?!test_(?!install)))",
-        f"{WINDOWS}|{UNIX}", WINDOWS),
-}
-# These choose what gets built, so they need every system.
+# Files that are all about the Mac, and what marks code for it in other files. Git
+# reads the second by line. Tests do not count.
+MAC_FILES = r"\.(entitlements|h|m|plist|swift)$"
+MAC_CODE = (r'target_os *= *"macos"|target_vendor *= *"apple"|axio_app(kit|le_voice)'
+            r'|extern "C" \{')
+# These choose what gets built, so they need a Mac too.
 MANIFESTS = {"Cargo.lock", "Cargo.toml"}
 # Everything else, such as a manifest, a lockfile or a new folder, is unknown.
 KNOWN = (".github/", "AGENTS.md", "crates/", "desktop/Nocturne/", "desktop/dictation/src/",
@@ -235,7 +185,7 @@ def is_test(path):
 
 
 def areas(changes, code, labels):
-    """Why these changes need each of ANSWERS. None is no need. `code` is what system_code finds."""
+    """Why these changes need each of ANSWERS. None is no need. `code` is what mac_code finds."""
     needed = dict.fromkeys(ANSWERS)
 
     def need(name, reason):
@@ -253,6 +203,7 @@ def areas(changes, code, labels):
         path = change.path
         if refusal(change) is None:
             continue  # Nothing reads documentation.
+        need("windows", f"`{path}` is more than documentation.")
         if not path.startswith("desktop/"):
             need("engine", f"`{path}` is part of the engine or its checks.")
         if path.startswith(DESKTOP):
@@ -261,14 +212,13 @@ def areas(changes, code, labels):
             need("desktop", f"Desktop reads `{path}`.")
         if path.startswith(VARIANTS):
             need("variants", f"`{path}` has or builds voice code.")
-        for name, system in SYSTEMS.items():
-            for area, starts in RISKY.items():
-                if path.startswith(starts) and not is_test(path):
-                    need(name, f"`{path}` belongs to {area}.")
-            if re.search(system.paths, path) or path in code.get(name, ()):
-                need(name, f"`{path}` can work differently on {system.name}.")
-            if PurePosixPath(path).name in MANIFESTS:
-                need(name, f"`{path}` chooses what gets built.")
+        for area, starts in RISKY.items():
+            if path.startswith(starts) and not is_test(path):
+                need("mac", f"`{path}` belongs to {area}.")
+        if re.search(MAC_FILES, path) or path in code:
+            need("mac", f"`{path}` can work differently on the Mac.")
+        if PurePosixPath(path).name in MANIFESTS:
+            need("mac", f"`{path}` chooses what gets built.")
         if not path.startswith(KNOWN):
             need_all(f"`{path}` can affect anything.")
     return needed
@@ -296,32 +246,18 @@ def changed(base, cwd):
     return parse(git(cwd, "diff-tree", "-r", "-z", "--no-renames", base, "HEAD"))
 
 
-def system_code(base, cwd):
-    """The Rust, Python and TOML files with code for each system, before or after the change."""
-    def grep(pattern, commit):
-        # Only Linux runs the tests in .github/ci. The one that others run is in `paths`.
-        run = subprocess.run(["git", "grep", "-lzE", "-e", pattern, commit, "--", "*.rs", "*.py",
-                              "*.toml", ":!.github/ci/test_*"], cwd=cwd, capture_output=True)
+def mac_code(base, cwd):
+    """The Rust, Python and TOML files with code for the Mac, before or after the change."""
+    found = set()
+    for commit in (base, "HEAD"):
+        run = subprocess.run(["git", "grep", "-lzE", "-e", MAC_CODE, commit, "--",
+                              "*.rs", "*.py", "*.toml"], cwd=cwd, capture_output=True)
         # Git reports 1 when no file matches.
         if run.returncode > 1:
             run.check_returncode()
         listed = run.stdout.decode("utf-8", "surrogateescape").split("\0")
-        return {name.removeprefix(f"{commit}:") for name in listed if name}
-
-    return {name: {path for commit in (base, "HEAD")
-                   for pattern, tests in ((system.code, False), (system.tests, True)) if pattern
-                   for path in grep(pattern, commit) if is_test(path) == tests}
-            for name, system in SYSTEMS.items()}
-
-
-def later(changes, needed):
-    """The first risky file that a system checks only after the merge, with its area."""
-    waiting = " and ".join(system.name for name, system in SYSTEMS.items() if not needed[name])
-    for change in changes:
-        for area, starts in LATER.items():
-            if waiting and change.path.startswith(starts) and not is_test(change.path):
-                return f"`{change.path}` belongs to {area}, so read that run on {waiting}."
-    return ""
+        found |= {name.removeprefix(f"{commit}:") for name in listed if name}
+    return {path for path in found if not is_test(path)}
 
 
 def balanced(text, start):
@@ -372,13 +308,11 @@ def append(env, name, text):
 
 def classify(env, cwd=ROOT):
     """Tell the check jobs what this pull request needs. Never fails."""
-    found = []
     try:
         base = merge_base(env, cwd)
         event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         labels = [label["name"] for label in event["pull_request"]["labels"]]
-        found = changed(base, cwd)
-        needed = areas(found, system_code(base, cwd), labels)
+        needed = areas(changed(base, cwd), mac_code(base, cwd), labels)
     except Exception as error:
         reason = str(error)
         if not isinstance(error, Unsure):
@@ -397,8 +331,8 @@ def classify(env, cwd=ROOT):
             f"- **Desktop:** {needed['desktop'] or 'not needed.'}\n"
             f"- **Its second variant and voice trial:** {needed['variants'] or 'not needed.'}\n"
             f"- **Mac:** {needed['mac'] or 'after the merge.'}\n"
-            f"- **Windows:** {needed['windows'] or 'after the merge.'}\n\n"
-            + f"Everything runs after the merge. {later(found, needed)}".rstrip() + "\n"
+            f"- **Windows:** {needed['windows']}\n\n"
+            "Everything runs after the merge.\n"
         )
     print(summary)
     append(env, "GITHUB_STEP_SUMMARY", summary)
@@ -437,7 +371,7 @@ def report(env, cwd=ROOT):
     try:
         base = merge_base(env, cwd)
         changes = changed(base, cwd)
-        reason = areas(changes, {}, ())["engine"]
+        reason = areas(changes, (), ())["engine"]
     except Exception as error:
         base, reason = None, f"Could not confirm that the engine did not change: {error}"
     if reason is not None:
