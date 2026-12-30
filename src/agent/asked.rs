@@ -394,6 +394,34 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_that_is_there_wins_over_every_answer() {
+        for answer in [
+            "{\"request\":1,\"allow\":true}\n",
+            "{\"request\":1,\"allow\":false,\"note\":\"Not this one\"}\n",
+            "not an answer\n",
+        ] {
+            let mut turn = Alone::new();
+            let _window = turn.window();
+            turn.add("a", run("make one"));
+            assert_eq!(turn.look(), None);
+            put(&turn.file("answer-1"), answer);
+            put(&turn.file("stop"), "");
+            assert_eq!(turn.look(), None, "{answer}");
+            assert!(turn.asked.open.is_some(), "it is still to be declined");
+        }
+    }
+
+    #[test]
+    fn a_turn_that_decides_alone_allows_nothing_once_a_stop_is_there() {
+        let mut turn = Alone::new();
+        turn.keep(0);
+        turn.add("a", run("make one"));
+        put(&turn.file("stop"), "");
+        assert_eq!(turn.look(), None);
+        assert!(!turn.file("answer-1").exists());
+    }
+
+    #[test]
     fn what_a_person_declined_waits_for_them_when_it_is_asked_again() {
         let mut turn = Alone::new();
         let window = turn.window();

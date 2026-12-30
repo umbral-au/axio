@@ -2204,6 +2204,45 @@ fn only_an_approved_action_may_have_partly_run() {
     }
 }
 
+/// The window gave its yes first, but the engine found the stop before it.
+#[test]
+#[cfg(unix)]
+fn an_approved_action_that_the_stop_kept_from_running_is_told_as_skipped() {
+    let mut events =
+        vec![serde_json::json!({"type":"turn.started","session":"local-one","version":1})];
+    events.extend(call(1, "shell", serde_json::json!({"command":"make"})));
+    events.push(serde_json::json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}));
+    let mut late = vec![
+        serde_json::json!({"type":"item.completed","id":2,"stop":"cancelled","item":{
+        "type":"tool_result","call_id":"c1","status":"not_run","reason":"stopped",
+        "output":"The turn was interrupted before this call ran."}}),
+    ];
+    late.extend(ended(
+        "interrupted",
+        "cancelled".into(),
+        serde_json::json!({}),
+    ));
+    let next = awaiting("stop");
+    let (mut agent, _dir) = reviewed(
+        &events,
+        &late,
+        &format!("cat events; {next}; cat late; exit 130"),
+    );
+    until(&mut agent, |a| a.pending_review().is_some());
+    let run = agent.target().unwrap();
+    agent.show_review(run, 1, true);
+    assert!(agent.decide(run, 1, true));
+    assert!(agent.stop_target(run));
+    finish(&mut agent);
+    assert_eq!(agent.writes(), 0);
+    let answer = agent.last();
+    assert_eq!(
+        (answer.status, answer.tools[0].result),
+        ("Stopped", "Skipped")
+    );
+    assert_eq!(answer.notice, "");
+}
+
 #[test]
 #[cfg(unix)]
 fn stopping_a_turn_that_had_already_finished_keeps_its_result() {

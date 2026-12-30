@@ -887,8 +887,11 @@ fn answer(
             call.arguments,
             &call_id,
             verdict,
-        )?;
-        batch.check()?;
+        );
+        let verdict = match verdict.and_then(|verdict| batch.check().map(|()| verdict)) {
+            Ok(verdict) => verdict,
+            Err(stop) => return Err(batch.abandon(index, stop)),
+        };
         if verdict.decision != Decision::Allow {
             let message = host.borrow_mut().refuse(call_id, name, verdict);
             batch.refuse(index, message)?;

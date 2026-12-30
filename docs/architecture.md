@@ -163,7 +163,13 @@ so it never shows a part as the whole.
 The answer is a file, `answer-N`, that appears whole and only once, so
 the first window to answer decides. The engine waits for it without a
 time limit. An answer that was there before its question, that is a link
-or that others could have written stops the turn. The reply contains the
+or that others could have written stops the turn. The engine looks for
+`stop` each time after it has read an answer, not only in the thread that
+waits for it. So a stop that was there by then wins, also over the yes of
+a turn that decides alone, which takes its own answer file back. The
+action's result is then `not_run` with the reason `stopped`.
+
+The reply contains the
 current integer `request` and boolean `allow`. A refusal can also carry
 a `note`, one visible line of at most 1,024 UTF-8 bytes.
 Duplicate keys, additional fields, stale numbers and notes on approvals
@@ -678,7 +684,8 @@ new one start with up to 64 KiB of the chat's earlier text.
 A turn that fails before its message is in the log leaves nothing there, so
 the chat still ends as the turn before it did. Words that the user adds go
 out one at a time and only while the agent works on its turn. Otherwise they
-are told as not arrived.
+are told as not arrived, and so are those that the turn finds together with
+a stop.
 
 If a line of the record cannot be written, no agent is started, nothing more
 goes out to one that runs but the request to end, and the process says so in
@@ -688,7 +695,8 @@ steps, texts and helpers open at once, or 32 MiB of them.
 
 [Questions](../src/agent/asked.rs) are asked one at a time under a number
 that never means anything else. A yes counts for exactly the text that was
-shown, once. Nothing is allowed because time ran out, a window closed or an
+shown, once, and no longer once the turn was asked to stop. Nothing is
+allowed because time ran out, a window closed or an
 answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
