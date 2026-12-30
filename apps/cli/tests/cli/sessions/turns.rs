@@ -169,6 +169,40 @@ fn a_name_that_also_stands_on_a_left_branch_is_left_out() {
 }
 
 #[test]
+fn a_name_that_the_end_of_its_turn_contradicts_is_left_out() {
+    let w = Workspace::new();
+    let agent = json!({"kind": "claude-code", "id": "claude", "name": "Claude Code"});
+    let ended = |run: &str| {
+        let end = json!({"run": run, "outcome": "completed", "cleanup": "complete"});
+        ("turn_ended", end)
+    };
+    let shown = |first: &str, second: &str| {
+        let records = [
+            of_run("One", ONE.into()),
+            message("1"),
+            ended(first),
+            of_run("Two", TWO.into()),
+            message("2"),
+            ended(second),
+        ];
+        chat(&w, "chat", agent.clone(), &records, 1);
+        let page = page(&w, "latest");
+        let named = turns(&page).into_iter().map(|(_, turn)| turn);
+        named
+            .map(|turn| turn.map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let [one, two] = [ONE, TWO].map(|name| Some(name.to_owned()));
+    assert_eq!(
+        shown(ONE, TWO),
+        [one.clone(), one, two.clone(), two.clone()]
+    );
+    assert_eq!(shown("elsewhere", TWO), [None, None, two.clone(), two]);
+    // Nobody can tell which of the two the second one is.
+    assert_eq!(shown(TWO, TWO), [None, None, None, None]);
+}
+
+#[test]
 fn only_the_pages_of_a_chat_that_has_names_show_them() {
     let w = Workspace::new();
     let chat = |records: &[(&str, Value)]| session(&w, "chat", &here(&w), records, 1);

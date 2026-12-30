@@ -95,7 +95,8 @@ fn piece_at(
 /// did. `starts` is where each message starts, as `export_parts` gives it.
 ///
 /// A host leaves out a turn that it shows from its folder, so a name has to
-/// belong to exactly one prompt. One that doesn't is left out, never guessed.
+/// belong to exactly one prompt. One that doesn't is left out, never guessed,
+/// and so are both names if a turn of another agent ended under a second one.
 fn turns<'a>(
     log: &'a Log,
     starts: &[(usize, usize)],
@@ -104,9 +105,20 @@ fn turns<'a>(
 ) -> Option<Vec<Option<&'a str>>> {
     // Those of branches that were left count too.
     let mut named: HashMap<&str, usize> = HashMap::new();
+    let mut latest = None;
     for record in &log.records {
-        if let Body::Prompt { run: Some(run), .. } = &record.body {
-            *named.entry(run).or_default() += 1;
+        let names = match &record.body {
+            Body::Prompt { run, .. } => {
+                latest = run.as_deref();
+                [latest, None]
+            }
+            Body::TurnEnded(end) if latest.is_some_and(|run| run != end.run) => {
+                [latest, Some(&*end.run)]
+            }
+            _ => continue,
+        };
+        for name in names.into_iter().flatten() {
+            *named.entry(name).or_default() += 1;
         }
     }
     if named.is_empty() {

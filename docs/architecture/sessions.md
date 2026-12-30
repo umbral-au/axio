@@ -449,8 +449,9 @@ including escaping, part metadata and optional recall.
 
 If a prompt of the chat has a `run`, every part of each page has `turn`:
 the `run` of the prompt that it follows, or null. It is null where the
-prompt has none, where two prompts of the log share one, and where the
-name is malformed or would be redacted. The version stays 1, and the
+prompt has none, where two prompts of the log share one, where the
+`turn_ended` of the turn names another folder, and where the name is
+malformed or would be redacted. The version stays 1, and the
 snapshot does not depend on it. In a chat without any `run` no part has
 `turn`. The other exports never show it.
 
