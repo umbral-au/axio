@@ -330,8 +330,13 @@ async fn pictures(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     })
     .await;
     handle
-        .read_with(cx, |app, _| {
+        .update(cx, |app, w, cx| {
             assert!(app.project().chat().pictures.is_empty());
+            // An error stays until the user dismisses it.
+            let why = app.notice.problem.as_deref();
+            assert_eq!(why, Some(crate::pictures::UNREADABLE));
+            app.act(Command::Dismiss, w, cx);
+            app.focus_editor(w, cx);
         })
         .unwrap();
     wait(cx, 800).await;
