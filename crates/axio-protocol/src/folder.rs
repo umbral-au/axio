@@ -28,6 +28,7 @@ pub const RECORD: &str = "record";
 pub const STOP: &str = "stop";
 pub const ANSWER_PREFIX: &str = "answer-";
 pub const PICTURE_PREFIX: &str = "picture-";
+pub const STEER_PREFIX: &str = "steer-";
 
 pub const READ: &str = "read";
 pub const REVIEW: &str = "review";

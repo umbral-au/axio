@@ -24,7 +24,7 @@ impl Project {
         if chat.agent.running() {
             return Err("Stop this chat first. Nothing was deleted.");
         }
-        if self.loading {
+        if self.history.loading {
             return Err("Wait for history to finish loading.");
         }
         let id = chat.agent.session.as_deref();
@@ -162,14 +162,14 @@ impl Project {
     /// Takes a deleted chat out of the lists of saved chats.
     pub(super) fn unlist(&mut self, id: &str) {
         self.organized.retain(|row| row.id != id);
-        let found = self.saved_matches.iter_mut().map(|(_, page)| page);
-        for page in self.catalog.iter_mut().chain(found) {
+        let found = self.history.saved_matches.iter_mut().map(|(_, page)| page);
+        for page in self.history.catalog.iter_mut().chain(found) {
             page.rows.retain(|row| row.id != id);
             page.matches.remove(id);
         }
         // Each later page now starts one chat further on.
-        self.catalog.take_if(|page| page.paged());
-        self.saved_matches.take_if(|(_, page)| page.paged());
+        self.history.catalog.take_if(|page| page.paged());
+        self.history.saved_matches.take_if(|(_, page)| page.paged());
     }
 }
 
@@ -251,8 +251,8 @@ mod tests {
         };
         let out = [line("lagoon-session"), line("reef-session")].join("\n");
         let search = Search::messages("tide");
-        p.catalog = Some(page(&out, 0, None).unwrap());
-        p.saved_matches = Some((search.clone(), page(&out, 0, Some(&search)).unwrap()));
+        p.history.catalog = Some(page(&out, 0, None).unwrap());
+        p.history.saved_matches = Some((search.clone(), page(&out, 0, Some(&search)).unwrap()));
         p.organized = vec![row("lagoon-session"), row("reef-session")];
     }
 
@@ -262,7 +262,7 @@ mod tests {
         assert!(p.deletable(0).is_err());
         let n = p.restore(row("reef-session"), vec![]);
         assert_eq!(p.deletable(n), Ok("reef-session"));
-        p.loading = true;
+        p.history.loading = true;
         assert!(p.deletable(n).is_err());
     }
 
@@ -303,8 +303,8 @@ mod tests {
         assert!(!place(&p).contains(&key));
         // Nor does any list lead to it, while the other chats keep their rows.
         assert!(p.organized.iter().all(|row| row.id != "reef-session"));
-        let (_, found) = p.saved_matches.as_ref().unwrap();
-        for page in [p.catalog.as_ref().unwrap(), found] {
+        let (_, found) = p.history.saved_matches.as_ref().unwrap();
+        for page in [p.history.catalog.as_ref().unwrap(), found] {
             assert!(page.rows.iter().all(|row| row.id == "lagoon-session"));
             assert!(!page.matches.contains_key("reef-session"));
         }

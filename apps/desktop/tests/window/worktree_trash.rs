@@ -7,6 +7,7 @@ use super::pictures::{act, says, told};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::changes::worktrees::lost;
 use crate::changes::worktrees::remove::MISSING;
+use crate::worktrees::switch::Worktrees;
 use crate::{chats, files, prompt, worktrees};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -24,7 +25,12 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) {
                 .set(command, (8, "Search commands"), command.len(), "", cx);
             app.update_picker(0, w, cx);
             app.choose(w, cx);
-            assert!(app.picker.as_ref().is_some_and(|p| p.removal));
+            assert!(
+                app.picker.as_ref().is_some_and(|p| matches!(
+                    p.shown::<Worktrees>(),
+                    Some((Worktrees::Remove, _))
+                ))
+            );
         })
         .unwrap();
     until(handle, cx, "the list", |app| {

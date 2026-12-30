@@ -85,6 +85,7 @@ impl Axio {
             Command::Taller | Command::Shorter if self.work().panel => {
                 let height = window.viewport_size().height;
                 let current = self
+                    .layout
                     .terminal_height
                     .unwrap_or_else(|| ui::terminal_height(height, false));
                 self.work_mut().expanded = false;
@@ -93,9 +94,9 @@ impl Axio {
                 } else {
                     px(-54.)
                 };
-                self.terminal_height = Some(ui::clamp_height(height, current + step));
+                self.layout.terminal_height = Some(ui::clamp_height(height, current + step));
             }
-            Command::Reset => self.terminal_height = None,
+            Command::Reset => self.layout.terminal_height = None,
             Command::Taller | Command::Shorter => self.tell(keys::hint(
                 "Open the terminal with ⌘J.",
                 "Open the terminal with Ctrl+J.",

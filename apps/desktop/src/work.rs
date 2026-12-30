@@ -188,7 +188,7 @@ impl Axio {
                             let writes = chat.agent.writes();
                             let changed = chat.agent.pump();
                             if chat.agent.writes() != writes {
-                                p.stale |= outdates(Activity::Wrote);
+                                p.changes.stale |= outdates(Activity::Wrote);
                                 refresh |= i == app.index && p.dock == Some(Dock::Changes);
                             }
                             // Before anything counts or announces a review.
@@ -209,7 +209,7 @@ impl Axio {
                                 ended = true;
                                 chat.turn_ended();
                                 replies.push((i, n, before));
-                                p.stale |= outdates(Activity::TurnEnded);
+                                p.changes.stale |= outdates(Activity::TurnEnded);
                                 #[cfg(axio_appkit)]
                                 if let Some(answer) = chat.agent.history.last() {
                                     transcript::announce(
@@ -299,7 +299,7 @@ impl Axio {
                     if redraw {
                         if let Some(picker) = &mut app.picker
                             && let Some(filter) = picker.activity_filter()
-                            && filter != picker::Filter::All
+                            && filter != activity::Filter::All
                         {
                             picker.filter_activity(filter, &app.projects, &app.returned);
                         }

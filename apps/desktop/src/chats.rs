@@ -137,6 +137,18 @@ pub struct Here;
 
 impl areas::Area for Here {}
 
+/// The saved chats of one project that this window has read.
+#[derive(Default)]
+pub struct History {
+    pub catalog: Option<crate::saved::Page>,
+    pub saved_matches: Option<(crate::saved::Search, crate::saved::Page)>,
+    // Set while a search for replies is open. A late answer to one that ended
+    // is dropped, even if the same text is typed again.
+    pub reply_search: bool,
+    pub message_scan: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub loading: bool,
+}
+
 impl Axio {
     /// Whether the file has to be shown again.
     pub fn run_chats(

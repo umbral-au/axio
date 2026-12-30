@@ -56,16 +56,19 @@ impl Axio {
             );
         }
         use changes::Scope::*;
-        let history = matches!(p.reference.as_deref(), Some(changes::Reference::Commit(_)));
+        let history = matches!(
+            p.changes.reference.as_deref(),
+            Some(changes::Reference::Commit(_))
+        );
         let (title, description) = if history {
             (
                 "Commit changes",
                 "Saved commit compared with its first parent",
             )
-        } else if p.reference.is_some() {
+        } else if p.changes.reference.is_some() {
             ("Branch changes", "Tracked files since the branches split")
         } else {
-            match p.change_scope {
+            match p.changes.scope {
                 All => (
                     "All changes",
                     "Saved files, new ones included, compared with HEAD",
@@ -79,7 +82,7 @@ impl Axio {
                 ),
             }
         };
-        if p.comparing {
+        if p.changes.comparing {
             return scroll(list)
                 .child(muted(format!("Reading {}…", title.to_lowercase())))
                 .into_any_element();
@@ -92,7 +95,7 @@ impl Axio {
             (Unstaged, "Unstaged"),
             (Untracked, "Untracked files"),
         ] {
-            let selected = p.reference.is_none() && p.change_scope == scope;
+            let selected = p.changes.reference.is_none() && p.changes.scope == scope;
             // Both are parts of All changes, chosen in Commands.
             if matches!(scope, Tracked | Untracked) && !selected {
                 continue;
@@ -105,7 +108,7 @@ impl Axio {
                 cx,
             ));
         }
-        use crate::picker::branches::Purpose;
+        use crate::worktrees::branches::Purpose;
         let controls = row()
             .flex_wrap()
             .gap(px(6.))
@@ -145,7 +148,7 @@ impl Axio {
         list = list
             .child(scopes)
             .child(controls)
-            .when_some(p.reference.as_ref(), |s, base| {
+            .when_some(p.changes.reference.as_ref(), |s, base| {
                 s.child(
                     muted(match base.as_ref() {
                         changes::Reference::Branch(b) => format!("Since {}", b.name),
@@ -156,7 +159,7 @@ impl Axio {
                 )
             })
             .child(muted(description).mb(px(6.)));
-        let snapshot = match &p.snapshot {
+        let snapshot = match &p.changes.snapshot {
             Some(Ok(s)) => s,
             Some(Err(e)) => {
                 return scroll(list)
@@ -200,9 +203,9 @@ impl Axio {
             "Initial commit".into()
         } else if history {
             format!("Parent · {}", snapshot.base)
-        } else if p.reference.is_some() {
+        } else if p.changes.reference.is_some() {
             format!("Base · {}", snapshot.base)
-        } else if matches!(p.change_scope, Untracked | Unstaged) {
+        } else if matches!(p.changes.scope, Untracked | Unstaged) {
             String::new()
         } else if snapshot.base.is_empty() {
             "Empty tree".into()
@@ -211,8 +214,8 @@ impl Axio {
         };
         let clean = snapshot.files.is_empty() && !snapshot.truncated;
         // Only an up-to-date comparison can say that nothing changed.
-        let checking = p.inspecting && !history;
-        let outdated = p.stale && !p.inspecting;
+        let checking = p.changes.inspecting && !history;
+        let outdated = p.changes.stale && !p.changes.inspecting;
         let branch = if history {
             format!("Commit · {}", snapshot.branch)
         } else if snapshot.branch.is_empty() {
@@ -240,7 +243,7 @@ impl Axio {
                     .child(div().flex_1())
                     .when(!clean, |r| r.child(counts(added, removed))),
             )
-            .when(p.git_writing, |s| s.child(muted("Updating Git…")))
+            .when(p.changes.git_writing, |s| s.child(muted("Updating Git…")))
             .when(self.git_check.is_some(), |s| {
                 s.child(muted("Checking changes…"))
             })
@@ -272,13 +275,13 @@ impl Axio {
                 |s, text| s.child(muted(text)),
             );
         // Work that nobody finds here can look lost.
-        let absent = (!history && p.reference.is_none()).then(|| {
+        let absent = (!history && p.changes.reference.is_none()).then(|| {
             muted("Not listed: files that Git ignores, and what is already committed, also by an agent.")
         });
         if clean {
             let (background, glyph, heading) = if checking {
                 (SURFACE_RAISED, Icon::Reload, "Checking for changes…")
-            } else if p.stale {
+            } else if p.changes.stale {
                 (
                     STATUS_WARNING_BG,
                     Icon::Reload,
@@ -287,9 +290,9 @@ impl Axio {
             } else if !snapshot.nothing() {
                 (STATUS_WARNING_BG, Icon::File, "Some changes can’t be shown")
             } else {
-                let heading = match p.change_scope {
+                let heading = match p.changes.scope {
                     _ if history => "No visible file changes in this commit",
-                    _ if p.reference.is_some() => "No tracked changes since the split",
+                    _ if p.changes.reference.is_some() => "No tracked changes since the split",
                     All => "No changes since the last commit",
                     Tracked => "No tracked changes",
                     Staged => "No staged changes",
@@ -324,7 +327,7 @@ impl Axio {
                             "Review your unsaved edits above."
                         } else if history {
                             "Select another commit in History."
-                        } else if p.reference.is_some() {
+                        } else if p.changes.reference.is_some() {
                             "Choose All changes to check new files."
                         } else {
                             "Refresh to check again."
@@ -371,10 +374,10 @@ impl Axio {
         // child `i + 1` for show_patch. Only this list keeps its position,
         // which survives the short list shown while a comparison runs.
         let mut list = scroll(column())
-            .track_scroll(&p.change_scroll)
+            .track_scroll(&p.changes.scroll)
             .child(list.flex_shrink_0());
         for (i, file) in snapshot.files.iter().enumerate() {
-            let open = p.patch == Some(i);
+            let open = p.changes.patch == Some(i);
             let mut entry = column().gap(px(6.)).flex_shrink_0().child(
                 // Named by the file, so focus stays with it when rows move.
                 button(
@@ -408,7 +411,7 @@ impl Axio {
                 if p.root.join(&file.path).is_file() {
                     actions = actions.child(button(
                         "edit-change",
-                        if p.change_scope == Staged {
+                        if p.changes.scope == Staged {
                             "Open working copy"
                         } else {
                             "Open in editor"
@@ -594,8 +597,12 @@ impl Project {
     /// Brings the open file's row to the top of the Changes list. A request
     /// left for the next frame could move a comparison that finishes first.
     pub fn show_patch(&self) {
-        let list = &self.change_scroll;
-        if let Some(row) = self.patch.and_then(|file| list.bounds_for_item(file + 1)) {
+        let list = &self.changes.scroll;
+        if let Some(row) = self
+            .changes
+            .patch
+            .and_then(|file| list.bounds_for_item(file + 1))
+        {
             list.set_offset(gpui::point(px(0.), list.bounds().top() - row.top()));
         }
     }
@@ -604,12 +611,16 @@ impl Project {
     /// open above it closes. A row in the lower half goes to the top, so that
     /// the change has room.
     pub fn open_row(&mut self, file: usize) {
-        let list = &self.change_scroll;
+        let list = &self.changes.scroll;
         let place = |file: usize| list.bounds_for_item(file + 1);
-        let above = self.patch.filter(|open| *open < file).and_then(place);
+        let above = self
+            .changes
+            .patch
+            .filter(|open| *open < file)
+            .and_then(place);
         let (view, offset, row) = (list.bounds(), list.offset().y, place(file));
         self.toggle_patch(file);
-        let (Some(row), true) = (row, self.patch == Some(file)) else {
+        let (Some(row), true) = (row, self.changes.patch == Some(file)) else {
             return;
         };
         let shown = row.top() + offset - view.top();
@@ -621,13 +632,13 @@ impl Project {
         // Closed rows are all as high as this one.
         let closes = above.map_or(px(0.), |open| open.size.height - row.size.height);
         let top = view.top() + kept - (row.top() - closes);
-        self.change_scroll.set_offset(gpui::point(px(0.), top));
+        self.changes.scroll.set_offset(gpui::point(px(0.), top));
     }
 
     /// The files whose place on screen matters, the most important first. At
     /// the top of the list nothing does, unless a patch is open there.
     pub fn rows_on_screen(&self) -> Vec<usize> {
-        let (list, Some(Ok(snapshot))) = (&self.change_scroll, &self.snapshot) else {
+        let (list, Some(Ok(snapshot))) = (&self.changes.scroll, &self.changes.snapshot) else {
             return Vec::new();
         };
         let (view, offset) = (list.bounds(), list.offset().y);
@@ -636,7 +647,7 @@ impl Project {
                 row.bottom() + offset > view.top() && row.top() + offset < view.bottom()
             })
         };
-        let mut rows: Vec<_> = self.patch.filter(seen).into_iter().collect();
+        let mut rows: Vec<_> = self.changes.patch.filter(seen).into_iter().collect();
         if offset < px(0.) {
             rows.extend((0..snapshot.files.len()).filter(seen));
         }
@@ -647,20 +658,20 @@ impl Project {
     pub fn hold_row(&mut self, from: usize, to: usize) {
         // The height of a closed row with the gap below it.
         const STEP: f32 = 38.;
-        let list = &self.change_scroll;
+        let list = &self.changes.scroll;
         let Some(row) = list.bounds_for_item(from + 1) else {
             return;
         };
         let moved = px(STEP * (to as f32 - from as f32));
         list.set_offset(list.offset() - gpui::point(px(0.), moved));
-        self.settling = Some((to, row.top() + moved));
+        self.changes.settling = Some((to, row.top() + moved));
     }
 
     /// Makes up for a change in the lines above the files, whose height is
     /// known only once they were drawn.
     pub fn settle_row(&mut self) {
-        let list = &self.change_scroll;
-        if let Some((file, top)) = self.settling.take()
+        let list = &self.changes.scroll;
+        if let Some((file, top)) = self.changes.settling.take()
             && let Some(row) = list.bounds_for_item(file + 1)
         {
             list.set_offset(list.offset() + gpui::point(px(0.), top - row.top()));

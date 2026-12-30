@@ -87,13 +87,13 @@ impl Project {
         if self.dock != Some(Dock::Changes) {
             return None;
         }
-        let snapshot = self.snapshot.as_ref()?.as_ref().ok()?;
+        let snapshot = self.changes.snapshot.as_ref()?.as_ref().ok()?;
         (!snapshot.files.is_empty()).then_some(snapshot)
     }
 
     fn current_changes(&self) -> Option<&Snapshot> {
         self.listed()
-            .filter(|_| self.reference.is_none() && self.waits("").is_none())
+            .filter(|_| self.changes.reference.is_none() && self.waits("").is_none())
     }
 
     // What keeps the whole list from being used, whichever file it is.
@@ -101,11 +101,11 @@ impl Project {
         let snapshot = self.listed()?;
         Some(if self.work.running() {
             format!("Can’t {action} while an agent is working.")
-        } else if self.git_writing {
+        } else if self.changes.git_writing {
             format!("Can’t {action} while Git is working.")
-        } else if self.comparing || self.inspecting {
+        } else if self.changes.comparing || self.changes.inspecting {
             format!("Can’t {action} while Axio compares the files.")
-        } else if self.stale {
+        } else if self.changes.stale {
             format!("Refresh before you {action}.")
         } else if snapshot.truncated {
             format!("Can’t {action} here because this list is partial.")
@@ -132,10 +132,10 @@ impl Project {
     }
 
     fn index_action(&self, file: &Change) -> Option<stage::Action> {
-        if self.reference.is_some() {
+        if self.changes.reference.is_some() {
             return None;
         }
-        match self.change_scope {
+        match self.changes.scope {
             Scope::Staged => Some(stage::Action::Unstage),
             Scope::Unstaged | Scope::Untracked => Some(stage::Action::Stage),
             // Other files here may be staged in part already. Unstaged shows
@@ -147,10 +147,13 @@ impl Project {
 
     /// Why the open file has no button to stage or unstage it.
     pub fn index_refusal(&self) -> Option<String> {
-        if matches!(self.reference.as_deref(), Some(super::Reference::Commit(_))) {
+        if matches!(
+            self.changes.reference.as_deref(),
+            Some(super::Reference::Commit(_))
+        ) {
             return None;
         }
-        let file = self.listed()?.files.get(self.patch?)?;
+        let file = self.listed()?.files.get(self.changes.patch?)?;
         let path = &file.path;
         let Some(action) = self.index_action(file) else {
             return Some(format!("To stage {path}, choose Unstaged."));
@@ -167,7 +170,7 @@ impl Project {
 
     /// Why the files in Staged cannot be committed as they are.
     pub fn commit_refusal(&self) -> Option<String> {
-        if self.change_scope != Scope::Staged || self.reference.is_some() {
+        if self.changes.scope != Scope::Staged || self.changes.reference.is_some() {
             return None;
         }
         let files = &self.listed()?.files;
@@ -183,7 +186,7 @@ impl Project {
         Target {
             owner,
             root: self.root.clone(),
-            scope: self.change_scope,
+            scope: self.changes.scope,
             branch: snapshot.branch.clone(),
             base: snapshot.base.clone(),
             files: files.iter().map(File::from).collect(),
@@ -192,7 +195,7 @@ impl Project {
 
     pub fn index_target(&self, owner: usize) -> Option<IndexTarget> {
         let snapshot = self.current_changes()?;
-        let file = snapshot.files.get(self.patch?)?;
+        let file = snapshot.files.get(self.changes.patch?)?;
         let action = self.index_action(file)?;
         self.obstacle(file).is_none().then(|| IndexTarget {
             target: self.git_target(owner, snapshot, std::slice::from_ref(file)),
@@ -205,7 +208,7 @@ impl Project {
     }
 
     pub fn can_commit(&self) -> bool {
-        self.change_scope == Scope::Staged && self.current_changes().is_some()
+        self.changes.scope == Scope::Staged && self.current_changes().is_some()
     }
 
     pub fn commit_target(&self, owner: usize) -> Option<Target> {
@@ -439,7 +442,7 @@ impl Axio {
                     app.git_error(STALE);
                     return false;
                 }
-                app.project_mut().git_writing = true;
+                app.project_mut().changes.git_writing = true;
                 true
             });
             if !matches!(ready, Ok(true)) {
@@ -453,12 +456,12 @@ impl Axio {
                 let target = request.target();
                 let active = app.index == target.owner;
                 let p = &mut app.projects[target.owner];
-                p.git_writing = false;
-                p.stale = true;
+                p.changes.git_writing = false;
+                p.changes.stale = true;
                 let refresh = active
                     && p.dock == Some(Dock::Changes)
-                    && p.change_scope == target.scope
-                    && p.reference.is_none();
+                    && p.changes.scope == target.scope
+                    && p.changes.reference.is_none();
                 let editing = active
                     && matches!(request, Request::Commit(..))
                     && app.field.revision() == revision
@@ -499,10 +502,10 @@ mod tests {
     fn reviewing(repo: &Repo, scope: Scope, path: &str) -> Project {
         let mut p = Project::open(&repo.0).unwrap();
         p.dock = Some(Dock::Changes);
-        p.change_scope = scope;
+        p.changes.scope = scope;
         let snapshot = super::super::inspect_scope(&repo.0, scope).unwrap();
-        p.patch = snapshot.files.iter().position(|f| f.path == path);
-        p.snapshot = Some(Ok(snapshot));
+        p.changes.patch = snapshot.files.iter().position(|f| f.path == path);
+        p.changes.snapshot = Some(Ok(snapshot));
         p
     }
 
@@ -593,7 +596,7 @@ mod tests {
             let expected = format!("Can’t stage {path} here because it {why}.");
             assert_eq!(p.index_refusal(), Some(expected));
             assert!(p.index_target(1).is_none());
-            p.change_scope = Scope::All;
+            p.changes.scope = Scope::All;
             let expected = format!("To stage {path}, choose Unstaged.");
             assert_eq!(p.index_refusal(), Some(expected));
         }
@@ -611,16 +614,27 @@ mod tests {
         type Set = fn(&mut Project);
         let set: [(Set, &str); 5] = [
             (
-                |p| p.snapshot.as_mut().unwrap().as_mut().unwrap().truncated = true,
+                |p| {
+                    p.changes
+                        .snapshot
+                        .as_mut()
+                        .unwrap()
+                        .as_mut()
+                        .unwrap()
+                        .truncated = true
+                },
                 "Can’t stage notes.txt here because this list is partial.",
             ),
-            (|p| p.stale = true, "Refresh before you stage notes.txt."),
             (
-                |p| p.inspecting = true,
+                |p| p.changes.stale = true,
+                "Refresh before you stage notes.txt.",
+            ),
+            (
+                |p| p.changes.inspecting = true,
                 "Can’t stage notes.txt while Axio compares the files.",
             ),
             (
-                |p| p.git_writing = true,
+                |p| p.changes.git_writing = true,
                 "Can’t stage notes.txt while Git is working.",
             ),
             (|p| p.dock = None, ""),

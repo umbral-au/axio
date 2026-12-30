@@ -169,15 +169,15 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         self.dismiss_picker(window, cx);
-        if self.project().comparing {
+        if self.project().changes.comparing {
             self.tell("Finish the current comparison first.");
         } else {
             self.prepare(&Command::Changes(changes::Command::Compare));
             let project = self.project_mut();
             project.work.expanded = false;
             project.dock = Some(Dock::Changes);
-            project.change_scope = changes::Scope::All;
-            project.reference = Some(Arc::new(reference));
+            project.changes.scope = changes::Scope::All;
+            project.changes.reference = Some(Arc::new(reference));
             self.compare(window, cx);
             self.focus_editor(window, cx);
         }

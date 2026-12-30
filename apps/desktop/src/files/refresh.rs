@@ -44,7 +44,7 @@ impl Axio {
         let p = &mut self.projects[self.index];
         let b = p.buffers.get_mut(name).unwrap();
         let changed = b.observe_disk(data);
-        p.stale |= changed;
+        p.changes.stale |= changed;
         if p.review {
             if !changed {
                 return;
@@ -72,7 +72,7 @@ impl Axio {
             b.text.clone_from(next);
             b.original.clone_from(next);
             b.conflict = None;
-            p.stale = true;
+            p.changes.stale = true;
             let key = self.file_key();
             let text = &self.project().current().unwrap().text;
             self.document

@@ -145,7 +145,7 @@ impl Axio {
             drop(store);
             self.begin_recovery(&data, true, layout, window, cx);
         }
-        if let Some(key) = entry.chat.filter(|_| !self.project().loading) {
+        if let Some(key) = entry.chat.filter(|_| !self.project().history.loading) {
             self.resume_chat(self.index, key, window, cx);
         }
     }
@@ -173,7 +173,7 @@ impl Axio {
         p.returning = returning;
         p.awaiting = own.then_some(selected);
         let root = p.root.clone();
-        p.loading = true;
+        p.history.loading = true;
         let fetch = cx.background_executor().spawn(async move {
             let exe = work::executable().ok()?;
             let row = saved::selected(&exe, &root, &[key]).ok()?.pop()?;
@@ -198,7 +198,7 @@ impl Axio {
                     app.capture_prompt();
                 }
                 let p = &mut app.projects[index];
-                p.loading = false;
+                p.history.loading = false;
                 p.awaiting = None;
                 p.returning.take_if(|_| reply.is_some() || !own);
                 cx.notify();

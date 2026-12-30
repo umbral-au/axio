@@ -1,5 +1,5 @@
 use super::super::tests::{left_behind, whole_turn};
-use super::super::{Agent, Mode};
+use super::super::{Agent, Mode, tests::harbour as who};
 #[cfg(unix)]
 use super::left::WEEK;
 use super::*;
@@ -9,8 +9,9 @@ use serde_json::json;
 #[cfg(unix)]
 use std::process::Command;
 use std::{
+    fs::TryLockError,
     sync::atomic::{AtomicBool, Ordering},
-    time::Instant,
+    time::{Instant, UNIX_EPOCH},
 };
 
 fn about(mode: Mode) -> About {
@@ -23,12 +24,23 @@ fn about(mode: Mode) -> About {
         used: "Sample model".into(),
         started: SystemTime::now(),
         web_search: false,
+        agent: None,
         known: true,
     }
 }
 
 fn made(data: &Path) -> Run {
     Run::create(data, &about(Mode::Review), &[]).unwrap().0
+}
+
+// An agent that works alone ends when no window has this lock, and its
+// process starts only once the folder is made.
+#[test]
+fn the_window_is_there_before_the_turn_can_start() {
+    let data = fixture();
+    let run = made(&data);
+    let place = disk::read(&run.file("desktop")).unwrap();
+    assert!(matches!(place.try_lock(), Err(TryLockError::WouldBlock)));
 }
 
 fn turns(data: &Path) -> Vec<PathBuf> {
@@ -122,6 +134,112 @@ fn a_data_folder_that_is_a_link_is_used_and_a_link_below_it_is_not() {
         let said = refused.unwrap().to_string();
         assert!(said.contains("is a link or not a folder"), "{said}");
     }
+}
+
+#[test]
+fn a_turn_of_axios_own_is_written_as_it_always_was() {
+    let mut own = about(Mode::Review);
+    own.started = UNIX_EPOCH + Duration::from_millis(7);
+    assert_eq!(
+        own.write(&[]).to_string(),
+        r#"{"format":1,"mode":"review","prompt":"check\nthe build","pictures":[],"web_search":false,"project":"sample","session":null,"used":"Sample model","started":7}"#
+    );
+}
+
+#[test]
+fn a_turn_of_another_agent_has_a_format_of_its_own_and_comes_back_whole() {
+    let data = fixture();
+    let mut sent = about(Mode::Review);
+    sent.agent = Some(who());
+    let mut run = Run::create(&data, &sent, &[]).unwrap().0;
+    let text = fs::read_to_string(run.file("about")).unwrap();
+    let written: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(written["format"], 2);
+    assert_eq!(written["message"], who().message.as_str());
+    assert_eq!(
+        written["agent"],
+        json!({"id":"harbour-1","kind":"acp","name":"Harbour","program":"/opt/harbour/bin/harbour","command":["harbour","--stdio"],"model":"large"})
+    );
+    assert!(written.get("web_search").is_none());
+    run.leave();
+    assert_eq!(left(&data).unwrap(), [run.dir()]);
+    let (_, back, _) = Run::attach(run.dir()).unwrap();
+    assert!(back.known && back.agent == Some(who()));
+
+    // Both kinds of turn lie side by side.
+    let mut own = made(&data);
+    own.leave();
+    let dirs = left(&data).unwrap();
+    let formats = dirs.iter().map(|dir| {
+        let (mut run, about, _) = Run::attach(dir).unwrap();
+        run.leave();
+        assert!(about.known);
+        about.agent.is_some()
+    });
+    let mut formats: Vec<_> = formats.collect();
+    formats.sort();
+    assert_eq!(formats, [false, true]);
+}
+
+#[test]
+fn a_turn_that_asks_for_more_than_this_version_knows_is_only_named() {
+    let about = |format: u64, more: Value| {
+        let mut about = json!({"format":format,"mode":"review","prompt":"go","project":"p","message":"m","agent":who().write()});
+        for (key, value) in more.as_object().unwrap() {
+            about[key] = value.clone();
+        }
+        About::read(about.to_string().as_bytes()).unwrap()
+    };
+    for format in [1, 2] {
+        assert!(about(format, json!({})).known);
+        assert!(about(format, json!({"needs":[]})).known);
+        for needs in [json!(["tides"]), json!("tides"), json!({}), json!([1])] {
+            assert!(!about(format, json!({"needs":needs})).known, "{needs}");
+        }
+    }
+    // A damaged agent is none that this version could show.
+    for agent in [
+        json!(null),
+        json!([]),
+        json!({"id":"x"}),
+        json!({"name":"\u{202e}"}),
+    ] {
+        assert!(!about(2, json!({"agent":agent})).known, "{agent}");
+    }
+    let odd = json!({"id":"x","kind":"acp","name":"Har\nbour\u{202e}","program":"/x"});
+    assert_eq!(
+        about(2, json!({"agent":odd})).agent.unwrap().name,
+        "Har bour"
+    );
+    // Nobody takes a turn of Axio's own for one of another agent.
+    assert!(about(1, json!({})).agent.is_none());
+}
+
+#[test]
+fn a_word_to_the_agent_gets_the_next_number_and_is_never_replaced() {
+    let data = fixture();
+    let run = made(&data);
+    assert_eq!(run.steer("m-1", "Use\nmake").unwrap(), 1);
+    fs::write(run.file("steer-2"), "taken").unwrap();
+    assert_eq!(run.steer("m-2", "Then stop").unwrap(), 3);
+    let first = fs::read(run.file("steer-1")).unwrap();
+    assert!(first.ends_with(b"\n"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&first).unwrap(),
+        json!({"steer":1,"message":"m-1","text":"Use\nmake"})
+    );
+    assert_eq!(run.steered(1).as_deref(), Some("Use\nmake"));
+    assert_eq!(run.steered(3).as_deref(), Some("Then stop"));
+    assert!(run.steered(2).is_none() && run.steered(4).is_none());
+    let names = fs::read_dir(run.dir()).unwrap();
+    let steers = names.filter(|e| {
+        e.as_ref()
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("steer")
+    });
+    assert_eq!(steers.count(), 3, "a draft stayed");
 }
 
 #[test]

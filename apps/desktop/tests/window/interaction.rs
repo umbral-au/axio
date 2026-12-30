@@ -410,13 +410,13 @@ pub async fn history_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     super::prepare_viewport(handle.into(), gpui::size(px(920.), original.height), cx).await;
     let (width, sidebar, size) = handle
         .update(cx, |app, _, _| {
-            let old = (app.dock_width, app.sidebar, app.text_size);
+            let old = (app.layout.dock_width, app.layout.sidebar, app.text_size);
             // A saved width that nobody chose is still half of the space.
-            app.dock_width = Some(px(700.));
+            app.layout.dock_width = Some(px(700.));
             app.apply_panes(crate::drafts::Panes::default());
-            assert_eq!(app.dock_width, None);
-            app.sidebar = false;
-            app.dock_width = Some(px(386.));
+            assert_eq!(app.layout.dock_width, None);
+            app.layout.sidebar = false;
+            app.layout.dock_width = Some(px(386.));
             old
         })
         .unwrap();
@@ -443,8 +443,8 @@ pub async fn history_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, _, cx| {
-            app.dock_width = width;
-            app.sidebar = sidebar;
+            app.layout.dock_width = width;
+            app.layout.sidebar = sidebar;
             app.set_text_size(size);
             cx.notify();
         })
@@ -491,9 +491,9 @@ pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     super::prepare_viewport(handle.into(), gpui::size(px(920.), original.height), cx).await;
     let (width, sidebar, size) = handle
         .update(cx, |app, _, _| {
-            let old = (app.dock_width, app.sidebar, app.text_size);
-            app.sidebar = false;
-            app.dock_width = Some(px(386.));
+            let old = (app.layout.dock_width, app.layout.sidebar, app.text_size);
+            app.layout.sidebar = false;
+            app.layout.dock_width = Some(px(386.));
             old
         })
         .unwrap();
@@ -509,7 +509,7 @@ pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         for (page, rows) in [(0, 400), (1, 400), (2, 101)] {
             handle
                 .update(cx, |app, _, _| {
-                    app.project().change_scroll.scroll_to_bottom()
+                    app.project().changes.scroll.scroll_to_bottom()
                 })
                 .unwrap();
             draw(handle, cx);
@@ -525,7 +525,7 @@ pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             draw(handle, cx);
             let (patch, turns) = (PATCH.take(), TURNS.take());
             let panel = handle
-                .read_with(cx, |app, _| app.project().change_scroll.bounds())
+                .read_with(cx, |app, _| app.project().changes.scroll.bounds())
                 .unwrap();
             assert_eq!(patch.len(), rows, "drew another page at {percent}%");
             assert_eq!(turns.len(), 2, "missing page controls");
@@ -555,8 +555,8 @@ pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, _, cx| {
-            app.dock_width = width;
-            app.sidebar = sidebar;
+            app.layout.dock_width = width;
+            app.layout.sidebar = sidebar;
             app.set_text_size(size);
             cx.notify();
         })
@@ -617,9 +617,9 @@ pub fn measure_question(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
 pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, request: u64) {
     let (width, sidebar, size) = handle
         .update(cx, |app, _, _| {
-            let old = (app.dock_width, app.sidebar, app.text_size);
-            app.sidebar = false;
-            app.dock_width = Some(px(2000.));
+            let old = (app.layout.dock_width, app.layout.sidebar, app.text_size);
+            app.layout.sidebar = false;
+            app.layout.dock_width = Some(px(2000.));
             assert!(app.project().dock.is_some());
             old
         })
@@ -662,8 +662,8 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
                 .chat_mut()
                 .agent
                 .show_review(run, request, false);
-            app.dock_width = width;
-            app.sidebar = sidebar;
+            app.layout.dock_width = width;
+            app.layout.sidebar = sidebar;
             app.set_text_size(size);
             cx.notify();
         })
@@ -690,7 +690,7 @@ fn messages_move_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let terminal = terminal::Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
             app.work_mut().terminals.fixture(terminal);
             // Leaves room for the prompt beside a pane on a 1024px display too.
-            let sidebar = std::mem::replace(&mut app.sidebar_width, px(198.));
+            let sidebar = std::mem::replace(&mut app.layout.sidebar_width, px(198.));
             assert!(!app.compact(w));
             sidebar
         })
@@ -733,7 +733,7 @@ fn messages_move_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, cx| {
             app.work_mut().panel = false;
             app.notice.problem = None;
-            app.sidebar_width = sidebar;
+            app.layout.sidebar_width = sidebar;
             app.notice.settle();
             cx.notify();
         })
@@ -831,7 +831,7 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
         for scale in [85, 100, 150] {
             handle
                 .update(cx, |app, _, cx| {
-                    app.sidebar = sidebar;
+                    app.layout.sidebar = sidebar;
                     app.set_text_size(crate::theme::TextSize::read(scale).unwrap());
                     cx.notify();
                 })

@@ -48,13 +48,13 @@ fn afresh(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
     app.input = None;
     app.manage = false;
     app.archived = false;
-    app.sidebar = true;
-    app.sidebar_width = px(242.);
+    app.layout.sidebar = true;
+    app.layout.sidebar_width = px(242.);
     app.unwrapped = false;
     app.quiet = false;
     app.bare_shell = false;
     app.space_key = false;
-    app.terminal_height = None;
+    app.layout.terminal_height = None;
     app.writing = Default::default();
     app.voice_message = None;
     app.kept_words = None;
@@ -100,9 +100,12 @@ async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
                     ("checks Git", app.git_check.is_some()),
                     ("reads a list", list.is_some_and(|p| p.loading.is_some())),
                     ("reads models", app.checking.is_some()),
-                    ("reads chats", any(|p| p.loading)),
+                    ("reads chats", any(|p| p.history.loading)),
                     ("reads files", any(|p| p.file_scan.is_some())),
-                    ("reads Git", any(|p| p.comparing || p.inspecting)),
+                    (
+                        "reads Git",
+                        any(|p| p.changes.comparing || p.changes.inspecting),
+                    ),
                 ]
                 .into_iter()
                 .find_map(|(what, is)| is.then_some(what))
@@ -234,7 +237,8 @@ fn type_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
 }
 
 async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
-    use crate::picker::{Filter, branches::Purpose};
+    use crate::activity::Filter;
+    use crate::worktrees::branches::Purpose;
     use Then::{Act, Key, Type};
     macro_rules! act {
         ($($command:expr),+) => { &[$(Act(|app, w, cx| app.act($command, w, cx))),+] };
@@ -522,7 +526,8 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         (key $($key:ident)::+) => { Some(Box::new(crate::$($key)::+)) };
         (key) => { None };
     }
-    use crate::picker::{Filter, branches::Purpose, setup::Act};
+    use crate::activity::Filter;
+    use crate::worktrees::{branches::Purpose, setup::Act};
     let lines = || {
         app.line_target().unwrap_or(project::lines::Target {
             project: 0,
@@ -923,7 +928,7 @@ fn look(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Seen {
                     }
                     .into(),
                 ),
-                ("sidebar", open(app.sidebar)),
+                ("sidebar", open(app.layout.sidebar)),
                 ("archived", app.archived.to_string()),
                 ("text", format!("{}%", app.text_size.percent())),
                 ("keyboard", keyboard),

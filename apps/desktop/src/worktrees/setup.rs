@@ -2,8 +2,9 @@
 //! far it is while Axio does it. A prompt goes out only when all of it worked,
 //! or when the user says so.
 use super::launch::Waiting;
+use super::removal;
 use super::steps::Steps;
-use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, list, removal};
+use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, list};
 use crate::*;
 use changes::worktrees::setup::{self, CANCELLED, Plan, Run};
 use changes::worktrees::{made::Made, remove, trash::Trash, within};
@@ -252,7 +253,7 @@ fn carry(
 }
 
 /// Whoever decided to go on with a worktree as it is knows about its set-up.
-pub(crate) fn settle(folder: PathBuf, cx: &gpui::App) {
+pub(super) fn settle(folder: PathBuf, cx: &gpui::App) {
     let settle = async move {
         if let (Ok(data), Ok(main)) = (drafts::data_dir(), setup::main_folder(&folder)) {
             let _ = unfinished::note(&data, &main, &folder, false);
@@ -994,13 +995,13 @@ impl Axio {
     }
 
     /// Whether this window's own set-up is in the folder and not decided yet.
-    pub(crate) fn sets_up(&self, folder: &Path) -> bool {
+    pub(super) fn sets_up(&self, folder: &Path) -> bool {
         let made = self.setting_up.as_ref().map(|s| &s.made);
         made.is_some_and(|made| within(&made.folder, folder))
     }
 
     /// Drops what can't go on after its folder is gone.
-    pub(crate) fn forget_set_up(&mut self, folder: &Path) {
+    pub(super) fn forget_set_up(&mut self, folder: &Path) {
         self.setting_up
             .take_if(|s| !s.running() && within(&s.made.folder, folder));
     }

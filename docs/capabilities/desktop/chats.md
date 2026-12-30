@@ -52,7 +52,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       optional line and column. Leave the prompt editable without
       attaching file contents, opening an editor or sending a turn.
       Cancel stale picks and make each insertion one undoable edit.
-- **Verification for 42.** [Path tests](../../../apps/desktop/src/picker/paths.rs)
+- **Verification for 42.** [Path tests](../../../apps/desktop/src/files/paths.rs)
   cover token boundaries, Unicode, visible names and the 64 KiB limit.
   The [window trial](../../../apps/desktop/tests/window/paths.rs) checks the
   shortcut and pointer, Escape, focus, Undo and Redo, and an edit made
@@ -73,7 +73,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **59.** Drop up to 16 project files into a project prompt. Insert only
       relative names in one undoable edit. Reject the entire list if
       any name is unsafe. Leave newer edits untouched and never send.
-- **Verification for 59.** [Path tests](../../../apps/desktop/src/picker/paths.rs)
+- **Verification for 59.** [Path tests](../../../apps/desktop/src/files/paths.rs)
   cover links, exclusions, ordering and size limits. [Native tests](../../../apps/desktop/tests/TextViewUndo.m)
   check drag types, marked input and stale selections. The [window trial](../../../apps/desktop/tests/window/paths.rs)
   exercises both editors with synthetic drops, Undo and a newer draft.
@@ -91,5 +91,5 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   the buttons with and without messages and presses the empty part of the
   prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)
   opens one long file after another. [Agent tests](../../../apps/desktop/src/agent/tests.rs)
-  cover blocked steps and [picker tests](../../../apps/desktop/src/picker.rs) what
+  cover blocked steps and [command tests](../../../apps/desktop/src/picker/commands.rs) what
   Commands finds.

@@ -11,7 +11,7 @@ async fn load(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
     handle
         .update(cx, |app, w, cx| {
             app.act(command, w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
@@ -21,7 +21,7 @@ pub(super) async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let deadline = Instant::now() + Duration::from_secs(25);
     while handle
         .read_with(cx, |app, _| {
-            app.projects.iter().any(|p| p.loading) || app.find.pages.busy()
+            app.projects.iter().any(|p| p.history.loading) || app.find.pages.busy()
         })
         .unwrap()
     {
@@ -49,7 +49,7 @@ pub async fn resume_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::Chats(chats::Command::ResumeAll(entries)), w, cx);
             assert_eq!(app.index, 2);
             assert_eq!(app.project().root, second);
-            assert!(app.projects[1].loading && app.projects[2].loading);
+            assert!(app.projects[1].history.loading && app.projects[2].history.loading);
             app.editor.raw.borrow_mut().insert("still typing");
         })
         .unwrap();
@@ -91,7 +91,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     let index = handle
         .update(cx, |app, _, _| {
-            assert!(app.project().catalog.is_none());
+            assert!(app.project().history.catalog.is_none());
             assert!(app.editor.insert(app.editor.draft_stamp(), "unsent text"));
             app.index
         })
@@ -131,7 +131,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
-            let page = app.project().catalog.as_ref().unwrap();
+            let page = app.project().history.catalog.as_ref().unwrap();
             assert_eq!(page.offset, 50);
             assert_eq!(page.rows.len(), 3);
             assert_eq!(page.rows[2].id, "day-00");
@@ -150,7 +150,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
-            assert_eq!(app.project().catalog.as_ref().unwrap().offset, 0);
+            assert_eq!(app.project().history.catalog.as_ref().unwrap().offset, 0);
             app.act(Command::Chats(chats::Command::Search), w, cx);
             app.field.set("island", (4, "Search chats"), 6, "", cx);
         })
@@ -158,14 +158,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Chats(chats::Command::SearchSaved), w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
             app.field.set("different", (4, "Search chats"), 9, "", cx);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, _, cx| {
-            assert!(app.project().saved_matches.is_none());
+            assert!(app.project().history.saved_matches.is_none());
             assert_eq!(app.field.text(), "different");
             app.field.set("island", (4, "Search chats"), 6, "", cx);
         })
@@ -181,7 +181,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| {
             assert_eq!(app.field.text(), "island");
             assert_eq!(app.project().visible_saved("island", false).len(), 3);
-            assert_eq!(app.project().catalog.as_ref().unwrap().offset, 0);
+            assert_eq!(app.project().history.catalog.as_ref().unwrap().offset, 0);
         })
         .unwrap();
     load(
@@ -286,7 +286,7 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
             .update(cx, |app, w, cx| {
                 app.act(Command::Chats(chats::Command::Search), w, cx);
                 app.field.set(text, (4, "Search chats"), text.len(), "", cx);
-                assert!(!app.project().reply_search);
+                assert!(!app.project().history.reply_search);
             })
             .unwrap();
     };
@@ -321,7 +321,10 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
         .update(cx, |app, w, cx| {
             let p = app.project();
             assert_eq!(p.chat().agent.session.as_deref(), Some("day-51"));
-            assert!(p.saved_matches.is_none(), "an excerpt outlived its search");
+            assert!(
+                p.history.saved_matches.is_none(),
+                "an excerpt outlived its search"
+            );
             assert_eq!(app.find_pages().unwrap().page, 2);
             assert_eq!(app.find.count, "1 of 1");
             let text = app.transcript.raw.borrow();
@@ -342,7 +345,7 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
             let shown = p.message_match(p.chat(), "near tide").unwrap().summary();
             assert!(shown.starts_with("Reply: "));
             app.act(Command::Chats(chats::Command::Show(index, selected)), w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
@@ -359,11 +362,11 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
     load(handle, cx, Command::Chats(chats::Command::SearchMessages)).await;
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.project().saved_matches.is_some());
+            assert!(app.project().history.saved_matches.is_some());
             app.act(Command::Files(files::Command::Toggle), w, cx);
             assert!(app.input.is_none());
             assert!(
-                app.project().saved_matches.is_none(),
+                app.project().history.saved_matches.is_none(),
                 "closed searches must release excerpts"
             );
             app.act(Command::HideDock, w, cx);
@@ -374,10 +377,10 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Chats(chats::Command::SearchMessages), w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
             app.act(Command::CancelField, w, cx);
             assert!(
-                !app.project().loading,
+                !app.project().history.loading,
                 "cancel must allow another search immediately"
             );
         })
@@ -386,7 +389,7 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
     wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.project().saved_matches.is_none());
+            assert!(app.project().history.saved_matches.is_none());
             assert!(app.project().matching("far tide", false).is_empty());
             app.act(Command::CancelField, w, cx);
         })
@@ -618,7 +621,7 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let index = handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            assert!(p.catalog.is_none());
+            assert!(p.history.catalog.is_none());
             assert!(p.chat().note.is_empty() && p.drafts.is_none());
             let keys = p.organized_keys();
             assert_eq!(keys.len(), 2);
@@ -672,7 +675,7 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 w,
                 cx,
             );
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
             app.act(Command::Chats(chats::Command::Archived), w, cx);
         })
         .unwrap();
@@ -711,7 +714,7 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 w,
                 cx,
             );
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
             app.act(Command::Find(find::Command::Show), w, cx);
             assert!(app.find.surface.is_some());
         })
@@ -787,7 +790,7 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
                     .any(|i| picker.entries[*i].label == "Refresh saved chat")
             );
             app.choose(w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
             original
         })
         .unwrap();
@@ -811,7 +814,7 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
             let href = link(app, "Show earlier messages");
             assert_eq!(app.editor.text(), "my pending edits");
             app.follow(&href, w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
             (href, app.project().selected)
         })
         .unwrap();
@@ -822,7 +825,7 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
             assert_eq!(app.editor.text(), "my pending edits");
             app.follow(&earlier, w, cx);
             assert!(
-                !app.project().loading,
+                !app.project().history.loading,
                 "old links cannot navigate the new page"
             );
             let next = link(app, "Show newer messages");
@@ -847,7 +850,7 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
                     .contains(&selected)
             );
             app.act(Command::Chats(chats::Command::Show(index, selected)), w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
@@ -861,7 +864,7 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
             assert_eq!(app.editor.text(), "my pending edits");
             let latest = link(app, "Jump to latest");
             app.follow(&latest, w, cx);
-            assert!(app.project().loading);
+            assert!(app.project().history.loading);
             app.act(Command::Chats(chats::Command::New), w, cx);
         })
         .unwrap();

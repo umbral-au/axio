@@ -186,7 +186,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                     } else {
                         let mut p = Project::open(&data.with_file_name("inlet")).unwrap();
                         grant(&mut p, "C", "bay", Mode::Review);
-                        p.git_writing = true;
+                        p.changes.git_writing = true;
                         p.chat_mut().note = "C follow-up".into();
                         p.chat_mut().queue().unwrap();
                         p.chat_mut().flow = Flow::Due;
@@ -205,7 +205,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                     let session = p.chat().agent.session.as_deref().unwrap();
                     untouched(data, &format!("accept in {session}, queue still due"));
                     app.act(Command::Turns(turns::Command::Stop), w, cx);
-                    app.project_mut().git_writing = false;
+                    app.project_mut().changes.git_writing = false;
                 })
                 .unwrap();
             finish();

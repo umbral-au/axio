@@ -10,7 +10,13 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 fn list(app: &Axio) -> &Snapshot {
-    app.project().snapshot.as_ref().unwrap().as_ref().unwrap()
+    app.project()
+        .changes
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .unwrap()
 }
 
 fn row(app: &Axio, path: &str) -> Option<usize> {
@@ -19,7 +25,7 @@ fn row(app: &Axio, path: &str) -> Option<usize> {
 
 fn settled(app: &Axio) -> bool {
     let p = app.project();
-    !p.comparing && !p.inspecting && !p.work.running()
+    !p.changes.comparing && !p.changes.inspecting && !p.work.running()
 }
 
 // Where the file's row is in the window.
@@ -27,7 +33,7 @@ fn top(handle: WindowHandle<Axio>, cx: &mut AsyncApp, path: &str) -> Pixels {
     draw(handle, cx);
     handle
         .read_with(cx, |app, _| {
-            let scroll = &app.project().change_scroll;
+            let scroll = &app.project().changes.scroll;
             let bounds = scroll.bounds_for_item(row(app, path).unwrap() + 1);
             bounds.unwrap().top() + scroll.offset().y
         })
@@ -73,7 +79,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the first list", settled).await;
     handle
         .read_with(cx, |app, _| {
-            assert!(app.project().change_scope == Scope::All && list(app).nothing());
+            assert!(app.project().changes.scope == Scope::All && list(app).nothing());
         })
         .unwrap();
 
@@ -100,7 +106,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the end of the turn", settled).await;
     handle
         .read_with(cx, |app, _| {
-            assert!(row(app, "second.txt").is_some() && !app.project().stale);
+            assert!(row(app, "second.txt").is_some() && !app.project().changes.stale);
         })
         .unwrap();
 
@@ -119,18 +125,18 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     .await;
     let at = point(px(0.), top(handle, cx, "long.txt") + px(16.));
     let left = handle
-        .read_with(cx, |app, _| app.project().change_scroll.bounds().left())
+        .read_with(cx, |app, _| app.project().changes.scroll.bounds().left())
         .unwrap();
     click(handle, cx, at + point(left + px(60.), px(0.)), 1);
     handle
         .update(cx, |app, w, cx| {
-            assert_eq!(app.project().patch, row(app, "long.txt"));
+            assert_eq!(app.project().changes.patch, row(app, "long.txt"));
             let why = app.project().index_refusal();
             let working = "Can’t stage long.txt while an agent is working.";
             assert_eq!(why.as_deref(), Some(working));
             let page = app.project().page_target(app.index, 1).unwrap();
             app.act(Command::Changes(changes::Command::PatchPage(page)), w, cx);
-            let scroll = &app.project().change_scroll;
+            let scroll = &app.project().changes.scroll;
             scroll.set_offset(point(px(0.), px(-600.)));
         })
         .unwrap();
@@ -145,7 +151,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .read_with(cx, |app, _| {
                 let p = app.project();
-                assert_eq!((p.patch, p.patch_page()), (row(app, "long.txt"), 1));
+                assert_eq!((p.changes.patch, p.patch_page()), (row(app, "long.txt"), 1));
             })
             .unwrap();
     }
@@ -154,7 +160,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The keyboard is still on the row that was clicked.
     list_key(handle, cx, "enter");
     handle
-        .read_with(cx, |app, _| assert_eq!(app.project().patch, None))
+        .read_with(cx, |app, _| assert_eq!(app.project().changes.patch, None))
         .unwrap();
 
     // A file that changes again waits until its patch is closed.
@@ -176,9 +182,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             let file = row(app, "long.txt").unwrap();
-            assert_eq!(app.project().patch, Some(file));
+            assert_eq!(app.project().changes.patch, Some(file));
             assert_eq!(list(app).files[file].added, 900);
-            assert!(app.project().stale);
+            assert!(app.project().changes.stale);
         })
         .unwrap();
     act(
@@ -191,17 +197,17 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let file = row(app, "long.txt").unwrap();
             assert_eq!(list(app).files[file].added, 1);
-            assert!(!app.project().stale);
+            assert!(!app.project().changes.stale);
             // Another view chosen during a refresh waits for that one to end.
-            app.project_mut().stale = true;
+            app.project_mut().changes.stale = true;
             app.refresh_changes(w, cx);
-            assert!(app.project().inspecting && !app.project().comparing);
+            assert!(app.project().changes.inspecting && !app.project().changes.comparing);
             app.act(
                 Command::Changes(changes::Command::CompareScope(Scope::Staged)),
                 w,
                 cx,
             );
-            assert!(app.project().comparing);
+            assert!(app.project().changes.comparing);
         })
         .unwrap();
     until(handle, cx, "the staged files", settled).await;
@@ -211,7 +217,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the same view", settled).await;
     handle
         .read_with(cx, |app, _| {
-            assert!(app.project().change_scope == Scope::Staged && list(app).nothing());
+            assert!(app.project().changes.scope == Scope::Staged && list(app).nothing());
         })
         .unwrap();
     back_by_name(handle, cx);
@@ -265,7 +271,7 @@ async fn opened_rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
     };
     let (first, last) = (find(cx, names[0]), find(cx, names[1]));
     let view = handle
-        .read_with(cx, |app, _| app.project().change_scroll.bounds())
+        .read_with(cx, |app, _| app.project().changes.scroll.bounds())
         .unwrap();
     for (share, stays) in [(0.2, true), (0.8, false)] {
         act(handle, cx, Command::Changes(changes::Command::Patch(first)));
@@ -273,8 +279,8 @@ async fn opened_rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
         let from = top(handle, cx, names[1]);
         handle
             .read_with(cx, |app, _| {
-                assert_eq!(app.project().patch, Some(first));
-                let scroll = &app.project().change_scroll;
+                assert_eq!(app.project().changes.patch, Some(first));
+                let scroll = &app.project().changes.scroll;
                 scroll.set_offset(scroll.offset() + point(px(0.), shown - from));
             })
             .unwrap();
@@ -330,7 +336,7 @@ async fn long_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
 }
 
 fn checked(app: &Axio) -> bool {
-    settled(app) && app.git_check.is_none() && !app.project().git_writing
+    settled(app) && app.git_check.is_none() && !app.project().changes.git_writing
 }
 
 async fn confirm(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -434,7 +440,7 @@ async fn stage_and_commit(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
             assert!(app.project().index_target(app.index).is_none());
             let why = app.project().index_refusal().unwrap();
             assert!(why.starts_with("Can’t stage wide.json here"), "{why}");
-            let pane = app.project().change_scroll.bounds();
+            let pane = app.project().changes.scroll.bounds();
             assert_eq!(actions.len(), 2, "no reason was drawn");
             assert!(actions[1].size.width > px(100.) && actions[1].right() <= pane.right());
         })

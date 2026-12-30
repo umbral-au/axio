@@ -29,7 +29,7 @@ impl List for Lines {
             }
             // Only the first fill reads the snapshot. A refresh cannot replace a choice.
             if rows.query.is_none()
-                && let Some(Ok(snapshot)) = &app.projects[app.index].snapshot
+                && let Some(Ok(snapshot)) = &app.projects[app.index].changes.snapshot
             {
                 collect(rows, app.index, snapshot);
             }
@@ -69,8 +69,8 @@ fn collect(rows: &mut Rows, owner: usize, snapshot: &changes::Snapshot) {
 
 impl Project {
     pub(crate) fn has_changed_lines(&self) -> bool {
-        !self.comparing
-            && self.snapshot.as_ref().is_some_and(|s| {
+        !self.changes.comparing
+            && self.changes.snapshot.as_ref().is_some_and(|s| {
                 s.as_ref()
                     .is_ok_and(|s| s.files.iter().any(|f| f.added > 0))
             })

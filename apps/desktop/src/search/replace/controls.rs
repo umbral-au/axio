@@ -191,7 +191,7 @@ impl Picker {
 impl Axio {
     /// The row in Commands while the last replacement can be taken back.
     pub(crate) fn undo_replace_row(&self) -> Option<Entry> {
-        let batch = self.project().undo_replace.as_ref()?;
+        let batch = self.project().search.undo_replace.as_ref()?;
         Some(Entry::new(
             "Undo project replacement".into(),
             "Unsaved edits",
@@ -368,6 +368,7 @@ impl Axio {
         if let Action::Undo(batch) = action {
             if self
                 .project()
+                .search
                 .undo_replace
                 .as_ref()
                 .is_none_or(|last| !Arc::ptr_eq(last, &batch))

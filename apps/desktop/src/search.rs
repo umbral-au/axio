@@ -1,7 +1,8 @@
 //! Finds a phrase across the files of a project.
 use super::*;
+use files::quick::files;
 use keys::{bind, shortcut};
-use picker::{Entry, Rows, files};
+use picker::{Entry, Rows};
 use rules::{OnList, OnPage, Rules};
 use std::sync::Arc;
 mod list;
@@ -147,6 +148,14 @@ impl areas::Area for Here {
         native.reserve_action::<NextResult>();
         native.reserve_action::<PreviousResult>();
     }
+}
+
+/// What the last search of one project found, and how to undo its replacing.
+#[derive(Default)]
+pub struct Latest {
+    pub results: Option<Results>,
+    pub undo_replace: Option<Arc<replace::Batch>>,
+    pub last_replace: Option<(String, String)>,
 }
 
 impl Axio {

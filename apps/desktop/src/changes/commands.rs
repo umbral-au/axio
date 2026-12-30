@@ -110,15 +110,15 @@ impl Axio {
                 }
             }
             Command::CompareScope(scope) => {
-                if self.index != 0 && !self.project().comparing {
+                if self.index != 0 && !self.project().changes.comparing {
                     let p = self.project_mut();
                     p.work.expanded = false;
                     p.dock = Some(Dock::Changes);
-                    p.change_scope = scope;
-                    p.reference = None;
+                    p.changes.scope = scope;
+                    p.changes.reference = None;
                     self.compare(window, cx);
                     self.focus_editor(window, cx);
-                } else if self.project().comparing {
+                } else if self.project().changes.comparing {
                     self.tell("Finish the current comparison first.");
                 }
             }

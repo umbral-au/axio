@@ -10,7 +10,7 @@ impl Project {
     pub(super) fn allows_turn_in(&self, chat: usize, mode: agent::Mode) -> bool {
         let chat = &self.work.chats[chat];
         let selected = &chat.agent;
-        if self.git_writing
+        if self.changes.git_writing
             || self.root.as_os_str().is_empty()
             || selected.running()
             || chat.archived

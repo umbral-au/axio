@@ -14,7 +14,7 @@ shows, and a screen reader hears them all:
 | **Failed**, **Errors** or **Blocked** | square | How the last turn ended, and you have not seen it |
 | **Done**, **Stopped** or **Declined** | filled circle | The same for a turn with no problem to solve |
 | **New** | filled circle | Something else you have not seen, such as a queued message that was not sent |
-| **Can’t tell** | empty circle | Another version of Axio ran the turn, so this one cannot read it. Or Axio could not check whether the turn has ended |
+| **Can’t tell** | empty circle | Another version of Axio ran the turn, so this one cannot read it. Or Axio could not check whether the turn, or all that another agent started, has ended |
 | **Running** | filled circle | An agent is at work |
 | **Waiting** | empty circle | The next queued message goes once the folder is free |
 | **Draft** or **2 queued** | none | Your own words that are not sent |
@@ -142,3 +142,40 @@ data folder until Axio has shown the result. On macOS and Linux only your
 account can open it. Axio does not check that on Windows. It is
 **unencrypted text**. File tools cannot reach it. A command
 you allowed could, and so approve a later action without you.
+
+## Read a turn of another agent
+
+Axio can run another coding agent on your computer, such as Claude Code or
+Codex. Desktop cannot start such a turn yet. It shows one that runs in a
+chat, also after you quit and open Axio again.
+
+The agent's own name stands above its reply. Its steps have the same words
+as Axio's own, so **Read file**, **File change** and **Command** mean the
+same for every agent. Beside that, you see:
+
+- **Its plan**, as one line above the message box, such as "Plan · 3 of 7".
+  Press the line to list the steps. Tab reaches a long list, and the arrow
+  keys scroll it. After the turn the plan stays in the conversation. A plan
+  is only information, and you cannot edit it.
+- **Its helpers.** What a helper does never mixes with the agent's own
+  steps. One line has the helper's name and shows or hides its steps.
+- **Places outside the folder** that a step names. Axio knows only what the
+  agent tells and what a command names. It is no lock.
+- **What still runs** after the reply, with **Stop**. The turn ends only
+  when that work has ended. If Axio can’t tell whether all of it has, the
+  chat says **Can’t tell** and not **Done**.
+- **Usage and limits** as the agent tells them. Axio adds nothing up, and it
+  shows a limit from 80 percent on.
+- **What came of a message** you sent it. "Delivered to" means the agent
+  took it. "Didn’t arrive" stands there only if that is certain.
+
+If the agent says nothing for two minutes, Axio says so. A long command can
+be silent, so that alone does not mean anything went wrong.
+
+A turn that fails names the cause and what to do next. "Nothing was sent"
+stands there only with the proof for it.
+
+What the agent writes is untrusted. Axio removes hidden characters, cuts long
+names and shows the text only as text. A turn from a newer version of Axio
+may need something this one does not know. Axio then shows what it can and
+lets you stop it.

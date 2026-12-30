@@ -1,6 +1,8 @@
 //! Insert a project-relative name as editable prompt text.
 
-use super::*;
+use super::open::FileList;
+use crate::*;
+use picker::Picker;
 use std::ops::Range;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -12,11 +14,23 @@ pub(super) struct Destination {
 }
 
 impl Axio {
+    pub(crate) fn open_paths(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut back) = self.leave_list(window, cx) else {
+            return;
+        };
+        let Some(destination) = self.path_destination() else {
+            self.focus_editor(window, cx);
+            return;
+        };
+        back.restore = Some(self.editor.view.focus_handle(cx));
+        self.show_files(Some(destination), back, window, cx);
+    }
+
     pub fn project_composer(&self) -> bool {
         self.index != 0 && !self.local_composer() && self.project().chat().agent.asks().is_none()
     }
 
-    pub(super) fn path_destination(&self) -> Option<Destination> {
+    fn path_destination(&self) -> Option<Destination> {
         Some(Destination {
             project: self.index,
             chat: self.project().selected,
@@ -170,7 +184,8 @@ impl Axio {
     fn apply_path(&self, path: &str) -> Result<(), &'static str> {
         let changed = "The draft or insertion point changed. Choose the file again.";
         let picker = self.picker.as_ref().ok_or(changed)?;
-        let target = picker.destination.as_ref().ok_or(changed)?;
+        let (list, _) = picker.shown::<FileList>().ok_or(changed)?;
+        let target = list.destination.as_ref().ok_or(changed)?;
         if !self.project_composer()
             || self.path_destination().as_ref() != Some(target)
             || picker.query.as_ref() != Some(&self.field.text().trim().to_lowercase())
@@ -183,7 +198,7 @@ impl Axio {
         }
         let text = self.editor.text();
         let start = prefix(&text, target.selection.clone());
-        let value = replacement(&text, start..target.selection.end, path, picker.position)?;
+        let value = replacement(&text, start..target.selection.end, path, list.position)?;
         let root = &self.project().root;
         if drafts::data_root().is_some_and(|d| root.join(path).starts_with(d))
             || project::regular(root, path).is_err()
@@ -220,7 +235,8 @@ impl Axio {
 
 impl Picker {
     pub fn inserting_path(&self) -> bool {
-        self.destination.is_some()
+        self.shown::<FileList>()
+            .is_some_and(|(list, _)| list.destination.is_some())
     }
 }
 

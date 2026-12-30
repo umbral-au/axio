@@ -106,7 +106,7 @@ impl areas::Area for Here {
         match cmd {
             // The text of a chat is not on screen, so Find looks through the page.
             crate::Command::Find(Command::Show) if app.page.is_some() && app.picker.is_none() => {
-                crate::Command::Activity(activity::Command::Filter(picker::Filter::All))
+                crate::Command::Activity(activity::Command::Filter(activity::Filter::All))
             }
             cmd => cmd,
         }
@@ -319,7 +319,7 @@ impl Axio {
         if let Some(field) = self.find.replacement.take() {
             let query = self.find.field.text();
             let value = field.text();
-            self.project_mut().last_replace =
+            self.project_mut().search.last_replace =
                 (!query.is_empty() && !value.is_empty()).then_some((query, value));
         }
         self.find.surface = None;
@@ -561,6 +561,7 @@ impl Axio {
                 let query = self.find.field.text();
                 let value = self
                     .project()
+                    .search
                     .last_replace
                     .as_ref()
                     .filter(|(last, _)| last == &query)

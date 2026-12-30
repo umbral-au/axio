@@ -8,6 +8,7 @@ use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::worktrees::setup::{Act, Change, Chooser};
 use crate::worktrees::steps::Steps;
+use crate::worktrees::switch::Worktrees;
 use crate::{activity, chats, worktrees};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -106,7 +107,9 @@ async fn hint(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) -> St
     act(handle, cx, Command::Worktrees(worktrees::Command::Switch));
     until(handle, cx, "the list", |app| {
         let list = app.picker.as_ref();
-        list.is_some_and(|p| p.worktrees && p.loading.is_none())
+        list.is_some_and(|p| {
+            matches!(p.shown::<Worktrees>(), Some((Worktrees::Switch, rows)) if rows.loading.is_none())
+        })
     })
     .await;
     draw(handle, cx);
@@ -290,7 +293,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.open(&made, w, cx));
             app.display(w, cx);
             let there = there(app);
-            app.projects[there].git_writing = true;
+            app.projects[there].changes.git_writing = true;
         })
         .unwrap();
     act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
@@ -305,7 +308,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, _| {
             let there = there(app);
             let project = &mut app.projects[there];
-            project.git_writing = false;
+            project.changes.git_writing = false;
             let agent = &project.chat().agent;
             let rights = (agent.access.is_some(), agent.consent.is_some());
             assert_eq!(rights, (false, false), "it kept a right");

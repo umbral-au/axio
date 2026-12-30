@@ -326,9 +326,9 @@ fn outcome(trouble: &Trouble) -> Read {
 
 /// The branch that Changes shows, if this folder is in Git.
 pub fn branch(project: &Project) -> Option<&str> {
-    let snapshot = project.snapshot.as_ref()?.as_ref().ok()?;
+    let snapshot = project.changes.snapshot.as_ref()?.as_ref().ok()?;
     let commit = matches!(
-        project.reference.as_deref(),
+        project.changes.reference.as_deref(),
         Some(crate::changes::Reference::Commit(_))
     );
     (!commit && !snapshot.branch.is_empty()).then_some(snapshot.branch.as_str())
@@ -623,7 +623,7 @@ impl Axio {
         if self.decision_pending(w) {
             return;
         }
-        let writing = self.project().git_writing;
+        let writing = self.project().changes.git_writing;
         let folder = self.project().root.clone();
         let working = self.pulls.work.is_some();
         let form = self.pulls.form.as_mut();
@@ -660,7 +660,7 @@ impl Axio {
                 if !same || app.project().root != folder || app.decision_pending(w) {
                     return;
                 }
-                if yes && !app.project().git_writing && app.pulls.work.is_none() {
+                if yes && !app.project().changes.git_writing && app.pulls.work.is_none() {
                     app.carry_out_plan(folder, words, w, cx);
                 } else if words.is_none() {
                     // There was nothing but the question.
@@ -688,7 +688,7 @@ impl Axio {
         };
         let (count, stop) = self.pulls.begin(&folder, says);
         // Closing the window waits, and so do commits and new turns.
-        self.project_mut().git_writing = true;
+        self.project_mut().changes.git_writing = true;
         let root = folder.clone();
         let asked = words.clone();
         let task = cx.background_executor().spawn(async move {
@@ -705,7 +705,7 @@ impl Axio {
             let _ = this.update_in(cx, |app, w, cx| {
                 cx.notify();
                 if let Some(p) = app.projects.iter_mut().find(|p| p.root == folder) {
-                    p.git_writing = false;
+                    p.changes.git_writing = false;
                 }
                 app.keep_pulls();
                 if !app.pulls.ends(count) {
@@ -832,10 +832,10 @@ impl Axio {
     // branch, so that a new commit shows before the next read of GitHub.
     fn glance_again(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let p = &self.projects[self.index];
-        let (Some(branch), None) = (branch(p), &p.reference) else {
+        let (Some(branch), None) = (branch(p), &p.changes.reference) else {
             return;
         };
-        let base = match &p.snapshot {
+        let base = match &p.changes.snapshot {
             Some(Ok(snapshot)) => snapshot.base.clone(),
             _ => return,
         };

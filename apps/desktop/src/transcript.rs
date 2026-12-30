@@ -6,7 +6,7 @@ pub use reading::Reading;
 
 use super::{
     agent::{
-        Answer, Page, Piece, STEPS, Step,
+        Answer, Delivery, LONG_PLAN, Other, Page, Piece, Progress, STEPS, Step,
         redact::{around, left_out},
     },
     markdown::{self, Block, Kind, Run},
@@ -258,7 +258,41 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
 }
 
 // A line for each step or folded run, and the output that is open under it.
-fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
+fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step], over: bool) {
+    let own: Vec<_> = steps.iter().filter(|step| step.helper.is_none()).collect();
+    listed(out, answer, &own, over);
+    // What helpers do at the same time stays apart, each on a line that opens.
+    let mut rest: Vec<_> = steps.iter().filter(|step| step.helper.is_some()).collect();
+    while let Some(helper) = rest.first().and_then(|step| step.helper.clone()) {
+        let of = |step: &&Step| step.helper.as_ref().is_some_and(|h| h.id == helper.id);
+        let (its, others): (Vec<_>, Vec<_>) = rest.into_iter().partition(of);
+        rest = others;
+        let count = match its.len() {
+            1 => "1 step".into(),
+            n => format!("{n} steps"),
+        };
+        let mut said = format!("{} · {count}", helper.label());
+        if !over && its.iter().any(|step| step.result.is_empty()) {
+            said.push_str(" · running");
+        }
+        out.push(Block::new(
+            Kind::Label,
+            vec![
+                Run::new(said, 0),
+                Run::new("   ", 0),
+                Run::link(
+                    if helper.open { "Hide" } else { "Show" },
+                    format!("axio:helper/{answer}/{}", its[0].id),
+                ),
+            ],
+        ));
+        if helper.open {
+            listed(out, answer, &its, over);
+        }
+    }
+}
+
+fn listed(out: &mut Vec<Block>, answer: usize, steps: &[&Step], over: bool) {
     let mut lines = Vec::new();
     let mut line = |out: &mut Vec<Block>, runs: Vec<Run>, output: Vec<Run>| {
         if !lines.is_empty() {
@@ -282,14 +316,14 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
         if run[0].folded {
             let open = run.iter().any(|step| step.flipped);
             let mut runs = vec![Run::new(looked(run), 0)];
-            runs.extend(toggle(if open { "Hide" } else { "Show" }, &run[0]));
+            runs.extend(toggle(if open { "Hide" } else { "Show" }, run[0]));
             line(out, runs, Vec::new());
             if !open {
                 continue;
             }
         }
         for step in run {
-            let mut runs = vec![Run::new(step.name, 0)];
+            let mut runs = vec![Run::new(step.says(), 0)];
             if !step.target.is_empty() {
                 runs.push(Run::new(" ", 0));
                 // The leading `./` keeps a file name from reading as an action.
@@ -303,6 +337,10 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
                     href,
                 });
             }
+            if !step.outside.is_empty() {
+                let places = format!(" · outside this folder: {}", step.outside);
+                runs.push(Run::new(places, markdown::WARNING));
+            }
             if step.unasked {
                 runs.push(Run::new(" · Allowed in this chat", 0));
             }
@@ -313,6 +351,8 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step]) {
                     markdown::WARNING
                 };
                 runs.push(Run::new(format!(" · {}", step.result), style));
+            } else if step.foreign() && !over {
+                runs.push(Run::new(" · running", markdown::MUTED));
             }
             if step.name == "Web search" {
                 pages(&mut runs, step, &toggle);
@@ -388,7 +428,7 @@ pub fn output(answer: usize, step: &Step) -> Vec<Run> {
 }
 
 // What a folded run did, with each file counted once.
-fn looked(run: &[Step]) -> String {
+fn looked(run: &[&Step]) -> String {
     let searches = run.iter().filter(|step| step.searched()).count();
     let files: std::collections::HashSet<_> = run
         .iter()
@@ -410,6 +450,51 @@ fn looked(run: &[Step]) -> String {
 const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
 const SEEN: &str =
     "This question still waits for your answer. After that the turn goes on without asking.";
+
+/// The plan of another agent, once its turn is over.
+fn plan(out: &mut Vec<Block>, answer: usize, other: &Other) {
+    let Some((done, all)) = other.progress() else {
+        return;
+    };
+    let mut runs = vec![Run::new(format!("Plan · {done} of {all} done"), 0)];
+    let folds = all > LONG_PLAN && done > 0;
+    if folds {
+        let words = if other.whole_plan {
+            "Hide done steps"
+        } else {
+            "Show done steps"
+        };
+        runs.push(Run::new("   ", 0));
+        runs.push(Run::link(words, format!("axio:plan/{answer}")));
+    }
+    for task in &other.plan {
+        let done = task.progress == Progress::Done;
+        if done && folds && !other.whole_plan {
+            continue;
+        }
+        let (mark, style) = if done {
+            ("\n✓ ", markdown::SUCCESS)
+        } else {
+            ("\n○ ", markdown::MUTED)
+        };
+        runs.push(Run::new(mark, style));
+        runs.push(Run::new(task.text.clone(), 0));
+        if !done {
+            runs.push(Run::new(" · Not finished", markdown::MUTED));
+        }
+    }
+    out.push(Block::new(Kind::Label, runs));
+}
+
+// What became of something the user said, when that is not plain from the
+// rest. The agent's name says who has it.
+fn delivery(state: Delivery, name: &str) -> String {
+    match state {
+        Delivery::Arrived => format!("Delivered to {name}"),
+        Delivery::NotArrived => "Didn’t arrive.".into(),
+        Delivery::Unknown => "Axio can’t tell whether this arrived. It wasn’t sent again.".into(),
+    }
+}
 
 /// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
@@ -453,8 +538,8 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         return out;
     }
     let mut out = Vec::new();
-    let head = |status: &str, style: u8, actions: Vec<Run>| {
-        let mut runs = vec![Run::new("Axio", markdown::BOLD)];
+    let head = |who: &str, status: &str, style: u8, actions: Vec<Run>| {
+        let mut runs = vec![Run::new(who, markdown::BOLD)];
         if !status.is_empty() {
             runs.push(Run::new(format!("   {status}"), style));
         }
@@ -494,7 +579,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     out.push(Block::new(Kind::Prompt, vec![Run::new(text.clone(), 0)]))
                 }
                 Part::Reply(text) => {
-                    out.push(head("", 0, Vec::new()));
+                    out.push(head("Axio", "", 0, Vec::new()));
                     out.extend(reply(text, |n| chat.saved_code_link(i, n)));
                 }
                 Part::Fragment {
@@ -556,7 +641,12 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 Kind::Prompt,
                 vec![Run::new(markdown::clean(&turn.question), 0)],
             ));
-            out.push(head(turn.state.label(), markdown::MUTED, Vec::new()));
+            out.push(head(
+                "Axio",
+                turn.state.label(),
+                markdown::MUTED,
+                Vec::new(),
+            ));
             if !turn.answer.is_empty() {
                 // Local responses are inert, including text resembling application links.
                 out.push(Block::new(
@@ -602,11 +692,31 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         } else {
             markdown::MUTED
         };
-        out.push(head(answer.state(), style, actions));
+        let working = i == last && chat.agent.running();
+        let status = match chat.agent.starting().filter(|_| working) {
+            Some(seconds) => format!("Starting… {seconds} s"),
+            None if working && answer.other.is_some() => match answer.state() {
+                status @ ("Starting" | "Stopping") => format!("{status}…"),
+                status => status.into(),
+            },
+            None => answer.state().into(),
+        };
+        let message = answer.other.as_ref().and_then(|other| other.message);
+        if message == Some(Delivery::Unknown) && answer.cause.is_empty() {
+            out.push(label(delivery(Delivery::Unknown, ""), markdown::MUTED));
+        }
+        out.push(head(answer.who(), &status, style, actions));
         let mut codes = 0;
         for piece in answer.pieces() {
             match piece {
-                Piece::Steps(range) => steps(&mut out, i, &answer.tools[range]),
+                Piece::Steps(range) => steps(&mut out, i, &answer.tools[range], !working),
+                Piece::Word(word) => {
+                    out.push(Block::new(
+                        Kind::Prompt,
+                        vec![Run::new(markdown::clean(&word.text), 0)],
+                    ));
+                    out.push(label(delivery(word.state, answer.who()), markdown::MUTED));
+                }
                 Piece::Unlisted(more) => out.push(label(
                     format!("Only the first {STEPS} steps are shown. {more} more followed."),
                     markdown::MUTED,
@@ -620,8 +730,27 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 }
             }
         }
+        if let Some(other) = &answer.other {
+            if !working {
+                plan(&mut out, i, other);
+            } else if let Some(turn) = chat.agent.target().filter(|_| !other.waits.is_empty()) {
+                let runs = vec![
+                    Run::new("Waiting for work that still runs: ", 0),
+                    Run::new(other.waits.join(", "), markdown::CODE),
+                    Run::new("   ", 0),
+                    Run::link("Stop", format!("axio:stop/{turn}")),
+                ];
+                out.push(Block::new(Kind::Label, runs));
+            } else if let Some(minutes) = chat.agent.silent() {
+                let quiet = format!("Quiet for {minutes} min. A long command can be silent.");
+                out.push(label(quiet, markdown::MUTED));
+            }
+            for notice in &other.notices {
+                out.push(label(notice.clone(), markdown::MUTED));
+            }
+        }
         if !answer.cause.is_empty() {
-            let mut runs = vec![Run::new(answer.cause, markdown::WARNING)];
+            let mut runs = vec![Run::new(&*answer.cause, markdown::WARNING)];
             if !answer.diagnostic.is_empty() {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link(
@@ -646,11 +775,13 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 runs.push(Run::link("Save a key…", "axio:key"));
             }
             let plan = provider == Some(axio_protocol::provider::CHATGPT);
-            if i == last && plan && crate::agent::NO_SIGN_IN.contains(&answer.cause) {
+            if i == last && plan && crate::agent::NO_SIGN_IN.contains(&&*answer.cause) {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Sign in with ChatGPT…", "axio:chatgpt"));
             }
-            if !matches!(answer.status, "Tool refused" | "Finished with errors") {
+            if answer.other.is_none()
+                && !matches!(answer.status, "Tool refused" | "Finished with errors")
+            {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Check setup in the terminal", "axio:doctor"));
             }
@@ -686,6 +817,8 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             runs.push(Run::link("Stop", format!("axio:stop/{turn}")));
             out.push(Block::new(Kind::Label, runs));
         }
+        let limits = answer.other.iter().flat_map(Other::limits);
+        out.extend(limits.map(|limit| label(limit, markdown::MUTED)));
         for line in [&answer.notice, &answer.usage] {
             if !line.is_empty() {
                 out.push(label(line.clone(), markdown::MUTED));
@@ -923,7 +1056,7 @@ mod tests {
         let mut chat = Chat::default();
         let mut answer = Answer::default();
         answer.status = "Could not start";
-        answer.cause = "No model is configured.";
+        answer.cause = "No model is configured.".into();
         answer.diagnostic = "No model is configured. Choose one with --model.".into();
         chat.agent.history.push(answer);
         let hidden = blocks(&chat, false);
@@ -938,7 +1071,7 @@ mod tests {
         assert_eq!(shown[3].text(), chat.agent.history[0].diagnostic);
         // A stopped turn needs no explanation.
         chat.agent.history[0].status = "Stopped";
-        chat.agent.history[0].cause = "";
+        chat.agent.history[0].cause = "".into();
         assert_eq!(blocks(&chat, false).len(), 2);
     }
 

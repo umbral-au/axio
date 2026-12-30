@@ -126,20 +126,21 @@ fn scope_label(scope: super::Scope, reference: Option<&super::Reference>) -> Str
 
 impl crate::Project {
     fn expanded_patch(&self) -> Option<&super::Change> {
-        self.open_patch().filter(|_| !self.stale)
+        self.open_patch().filter(|_| !self.changes.stale)
     }
 
     // An outdated patch can still be read. Nothing can be done with it.
     pub(super) fn open_patch(&self) -> Option<&super::Change> {
-        if self.dock != Some(crate::project::Dock::Changes) || self.comparing {
+        if self.dock != Some(crate::project::Dock::Changes) || self.changes.comparing {
             return None;
         }
-        self.snapshot
+        self.changes
+            .snapshot
             .as_ref()?
             .as_ref()
             .ok()?
             .files
-            .get(self.patch?)
+            .get(self.changes.patch?)
     }
 
     pub fn patch_target(&self, owner: usize) -> Option<PatchTarget> {
@@ -157,8 +158,8 @@ impl crate::Project {
         Some(PatchTarget {
             owner,
             chat: self.selected,
-            scope: self.change_scope,
-            reference: self.reference.clone(),
+            scope: self.changes.scope,
+            reference: self.changes.reference.clone(),
             path: file.path.clone(),
             digest: crate::drafts::fingerprint(file.patch.as_bytes()),
         })
@@ -174,7 +175,7 @@ impl crate::Project {
             return Err(changed);
         }
         let file = self.expanded_patch().ok_or(changed)?;
-        let label = scope_label(self.change_scope, self.reference.as_deref());
+        let label = scope_label(self.changes.scope, self.changes.reference.as_deref());
         crate::work::context_block(
             &file.path,
             &file.patch,
@@ -199,8 +200,8 @@ impl crate::Project {
         Some(CommentTarget {
             owner,
             chat: self.selected,
-            scope: self.change_scope,
-            reference: self.reference.clone(),
+            scope: self.changes.scope,
+            reference: self.changes.reference.clone(),
             path: file.path.clone(),
             row,
             line,

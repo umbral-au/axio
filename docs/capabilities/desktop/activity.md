@@ -33,7 +33,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   once. [Agent tests](../../../apps/desktop/src/agent/tests.rs) check that a
   question ends with its turn and that a failure shows before the engine is
   gone.
-  A [row test](../../../apps/desktop/src/ui/picker.rs) compares Activity with the
+  A [row test](../../../apps/desktop/src/activity/row.rs) compares Activity with the
   sidebar, and [theme tests](../../../apps/desktop/src/theme.rs) hold the marks to
   a contrast floor. No automated test looks at the drawn marks.
 

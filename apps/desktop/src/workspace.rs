@@ -1,6 +1,19 @@
 use super::*;
 pub use crate::chats::SavedRead;
 
+/// Everything about the turns that the conversation shows.
+pub(crate) fn hash_answers(agent: &agent::Agent, state: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    (agent.starting(), agent.silent()).hash(state);
+    for answer in &agent.history {
+        (answer.prompt.len(), answer.text.len(), answer.status).hash(state);
+        (&answer.cause, answer.details, answer.joined).hash(state);
+        (&answer.notice, &answer.usage, &answer.other).hash(state);
+        (&answer.tools, answer.unlisted()).hash(state);
+        answer.review.hash(state);
+    }
+}
+
 impl Axio {
     pub fn follow_reply(&mut self) {
         self.project_mut().chat_mut().reading = None;
@@ -50,12 +63,7 @@ impl Axio {
             chat.saved_start().hash(&mut state);
             chat.saved_cursor.hash(&mut state);
             (chat.earlier, chat.agent.held(), chat.agent.alone()).hash(&mut state);
-            for answer in &chat.agent.history {
-                (answer.prompt.len(), answer.text.len(), answer.status).hash(&mut state);
-                (answer.cause, answer.details).hash(&mut state);
-                (&answer.tools, answer.unlisted()).hash(&mut state);
-                answer.review.hash(&mut state);
-            }
+            hash_answers(&chat.agent, &mut state);
             #[cfg(feature = "voice-local")]
             chat.dialogue.revision.hash(&mut state);
         }
@@ -197,12 +205,22 @@ impl Axio {
                     cx.notify();
                     return;
                 }
-                (Some(kind @ ("step" | "all")), Some(i), Some(id)) => {
+                (Some("plan"), Some(i), None) => {
                     if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i)
-                        && if kind == "all" {
-                            answer.widen(id as u64)
-                        } else {
-                            answer.toggle(id as u64)
+                        && let Some(other) = &mut answer.other
+                    {
+                        other.whole_plan = !other.whole_plan;
+                        self.show_chat(true);
+                    }
+                    cx.notify();
+                    return;
+                }
+                (Some(kind @ ("step" | "all" | "helper")), Some(i), Some(id)) => {
+                    if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i)
+                        && match kind {
+                            "all" => answer.widen(id as u64),
+                            "helper" => answer.toggle_helper(id as u64),
+                            _ => answer.toggle(id as u64),
                         }
                     {
                         self.show_chat(true);
@@ -276,13 +294,13 @@ impl Axio {
     pub fn compact(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
         let available = width
-            - if self.sidebar {
-                ui::sidebar_width(self.sidebar_width, width)
+            - if self.layout.sidebar {
+                ui::sidebar_width(self.layout.sidebar_width, width)
             } else {
                 px(0.)
             }
             - px(16.);
-        ui::dock_width(self.dock_width, available).is_none()
+        ui::dock_width(self.layout.dock_width, available).is_none()
     }
     pub fn show_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         if self.input == Some(field) {
@@ -290,7 +308,7 @@ impl Axio {
             return;
         }
         self.end_message_search();
-        self.sidebar = true;
+        self.layout.sidebar = true;
         self.input = Some(field);
         let text = if field == Field::Rename {
             self.project().chat().label()
