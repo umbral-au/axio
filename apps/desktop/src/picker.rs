@@ -1,6 +1,7 @@
 //! Keyboard navigation in the current window. A picker owns its directory
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
+pub(crate) use crate::files::quick::{files, line_column};
 use std::sync::Arc;
 #[path = "activity/list.rs"]
 mod activity_list;
@@ -138,25 +139,9 @@ impl Picker {
     }
 }
 
-pub fn line_column(input: &str) -> Option<(usize, usize)> {
-    if input.len() > 48 || input.chars().any(char::is_control) {
-        return None;
-    }
-    let input = input.trim();
-    let target = format!(":{}", input.strip_prefix(':').unwrap_or(input));
-    let (path, line, column) = project::position_suffix(&target)?;
-    path.is_empty().then_some((line, column))
-}
-
 impl Picker {
     pub fn is_dictionary(&self) -> bool {
         self.dictionary.is_some()
-    }
-
-    pub fn reject_position(&mut self) {
-        self.matches.clear();
-        self.entries.clear();
-        self.total = 0;
     }
 
     /// Adds what a person looks for by name: open projects and their chats,
@@ -806,36 +791,6 @@ impl Picker {
         self.show(query, matches, total);
     }
 
-    fn finish_files(&mut self, query: &str) {
-        // The walk appends entries. Their indices stay stable even if a
-        // better filename match sorts ahead of a manually selected tab.
-        let anchor = self
-            .matches
-            .get(self.selected)
-            .copied()
-            .filter(|_| self.moved);
-        self.query = None;
-        let previous = self.file_query.take();
-        let had_position = self.position.is_some();
-        self.loading = None;
-        self.search(query);
-        if let Some(index) = anchor
-            && self.file_query == previous
-            && (had_position == self.position.is_some()
-                || previous.as_ref().is_some_and(|path| !path.is_empty()))
-        {
-            // Keep the chosen tab visible even if it fell past the row limit.
-            if self.matches.len() == ROW_LIMIT && !self.matches.contains(&index) {
-                self.matches[ROW_LIMIT - 1] = index;
-            }
-            if let Some(row) = self.matches.iter().position(|i| *i == index) {
-                self.selected = row;
-                self.moved = true;
-                self.scroll.scroll_to_item(row);
-            }
-        }
-    }
-
     fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
         self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
@@ -911,63 +866,6 @@ fn rank(path: &str, query: &str) -> Option<u8> {
         let mut chars = path.chars();
         query.chars().all(|c| chars.any(|p| p == c)).then_some(4)
     }
-}
-
-// Breadth first so a deep tree cannot hide all top-level files. Inspect
-// metadata only. Project::select rechecks the path before opening any bytes.
-pub(crate) fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, bool) {
-    use std::collections::VecDeque;
-    let mut dirs = VecDeque::from([PathBuf::new()]);
-    let mut partial = false;
-    let mut names = vec![];
-    let mut remaining = 20_000;
-    'scan: while let Some(folder) = dirs.pop_front() {
-        if cancelled() {
-            break;
-        }
-        let path = root.join(&folder);
-        if !path.canonicalize().is_ok_and(|real| real == path) {
-            partial = true;
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(path) else {
-            partial = true;
-            continue;
-        };
-        for item in entries {
-            if cancelled() {
-                break 'scan;
-            }
-            if remaining == 0 {
-                partial = true;
-                break 'scan;
-            }
-            remaining -= 1;
-            let Ok(item) = item else {
-                partial = true;
-                continue;
-            };
-            let relative = folder.join(item.file_name());
-            if !project::visible(&relative) {
-                continue;
-            }
-            match item.file_type() {
-                Ok(t) if t.is_file() => names.push(project::relative_name(&relative)),
-                Ok(t) if t.is_dir() => {
-                    if !matches!(
-                        item.file_name().to_str(),
-                        Some("node_modules" | "target" | "dist" | "build")
-                    ) {
-                        dirs.push_back(relative);
-                    }
-                }
-                Err(_) => partial = true,
-                _ => {}
-            }
-        }
-    }
-    names.sort_unstable();
-    (names, partial)
 }
 
 impl Axio {

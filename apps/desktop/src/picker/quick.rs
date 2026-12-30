@@ -1,6 +1,46 @@
 //! Quick Open's order for project paths. A lower score is a better match,
 //! and equal scores keep the caller's order, so recent tabs stay first.
 
+use super::{Picker, ROW_LIMIT};
+
+impl Picker {
+    pub fn reject_position(&mut self) {
+        self.matches.clear();
+        self.entries.clear();
+        self.total = 0;
+    }
+
+    pub(super) fn finish_files(&mut self, query: &str) {
+        // The walk appends entries. Their indices stay stable even if a
+        // better filename match sorts ahead of a manually selected tab.
+        let anchor = self
+            .matches
+            .get(self.selected)
+            .copied()
+            .filter(|_| self.moved);
+        self.query = None;
+        let previous = self.file_query.take();
+        let had_position = self.position.is_some();
+        self.loading = None;
+        self.search(query);
+        if let Some(index) = anchor
+            && self.file_query == previous
+            && (had_position == self.position.is_some()
+                || previous.as_ref().is_some_and(|path| !path.is_empty()))
+        {
+            // Keep the chosen tab visible even if it fell past the row limit.
+            if self.matches.len() == ROW_LIMIT && !self.matches.contains(&index) {
+                self.matches[ROW_LIMIT - 1] = index;
+            }
+            if let Some(row) = self.matches.iter().position(|i| *i == index) {
+                self.selected = row;
+                self.moved = true;
+                self.scroll.scroll_to_item(row);
+            }
+        }
+    }
+}
+
 /// The kind of match, the filename's cost, whether the query is split across
 /// the path, then the folder's cost.
 pub(super) type Score = (u8, u64, bool, u64);
