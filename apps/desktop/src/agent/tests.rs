@@ -134,47 +134,90 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
 }
 
 #[test]
+fn an_attached_stop_waits_for_the_grace_period_when_the_lock_is_unreadable() {
+    let data = fixture();
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &[]);
+    drop(engine);
+    // A directory itself can be locked. A file with two names cannot be
+    // read as an engine lock on either platform.
+    std::fs::hard_link(dir.join("lock"), dir.join("other")).unwrap();
+    assert_eq!(run::Lock::of(&dir, None).state(), run::State::Unknown);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    let id = a.target().unwrap();
+    assert!(!a.stop_target(id + 1));
+    assert!(!dir.join("stop").exists());
+    assert!(a.stop_target(id));
+    assert!(!a.stop_target(id));
+    assert!(std::fs::read(dir.join("stop")).unwrap().is_empty());
+    assert!(!a.give_way());
+    assert!(a.running());
+    let f = a.flight.as_mut().unwrap();
+    assert!(f.unsure.is_some());
+    f.unsure = Some(Instant::now() - STOP_GRACE);
+    assert!(a.give_way());
+    assert!(!a.running());
+    assert_eq!(a.history.last().unwrap().status, UNCHECKED);
+    assert!(dir.join("about").is_file() && dir.join("stop").is_file());
+    assert!(!dir.join("keep").exists());
+}
+
+#[test]
 fn a_losing_follower_cannot_remember_its_answer() {
     use serde_json::json;
-    let data = fixture();
-    let (dir, _engine) = left_behind(
-        &data,
-        Some(Mode::Review),
-        None,
-        &[
-            json!({"type":"turn.started","session":"bay","version":1}),
-            json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"echo bay"}),
-        ],
-    );
-    let follow = || {
-        let mut a = Agent::default();
-        a.attach(&dir).unwrap();
-        let (run, request) = wait_review(&mut a);
-        assert_eq!(request, 1);
-        a.show_review(run, 1, true);
-        (a, run)
-    };
-    let (mut first, run) = follow();
-    let (mut late, other) = follow();
-    assert!(first.decline_with_note(run, 1, "Wait for high tide."));
-    assert!(!late.allow_command(other, 1));
-    assert!(late.allowed.is_empty(), "a lost reply granted permission");
-    assert!(late.pending_review().is_none());
-    assert_eq!(
-        std::fs::read_to_string(dir.join("answer-1")).unwrap(),
-        "{\"request\":1,\"allow\":false,\"note\":\"Wait for high tide.\"}\n"
-    );
-    assert!(!dir.join("stop").exists());
-    assert_eq!(
-        std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .filter(|f| f.file_name().to_string_lossy().starts_with("answer-"))
-            .count(),
-        1
-    );
-    first.leave();
-    late.leave();
+    for allow in [false, true] {
+        let data = fixture();
+        let (dir, _engine) = left_behind(
+            &data,
+            Some(Mode::Review),
+            None,
+            &[
+                json!({"type":"turn.started","session":"bay","version":1}),
+                json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"echo bay"}),
+            ],
+        );
+        let follow = || {
+            let mut a = Agent::default();
+            a.attach(&dir).unwrap();
+            let (run, request) = wait_review(&mut a);
+            assert_eq!(request, 1);
+            a.show_review(run, 1, true);
+            (a, run)
+        };
+        let (mut first, run) = follow();
+        let (mut late, other) = follow();
+        let (status, bytes) = if allow {
+            assert!(first.decide(run, 1, true));
+            assert!(!late.decline_with_note(other, 1, "Wait for high tide."));
+            ("Running action", "{\"request\":1,\"allow\":true}\n")
+        } else {
+            assert!(first.decline_with_note(run, 1, "Wait for high tide."));
+            assert!(!late.allow_command(other, 1));
+            (
+                "Declined",
+                "{\"request\":1,\"allow\":false,\"note\":\"Wait for high tide.\"}\n",
+            )
+        };
+        assert_eq!(first.last().status, status);
+        assert_eq!(late.last().status, status);
+        assert!(late.allowed.is_empty(), "a lost reply granted permission");
+        assert!(late.pending_review().is_none());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("answer-1")).unwrap(),
+            bytes
+        );
+        assert!(!dir.join("stop").exists());
+        assert_eq!(
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|f| f.file_name().to_string_lossy().starts_with("answer-"))
+                .count(),
+            1
+        );
+        first.leave();
+        late.leave();
+    }
 }
 
 #[test]

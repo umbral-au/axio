@@ -293,3 +293,55 @@ fn a_session_yes_remembers_the_command_and_leaves_a_deny_in_force() {
     assert_eq!(w.get("work/inlet/runs.txt"), "blue\nblue\n");
     assert!(!w.work().join("runs.txt").exists());
 }
+
+#[test]
+fn the_same_three_changes_in_the_terminal_ask_only_about_the_undecided_write() {
+    use super::super::resume::recorded_output;
+    let w = Workspace::new();
+    w.put(
+        "data/user-settings.json",
+        r#"{"permissions":{"allow":["write_file:allowed.txt"],"deny":["write_file:denied.txt"]}}"#,
+    );
+    let calls = json!(["allowed", "denied", "undecided"].map(|id| json!({
+        "tool_call":{"id":id,"name":"write_file",
+        "arguments":{"path":format!("{id}.txt"),"content":format!("{id}\n")}}
+    })));
+    let replies = script(&w, "calls.json", &[calls, say("Finished.")]);
+    let mut terminal = Session::start(&w, Some(&replies));
+    terminal.type_until(b"Check\r", "Create undecided.txt");
+    assert_eq!(w.get("work/allowed.txt"), "allowed\n");
+    assert!(!w.work().join("denied.txt").exists());
+    assert!(!w.work().join("undecided.txt").exists());
+    std::thread::sleep(AFTER_GUARD);
+    terminal.type_until(b"y", "Finished.");
+    terminal.idle();
+    terminal.send(b"\x04");
+    assert!(terminal.exit().success());
+    assert_eq!(w.get("work/allowed.txt"), "allowed\n");
+    assert!(!w.work().join("denied.txt").exists());
+    assert_eq!(w.get("work/undecided.txt"), "undecided\n");
+    let history = session_log(&w);
+    assert_eq!(
+        recorded_output(&history, "denied"),
+        "Refused: the rule deny write_file:denied.txt forbids it. Do not try the same call again."
+    );
+    let outcomes: Vec<_> = history
+        .iter()
+        .map(|row| &row["body"])
+        .filter(|item| item["type"] == "tool_result")
+        .map(|item| {
+            (
+                item["call_id"].as_str().unwrap(),
+                item["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            ("allowed", "done"),
+            ("denied", "not_run"),
+            ("undecided", "done")
+        ]
+    );
+}

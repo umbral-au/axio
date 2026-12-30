@@ -697,3 +697,40 @@ fn the_same_three_changes_with_and_without_a_person_to_answer() {
         );
     }
 }
+
+#[test]
+fn a_stop_after_the_first_yes_leaves_the_next_write_unstarted() {
+    let w = Workspace::new();
+    let calls = json!(["first", "next"].map(|id| json!({
+        "tool_call":{"id":id,"name":"write_file",
+        "arguments":{"path":format!("{id}.txt"),"content":format!("{id}\n")}}
+    })));
+    let mut turn = super::runs::begin(&w, "review", calls, &[]);
+    assert_eq!(turn.asked(1)["call_id"], "first");
+    super::runs::allow(&turn.dir, 1);
+    assert_eq!(turn.asked(2)["call_id"], "next");
+    assert_eq!(w.get("work/first.txt"), "first\n");
+    turn.stop();
+    super::runs::allow(&turn.dir, 2);
+    let events = turn.end();
+    assert_eq!(result(&events)["exit_code"], 130);
+    assert_eq!(result(&events)["turn_outcome"], "interrupted");
+    assert_eq!(w.get("work/first.txt"), "first\n");
+    assert!(!w.work().join("next.txt").exists());
+    let results: Vec<_> = events
+        .iter()
+        .filter(|e| e["type"] == "item.completed" && e["item"]["type"] == "tool_result")
+        .map(|e| (&e["item"]["call_id"], &e["item"]["status"]))
+        .collect();
+    assert_eq!(
+        results,
+        [
+            (&json!("first"), &json!("done")),
+            (&json!("next"), &json!("not_run"))
+        ]
+    );
+    assert_eq!(
+        output(&events, "next"),
+        "The turn was interrupted before this call ran."
+    );
+}

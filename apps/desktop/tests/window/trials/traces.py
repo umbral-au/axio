@@ -16,6 +16,8 @@ import time
 ORDER = 19
 LINUX_ONLY = True
 CASES = {
+    "stop": ["failed with queue", "stop twice", "change chat", "change project", "due", "checking", "late with queue",
+             "old target", "missing folder", "stop after last word", "two returned turns"],
     "answers": [
         "direct model", "direct access", "direct web",
         "direct yes", "direct yes after switch", "plain no", "switch during press",
@@ -123,6 +125,29 @@ def engine():
         lock.flush()
         session = about["session"] or "new"
         emit(type="turn.started", session=session, version=1)
+        last_word = case == "stop after last word" and about["prompt"] == "A message"
+        if last_word:
+            emit(type="item.completed", id=1, item={"type": "message", "text": "done"})
+        if os.environ["AXIO_TRACE_AREA"] == "stop":
+            again = about["prompt"] == "next turn" or about["session"] == "B" and case == "two returned turns"
+            (data / ("second" if again else "running")).touch()
+            wait(data / ("finish second" if again else "finish"))
+            assert not (turn / "keep").exists() and not list(turn.glob("answer-*"))
+            if (turn / "stop").exists():
+                assert not (turn / "stop").read_bytes()
+                record(data, "stop: empty file")
+                if not last_word:
+                    emit(type="turn.ended", outcome="interrupted")
+                    emit(type="result", session=session, version=1, outcome="interrupted",
+                         turn_outcome="interrupted", exit_code=130, cleanup="complete")
+                    return
+            else:
+                record(data, "finish without stop")
+            if case == "failed with queue" and about["prompt"] == "A message":
+                emit(type="turn.ended", outcome="failed")
+                emit(type="result", session=session, version=1, outcome="failed",
+                     turn_outcome="failed", exit_code=1, cleanup="complete")
+                return
         if os.environ["AXIO_TRACE_AREA"] == "answers" and not case.startswith("direct "):
             questions(data, turn, case, about)
         if case in ("direct during", "direct blocked") and about["prompt"] == "A message":
@@ -133,7 +158,8 @@ def engine():
                 emit(type="result", session=session, version=1, outcome="failed",
                      turn_outcome="failed", exit_code=1, cleanup="complete")
                 return
-        emit(type="item.completed", id=1, item={"type": "message", "text": "done"})
+        if not last_word:
+            emit(type="item.completed", id=1, item={"type": "message", "text": "done"})
         emit(type="turn.ended", outcome="completed")
         emit(type="result", session=session, version=1, outcome="completed",
              turn_outcome="completed", exit_code=0, cleanup="complete")
