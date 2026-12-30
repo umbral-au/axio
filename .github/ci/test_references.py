@@ -146,6 +146,11 @@ def children(path, code):
         yield prefix + name, True
 
 
+def unread(path, code):
+    """Whether a test starts one by name in a form that children() doesn't know."""
+    return '"--exact"' in code and not any(children(path, code))
+
+
 class Programs(unittest.TestCase):
     def check_name(self, path, root, name, exact):
         if root not in RUST:
@@ -156,7 +161,10 @@ class Programs(unittest.TestCase):
             self.fail(f"{path} selects no test in {root}. Update the module or test name '{name}'.")
 
     def test_child_processes(self):
+        self.assertTrue(unread(Path("src/lib.rs"), 'let only = "--exact"; run.arg(only).arg(name);'))
         for path, code in RUST.items():
+            if unread(path, code):
+                self.fail(f"{path} starts a test in a form this check can't read. Teach it to children().")
             for name, exact in children(path, code):
                 self.check_name(path, binary(path), name, exact)
 
