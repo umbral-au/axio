@@ -105,8 +105,12 @@ impl Terminals {
         fresh: impl FnOnce() -> bool,
     ) -> bool {
         let key = event.keystroke.key.as_str();
-        // X11 may repeat Return without marking the event.
-        let repeated = event.is_held || key == "enter" && !fresh();
+        // X11 may repeat Return without marking the event. If another
+        // window took its release, typing here must still let a command run.
+        let typed_here = self.last_key.as_ref().is_some_and(|(tab, last)| {
+            *tab == id && (last.chars().count() == 1 || last == "space")
+        });
+        let repeated = event.is_held || key == "enter" && !fresh() && !typed_here;
         if self.current() != Some(id) {
             return false;
         }
@@ -748,6 +752,7 @@ fn a_repeat_belongs_to_the_terminal_that_got_the_press() {
     assert!(input(id, "left", false));
     assert!(input(id, "left", true));
     assert!(!input(id, "enter", true));
+    assert!(!input(id, "enter", false), "an arrow let a repeat through");
     // Return came up in another window. Typing a command means the next
     // Return is a new press, even when no release reached this window.
     assert!(input(id, "l", false));

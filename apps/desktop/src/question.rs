@@ -299,9 +299,7 @@ impl Press {
             self.tab_repeats = Self::still_down(self.tab.replace(at), at);
         }
         let Some(key) = Self::key(key) else {
-            // Another window may have taken the release. Once a different
-            // key goes down, any following Return is a new press.
-            self.held[Self::RETURN] = None;
+            // A key that is held repeats no more once another goes down.
             self.last = None;
             self.returned = None;
             self.anew = false;
@@ -676,6 +674,23 @@ mod tests {
         down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
         let taken = up(&mut keys, "enter", 8080 + LOST.as_millis() as u64);
         assert_eq!(taken, !cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn an_arrow_does_not_turn_a_held_return_into_an_answer() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = Press::default();
+        keys.down("enter", start);
+        // The question opens, then an arrow changes the selected button.
+        keys.down("right", at(800));
+        keys.up("right", at(830));
+        keys.down("enter", at(890)); // Unmarked repeat on X11.
+        keys.up("enter", at(940));
+        assert!(!keys.tap, "the repeat answered the question");
+        keys.down("enter", at(1200));
+        keys.up("enter", at(1240));
+        assert!(keys.tap, "lost the next deliberate tap");
     }
 
     /// Unlike a tap, it counts as it goes down, before anybody knows how long
