@@ -197,10 +197,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "Press Return in the terminal to sign in to Codex",
     )
     .await;
-    until(handle, cx, "the typed command", |app| {
+    // The terminal can echo input even before the shell has a prompt.
+    until(handle, cx, "the command at the shell prompt", |app| {
         let shell = app.work().shell().unwrap();
         programs.with_file_name("shell-ready").exists()
-            && shell.parser.screen().contents().contains("codex login")
+            && shell
+                .parser
+                .screen()
+                .contents()
+                .contains("reef> codex login")
     })
     .await;
     draw(handle, cx);
@@ -218,9 +223,27 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         !before.lines().any(|line| line == "codex login"),
         "{before}"
     );
-    for key in ["space", "a", "g", "a", "i", "n", "enter"] {
+    for key in ["space", "a", "g", "a", "i", "n"] {
         list_key(handle, cx, key);
     }
+    until(handle, cx, "the edit before Return", |app| {
+        app.work()
+            .shell()
+            .unwrap()
+            .parser
+            .screen()
+            .contents()
+            .contains("reef> codex login again")
+    })
+    .await;
+    assert!(
+        !std::fs::read_to_string(&asked)
+            .unwrap()
+            .lines()
+            .any(|line| line == "codex login")
+    );
+    enter(handle, cx, Some(false));
+    enter(handle, cx, None);
     until(handle, cx, "the edited command", |_| {
         std::fs::read_to_string(&asked)
             .unwrap()

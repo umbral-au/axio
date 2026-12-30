@@ -15,6 +15,7 @@ def run(ctx):
     # the trial waits for proof that only the made-up programs can run.
     startup = (f"export PATH={shlex.quote(str(programs))}\n"
                'export HISTFILE=/dev/null\n'
+               'PS1="reef> "\n'
                ': > "$PATH/../shell-ready"\n')
     for name in [".bash_profile", ".zshrc", ".zlogin"]:
         (state / name).write_text(startup)
