@@ -89,7 +89,6 @@ impl KeyDialog for Provider {
 
 #[derive(Clone, Copy)]
 enum Answer {
-    Cancel,
     Save,
     Remove,
     Plan,
@@ -148,10 +147,7 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let list = cx.background_executor().spawn(async { list() }).await;
             let found = provider.found(&list);
-            let mut answers = vec![
-                ("Cancel", Answer::Cancel),
-                ("Save from clipboard", Answer::Save),
-            ];
+            let mut answers = vec![("Save from clipboard", Answer::Save)];
             if found.saved == Some(true) {
                 answers.push(("Remove saved key", Answer::Remove));
             }
@@ -164,26 +160,19 @@ impl Axio {
                     return None;
                 }
                 app.confirming = true;
-                let choices: Vec<_> = answers
-                    .iter()
-                    .map(|(label, answer)| match answer {
-                        Answer::Cancel => PromptButton::cancel(*label),
-                        _ => PromptButton::new(*label),
-                    })
-                    .collect();
-                Some(window.prompt(
-                    PromptLevel::Info,
+                Some(decision::ask(
                     &format!("{} API key", provider.name),
-                    Some(&provider.detail(&found, why.as_deref())),
-                    &choices,
+                    &provider.detail(&found, why.as_deref()),
+                    answers,
+                    window,
                     cx,
                 ))
             });
             let Ok(Some(asked)) = asked else { return };
-            let answer = asked.await.unwrap_or(0);
+            let answer = asked.await;
             let _ = this.update_in(cx, |app, window, cx| {
                 app.confirming = false;
-                match answers.get(answer).map(|(_, answer)| *answer) {
+                match answer {
                     Some(Answer::Save) => app.save_key(provider, window, cx),
                     Some(Answer::Remove) => app.change_key(provider, None, window, cx),
                     Some(Answer::Plan) if sign_in::Account::read(&list).signed_in => {
@@ -191,7 +180,7 @@ impl Axio {
                         app.choose_model(Some(said), window, cx);
                     }
                     Some(Answer::Plan) => app.sign_in(None, window, cx),
-                    Some(Answer::Cancel) | None => {}
+                    None => {}
                 }
                 cx.notify();
             });

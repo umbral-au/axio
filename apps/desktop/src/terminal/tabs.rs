@@ -364,16 +364,16 @@ impl Axio {
     pub(super) fn close_terminal(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
         if self.work().shell().is_some_and(Terminal::running) {
             let number = self.work().terminals.active + 1;
-            let answer = w.prompt(
-                PromptLevel::Warning,
+            let answer = decision::ask(
                 &format!("Close terminal {number}?"),
-                Some("This stops the shell and its running jobs. Hide the panel instead to leave them running."),
-                &[PromptButton::cancel("Cancel"), PromptButton::new("Close terminal")],
+                "This stops the shell and its running jobs. Hide the panel instead to leave them running.",
+                vec![("Close terminal", ())],
+                w,
                 cx,
             );
             self.confirming = true;
             cx.spawn_in(w, async move |this, cx| {
-                let close = matches!(answer.await, Ok(1));
+                let close = answer.await.is_some();
                 let _ = this.update_in(cx, |app, w, cx| {
                     app.confirming = false;
                     if close && app.terminal_action_current(&terminal::Command::Close(id), w) {

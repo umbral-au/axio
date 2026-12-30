@@ -101,7 +101,6 @@ impl Axio {
                 app.confirming = false;
                 cx.notify();
                 let p = &mut app.projects[i];
-                p.history.loading = false;
                 match outcome {
                     Outcome::Deleted { all } => {
                         p.unlist(&id);
@@ -120,6 +119,8 @@ impl Axio {
                         app.reload_recent(&data);
                     }
                 }
+                app.projects[i].history.deletion_finished();
+                app.list_chats(i, cx);
             });
         })
         .detach();

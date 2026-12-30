@@ -4,7 +4,7 @@ use super::access::{answer, choose, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::project::Earlier;
-use crate::runner::{answers, press, shipped};
+use crate::runner::{answers, press};
 use crate::{activity, chats, settings, turns};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -71,13 +71,15 @@ async fn send(
     calls: Value,
 ) {
     script(calls);
-    shipped(handle, cx, |app, w, cx| {
-        app.focus_editor(w, cx);
-        app.editor.raw.borrow_mut().insert(prompt);
-        app.act(Command::Turns(turns::Command::Ask), w, cx);
-        assert!(app.confirming, "sent without asking");
-        assert!(w.has_active_prompt(), "the system asked");
-    });
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert(prompt);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            assert!(app.confirming, "sent without asking");
+            assert!(w.has_active_prompt(), "the system asked");
+        })
+        .unwrap();
     draw(handle, cx);
     answer(handle, cx, choice).await;
 }
@@ -141,9 +143,7 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // Neither Escape nor Cancel closes, stops or leaves anything, and a
     // stray key is Cancel.
     for key in ["escape", "enter", "space"] {
-        cx.update(crate::decision::as_shipped);
         close(handle, cx);
-        cx.update(crate::decision::everywhere);
         list_key(handle, cx, key);
         super::interaction::wait_for_answer(handle, cx).await;
         handle
@@ -421,6 +421,19 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert_eq!(question(handle, cx), first, "{over} did not stop the time");
         ready(handle, cx).await;
     }
+    // So does a question of Axio's own. The second click of a double one on its
+    // Cancel can land here.
+    close(handle, cx);
+    list_key(handle, cx, "escape");
+    super::interaction::wait_for_answer(handle, cx).await;
+    draw(handle, cx);
+    click(cx, 1);
+    assert_eq!(
+        question(handle, cx),
+        first,
+        "a question did not stop the time"
+    );
+    ready(handle, cx).await;
     // Another project with the same name changes what the question calls this
     // folder.
     let twin = folder("reef").join("shore");
@@ -527,10 +540,8 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
         for accept in [false, true] {
-            cx.update(crate::decision::as_shipped);
             press_approve(handle, cx, true, 1);
             press_approve(handle, cx, false, 1);
-            cx.update(crate::decision::everywhere);
             handle
                 .update(cx, |app, w, _| {
                     assert!(app.confirming && w.has_active_prompt(), "asked only once");

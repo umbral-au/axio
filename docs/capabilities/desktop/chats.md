@@ -16,8 +16,16 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **23.** Remember the pins, archive choices and names that the user gives
       chats, independently of drafts and without a setting to find first.
-      List pinned chats when a project opens. Require an explicit history
-      request before displaying other saved chats and preserve session logs.
+      As each project opens or returns, list its open chats, pins, chats
+      left open, chats with recovered follow-ups waiting and the five newest
+      other saved chats across its worktrees.
+      **Show more** reveals the page until the project closes.
+      Keep the window usable, the draft, selection, keyboard
+      and scroll position in place, and the session logs unchanged.
+      Skip closed and folded projects. Keep readable chats available
+      when one is damaged and offer a retry when the list fails.
+      Show progress for slow reads, allow a refresh and reload a page
+      displaced by deletion once the outcome is known.
 
 - **38.** Resume each project's saved chat without displacing new drafts.
       Identify recovered follow-ups waiting for a saved chat. Reopen
@@ -42,7 +50,17 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   checks a 120-paragraph conversation in both renderers. It switches
   chats and projects, changes status, inserts a tool step, replaces
   selected words and tests Find and Jump to latest during updates.
+  Both views keep a selection in the last paragraph as it grows.
   The portable trial also injects a wheel event before repaint.
+  [Native view tests](../../../apps/desktop/tests/TranscriptView.m) and the
+  [portable tests](../../../apps/desktop/src/portable/mod.rs) check the press
+  before a drag, resuming at the end and staying put after a scroll.
+  [Conversation events](../../../apps/desktop/src/transcript/events.rs)
+  check that new words below the view belong to the current chat. The
+  reading trial clicks Latest, checks the keyboard is in the message box
+  and checks that Find and the end of the reply hide the button. Both
+  renderers check that Tab brings a link above the button. The native test
+  also resizes and zooms with a selection and with Find open.
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.

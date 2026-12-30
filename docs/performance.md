@@ -98,8 +98,8 @@ guards only the offline core. Values are starting / stretch.
   resumes of a 1,000-turn log in release mode and fails above 50 ms.
   This result is independent of PR checks.
 
-Release rehearsal runs full verification before packaging on every
-target. See [decision 27](decisions.md#27--pull-request-and-release-checks).
+The release run, also as a rehearsal, verifies everything before
+packaging on every target. See [decision 27](decisions.md#27--pull-request-and-release-checks).
 
 ### Main risks as the product grows
 
@@ -119,9 +119,12 @@ target. See [decision 27](decisions.md#27--pull-request-and-release-checks).
 
 [`scripts/terminal_latency.py`](../scripts/terminal_latency.py) times
 the editable first frame and key press to echo, both idle and streaming,
-for a prebuilt `axio` in a pseudo-terminal on Linux or macOS. Enable
-`terminal_latency` in the manual [alpha rehearsal](alpha.md) to test the
-shipping binary in the build folder. This option defaults to off. To reproduce
+for a prebuilt `axio` in a pseudo-terminal on Linux or macOS. Start
+[Performance reports](../.github/workflows/resume.yml) by hand with
+`terminal_latency` enabled to test the shipping binary on both. This option
+defaults to off, so the nightly run leaves it out. The results go to the job
+log. Missing a target is advisory, but a measurement that does not complete
+fails the job. To reproduce
 the step on a hosted runner, build the shipping binary there with
 `cargo build --locked --profile ship --bin axio`, with no other
 benchmark running:

@@ -117,7 +117,7 @@ impl Axio {
         self.request_saved(index, id, search, page, window, cx);
     }
 
-    // Only an explicit request asks the CLI to read and redact local sessions.
+    // An explicit search, page change, retry or request for a transcript.
     fn request_saved(
         &mut self,
         index: usize,
@@ -135,14 +135,11 @@ impl Axio {
         let root = p.root.clone();
         let query = search.as_ref().map(|s| s.query.clone());
         let requested = if let Some(id) = id {
-            let Some(row) = p
-                .visible_saved(query.as_deref().unwrap_or_default(), self.archived)
-                .into_iter()
-                .find(|s| s.id == id)
-            else {
-                return;
-            };
-            Some(row.clone())
+            match p.chat_to_open(&id, query.as_deref().unwrap_or_default(), self.archived) {
+                Some(Ok(row)) => Some(row),
+                Some(Err(reason)) => return self.fail(reason),
+                None => return,
+            }
         } else {
             None
         };
@@ -165,10 +162,7 @@ impl Axio {
         } else {
             0
         };
-        if requested.as_ref().is_some_and(|s| s.state != "ready") {
-            self.fail("This chat is unavailable. Refresh the list after it becomes ready.");
-            return;
-        }
+        let catalog = requested.is_none() && search.is_none();
         let keys = p.wanted_chats();
         let archived = self.archived;
         // A chat listed for its name alone may hold no match to show.
@@ -184,6 +178,10 @@ impl Axio {
                 .history
                 .saved_matches
                 .take_if(|(old, _)| Some(&*old) != search.as_ref());
+        }
+        if catalog {
+            self.projects[index].history.listing = None;
+            self.projects[index].history.refreshing = page.is_none();
         }
         self.projects[index].history.loading = true;
         let page_focus = window.focused(cx).filter(|_| {
@@ -232,13 +230,16 @@ impl Axio {
                 let pending = app.decision_pending(window);
                 let covered = app.covered();
                 let listed = app.folders_here();
-                let on_screen = listed.contains(&index);
+                let home = group::home(&app.projects, index);
+                let on_screen =
+                    listed.contains(&index) || catalog && app.projects[home].history.full;
                 let p = &mut app.projects[index];
                 p.history.message_scan = None;
                 p.history.loading = false;
+                p.history.refreshing = false;
                 match result {
                     Err(e) => {
-                        if on_screen {
+                        if p.history.report_failure(catalog, on_screen) {
                             app.fail(e);
                         }
                     }
@@ -258,8 +259,9 @@ impl Axio {
                         if page.is_some()
                             && !p.saved_page(key).is_some_and(|old| old.adjacent(&rows))
                         {
+                            p.history.retry |= catalog;
                             if current {
-                                app.fail("Saved history changed. Refresh history or search again.");
+                                app.fail("Saved history changed. Try again or repeat the search.");
                             }
                             cx.notify();
                             return;
@@ -271,7 +273,7 @@ impl Axio {
                         if let Some(search) = search {
                             p.history.saved_matches = Some((search, rows));
                         } else {
-                            p.history.catalog = Some(rows);
+                            p.history.listed(rows);
                         }
                         let visible = p.visible_saved(key, archived);
                         let known = visible.is_empty();
@@ -468,7 +470,33 @@ impl Axio {
     }
 }
 
+impl super::History {
+    fn report_failure(&mut self, catalog: bool, on_screen: bool) -> bool {
+        self.retry |= catalog;
+        // A project in the background can have its own Try again button.
+        on_screen || catalog
+    }
+}
+
 impl Project {
+    fn chat_to_open(
+        &self,
+        id: &str,
+        query: &str,
+        archived: bool,
+    ) -> Option<Result<saved::Saved, &'static str>> {
+        let row = self
+            .visible_saved(query, archived)
+            .into_iter()
+            .find(|row| row.id == id)?;
+        if row.state != "ready" {
+            return Some(Err(
+                "This chat is unavailable. Use Refresh history once it is ready.",
+            ));
+        }
+        Some(Ok(row.clone()))
+    }
+
     pub fn saved_page(&self, query: &str) -> Option<&crate::saved::Page> {
         if query.is_empty() {
             self.history.catalog.as_ref()
@@ -519,6 +547,24 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unavailable_chat_does_not_offer_to_retry_a_healthy_list() {
+        let mut p = Project::default();
+        p.history
+            .listed(saved::page(r#"{"id":"reef","state":"damaged","turns":0}"#, 0, None).unwrap());
+        assert!(p.chat_to_open("reef", "", false).unwrap().is_err());
+        assert!(!p.history.offer_retry());
+    }
+
+    #[test]
+    fn a_requested_list_reports_failure_even_in_another_project() {
+        let mut p = Project::default();
+        assert!(!p.history.report_failure(false, false));
+        assert!(!p.history.offer_retry());
+        assert!(p.history.report_failure(true, false));
+        assert!(p.history.offer_retry());
+    }
 
     #[test]
     fn replies_match_only_in_results_of_a_search_that_asked_for_them() {

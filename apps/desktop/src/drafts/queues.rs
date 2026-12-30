@@ -560,7 +560,7 @@ impl Axio {
                         };
                         if waiting > 0 {
                             done.push_str(&format!(
-                                " Load saved chats to find {} waiting.",
+                                " Look in saved chats for {} waiting.",
                                 count(waiting)
                             ));
                         }
