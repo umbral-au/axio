@@ -171,6 +171,52 @@ int main(void) {
         axio_transcript_scale(view,1);
         expect([text following] && !aboveEnd, "returning to the original size stopped following");
 
+        // Resizing can change which edge is visible without scrolling a pixel.
+        NSArray *shortChat=[many subarrayWithRange:NSMakeRange(0,12)];
+        show(view,"short",shortChat);
+        [text scrollPoint:NSZeroPoint];
+        CGFloat needed=NSHeight(text.frame);
+        [scroll setFrameSize:NSMakeSize(full.width,needed-20)];
+        [text scrollPoint:NSZeroPoint];
+        expect(aboveEnd, "the last row should be just out of sight");
+        [scroll setFrameSize:NSMakeSize(full.width,needed+20)];
+        expect([text atEnd] && !aboveEnd, "Latest stayed after growing to fit the chat");
+        text.selectedRange=NSMakeRange(0,3);
+        [scroll setFrameSize:NSMakeSize(full.width,needed-20)];
+        expect(aboveEnd && ![text atEnd], "shrinking on selected words did not offer Latest");
+        [scroll setFrameSize:NSMakeSize(full.width,needed+20)];
+        for (int find=0;find<=1;find++) {
+            text.searching=find;
+            if (find) text.selectedRange=NSMakeRange(0,0);
+            axio_transcript_scale(view,1.5);
+            text.searching=NO;
+            expect(![text atEnd] && aboveEnd, "zoom while selecting or finding did not offer Latest");
+            axio_transcript_scale(view,1);
+            expect(!aboveEnd && [text atEnd], "Latest stayed after zooming back");
+        }
+        [scroll setFrameSize:full];
+
+        // A link reached with Tab or a search hit must clear the lower strip.
+        NSMutableArray *links=[NSMutableArray array];
+        for (int i=0;i<30;i++) [links addObject:block(@"p",@[run(@"Read",0,@"tide.rs")],nil)];
+        show(view,"links",links);
+        for (int find=0;find<=1;find++) {
+            axio_transcript_start(view);
+            for (int i=0;i<30;i++) {
+                if (find) {
+                    size_t index=0;
+                    expect(axio_find(view,"Read",4,1,&index,(AxioMatch){0})==30 && index==i+1,
+                        "Find missed a link");
+                } else expect(axio_transcript_step(view,true), "Tab missed a link");
+                NSRange glyphs=[text.layoutManager glyphRangeForCharacterRange:text.selectedRange
+                    actualCharacterRange:NULL];
+                NSRect hit=[text.layoutManager boundingRectForGlyphRange:glyphs inTextContainer:text.textContainer];
+                CGFloat bottom=NSMaxY(hit)+text.textContainerOrigin.y;
+                expect(!aboveEnd || bottom<=NSMaxY(scroll.contentView.bounds)-32,
+                    "a focused link or match is behind Latest");
+            }
+        }
+
         // Reading inside the block that is still growing holds the view too.
         NSMutableString *paragraph = [NSMutableString string];
         for (int i = 0; i < 120; i++) [paragraph appendFormat:@"Sentence %d of one long paragraph. ", i];
@@ -230,8 +276,8 @@ int main(void) {
             top(view)==anchored, "a passive recount must not jump to a new match");
         text.searching=NO;
         axio_transcript_latest(view);
-        expect([text atEnd] && NSEqualRanges(text.selectedRange,match),
-            "jump to latest must keep the selection and show the end");
+        expect([text atEnd] && !text.selectedRange.length && [text following] && !aboveEnd,
+            "jump to latest must clear the selection and resume following");
 
         axio_transcript_start(view);
         expect(top(view)==0 && text.selectedRange.location==0 && text.selectedRange.length==0,

@@ -98,6 +98,37 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 }
             }
         }
+        // A release outside the app may never reach the view.
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                let position = reader.update(cx, |pane, cx| {
+                    pane.bounds_for_range(at..at, Bounds::default(), w, cx)
+                        .unwrap()
+                        .center()
+                });
+                w.dispatch_event(
+                    PlatformInput::MouseDown(gpui::MouseDownEvent {
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                w.dispatch_event(
+                    PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                        position,
+                        modifiers: Default::default(),
+                        pressed_button: None,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        assert!(
+            handle
+                .read_with(cx, |app, _| app.transcript.following())
+                .unwrap()
+        );
         scroll(cx, 245.);
         handle
             .update(cx, |app, _, cx| {
@@ -243,6 +274,8 @@ New paragraph",
     assert!(super::clicks::drawn(handle, cx, &"latest-reply".into()).is_none());
     folding(handle, cx);
     selecting(handle, cx);
+    #[cfg(not(axio_appkit))]
+    tab_to_links(handle, cx);
     eprintln!(
         "Conversation reading passed. Kept the visible row and selection through chat and status changes."
     );
@@ -535,8 +568,22 @@ fn selecting(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.focus_editor(w, cx);
         })
         .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.confirming = true;
+            app.act(Command::Chats(chats::Command::Latest), w, cx);
+            app.confirming = false;
+        })
+        .unwrap();
+    assert_eq!(draw(cx), (end, 1), "Latest moved a chat during a decision");
     super::clicks::press(handle, cx, "latest-reply");
-    assert!(draw(cx).0 > end);
+    let (after, selected) = draw(cx);
+    assert!(after > end && selected == 0);
+    assert!(
+        handle
+            .read_with(cx, |app, _| app.transcript.following())
+            .unwrap()
+    );
     handle
         .update(cx, |app, w, cx| {
             assert!(app.editor.focused(w, cx));
@@ -544,4 +591,45 @@ fn selecting(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert!(super::clicks::drawn(handle, cx, &"latest-reply".into()).is_none());
+}
+
+#[cfg(not(axio_appkit))]
+fn tab_to_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use gpui::{Bounds, EntityInputHandler};
+    handle
+        .update(cx, |app, _, cx| {
+            app.project_mut().chat_mut().agent.history[0].text =
+                "[Tide](src/tide.rs)\n\n".repeat(30);
+            app.sync_transcript();
+            app.transcript.start();
+            cx.notify();
+        })
+        .unwrap();
+    super::clicks::draw(handle, cx);
+    for _ in 0..30 {
+        handle
+            .update(cx, |app, _, cx| {
+                assert!(app.transcript.step(true));
+                cx.notify();
+            })
+            .unwrap();
+        super::clicks::draw(handle, cx);
+        let strip = super::clicks::drawn(handle, cx, &"latest-reply".into());
+        handle
+            .update(cx, |app, w, cx| {
+                let range = app.transcript.raw.borrow().range();
+                // The fixture is ASCII, so these byte offsets are UTF-16 offsets too.
+                let link = app.transcript.view.update(cx, |pane, cx| {
+                    pane.bounds_for_range(range, Bounds::default(), w, cx)
+                        .unwrap()
+                });
+                if let Some(strip) = strip {
+                    assert!(
+                        link.bottom() <= strip.top(),
+                        "link {link:?} under Latest {strip:?}"
+                    );
+                }
+            })
+            .unwrap();
+    }
 }

@@ -90,7 +90,7 @@ impl Axio {
             self.transcript.events.reply(
                 owner.is_some() && owner == self.reader,
                 turns.len(),
-                turns.last().map_or(0, |turn| turn.text.len()),
+                turns.last().map_or("", |turn| turn.text.as_str()),
             );
             // The view still belongs to the previous chat until set(). Project
             // and chat slots are stable. Closing a project empties its slot.

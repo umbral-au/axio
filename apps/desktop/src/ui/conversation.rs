@@ -63,7 +63,8 @@ impl Axio {
                     .is_some_and(|(_, review)| review.open);
             let latest = self.transcript.events.latest().filter(|_| {
                 !question
-                    && room >= px(44.)
+                    && transcript::latest_strip(f32::from(room - px(12.)), self.text_size.factor())
+                        > 0
                     && self.find.surface.is_none()
                     && !self.decision_pending(window)
             });
