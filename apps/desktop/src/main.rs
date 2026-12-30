@@ -303,6 +303,7 @@ struct Axio {
     archived: bool,
     manage: bool,
     tabs_scroll: gpui::ScrollHandle,
+    strip_scroll: gpui::ScrollHandle,
     shelf: pictures::Shelf,
     /// Half of the space until somebody drags the edge.
     dock_width: Option<gpui::Pixels>,
@@ -649,6 +650,7 @@ impl Axio {
             archived: false,
             manage: false,
             tabs_scroll: gpui::ScrollHandle::default(),
+            strip_scroll: gpui::ScrollHandle::default(),
             shelf: pictures::Shelf::new(cx),
             dock_width: None,
             sidebar: true,

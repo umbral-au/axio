@@ -86,7 +86,9 @@ use crate::places::Places;
 use crate::session::feature;
 use crate::storage::{self, Access};
 
-use axio_protocol::folder::{self, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, RUNS, START};
+use axio_protocol::folder::{
+    self, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, RUNS, START, STEER_PREFIX,
+};
 pub use axio_protocol::folder::{AGENT_FORMAT, FORMAT};
 
 /// How often a turn looks for an answer or a request to stop.
@@ -595,7 +597,11 @@ impl Run {
     /// that this one can never be used. Any other error says nothing about it,
     /// and the next one would have the same.
     pub fn steer(&self, number: u64) -> io::Result<Option<Steer>> {
-        let Some(bytes) = read(&self.dir.join(format!("steer-{number}")), ABOUT_LIMIT)? else {
+        let Some(bytes) = read(
+            &self.dir.join(format!("{STEER_PREFIX}{number}")),
+            ABOUT_LIMIT,
+        )?
+        else {
             return Ok(None);
         };
         let unusable = || refuse("the word to the agent cannot be read");

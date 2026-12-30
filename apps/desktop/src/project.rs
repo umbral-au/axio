@@ -487,6 +487,7 @@ impl Chat {
                             })
                             .sum::<usize>();
                     }
+                    crate::agent::Piece::Word(word) => before += count(&word.text),
                     crate::agent::Piece::Unlisted(_) => {}
                 }
             }

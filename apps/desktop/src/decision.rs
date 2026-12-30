@@ -3,7 +3,7 @@
 // behind it.
 use super::{FocusNext, FocusPrevious, question, theme::*};
 use gpui::{
-    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global, Pixels,
     PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
     ScrollHandle, Window, div, prelude::*, px, rgba,
 };
@@ -161,6 +161,47 @@ impl Decision {
     }
 }
 
+/// Scrolls with a key that does that, or says that it is another one.
+pub fn scroll_key(scroll: &ScrollHandle, key: &str) -> bool {
+    let (page, most) = (scroll.bounds().size.height, scroll.max_offset().y);
+    let mut offset = scroll.offset();
+    let Some(y) = scrolled(key, offset.y, page, most) else {
+        return false;
+    };
+    offset.y = y;
+    scroll.set_offset(offset);
+    true
+}
+
+fn scrolled(key: &str, from: Pixels, page: Pixels, most: Pixels) -> Option<Pixels> {
+    let dy = match key {
+        "up" => px(32.),
+        "down" => -px(32.),
+        "pageup" => page,
+        "pagedown" => -page,
+        "home" => most,
+        "end" => -most,
+        _ => return None,
+    };
+    Some((from + dy).clamp(-most, px(0.)))
+}
+
+#[test]
+fn keys_reach_both_ends_of_a_list_and_no_further() {
+    let (page, most) = (px(208.), px(104.));
+    let press = |key: &str, times: usize, from: Pixels| {
+        (0..times).fold(from, |y, _| scrolled(key, y, page, most).unwrap())
+    };
+    for (key, times) in [("end", 1), ("pagedown", 1), ("down", 4), ("down", 9)] {
+        assert_eq!(press(key, times, px(0.)), -most, "{key}");
+    }
+    for (key, times) in [("home", 1), ("pageup", 1), ("up", 4), ("up", 9)] {
+        assert_eq!(press(key, times, -most), px(0.), "{key}");
+    }
+    assert_eq!(press("down", 1, px(0.)), px(-32.));
+    assert_eq!(scrolled("enter", px(0.), page, most), None);
+}
+
 impl Render for Decision {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // A completed load behind the dialog may have moved keyboard focus.
@@ -292,26 +333,14 @@ impl Render for Decision {
                 if key.modifiers != Default::default() {
                     return;
                 }
-                let page = view.scroll.bounds().size.height;
-                let dy = match key.key.as_str() {
-                    "escape" => {
-                        cx.emit(PromptResponse(view.cancel));
-                        cx.stop_propagation();
-                        return;
-                    }
-                    "up" => px(32.),
-                    "down" => -px(32.),
-                    "pageup" => page,
-                    "pagedown" => -page,
-                    "home" => view.scroll.max_offset().y,
-                    "end" => -view.scroll.max_offset().y,
-                    _ => return,
-                };
-                let mut offset = view.scroll.offset();
-                offset.y = (offset.y + dy).clamp(-view.scroll.max_offset().y, px(0.));
-                view.scroll.set_offset(offset);
+                if key.key == "escape" {
+                    cx.emit(PromptResponse(view.cancel));
+                } else if scroll_key(&view.scroll, &key.key) {
+                    cx.notify();
+                } else {
+                    return;
+                }
                 cx.stop_propagation();
-                cx.notify();
             }))
     }
 }

@@ -116,7 +116,10 @@ fn the_turn_file_names_and_modes_are_stable() {
         [RUNS, ABOUT, LOCK, PRESENCE, KEEP, RECORD, STOP],
         ["runs", "about", "lock", "desktop", "keep", "record", "stop"]
     );
-    assert_eq!([ANSWER_PREFIX, PICTURE_PREFIX], ["answer-", "picture-"]);
+    assert_eq!(
+        [ANSWER_PREFIX, PICTURE_PREFIX, STEER_PREFIX],
+        ["answer-", "picture-", "steer-"]
+    );
     assert_eq!([READ, REVIEW, ALONE], ["read", "review", "alone"]);
 }
 
