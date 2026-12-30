@@ -879,7 +879,9 @@ impl Answer {
             // It may have come too late, so nothing says that the action runs.
             self.unsettled();
         } else {
-            self.review = None;
+            // A no counts whenever it came.
+            self.answered(false);
+            self.status = "Stopping";
         }
         true
     }

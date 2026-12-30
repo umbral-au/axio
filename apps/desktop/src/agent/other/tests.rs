@@ -1408,6 +1408,30 @@ fn a_saved_chat_leaves_out_only_what_the_turn_below_it_shows() {
 }
 
 #[test]
+fn a_no_from_before_a_stop_is_still_known_when_the_turn_is_picked_up_again() {
+    for again in [false, true] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"arrived"}));
+        turn.step(1, json!({}));
+        turn.says(asks(1, json!({"id":1})));
+        assert!(decline(&mut turn));
+        turn.says(json!({"type":"item.started","id":2,"item":{"type":"assistant_message"}}));
+        std::fs::write(turn.dir.join("stop"), "").unwrap();
+        if again {
+            // The same folder, read from its first line.
+            let mut chat = Chat::default();
+            chat.agent.attach(&turn.dir).unwrap();
+            turn.chat = chat;
+            turn.read();
+        }
+        // The agent was done before the stop reached it.
+        turn.end("completed", json!({}));
+        let answer = turn.answer();
+        assert_eq!(answer.cause, USER_DECLINED, "picked up again: {again}");
+    }
+}
+
+#[test]
 fn a_second_request_never_looks_like_a_first_one() {
     const SAID: &str = "This may already have run in part.";
     let again = |more: Value| {
