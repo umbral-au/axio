@@ -347,6 +347,8 @@ fn a_word_to_the_agent_at_work_is_told_apart_by_what_came_of_it() {
         hear_word("second"),
         claude::text("m", "Done."),
         json!({"mark": "said"}),
+        claude::interrupt(),
+        json!({"mark": "stopped"}),
         json!({"await": "never"}),
     ]);
     let mut turn = launch(&w, "claude", "review", &script);
@@ -368,6 +370,8 @@ fn a_word_to_the_agent_at_work_is_told_apart_by_what_came_of_it() {
         &json!({"type": "agent.delivery", "steer": 3, "state": "not_arrived"}),
     );
     turn.stop();
+    // One that comes before the turn has noticed the stop still goes out.
+    marked(&w, "stopped");
     steer(&turn.dir, 4, "Too late.");
     let events = turn.end();
     let states: Vec<_> = of(&events, "agent.delivery")
@@ -455,7 +459,7 @@ fn a_turn_that_never_began_leaves_the_chat_as_it_was() {
     assert_eq!(result(&busy.end())["cause"], "folder_busy");
     go(&w, "on");
     other.end();
-    fs::remove_file(w.0.join("bin/claude")).unwrap();
+    fs::remove_file(file(&w.0.join("bin"), "claude")).unwrap();
     fs::write(w.0.join("agent/heard"), "").unwrap();
     let mut gone = next(&w, "claude", "turn-4", &first, json!({}));
     assert_eq!(result(&gone.end())["cause"], "not_installed");
@@ -567,7 +571,8 @@ fn words_go_out_one_at_a_time_and_stop_when_the_turn_ends() {
 }
 
 /// Nobody could read the words or ask for a stop there any more, but the turn
-/// still hears a signal and ends as it always does.
+/// still hears a signal and ends as it always does. Windows has neither.
+#[cfg(unix)]
 #[test]
 fn a_turn_whose_folder_cannot_be_read_still_ends() {
     use std::os::unix::fs::PermissionsExt;
@@ -613,6 +618,8 @@ fn a_turn_whose_folder_cannot_be_read_still_ends() {
     }
 }
 
+/// Windows has no limit for the size of a file.
+#[cfg(unix)]
 #[test]
 fn a_word_that_cannot_be_recorded_is_not_sent() {
     let w = Workspace::new();
