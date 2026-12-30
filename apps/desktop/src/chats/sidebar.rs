@@ -23,7 +23,10 @@ fn saved_rows<'a>(
         return (rows, None);
     }
     let other = |&(i, chat): &(usize, &saved::Saved)| {
-        !projects[i].is_pinned(chat) && projects[i].left_open(chat).is_none()
+        let p = &projects[i];
+        !p.is_pinned(chat)
+            && p.left_open(chat).is_none()
+            && p.waiting_follow_ups(Some(&chat.key)) == 0
     };
     // Keep the group's order within each part, even as further rows appear.
     rows.sort_by_key(other);

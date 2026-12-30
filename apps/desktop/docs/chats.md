@@ -461,11 +461,11 @@ is only archived. Names and pins of the other chats are never replaced. To
 delete all of them for a project, choose **Settings → Names and pins…** and
 **Delete**. Open chats keep theirs until you close the window.
 
-When you open a project, the sidebar shows its open chats, pins and
-chats you left open, then the five newest other saved chats. A project
-and its worktrees share those five places. You can keep typing while
-the list loads. Each project that [opens again](recovery.md#open-where-you-left-off)
-gets its own list.
+When you open a project, the sidebar shows its open chats, pins, chats
+you left open and chats with recovered follow-ups waiting, then the five
+newest other saved chats. A project and its worktrees share those five
+places. You can keep typing while the list loads. Each project that
+[opens again](recovery.md#open-where-you-left-off) gets its own list.
 
 Choose **Show more** to see the full page until you close the project.
 Pressing Return moves the keyboard to the first chat that appears.

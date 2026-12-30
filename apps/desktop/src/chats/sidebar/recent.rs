@@ -1,5 +1,5 @@
 use super::*;
-use crate::{drafts::Left, project::fixture, saved::page};
+use crate::{drafts::Left, project::fixture, saved::page, storage::now};
 
 fn chats(days: &[usize]) -> saved::Page {
     let data = days.iter().map(|n| format!(r#"{{"id":"day-{n}","first":"Day {n}","state":"ready","turns":1,"modified":"{n:02}"}}"#)).collect::<Vec<_>>().join("\n");
@@ -86,4 +86,29 @@ fn archives_are_not_shortened_and_a_full_page_of_open_chats_still_has_older_chat
     let (rows, more) = saved_rows(&projects, 1, "", false, 1);
     assert!(rows.is_empty());
     assert_eq!(more, Some(page_row("Older chats", 1)));
+}
+
+#[test]
+fn a_chat_with_waiting_follow_ups_is_in_the_short_list() {
+    let (root, data) = (fixture(), fixture());
+    let days = [9, 8, 7, 6, 5, 4, 3, 2, 1];
+    let mut before = Project::open(&root).unwrap();
+    before.enable_queues(&data, false, now()).unwrap();
+    before.selected = before.restore(chats(&[1]).rows.pop().unwrap(), vec![]);
+    before.chat_mut().note = "Then check the tide table".into();
+    before.chat_mut().queue().unwrap();
+    before.save_queues(now()).unwrap();
+    drop(before);
+
+    let mut projects = [Project::default(), Project::open(&root).unwrap()];
+    let p = &mut projects[1];
+    p.enable_queues(&data, true, now()).unwrap();
+    p.history.catalog = Some(chats(&days));
+    let (rows, more) = saved_rows(&projects, 1, "", false, 1);
+    let names: Vec<_> = rows.iter().map(|(_, s)| s.id.as_str()).collect();
+    assert_eq!(
+        names,
+        ["day-1", "day-9", "day-8", "day-7", "day-6", "day-5"]
+    );
+    assert_eq!(more.as_deref(), Some("saved-1-day-4"));
 }
