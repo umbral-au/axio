@@ -313,6 +313,13 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
             run
         })
         .unwrap();
+    let refusal = |cx: &mut AsyncApp, at| {
+        drawn(handle, cx, &id("no-answer", run, at))
+            .unwrap()
+            .center()
+            .x
+    };
+    let left = refusal(cx, 0);
     press_again(handle, cx, id("no-answer", run, 0));
     assert_eq!(turn.answer(6), None, "a double click refused to answer");
     // A number chooses only while the choices have the keyboard.
@@ -339,8 +346,18 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         })
         .unwrap();
     press(handle, cx, id("next-question", run, 0));
+    // Back can disappear, but a second press there must never refuse.
+    assert_eq!(refusal(cx, 1), left);
+    let back = drawn(handle, cx, &id("last-question", run, 1))
+        .unwrap()
+        .center();
     // What was written comes back with its question.
     press(handle, cx, id("last-question", run, 1));
+    assert!(
+        !drawn(handle, cx, &id("no-answer", run, 0))
+            .unwrap()
+            .contains(&back)
+    );
     handle
         .read_with(cx, |app, _| assert_eq!(app.answer.text(), "the blue one"))
         .unwrap();

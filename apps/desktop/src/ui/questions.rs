@@ -284,8 +284,8 @@ impl Axio {
                     )
                     .aria_label("Stop turn"),
                 )
-                .child(div().flex_1())
                 .child(button(own("no-answer"), "Don’t answer", None, refuse, cx))
+                .child(div().flex_1())
                 .when(shown && at > 0, |s| {
                     let back =
                         Command::Turns(turns::Command::TurnQuestion(run, request, at, false));
