@@ -12,6 +12,8 @@ mod pictures;
 #[path = "ui/changes_view/pull_request.rs"]
 mod pull_request;
 mod sidebar;
+#[path = "worktrees/steps.rs"]
+mod steps;
 mod terminal_click;
 mod terminal_panes;
 use super::*;

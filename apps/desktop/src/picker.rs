@@ -2,22 +2,27 @@
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
 use std::sync::Arc;
+#[path = "worktrees/branches.rs"]
 pub mod branches;
 mod decline;
 mod dictionary;
+#[path = "worktrees/launch.rs"]
 mod launch;
 pub mod list;
 pub mod models;
 mod outline;
 mod paths;
 mod quick;
+#[path = "worktrees/removal.rs"]
 mod removal;
 pub mod search;
+#[path = "worktrees/setup.rs"]
 pub mod setup;
 mod shortcuts;
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
 mod transfer;
+#[path = "worktrees/switch.rs"]
 pub mod worktrees;
 pub use transfer::DraftTarget;
 

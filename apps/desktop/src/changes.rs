@@ -13,6 +13,7 @@ pub mod review;
 #[cfg(test)]
 #[path = "../../../crates/axio-git/src/changes/samples.rs"]
 mod samples;
+#[path = "worktrees/repository/mod.rs"]
 pub mod worktrees;
 pub use axio_git::changes::{
     Change, Kind, Location, PREVIEW_WIDTH, Reference, Scope, Snapshot, branches, history,

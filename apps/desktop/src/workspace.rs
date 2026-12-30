@@ -32,10 +32,6 @@ impl Axio {
             });
         });
     }
-    /// The projects under the heading of the one on screen.
-    pub fn folders_here(&self) -> Vec<usize> {
-        group::members(&self.projects, group::home(&self.projects, self.index))
-    }
     /// After a chat left the list, shows the first one of its heading.
     pub fn show_next_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let home = group::home(&self.projects, self.index);
@@ -594,36 +590,6 @@ impl Axio {
                 }
                 if again && index == app.index {
                     app.refresh_changes(window, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Reads whose worktree a folder is and on which branch, after something
-    /// that could have changed it. Git isn't started for this. The disk may be
-    /// slow, so the window doesn't wait for it.
-    pub fn refresh_branch(&mut self, index: usize, cx: &mut Context<Self>) {
-        let p = &mut self.projects[index];
-        if !p.git || !p.linking.begin() {
-            return;
-        }
-        let (root, folder) = (p.root.clone(), p.root.clone());
-        let read = cx
-            .background_executor()
-            .spawn(async move { group::Linked::read(&folder) });
-        cx.spawn(async move |this, cx| {
-            let found = read.await;
-            let _ = this.update(cx, |app, cx| {
-                let p = &mut app.projects[index];
-                if p.root != root {
-                    return;
-                }
-                if p.linking.end() {
-                    app.refresh_branch(index, cx);
-                }
-                if group::relate(&mut app.projects, index, found, app.index) {
-                    cx.notify();
                 }
             });
         })
