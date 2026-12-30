@@ -1785,6 +1785,11 @@ fn an_answer_counts_only_as_the_turns_process_reads_it() {
             "{\"request\":1,\"allow\":false,\"note\":\"Not now\"}\n".into(),
             true,
         ),
+        // Desktop sends no such note, but the turn's process takes it.
+        (
+            "{\"request\":1,\"allow\":false,\"note\":\"Skip Slovakia\"}\n".into(),
+            true,
+        ),
     ] {
         let mut turn = Turn::new(Mode::Review);
         turn.says(asks(1, json!({})));
