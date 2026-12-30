@@ -5,8 +5,6 @@ pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(test)]
 use crate::storage::Location;
-#[cfg(all(test, windows))]
-use crate::storage::windows;
 use crate::storage::{
     Batch, CHAT_FILE, DRAFT_FILE, Draft, Excluded, MAX_DISK, Store, TTL, apart, session_key,
 };
