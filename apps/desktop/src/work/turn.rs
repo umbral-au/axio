@@ -154,24 +154,30 @@ impl Axio {
                 if matches!(plan, Some(choice::Plan::Other(_))) {
                     // A program or account may have changed while the question was open.
                     let purpose = models::list::Purpose::Send(message.clone());
-                    app.list_models(purpose,window,cx,move |app,list,window,cx| {
+                    app.list_models(purpose, window, cx, move |app, list, window, cx| {
                         app.capture();
                         let p = app.project();
-                        if !p.chat().still_says(&message) || p.chat().agent.session != session || !p.allows_turn(mode) {
+                        if !p.chat().still_says(&message)
+                            || p.chat().agent.session != session
+                            || !p.allows_turn(mode)
+                        {
                             return app.tell("Draft kept. The chat changed while Axio checked the agent.");
                         }
-                        let checked = list.map_err(str::to_owned)
+                        let checked = list
+                            .map_err(str::to_owned)
                             .and_then(|list| list.plan(&p.chat().agent.choice))
                             .and_then(|plan| plan.with(message.pictures.len()));
                         let plan = match checked {
-                            Ok(plan) if plan.provider()==provider => plan,
-                            Ok(_) => return app.fail("The agent or its account changed. Review it again. Nothing was sent."),
+                            Ok(plan) if plan.provider() == provider => plan,
+                            Ok(_) => return app.fail(
+                                "The agent or its account changed. Review it again. Nothing was sent.",
+                            ),
                             Err(e) => return app.fail(e),
                         };
                         let agent = &mut app.project_mut().chat_mut().agent;
                         let _ = agent.agree(mode);
                         agent.consent = Some(provider);
-                        app.start_turn(mode,Some(&plan),message,window,cx);
+                        app.start_turn(mode, Some(&plan), message, window, cx);
                     });
                     return;
                 }
@@ -279,14 +285,9 @@ impl Axio {
         let path = executable()?;
         let project = &self.projects[project];
         let agent = &project.work.chats[chat].agent;
+        check_recipient(agent, plan, &project.root, mode)?;
         let own = match plan {
             Some(choice::Plan::Other(other)) => {
-                other
-                    .check_in(&project.root, mode)
-                    .map_err(std::io::Error::other)?;
-                if agent.agreed(other.recipient()) != Some(mode) {
-                    return Err(std::io::Error::other("Review this agent before sending."));
-                }
                 let mut cmd = std::process::Command::new(&path);
                 cmd.current_dir(&project.root).arg("agent");
                 if let Some(path) = agents::search_path() {
@@ -476,4 +477,44 @@ fn changing_access_never_offers_another_agents_permissions() {
     assert_eq!(modes, [("Review actions", Mode::Review)]);
     known.checking = true;
     assert!(access_for(&known, &root, &agent).is_none());
+}
+
+fn check_recipient(
+    agent: &agent::Agent,
+    plan: Option<&choice::Plan>,
+    root: &Path,
+    mode: agent::Mode,
+) -> std::io::Result<()> {
+    match (&agent.choice.agent, plan) {
+        (None, Some(choice::Plan::Own(_)) | None) => Ok(()),
+        (Some(chosen), Some(choice::Plan::Other(other)))
+            if other.id() == chosen.id && agent.agreed(other.recipient()) == Some(mode) =>
+        {
+            other.check_in(root, mode).map_err(std::io::Error::other)
+        }
+        _ => Err(std::io::Error::other("Review this agent before sending.")),
+    }
+}
+
+#[test]
+fn the_last_check_never_falls_back_to_a_different_agent() {
+    use crate::agent::Mode;
+    let dir = crate::project::fixture();
+    let root = &*dir;
+    let mut agent = agent::Agent::default();
+    assert!(check_recipient(&agent, None, root, Mode::Review).is_ok());
+    let codex = agents::tests::found("codex", "Codex", "ready");
+    agent.choice.agent = Some(codex.agent);
+    assert!(check_recipient(&agent, None, root, Mode::Review).is_err());
+    let plan = choice::Plan::Other(Box::new(agents::tests::running_plan().in_folder(root)));
+    let _ = agent.agree(Mode::Review);
+    agent.consent = Some(plan.provider().into());
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_err());
+    agent.choice.agent = Some(agents::tests::found("reef", "Reef", "ready").agent);
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_ok());
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::ReadOnly).is_err());
+    let other = crate::project::fixture();
+    assert!(check_recipient(&agent, Some(&plan), &other, Mode::Review).is_err());
+    agent.consent = None;
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_err());
 }

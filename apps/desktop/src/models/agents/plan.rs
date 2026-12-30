@@ -102,6 +102,10 @@ impl Plan {
         recipient(self) == recipient(other) && (!other.warned || self.warned)
     }
 
+    pub fn id(&self) -> &str {
+        &self.found.agent.id
+    }
+
     pub fn name(&self) -> &str {
         &self.found.agent.name
     }

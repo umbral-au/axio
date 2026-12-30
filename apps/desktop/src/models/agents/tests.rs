@@ -568,3 +568,7 @@ impl Agents {
         assert!(self.finish(&request, root, Ok(found)));
     }
 }
+
+pub(crate) fn running_plan() -> Plan {
+    Plan::new(&reef(), &looked(&[("/program", json!(here()))])).unwrap()
+}
