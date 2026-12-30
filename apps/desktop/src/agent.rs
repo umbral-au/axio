@@ -40,7 +40,7 @@ mod start;
 pub use asks::{Asks, Review};
 pub use decisions::valid_decline_note;
 use events::{session, stop};
-pub use lifetime::{UNCLOSED, reason, unheard, unstopped};
+pub use lifetime::{UNHEARD, unheard};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use questions::{CHOICES, Choice, Questions};
 pub use report::named;
@@ -263,6 +263,8 @@ struct Flight {
     told: bool,
     // Closing the window could not stop the turn.
     unclosed: bool,
+    // Why the last try to reach it failed, and whether the user has read that.
+    unheard: Option<(&'static str, bool)>,
     // How long it may take to stop.
     grace: Duration,
     // Since when nobody could tell whether the engine of a stopped turn lives.
@@ -324,8 +326,6 @@ pub struct Agent {
     // since. They may not have seen its end when they answer.
     asked: bool,
     ended: Option<Flight>,
-    /// What the user has yet to read about a stop that could not be passed on.
-    pub unheard: Option<&'static str>,
 }
 
 impl Agent {

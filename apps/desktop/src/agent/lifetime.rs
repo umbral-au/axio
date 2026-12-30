@@ -5,7 +5,7 @@ use super::*;
 /// Axio may not change.
 type Reasons = [&'static str; 2];
 
-const UNSTOPPED: Reasons = [
+pub(super) const UNSTOPPED: Reasons = [
     "Axio could not pass on your stop, so this turn is still running. Check that your disk isn’t full, then press Stop again.",
     "Axio could not pass on your stop, so this turn is still running. Check that you may change Axio’s data folder, then press Stop again.",
 ];
@@ -13,25 +13,24 @@ pub(super) const UNSENT: Reasons = [
     "Axio could pass on neither your answer nor a stop, so this turn is still running. Check that your disk isn’t full, then try again.",
     "Axio could pass on neither your answer nor a stop, so this turn is still running. Check that you may change Axio’s data folder, then try again.",
 ];
-pub const UNCLOSED: Reasons = [
+const UNCLOSED: Reasons = [
     "Axio could not pass on your stop, so an agent may still be running and Axio stays open. Check that your disk isn’t full, then close Axio again.",
     "Axio could not pass on your stop, so an agent may still be running and Axio stays open. Check that you may change Axio’s data folder, then close Axio again.",
 ];
 
-pub fn reason(e: &io::Error, reasons: Reasons) -> &'static str {
+/// The end of the line about several turns that go on.
+pub const UNHEARD: &str =
+    "Check that your disk isn’t full and that you may change Axio’s data folder, then try again.";
+
+pub(super) fn reason(e: &io::Error, reasons: Reasons) -> &'static str {
     use io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
     reasons[usize::from(matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem))]
 }
 
-/// What the user reads when `stop_target` failed.
-pub fn unstopped(e: &io::Error) -> &'static str {
-    reason(e, UNSTOPPED)
-}
-
 /// Whether `problem` says that a turn still runs, maybe after a chat's name.
 pub fn unheard(problem: &str) -> bool {
-    let mut all = [UNSTOPPED, UNSENT, UNCLOSED].into_iter().flatten();
-    all.any(|said| problem.ends_with(said))
+    let all = [UNSTOPPED, UNSENT, UNCLOSED].into_iter().flatten();
+    all.chain([UNHEARD]).any(|said| problem.ends_with(said))
 }
 
 impl Flight {
@@ -82,6 +81,12 @@ impl Flight {
             answer.notice.clear();
             answer.status = UNREADABLE;
         }
+    }
+    // Neither the user's answer nor a stop got to the turn.
+    pub(super) fn missed(&mut self, e: &io::Error, reasons: Reasons) -> &'static str {
+        let why = reason(e, reasons);
+        self.unheard = Some((why, false));
+        why
     }
     fn stop(&mut self) -> io::Result<()> {
         match (self.run.stop(), &mut self.child) {
@@ -220,19 +225,35 @@ impl Agent {
         self.flight.as_ref().filter(|f| !f.told).map(|f| f.id)
     }
 
+    /// Why the turn goes on, if the last try to reach it failed.
+    pub fn unheard(&self) -> Option<&'static str> {
+        Some(self.flight.as_ref()?.unheard?.0)
+    }
+
+    /// Whether the user has yet to read that. They have after this.
+    pub fn unsaid(&mut self) -> bool {
+        let unheard = self.flight.as_mut().and_then(|f| f.unheard.as_mut());
+        unheard.is_some_and(|(_, said)| !std::mem::replace(said, true))
+    }
+
     /// Stops the turn because Axio closes. Unlike `stop_target` it also fails if
     /// the turn was not told to and nobody can tell whether it still runs.
     pub fn stop_to_close(&mut self) -> io::Result<()> {
-        self.stop()?;
-        if let Some(f) = &mut self.flight
-            && f.stopped.is_some()
-            && !f.told
-        {
-            f.stop()?;
-            f.told = true;
-            self.history.last_mut().unwrap().status = "Stopping";
+        let mut told = self.stop();
+        let Some(f) = &mut self.flight else {
+            return told;
+        };
+        if told.is_ok() && f.stopped.is_some() && !f.told {
+            told = f.stop();
+            if told.is_ok() {
+                (f.told, f.unheard) = (true, None);
+                self.history.last_mut().unwrap().status = "Stopping";
+            }
         }
-        Ok(())
+        if let Err(e) = &told {
+            f.missed(e, UNCLOSED);
+        }
+        told
     }
 
     /// As if this window could not tell any more who holds the lock.
@@ -288,11 +309,12 @@ impl Agent {
                     }
                     _ => {
                         answer.unstopped = true;
+                        f.missed(&e, UNSTOPPED);
                         return Err(e);
                     }
                 }
             }
-            f.stopped = Some(Instant::now());
+            (f.stopped, f.unheard) = (Some(Instant::now()), None);
             answer.see_refusal(&f.run);
             answer.put_aside();
             answer.notice.clear();
@@ -312,6 +334,7 @@ impl Agent {
         };
         let answer = self.history.last_mut().unwrap();
         let Err(e) = f.kill() else {
+            f.unheard = None;
             answer.status = "Stopping";
             return !std::mem::replace(&mut f.told, true);
         };
@@ -334,7 +357,7 @@ impl Agent {
         } else {
             "Thinking"
         };
-        self.unheard = Some(unstopped(&e));
+        f.missed(&e, UNSTOPPED);
         true
     }
 

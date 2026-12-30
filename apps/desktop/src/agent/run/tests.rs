@@ -954,7 +954,8 @@ fn a_reason_is_only_named_if_it_is_known() {
             "Axio’s data folder, then press Stop again.",
         ),
     ] {
-        let said = super::super::unstopped(&kind.into());
+        use super::super::lifetime::{UNSTOPPED, reason};
+        let said = reason(&kind.into(), UNSTOPPED);
         assert!(said.ends_with(names), "{kind:?}: {said}");
         assert!(super::super::unheard(said));
     }
@@ -966,7 +967,7 @@ fn a_reason_is_only_named_if_it_is_known() {
 /// Nothing can be written into the folder of a turn that another app started.
 #[cfg(unix)]
 mod closed_folder {
-    use super::super::super::{STOP_GRACE, UNCHECKED, lifetime::UNSENT, unstopped};
+    use super::super::super::{STOP_GRACE, UNCHECKED, lifetime::UNSENT};
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
@@ -996,6 +997,11 @@ mod closed_folder {
         assert!(!dir.join("stop").exists() && !dir.join("answer-1").exists());
     }
 
+    // What the user has yet to read about it.
+    fn news(agent: &mut Agent) -> Option<&'static str> {
+        agent.unsaid().then(|| agent.unheard().unwrap())
+    }
+
     fn late(agent: &mut Agent) {
         let flight = agent.flight.as_mut().unwrap();
         flight.stopped = Instant::now().checked_sub(STOP_GRACE);
@@ -1008,9 +1014,9 @@ mod closed_folder {
         let id = agent.target().unwrap();
         set(&dir, 0o500);
         for _ in 0..2 {
-            let e = agent.stop_target(id).unwrap_err();
-            assert!(unstopped(&e).contains("still running"));
-            assert!(unstopped(&e).contains("data folder"));
+            agent.stop_target(id).unwrap_err();
+            let said = news(&mut agent).unwrap();
+            assert!(said.contains("still running") && said.contains("data folder"));
             agent.pump();
             goes_on(&agent, &dir);
         }
@@ -1062,16 +1068,16 @@ mod closed_folder {
         // The second try can put it back.
         late(&mut agent);
         agent.pump();
-        assert!(stop.exists() && agent.unheard.is_none());
+        assert!(stop.exists() && agent.unheard().is_none());
         assert_eq!(agent.last().status, "Stopping");
 
         fs::remove_file(&stop).unwrap();
         set(&dir, 0o500);
         assert!(agent.pump());
-        assert!(agent.unheard.take().unwrap().contains("still running"));
+        assert!(news(&mut agent).unwrap().contains("still running"));
         goes_on(&agent, &dir);
         agent.pump();
-        assert_eq!(agent.unheard, None, "it says so again and again");
+        assert_eq!(news(&mut agent), None, "it says so again and again");
         set(&dir, 0o700);
         assert!(agent.stop_target(id).unwrap() && stop.exists());
         end_engines([engine]);
@@ -1091,7 +1097,7 @@ mod closed_folder {
         set(&dir, 0o000);
         late(&mut agent);
         assert!(agent.pump());
-        assert!(agent.unheard.take().unwrap().contains("still running"));
+        assert!(news(&mut agent).unwrap().contains("still running"));
         set(&dir, 0o700);
         goes_on(&agent, &dir);
 
@@ -1103,7 +1109,7 @@ mod closed_folder {
         late(&mut agent);
         assert!(agent.pump());
         assert_eq!(agent.last().status, UNCHECKED);
-        assert!(agent.unheard.is_none() && agent.untold() == Some(id));
+        assert!(agent.unheard().is_none() && agent.untold() == Some(id));
         set(&dir, 0o700);
         assert!(agent.pump() && dir.join("stop").exists());
         assert_eq!(agent.last().status, "Stopping");
@@ -1121,12 +1127,12 @@ mod closed_folder {
         set(&dir, 0o500);
         for allow in [true, false] {
             assert!(!agent.decide(id, 1, allow));
-            assert_eq!(agent.unheard.take(), Some(UNSENT[1]));
+            assert_eq!(news(&mut agent), Some(UNSENT[1]));
             goes_on(&agent, &dir);
         }
         set(&dir, 0o700);
         assert!(agent.decide(id, 1, true));
-        assert!(dir.join("answer-1").exists() && agent.unheard.is_none());
+        assert!(dir.join("answer-1").exists() && agent.unheard().is_none());
         end_engines([engine]);
 
         // Axio itself tries once, and then the user has to.
@@ -1134,10 +1140,10 @@ mod closed_folder {
         let id = agent.target().unwrap();
         set(&dir, 0o500);
         assert!(!agent.approve_unasked(|_| false));
-        assert_eq!(agent.unheard.take(), Some(UNSENT[1]));
+        assert_eq!(news(&mut agent), Some(UNSENT[1]));
         assert!(!agent.pending_review().unwrap().1.open, "it grew");
         set(&dir, 0o700);
-        assert!(!agent.approve_unasked(|_| false) && agent.unheard.is_none());
+        assert!(!agent.approve_unasked(|_| false) && news(&mut agent).is_none());
         goes_on(&agent, &dir);
         agent.show_review(id, 1, true);
         assert!(agent.decide(id, 1, true) && dir.join("answer-1").exists());

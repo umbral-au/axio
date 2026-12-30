@@ -432,7 +432,11 @@ impl Axio {
                 self.follow_reply();
                 self.focus_editor(window, cx);
             }
-            Err(problem) => self.fail(problem),
+            Err(problem) => {
+                if !self.say_unheard() {
+                    self.fail(problem);
+                }
+            }
         }
     }
 

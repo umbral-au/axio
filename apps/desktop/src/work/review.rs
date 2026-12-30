@@ -35,18 +35,11 @@ impl Axio {
 
     // Stops the turn on screen and says so if that did not work.
     fn stop_turn(&mut self, id: u64) {
-        match self.project_mut().chat_mut().stop_turn(id) {
-            Ok(late) => {
-                self.heard();
-                late.into_iter().for_each(|late| self.tell(late));
-            }
-            Err(e) => self.fail(agent::unstopped(&e)),
+        let stopped = self.project_mut().chat_mut().stop_turn(id);
+        self.heard();
+        if let Ok(Some(late)) = stopped {
+            self.tell(late);
         }
-    }
-
-    /// Something got through to a turn, so a line that it could not is old.
-    pub fn heard(&mut self) {
-        self.notice.problem.take_if(|it| agent::unheard(it));
     }
 
     pub fn review_action(
@@ -204,8 +197,9 @@ impl Axio {
         } else {
             // One that still waits asks as it did before.
             agent.show_review(id, request, open);
-            let unheard = agent.unheard.take();
-            self.fail(unheard.unwrap_or("The request changed. Nothing was approved."));
+            if !self.say_unheard() {
+                self.fail("The request changed. Nothing was approved.");
+            }
         }
     }
 }

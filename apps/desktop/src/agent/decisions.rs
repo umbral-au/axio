@@ -412,7 +412,7 @@ impl Agent {
         {
             return false;
         }
-        let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
+        let (Some(flight), Some(answer)) = (&mut self.flight, self.history.last_mut()) else {
             return false;
         };
         let mut reply = serde_json::json!({"request":request,"allow":allow});
@@ -421,6 +421,7 @@ impl Agent {
         }
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
+                flight.unheard = None;
                 answer.given(allow, counts);
                 answer.see_stop(&flight.run);
                 self.take_back();
@@ -434,8 +435,8 @@ impl Agent {
             }
             Err(_) => {
                 // If neither got through, the question still waits.
-                if let Err(e) = self.stop() {
-                    self.unheard = Some(lifetime::reason(&e, lifetime::UNSENT));
+                if let (Err(e), Some(flight)) = (self.stop(), &mut self.flight) {
+                    flight.missed(&e, lifetime::UNSENT);
                 }
                 false
             }

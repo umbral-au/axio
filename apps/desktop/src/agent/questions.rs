@@ -291,11 +291,12 @@ impl Agent {
         } else {
             serde_json::json!({"request": request, "allow": false})
         };
-        let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
+        let (Some(flight), Some(answer)) = (&mut self.flight, self.history.last_mut()) else {
             return Err(GONE);
         };
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
+                flight.unheard = None;
                 answer.keep_reply(&reply, counts);
                 answer.see_stop(&flight.run);
                 if counts {
@@ -311,8 +312,8 @@ impl Agent {
                 Err(GONE)
             }
             Err(e) => {
-                if let Err(e) = self.stop() {
-                    return Err(lifetime::reason(&e, lifetime::UNSENT));
+                if let (Err(e), Some(flight)) = (self.stop(), &mut self.flight) {
+                    return Err(flight.missed(&e, lifetime::UNSENT));
                 }
                 Err(if !self.flight.as_ref().is_some_and(|f| f.told) {
                     "Axio could not send your answer."

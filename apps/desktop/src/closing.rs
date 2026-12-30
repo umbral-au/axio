@@ -357,29 +357,29 @@ impl Axio {
             return End::Open;
         }
         let mut stopped = BTreeSet::new();
-        let mut unheard = None;
+        let mut unheard = false;
         if agents != Agents::Work {
             for chat in self.chats_mut() {
                 // All of them stop at once, before any is waited for.
                 if let Some(turn) = chat.agent.untold() {
                     match chat.agent.stop_to_close() {
                         Ok(()) => _ = stopped.insert(turn),
-                        Err(e) => unheard = Some(e),
+                        Err(_) => unheard = true,
                     }
                 }
             }
         }
-        if agents == Agents::Stop
-            && let Some(e) = unheard
-        {
+        if agents == Agents::Stop && unheard {
             let mut before = true;
             for chat in self.chats_mut().filter(|it| it.agent.untold().is_some()) {
                 before &= chat.agent.stays_unclosed();
             }
             if before {
+                // The next question says it.
+                self.chats_mut().for_each(|chat| _ = chat.agent.unsaid());
                 return End::Unheard;
             }
-            self.fail(agent::reason(&e, agent::UNCLOSED));
+            self.say_unheard();
             return End::Open;
         }
         for chat in self.chats_mut() {

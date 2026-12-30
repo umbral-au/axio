@@ -198,11 +198,8 @@ impl Axio {
                         app.dismiss_picker(window, cx);
                         app.focus_surface(window, cx);
                         app.follow_reply();
-                    } else {
-                        let unheard = app.project_mut().chat_mut().agent.unheard.take();
-                        app.fail(
-                            unheard.unwrap_or("The note or action changed. No note was sent."),
-                        );
+                    } else if !app.say_unheard() {
+                        app.fail("The note or action changed. No note was sent.");
                     }
                 }
                 cx.notify();

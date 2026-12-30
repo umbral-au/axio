@@ -284,12 +284,10 @@ impl Axio {
             let _ = this.update(cx, |app, cx| {
                 app.confirming = false;
                 if stop {
-                    let agents = app.returned.iter_mut().map(|it| &mut it.chat.agent);
-                    if let Some(Err(e)) =
-                        agents.map(|it| it.stop_target(turn)).find(|it| it.is_err())
-                    {
-                        app.fail(agent::unstopped(&e));
+                    for returned in &mut app.returned {
+                        let _ = returned.chat.agent.stop_target(turn);
                     }
+                    app.heard();
                 }
                 cx.notify();
             });
