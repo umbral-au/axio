@@ -177,7 +177,12 @@ if [[ $(uname -s) != Darwin ]]; then
         mkdir -p "$CARGO_TARGET_DIR"
         export CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
     fi
-    if plain; then ./build.sh; else ./build.sh --voice-local; fi
+    # No test starts the app. GitHub's window job builds it as it ships and opens
+    # it, so the jobs beside that one leave it out.
+    app=()
+    if [[ $part == plain || ${1:-} == --shipped ]]; then app=(--engine); fi
+    if [[ $part == voice ]]; then app=(--voice-local); fi
+    ./build.sh ${app[@]+"${app[@]}"}
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/axio$suffix"
     "$AXIO_TEST_ENGINE" --version
     if plain; then test_workspace; fi

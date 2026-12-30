@@ -701,7 +701,7 @@ class WorkflowTests(unittest.TestCase):
         choice = re.search(r"if \[\[ \$VARIANTS == false \]\]; then\n +(.+)\n +else\n +(.+)\n",
                            tests)
         self.assertEqual(choice.groups(),
-                         ("./apps/desktop/check.sh", "./apps/desktop/check.sh --part plain"))
+                         ("./apps/desktop/check.sh --shipped", "./apps/desktop/check.sh --part plain"))
         # A job of its own tests the variant with local voice, or it is skipped.
         voice = step(parts["voice"], "Build and test offline voice paths")
         self.assertEqual(re.findall(r"check\.sh.*", voice), ["check.sh --part voice"])
@@ -719,6 +719,19 @@ class WorkflowTests(unittest.TestCase):
         package = step(jobs(workflow("desktop.yml"))["window"],
                        "Package the development app and open it")
         self.assertNotIn("--with-voice", package)
+
+    def test_the_app_that_the_tests_leave_out_is_built_and_opened_beside_them(self):
+        parts = jobs(workflow("desktop.yml"))
+        package = step(parts["window"], "Package the development app and open it")
+        for linux, windows, variants in itertools.product((True, False), repeat=3):
+            asked = dict(inputs_linux=linux, inputs_windows=windows, inputs_variants=variants,
+                         steps_fetch_outcome="success")
+            for tests, window in (("tests", "window"), ("windows-tests", "windows-window")):
+                self.assertEqual(condition(parts[tests], **asked), condition(parts[window], **asked))
+            self.assertTrue(condition(package, **asked))
+        # Once under Xvfb and once on Windows, and without an option of its own.
+        self.assertEqual(package.count("./apps/desktop/package.sh --check-launch\n"), 2)
+        self.assertIn('\n./build.sh ${voice:+"$voice"}\n', desktop("package.sh"))
 
     def test_the_macs_second_round_runs_everywhere_but_in_ordinary_pull_requests(self):
         ask = uses(jobs(workflow("ci.yml"))["desktop-mac"], "desktop.yml")["variants"]

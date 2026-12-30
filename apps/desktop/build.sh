@@ -2,6 +2,7 @@
 # Build a local development bundle without changing installed commands.
 # --release builds the Mac app for scripts/rehearse.py around the finished
 # axio that AXIO_ENGINE names by its full path. It has a local signature only.
+# --engine builds only the axio that the tests on Linux and Windows start.
 set -euo pipefail
 cd "$(dirname "$0")"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/axio-desktop.XXXXXXXX")
@@ -15,6 +16,13 @@ case "${1:-}" in
     "") cargo build --locked --offline ;;
     --with-voice) cargo build --locked --offline --features voice-integrated ;;
     --voice-local) cargo build --locked --offline --features voice-local ;;
+    --engine)
+        if [[ $(uname -s) == Darwin ]]; then
+            echo "On a Mac the engine is built and signed with the app." >&2
+            exit 2
+        fi
+        mkdir -p "$CARGO_TARGET_DIR/debug"
+        ;;
     --release)
         if [[ $(uname -s) != Darwin || ! -f ${AXIO_ENGINE:-} ]]; then
             echo "--release needs macOS and AXIO_ENGINE, the full path of a finished axio." >&2
@@ -23,7 +31,7 @@ case "${1:-}" in
         export MACOSX_DEPLOYMENT_TARGET=15.0
         cargo build --locked --offline --profile ship
         ;;
-    *) echo "Usage: $0 [--with-voice | --voice-local | --release]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--with-voice | --voice-local | --engine | --release]" >&2; exit 2 ;;
 esac
 
 make_icon() {
@@ -80,6 +88,7 @@ Linux|MINGW*|MSYS*)
     if [[ $(uname -s) != Linux ]]; then suffix=".exe"; fi
     app="$CARGO_TARGET_DIR/debug/axio-desktop$suffix"
     install -m 755 "$engine_target/debug/axio$suffix" "$CARGO_TARGET_DIR/debug/axio$suffix"
+    if [[ ${1:-} == --engine ]]; then exit; fi
     ;;
 Darwin)
 make_icon

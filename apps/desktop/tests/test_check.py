@@ -306,10 +306,16 @@ class CheckTests(unittest.TestCase):
         for part in ("plain", "voice"):
             run, halves[part] = self.check("--part", part, **audio)
             self.assertEqual(run.returncode, 0, run.stderr)
-        # Each check is in exactly one half, word for word and in the same order.
-        # The voice half builds its app first, since its tests need the engine.
-        self.assertEqual(sorted(halves["plain"] + halves["voice"]), sorted(whole))
-        self.assertEqual([call for call in whole if call in halves["plain"]], halves["plain"])
+        # Each check is in exactly one half, word for word. Only one build is in
+        # neither, the app that ships: the plain half builds the engine alone, and
+        # GitHub's window job builds that app and opens it.
+        window = ["build "]
+        self.assertEqual(sorted(halves["plain"] + halves["voice"] + window),
+                         sorted(whole + ["build --engine"]))
+        # The order is the same too. The voice half builds its app first, since its
+        # tests need the engine.
+        self.assertEqual([call for call in whole if call in halves["plain"]],
+                         [call for call in halves["plain"] if call != "build --engine"])
         app, *tests = halves["voice"]
         self.assertEqual(app, "build --voice-local")
         self.assertEqual([call for call in whole if call in tests], tests)
@@ -337,8 +343,12 @@ class CheckTests(unittest.TestCase):
         run, shipped = self.check("--shipped", system="Darwin")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(shipped, [call for call in both if call not in second])
-        # The other systems test what ships unless they are asked for more.
-        self.assertEqual(self.check("--shipped")[1], self.check()[1])
+        # The other systems test what ships unless they are asked for more. This
+        # option leaves out the app, which no test starts.
+        shipped, ordinary = self.check("--shipped")[1], self.check()[1]
+        self.assertEqual(sorted(shipped + ["build "]), sorted(ordinary + ["build --engine"]))
+        self.assertEqual([call for call in shipped if call != "build --engine"],
+                         [call for call in ordinary if call != "build "])
 
     def test_a_person_sees_the_first_fault_at_once(self):
         run, calls = self.check("--voice-local", FAIL="clippy*")
@@ -357,6 +367,32 @@ class CheckTests(unittest.TestCase):
     def test_a_hosted_run_that_passes_is_green(self):
         run, _ = self.check("--voice-local", AXIO_KEEP_GOING="1")
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_the_engine_is_built_and_put_beside_the_app_without_it(self):
+        for system, suffix in (("Linux", ""), ("MINGW64_NT", ".exe"), ("Darwin", None)):
+            with self.subTest(system), tempfile.TemporaryDirectory() as home:
+                home = Path(home).resolve()
+                desktop, tools = home / "apps/desktop", home / "tools"
+                for folder in (desktop, tools):
+                    folder.mkdir(parents=True)
+                shutil.copy2(DESKTOP / "build.sh", desktop)
+                for name, text in (("uname", f"echo {system}"), ("git", "exit 1"),
+                                   ("cargo", f'echo "cargo $*" >> "{home}/calls"\n'
+                                             'mkdir -p "$CARGO_TARGET_DIR/engine/debug"\n'
+                                             f'echo engine > "$CARGO_TARGET_DIR/engine/debug/axio{suffix}"')):
+                    (tools / name).write_text(f"#!/bin/bash\n{text}\n")
+                    (tools / name).chmod(0o755)
+                run = subprocess.run(["bash", str(desktop / "build.sh"), "--engine"], capture_output=True, text=True,
+                                     env={"PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(home)})
+                if suffix is None:
+                    self.assertEqual((run.returncode, (home / "calls").exists()), (2, False))
+                    continue
+                self.assertEqual(run.returncode, 0, run.stderr)
+                calls = (home / "calls").read_text().splitlines()
+                self.assertEqual(len(calls), 1)
+                self.assertTrue(calls[0].endswith(" -p axio"), calls)
+                built = desktop / "target/debug"
+                self.assertEqual([path.name for path in built.iterdir()], [f"axio{suffix}"])
 
     def test_a_failed_build_ends_every_run(self):
         run, calls = self.check("--voice-local", FAIL_BUILD="1", AXIO_KEEP_GOING="1")

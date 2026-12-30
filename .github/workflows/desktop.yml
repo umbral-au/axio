@@ -125,7 +125,7 @@ jobs:
           VARIANTS: ${{ inputs.variants }}
         run: |
           if [[ $VARIANTS == false ]]; then
-            ./apps/desktop/check.sh
+            ./apps/desktop/check.sh --shipped
           else
             ./apps/desktop/check.sh --part plain
           fi
