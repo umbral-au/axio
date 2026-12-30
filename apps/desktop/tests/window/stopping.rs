@@ -142,8 +142,7 @@ async fn begins(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Turn {
     turn
 }
 
-/// The chat is as it was before a turn that is made up.
-async fn clean(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Option<Turn>) {
+fn empty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             app.project_mut().chat_mut().follow_ups.clear();
@@ -154,6 +153,11 @@ async fn clean(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Option<Turn>
         })
         .unwrap();
     draw(handle, cx);
+}
+
+/// The chat is as it was before a turn that is made up.
+async fn clean(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Option<Turn>) {
+    empty(handle, cx);
     if let Some(turn) = turn {
         ends(handle, cx, turn).await;
     }
@@ -649,48 +653,55 @@ fn sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::Turns(turns::Command::Ask));
 }
 
-// The next turn comes from the queue while the question is open. The second press
-// was for the one before, and does not get to it.
-async fn next_turn(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf) {
-    let first = r#"{"replies":[[{"text":"High."},{"pause_ms":400}]]}"#;
-    let waits = r#"{"replies":[[{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"new.txt","content":"x"}}}]]}"#;
-    let goes = r#"{"replies":[[{"pause_ms":20000}]]}"#;
-    for reply in [goes, waits] {
-        std::fs::write(script, first).unwrap();
-        write(handle, cx, "Which tide is it?").await;
-        sends(handle, cx);
-        until(handle, cx, "the reply", |app| {
-            let last = app.project().chat().agent.history.last();
-            last.is_some_and(|it| it.text.contains("High."))
-        })
-        .await;
-        let turn = is(handle, cx, target);
-        std::fs::write(script, reply).unwrap();
-        write(handle, cx, "Make a file").await;
-        sends(handle, cx);
-        write(handle, cx, DRAFT).await;
-        tap(handle, cx).await;
-        assert!(asks(handle, cx, ASKS), "the first turn was over too soon");
-        until(handle, cx, "the next turn", |app| {
-            let agent = &app.project().chat().agent;
-            agent.target().is_some_and(|it| Some(it) != turn)
-                && (reply == goes || agent.pending_review().is_some())
-        })
-        .await;
-        let next = is(handle, cx, target);
-        tap(handle, cx).await;
-        wait_for_answer(handle, cx).await;
-        wait(cx, 30).await;
-        is(handle, cx, |app| {
-            assert_eq!(target(app), next, "it stopped the next turn");
-            let waiting = app.project().chat().agent.pending_review().is_some();
-            assert_eq!(waiting, reply == waits, "it answered");
-            assert_eq!((queued(app), app.editor.text()), (0, DRAFT.into()));
-        });
-        act(handle, cx, Command::Turns(turns::Command::StopNow));
-        until(handle, cx, "the end", |app| !runs(app)).await;
-        clean(handle, cx, None).await;
-    }
+// The turn ends while the question is open, and another one runs by then, which
+// even asks for something. The second press was for the one before.
+async fn next_turn(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let turn = begins(handle, cx).await;
+    let first = is(handle, cx, target);
+    tap(handle, cx).await;
+    ends(handle, cx, turn).await;
+    let mut turn = begins(handle, cx).await;
+    turn.says(command(1));
+    until(handle, cx, "the request", asked(Some(1))).await;
+    let next = is(handle, cx, target);
+    assert_ne!(next, first);
+    assert!(asks(handle, cx, ASKS), "the question went with its turn");
+    tap(handle, cx).await;
+    wait_for_answer(handle, cx).await;
+    wait(cx, 30).await;
+    assert_eq!(is(handle, cx, target), next, "it stopped the next turn");
+    assert!(is(handle, cx, asked(Some(1))) && turn.answer(1).is_none());
+    told(handle, cx, "That turn has already ended.");
+    clean(handle, cx, Some(turn)).await;
+}
+
+// No message leaves the queue while a question is open. If the turn ended before
+// the second press, that press keeps the message back.
+async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf) {
+    let reply = r#"{"replies":[[{"text":"High."},{"pause_ms":1500}]]}"#;
+    std::fs::write(script, reply).unwrap();
+    write(handle, cx, "Which tide is it?").await;
+    sends(handle, cx);
+    until(handle, cx, "the turn", works).await;
+    write(handle, cx, "Which one is next?").await;
+    sends(handle, cx);
+    write(handle, cx, DRAFT).await;
+    tap(handle, cx).await;
+    assert!(asks(handle, cx, ASKS), "the turn was over too soon");
+    until(handle, cx, "the end of the turn", |app| !runs(app)).await;
+    tap(handle, cx).await;
+    wait_for_answer(handle, cx).await;
+    wait(cx, 300).await;
+    told(
+        handle,
+        cx,
+        "That turn has already ended. Its queue is paused.",
+    );
+    is(handle, cx, |app| {
+        assert!(!runs(app), "the next message went");
+        assert_eq!((queued(app), app.editor.text()), (1, DRAFT.into()));
+    });
+    empty(handle, cx);
 }
 
 // Stop comes up where Send was, and Send where Stop was. Somebody who goes on
@@ -750,7 +761,7 @@ async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf)
     until(handle, cx, "the last turn", works).await;
     act(handle, cx, Command::Turns(turns::Command::StopNow));
     until(handle, cx, "its end", |app| !runs(app)).await;
-    clean(handle, cx, None).await;
+    empty(handle, cx);
 }
 
 // The click that brings the window back stops the turn that the button was for.
@@ -841,6 +852,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     #[cfg(target_os = "macos")]
     from_appkit(handle, cx).await;
     asks_first(handle, cx).await;
+    next_turn(handle, cx).await;
     took("a held key, and what asks");
     keyboard(handle, cx).await;
     wrong_clicks(handle, cx).await;
@@ -851,8 +863,10 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     sends(handle, cx);
     answer(handle, cx, 2).await;
     until(handle, cx, "a reply", |app| !runs(app)).await;
-    next_turn(handle, cx, &script).await;
+    queue(handle, cx, &script).await;
+    took("a queue");
     clicks(handle, cx, &script).await;
+    took("clicks on Send and Stop");
     first_click(handle, cx, &script).await;
     took("all");
     eprintln!("Stopping passed.");
