@@ -2,7 +2,7 @@
 // every question before Axio writes to a repository, worktrees and pull requests.
 // Reading a repository, staging and committing are in axio-git.
 mod commands;
-pub use commands::Here;
+mod compare;
 mod navigation;
 mod own;
 mod place;
@@ -28,6 +28,7 @@ pub(crate) use axio_git::run::git_command;
 #[cfg(all(test, windows))]
 pub(crate) use axio_git::run::starter;
 use axio_git::run::{Run, TIME, git, line};
+pub use commands::Here;
 pub use navigation::{CommentTarget, PatchTarget};
 #[cfg(test)]
 pub(crate) use place::long_snapshot;
