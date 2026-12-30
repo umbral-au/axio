@@ -33,13 +33,13 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = (
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
     "apps/cli/Cargo.toml", "crates/*/Cargo.toml",
-    "desktop/Cargo.toml", "desktop/Cargo.lock", "desktop/rust-toolchain.toml",
-    "desktop/dictation/Cargo.toml", "desktop/.cargo/config.toml",
+    "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock", "apps/desktop/rust-toolchain.toml",
+    "apps/desktop/dictation/Cargo.toml", "apps/desktop/.cargo/config.toml",
     ".github/ci/linux_packages.sh", ".github/ci/dependencies.py",
 )
 # The scripts also hold the trials, which change often and build nothing. Only
 # lines that call Cargo or set something for a compiler count.
-SCRIPTS = ("desktop/check.sh", "desktop/build.sh", "desktop/fetch.sh")
+SCRIPTS = ("apps/desktop/check.sh", "apps/desktop/build.sh", "apps/desktop/fetch.sh")
 BUILDS = re.compile(r"\bcargo |--features|CARGO_|RUST|CMAKE|_TARGET=|\b(CC|CXX|CL|C\w*FLAGS)=")
 SETTINGS = re.compile(
     r"(RUST\w*FLAGS|RUSTC\w*|CARGO_(TARGET|PROFILE|ENCODED|BUILD_TARGET|BUILD_RUST)\w*"
@@ -82,7 +82,7 @@ def key(root, env, compiler=compiler, machine=machine):
     # Windows does not tell names apart by case, and Python lists them there in
     # capitals. In capitals they are the same everywhere.
     env = {name.upper(): value for name, value in env.items()}
-    settings = [compiler(root), compiler(root / "desktop")]
+    settings = [compiler(root), compiler(root / "apps/desktop")]
     settings += [f"{name}={env[name]}" for name in sorted(env) if SETTINGS.fullmatch(name)]
     locks, manifests = [], []
     for pattern in FILES:
@@ -115,7 +115,7 @@ def changed(old, new):
 def packages(root):
     """The names of Axio's own packages, and of those from outside."""
     own, outside = set(), set()
-    for lock in ("Cargo.lock", "desktop/Cargo.lock"):
+    for lock in ("Cargo.lock", "apps/desktop/Cargo.lock"):
         for package in tomllib.loads((root / lock).read_text(encoding="utf-8"))["package"]:
             (outside if "source" in package else own).add(package["name"])
     return own, outside

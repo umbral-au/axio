@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXCEPTIONS = {
     "crates/axio-runtime/src/environment/mod.rs":
         "It only asks Git what changed. How that process starts and ends is in process/.",
-    "desktop/src/notify/system.rs":
+    "apps/desktop/src/notify/system.rs":
         "It sends signal 0, which ends nothing and only asks whether a process is there.",
 }
 # A Mac does these the way Linux and Windows do, so it checks them after the
@@ -21,13 +21,13 @@ SAME_ON_A_MAC = {
     "crates/axio-runtime/src/runs.rs", "crates/axio-runtime/src/session/blobs.rs",
     "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/session/mod.rs",
     "crates/axio-runtime/src/settings/save.rs", "crates/axio-runtime/src/settings/trust.rs",
-    "desktop/dictation/src/model.rs", "desktop/src/agent.rs", "desktop/src/agent/run.rs",
-    "desktop/src/changes.rs", "desktop/src/changes/pull_request/run.rs",
-    "desktop/src/changes/worktrees/aside.rs", "desktop/src/changes/worktrees/setup.rs",
-    "desktop/src/changes/worktrees/task.rs", "desktop/src/changes/write.rs",
-    "desktop/src/disk.rs", "desktop/src/drafts.rs",
-    "desktop/src/project.rs", "desktop/src/project/manage.rs", "desktop/src/recovery.rs",
-    "desktop/src/saved.rs", "desktop/src/speech_model.rs", "desktop/src/turn_files.rs",
+    "apps/desktop/dictation/src/model.rs", "apps/desktop/src/agent.rs", "apps/desktop/src/agent/run.rs",
+    "apps/desktop/src/changes.rs", "apps/desktop/src/changes/pull_request/run.rs",
+    "apps/desktop/src/changes/worktrees/aside.rs", "apps/desktop/src/changes/worktrees/setup.rs",
+    "apps/desktop/src/changes/worktrees/task.rs", "apps/desktop/src/changes/write.rs",
+    "apps/desktop/src/disk.rs", "apps/desktop/src/drafts.rs",
+    "apps/desktop/src/project.rs", "apps/desktop/src/project/manage.rs", "apps/desktop/src/recovery.rs",
+    "apps/desktop/src/saved.rs", "apps/desktop/src/speech_model.rs", "apps/desktop/src/turn_files.rs",
     "apps/cli/src/agent/program.rs", "apps/cli/src/sessions.rs",
 }
 
@@ -105,7 +105,7 @@ class SourceTests(unittest.TestCase):
     def test_test_files_are_left_out(self):
         call = "fn f() { fs::remove_file(path); }"
         files = {path: call for path in (
-            "apps/cli/tests/cli/tide.rs", "apps/cli/src/tide/tests.rs", "desktop/tests/window/tide.rs",
+            "apps/cli/tests/cli/tide.rs", "apps/cli/src/tide/tests.rs", "apps/desktop/tests/window/tide.rs",
             "apps/cli/src/wave/fault.rs", "apps/cli/src/wave/used.rs")}
         files["apps/cli/src/wave.rs"] = "#[cfg(test)]\nmod fault;\nmod used;"
         self.assertEqual(set(sources.calls(files)), {"apps/cli/src/wave/used.rs"})
@@ -148,29 +148,29 @@ class SourceTests(unittest.TestCase):
     def test_voice_code_and_what_it_uses_are_found(self):
         gate = '#[cfg(feature = "voice-local")]\n'
         files = {
-            "desktop/src/main.rs": gate + "mod reef;\nmod tide;",
-            "desktop/src/reef.rs": "use crate::{shell::Pearl, wave as w};\nfn f() { crate::sand::g() }",
-            "desktop/src/shell.rs": "", "desktop/src/wave/mod.rs": "", "desktop/src/sand.rs": "",
-            "desktop/src/tide.rs": "use crate::drift;", "desktop/src/drift.rs": "",
-            "desktop/src/coast.rs": 'if cfg!(feature = "voice-integrated") {}',
-            "desktop/src/fixture.rs": '#[cfg(all(test, feature = "audio-fixtures"))]\nmod t {}',
-            "desktop/src/trial.rs": '#[cfg(feature = "window-trial")]\nmod t {}',
-            "desktop/src/Talk.swift": "", "apps/cli/src/main.rs": gate,
+            "apps/desktop/src/main.rs": gate + "mod reef;\nmod tide;",
+            "apps/desktop/src/reef.rs": "use crate::{shell::Pearl, wave as w};\nfn f() { crate::sand::g() }",
+            "apps/desktop/src/shell.rs": "", "apps/desktop/src/wave/mod.rs": "", "apps/desktop/src/sand.rs": "",
+            "apps/desktop/src/tide.rs": "use crate::drift;", "apps/desktop/src/drift.rs": "",
+            "apps/desktop/src/coast.rs": 'if cfg!(feature = "voice-integrated") {}',
+            "apps/desktop/src/fixture.rs": '#[cfg(all(test, feature = "audio-fixtures"))]\nmod t {}',
+            "apps/desktop/src/trial.rs": '#[cfg(feature = "window-trial")]\nmod t {}',
+            "apps/desktop/src/Talk.swift": "", "apps/cli/src/main.rs": gate,
         }
-        self.assertEqual(set(sources.voice(files)), {f"desktop/src/{name}" for name in (
+        self.assertEqual(set(sources.voice(files)), {f"apps/desktop/src/{name}" for name in (
             "main.rs", "reef.rs", "shell.rs", "wave/mod.rs", "sand.rs", "coast.rs", "fixture.rs",
             "Talk.swift")})
 
     def test_voice_modules_are_found_in_folders_too(self):
         gate = '#[cfg(feature = "voice-local")]\n'
         files = {
-            "desktop/src/main.rs": "mod talk;\nmod ui;",
-            "desktop/src/talk/mod.rs": gate + "mod reef;",
-            "desktop/src/talk/reef.rs": "use crate::sand;", "desktop/src/sand.rs": "",
-            "desktop/src/ui.rs": gate + "mod wave;", "desktop/src/ui/wave.rs": "",
-            "desktop/src/ui/wave/deep.rs": "", "desktop/src/wave.rs": "", "desktop/src/reef.rs": "",
+            "apps/desktop/src/main.rs": "mod talk;\nmod ui;",
+            "apps/desktop/src/talk/mod.rs": gate + "mod reef;",
+            "apps/desktop/src/talk/reef.rs": "use crate::sand;", "apps/desktop/src/sand.rs": "",
+            "apps/desktop/src/ui.rs": gate + "mod wave;", "apps/desktop/src/ui/wave.rs": "",
+            "apps/desktop/src/ui/wave/deep.rs": "", "apps/desktop/src/wave.rs": "", "apps/desktop/src/reef.rs": "",
         }
-        self.assertEqual(set(sources.voice(files)), {f"desktop/src/{name}" for name in (
+        self.assertEqual(set(sources.voice(files)), {f"apps/desktop/src/{name}" for name in (
             "talk/mod.rs", "talk/reef.rs", "sand.rs", "ui.rs", "ui/wave.rs", "ui/wave/deep.rs")})
 
     def test_every_file_of_this_repository_is_read_to_its_end(self):
@@ -181,7 +181,7 @@ class SourceTests(unittest.TestCase):
                                for path, text in files.items()})
         for path, lines in ended.items():
             self.assertEqual(len(lines), len(plain.get(path, [])) + 1, path)
-        for path in ("apps/cli/src/main.rs", "apps/cli/src/usage.rs", "desktop/src/main.rs", "desktop/src/changes.rs",
+        for path in ("apps/cli/src/main.rs", "apps/cli/src/usage.rs", "apps/desktop/src/main.rs", "apps/desktop/src/changes.rs",
                      "crates/axio-runtime/src/process/unix/watcher.rs"):
             self.assertIn(path, ended)
 
