@@ -171,7 +171,7 @@ and the session records behind the model input are in
   hold, and statement 3 for the session: an `instructions` record, an
   `instructions` JSON event and, in the interactive session, a notice
   list the files. The context view is CTX-019. Evidence:
-  `crates/axio-runtime/src/instructions/tests.rs`
+  `crates/axio-settings/src/instructions/tests.rs`
   `files_load_from_the_repository_root_to_the_working_directory` and
   `outside_a_repository_the_walk_stops_at_home`; `apps/cli/tests/cli.rs`
   `instruction_files_reach_the_model_and_are_listed`;
@@ -223,7 +223,7 @@ and the session records behind the model input are in
   session or run starts; a project cannot set them, and there is no flag
   for them. Skills and tool declarations have no caps
   yet. Evidence:
-  `crates/axio-runtime/src/instructions/tests.rs`
+  `crates/axio-settings/src/instructions/tests.rs`
   `a_file_over_its_limit_is_cut_and_marked` and
   `the_total_limit_drops_files_farthest_from_the_work_first`;
   `apps/cli/tests/cli.rs` `instruction_files_reach_the_model_and_are_listed`;
@@ -246,7 +246,7 @@ and the session records behind the model input are in
 - **Verification.** Unit test.
 - **Stage.** 07 · **Status.** Implemented: links are tested on Unix;
   Windows runs the same check without a link test. Evidence:
-  `crates/axio-runtime/src/instructions/tests.rs`
+  `crates/axio-settings/src/instructions/tests.rs`
   `a_link_may_lead_only_inside_its_own_folder` and
   `a_personal_file_may_link_within_home`; `apps/cli/tests/cli.rs`
   `an_instruction_file_linking_outside_its_folder_is_not_loaded` ·

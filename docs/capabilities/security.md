@@ -185,7 +185,7 @@ in the target architecture. The user-facing behaviour is in
   Evidence: `crates/axio-core/src/tests/permission.rs`
   `deny_wins_over_ask_and_ask_over_allow_in_any_order`, `apps/cli/tests/cli.rs`
   `deny_rules_win_and_a_chain_needs_every_command_allowed`,
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `a_project_cannot_set_user_only_keys_and_one_notice_names_them` and
   `invalid_values_are_reported_and_the_layer_below_applies`,
   `apps/cli/tests/cli/settings.rs`
@@ -546,7 +546,7 @@ in the target architecture. The user-facing behaviour is in
   `a_trusted_folder_is_asked_about_again_when_only_its_local_overrides_change`,
   `a_decision_recorded_without_its_settings_is_asked_about_once` and
   `an_unusable_trust_record_is_reported_and_not_asked_about`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `trust_is_recorded_per_folder_in_the_data_folder`,
   `the_digest_covers_what_the_shared_file_would_apply`,
   `the_digest_covers_what_the_local_file_would_apply_too`,
@@ -724,7 +724,7 @@ in the target architecture. The user-facing behaviour is in
   `a_loopback_request_connects_only_to_loopback_addresses` in
   `crates/axio-io/src/tests.rs`;
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name` in
-  `crates/axio-runtime/src/settings/tests.rs`; and
+  `crates/axio-settings/src/settings/tests.rs`; and
   `a_local_endpoint_never_takes_a_cloud_key`,
   `an_endpoint_not_marked_local_needs_https` and
   `a_development_endpoint_gets_the_development_key_and_never_a_cloud_key`

@@ -245,5 +245,4 @@ fn slashes(path: &Path) -> String {
 }
 
 #[cfg(test)]
-#[path = "../../../axio-runtime/src/instructions/tests.rs"]
 mod tests;

@@ -276,7 +276,7 @@ router is set out in
   model variable or project settings that still override it
   (`apps/cli/tests/cli/interactive/commands.rs`
   `ctrl_s_saves_the_default_model_and_keeps_every_other_setting`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `saving_the_model_keeps_every_other_setting_and_writes_privately` and
   `saving_the_model_refuses_a_file_it_cannot_keep_whole`). Statement 2
   holds: `--model`, `AXIO_MODEL` and a session choice never write the
@@ -860,7 +860,7 @@ router is set out in
   among the user's endpoints and the models they list. Responses and
   Messages formats, helper commands for keys, the picker (statement 1)
   and sessions that stay local (statement 4) are later work. Evidence:
-  in `crates/axio-runtime/src/settings/tests.rs`,
+  in `crates/axio-settings/src/settings/tests.rs`,
   `only_the_user_defines_endpoints_and_a_project_may_choose_among_them`,
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name`
   and `an_endpoint_may_list_the_reasoning_levels_it_accepts`;

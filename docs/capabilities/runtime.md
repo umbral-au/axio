@@ -130,7 +130,7 @@ I/O thread carries it out. See the
   `crates/axio-core/src/tests/steps.rs`
   `the_step_limit_ends_a_turn_that_keeps_calling_tools` and
   `a_zero_step_limit_sends_no_request`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `the_step_limit_defaults_to_200_and_the_highest_layer_sets_it`,
   `a_step_limit_outside_its_range_is_reported_and_the_layer_below_applies`
   and `a_project_cannot_set_the_step_limit`; `apps/cli/tests/cli.rs`
@@ -1194,7 +1194,7 @@ I/O thread carries it out. See the
   tokens, for the reply; the user's threshold still wins. Context use
   is shown as CTX-018 describes. Evidence: `apps/cli/tests/cli/context_use.rs`
   `an_endpoint_window_gives_its_model_a_threshold_and_a_share_and_an_override_still_wins`,
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `an_endpoint_may_give_each_of_its_models_a_context_window`,
   `apps/cli/tests/cli/compaction.rs`
   `crossing_the_threshold_compacts_before_the_next_request_and_reports_it`,
@@ -1215,7 +1215,7 @@ I/O thread carries it out. See the
   and `the_estimate_is_a_token_for_every_three_bytes_within_stated_bounds`;
   `crates/axio-models/src/models/tests.rs`
   `the_compaction_threshold_leaves_room_for_a_reply_and_a_tenth_for_error`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `only_the_user_sets_compaction_thresholds_for_each_model` ·
   **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
