@@ -83,10 +83,11 @@ second, it stays open and your agents go on as before. Try again in a
 moment.
 
 If Axio cannot pass on your stop, for example because the disk is full, it
-says so and stays open. The agent is still running then, and its question
-still waits for you. Make room and stop it again. If that fails once more
-when you close Axio, you can choose **Close anyway**. The agent may then keep
-working.
+says so and stays open. The agent may still be running then, and its question
+still waits for you. From then on Axio answers nothing for you, not even in a
+turn that works without asking. Make room and stop it again. If that fails
+once more when you close Axio, you can choose **Close anyway**. The agent may
+then keep working.
 
 While Axio is closed:
 

@@ -319,6 +319,18 @@ fn a_held_turn_offers_to_go_on_or_stop_and_says_where_its_past_is() {
     let (text, links) = shown(&chat);
     assert!(!text.contains("waits before") && !text.contains("Earlier"));
     assert!(links.is_empty());
+    // A stop that fails takes that back.
+    #[cfg(unix)]
+    {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let set = |mode| fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).unwrap();
+        set(0o500);
+        chat.agent.stop_target(turn).unwrap_err();
+        set(0o700);
+        let (text, links) = shown(&chat);
+        assert!(text.contains("could not pass that on. It waits before its next change"));
+        assert_eq!(links, [format!("axio:stop/{turn}")]);
+    }
     engine.unlock().unwrap();
 
     // The user had this question on screen when they let the turn work on.

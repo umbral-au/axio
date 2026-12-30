@@ -183,9 +183,15 @@ impl Agent {
 
     /// Whether Axio approves the running turn's actions as they arrive.
     pub fn alone(&self) -> bool {
-        self.flight
-            .as_ref()
-            .is_some_and(|f| f.mode == Mode::Alone && (f.kept.is_some() || f.goes_on.is_some()))
+        let chosen = |f: &Flight| f.kept.is_some() || f.goes_on.is_some();
+        let flight = self.flight.as_ref().filter(|f| f.mode == Mode::Alone);
+        !self.defied() && flight.is_some_and(chosen)
+    }
+
+    /// Whether the user tried to stop the latest turn and it went on. From then
+    /// on nobody else answers for them.
+    pub fn defied(&self) -> bool {
+        self.history.last().is_some_and(|answer| answer.unstopped)
     }
 
     // Whether only the user may answer `request`.
@@ -207,7 +213,9 @@ impl Agent {
 
     /// What the running turn does about its next action, in a few words.
     pub fn stance(&self) -> &'static str {
-        if self.asks().is_some() {
+        if self.target().is_none() && self.untold().is_some() {
+            "may still be working"
+        } else if self.asks().is_some() {
             "waiting for your answer"
         } else if self.held().is_some() {
             "waits before its next change"
@@ -322,15 +330,13 @@ impl Agent {
             return false;
         };
         let request = review.request;
-        if self.flight.as_ref().is_some_and(|f| f.unsent == request) {
-            return false;
-        }
         let alone = self.alone();
         let agreed = if alone {
             !self.waits(request) && !review.again() && !(review.changes() && unsaved(review))
         } else {
             // A web page can try to make the model run one of them.
-            !review.doubted()
+            !self.defied()
+                && !review.doubted()
                 && !self.web_search()
                 && self.held().is_none()
                 && !self.allowed.is_empty()
@@ -427,19 +433,12 @@ impl Agent {
                 false
             }
             Err(_) => {
+                // If neither got through, the question still waits.
                 if let Err(e) = self.stop() {
-                    self.not_sent(request, &e);
+                    self.unheard = Some(lifetime::reason(&e, lifetime::UNSENT));
                 }
                 false
             }
-        }
-    }
-
-    // Neither the answer nor a stop got through, so the question still waits.
-    fn not_sent(&mut self, request: u64, e: &io::Error) {
-        self.unheard = Some(lifetime::reason(e, lifetime::UNSENT));
-        if let Some(flight) = &mut self.flight {
-            flight.unsent = request;
         }
     }
 

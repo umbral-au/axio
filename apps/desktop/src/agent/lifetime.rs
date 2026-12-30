@@ -14,8 +14,8 @@ pub(super) const UNSENT: Reasons = [
     "Axio could pass on neither your answer nor a stop, so this turn is still running. Check that you may change Axio’s data folder, then try again.",
 ];
 pub const UNCLOSED: Reasons = [
-    "Axio could not pass on your stop, so an agent is still running and Axio stays open. Check that your disk isn’t full, then close Axio again.",
-    "Axio could not pass on your stop, so an agent is still running and Axio stays open. Check that you may change Axio’s data folder, then close Axio again.",
+    "Axio could not pass on your stop, so an agent may still be running and Axio stays open. Check that your disk isn’t full, then close Axio again.",
+    "Axio could not pass on your stop, so an agent may still be running and Axio stays open. Check that you may change Axio’s data folder, then close Axio again.",
 ];
 
 pub fn reason(e: &io::Error, reasons: Reasons) -> &'static str {
@@ -134,7 +134,7 @@ impl Agent {
     /// that is waiting already stays with the user, who may not have read it,
     /// and comes to the front. Fails if nobody can tell what is waiting.
     pub fn go_on(&mut self, id: u64) -> io::Result<bool> {
-        if self.held() != Some(id) || self.alone() {
+        if self.held() != Some(id) || self.alone() || self.defied() {
             return Ok(false);
         }
         let flight = self.flight.as_mut().unwrap();
@@ -213,6 +213,35 @@ impl Agent {
         self.leave_ended();
     }
 
+    /// The running turn, unless it was told to stop. Nobody may be able to tell
+    /// whether it still runs.
+    pub fn untold(&self) -> Option<u64> {
+        self.flight.as_ref().filter(|f| !f.told).map(|f| f.id)
+    }
+
+    /// Stops the turn because Axio closes. Unlike `stop_target` it also fails if
+    /// the turn was not told to and nobody can tell whether it still runs.
+    pub fn stop_to_close(&mut self) -> io::Result<()> {
+        self.stop()?;
+        if let Some(f) = &mut self.flight
+            && f.stopped.is_some()
+            && !f.told
+        {
+            f.stop()?;
+            f.told = true;
+            self.history.last_mut().unwrap().status = "Stopping";
+        }
+        Ok(())
+    }
+
+    /// As if this window could not tell any more who holds the lock.
+    #[cfg(feature = "window-trial")]
+    pub fn lose_lock(&mut self) {
+        if let Some(f) = &mut self.flight {
+            f.lock = run::Lock::of(f.run.dir(), None);
+        }
+    }
+
     /// Notes that closing could not stop the turn. True if that was so before.
     pub fn stays_unclosed(&mut self) -> bool {
         let flight = self.flight.as_mut();
@@ -267,7 +296,7 @@ impl Agent {
             answer.put_aside();
             answer.notice.clear();
             answer.status = if f.told { "Stopping" } else { UNCHECKED };
-            answer.stopped = true;
+            (answer.stopped, answer.unstopped) = (true, false);
             self.take_back();
         }
         Ok(())

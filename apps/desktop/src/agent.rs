@@ -179,7 +179,8 @@ pub struct Answer {
     refused: bool,
     // Somebody asked for a stop, even if the turn completed first.
     stopped: bool,
-    // The user tried to stop it, and it goes on. The queue does not.
+    // The user tried to stop it, and it goes on. The queue does not, and Axio
+    // answers nothing by itself.
     unstopped: bool,
     // Why a turn that did not complete ended, in one plain line.
     pub cause: Cow<'static, str>,
@@ -260,8 +261,6 @@ struct Flight {
     // The turn's folder says so, or this app ended the engine. Otherwise nobody
     // could tell whether the turn still runs.
     told: bool,
-    // The question whose answer could not be written. Only the user tries again.
-    unsent: u64,
     // Closing the window could not stop the turn.
     unclosed: bool,
     // How long it may take to stop.

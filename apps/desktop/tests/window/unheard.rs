@@ -105,6 +105,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.display(w, cx);
         })
         .unwrap();
+    if std::env::args().nth(5).is_some() {
+        return unknown(handle, cx, &root).await;
+    }
     let (dir, engine) = waits(handle, cx, &root, 1).await;
     let runs = "so this turn is still running. Check that you may change Axio’s data folder";
 
@@ -180,9 +183,39 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     answer(handle, cx, 1).await;
     ready(handle, cx).await;
     goes_on(handle, cx, &dir, &stays);
+    leaves(handle, cx, &dir).await;
+}
+
+// Nobody can tell whether the agent still runs, so closing takes it for one
+// that does.
+async fn unknown(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
+    let (dir, _engine) = waits(handle, cx, root, 1).await;
+    set(&dir, 0);
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent.lose_lock()
+        })
+        .unwrap();
+    close(handle, cx);
+    answer(handle, cx, 1).await;
+    handle
+        .update(cx, |app, _, _| {
+            let agent = &app.project().chat().agent;
+            assert_eq!(agent.history.last().unwrap().status, "May still be working");
+            let problem = app.notice.problem.take().unwrap_or_default();
+            for words in ["may still be running", "Axio stays open"] {
+                assert!(problem.contains(words), "{words}: {problem}");
+            }
+        })
+        .unwrap();
+    leaves(handle, cx, &dir).await;
+}
+
+// The second try to close can leave the agent at work.
+async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, dir: &Path) {
     close(handle, cx);
     choose(handle, cx, 1);
-    next_question(handle, cx, anyway).await;
+    next_question(handle, cx, "Close Axio anyway?").await;
     eprintln!("Agents passed.");
     eprintln!("Window script completed.");
     choose(handle, cx, 1);

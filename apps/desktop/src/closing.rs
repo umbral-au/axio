@@ -44,7 +44,7 @@ impl AtWork {
         let agent = &chat.agent;
         let alone = agent.alone() || agent.held().is_some();
         Some(Self {
-            turn: agent.target()?,
+            turn: agent.untold()?,
             project,
             chat: chat.label(),
             stance: agent.stance(),
@@ -361,9 +361,9 @@ impl Axio {
         if agents != Agents::Work {
             for chat in self.chats_mut() {
                 // All of them stop at once, before any is waited for.
-                if let Some(turn) = chat.agent.target() {
-                    match chat.agent.stop_target(turn) {
-                        Ok(_) => _ = stopped.insert(turn),
+                if let Some(turn) = chat.agent.untold() {
+                    match chat.agent.stop_to_close() {
+                        Ok(()) => _ = stopped.insert(turn),
                         Err(e) => unheard = Some(e),
                     }
                 }
@@ -373,7 +373,7 @@ impl Axio {
             && let Some(e) = unheard
         {
             let mut before = true;
-            for chat in self.chats_mut().filter(|it| it.agent.target().is_some()) {
+            for chat in self.chats_mut().filter(|it| it.agent.untold().is_some()) {
                 before &= chat.agent.stays_unclosed();
             }
             if before {

@@ -1112,6 +1112,91 @@ mod closed_folder {
     }
 
     #[test]
+    fn axio_answers_nothing_by_itself_after_a_stop_that_failed() {
+        for alone in [true, false] {
+            // The user pressed Stop, or a stop got lost and could not be
+            // written again.
+            for pressed in [true, false] {
+                let data = fixture();
+                let mode = if alone { Mode::Alone } else { Mode::Review };
+                let (mut agent, dir, engine) = waiting(&data, mode);
+                let id = agent.target().unwrap();
+                if !alone {
+                    agent
+                        .allowed
+                        .extend(agent.pending_review().unwrap().1.allowed());
+                }
+                if !pressed {
+                    assert!(agent.stop_target(id).unwrap());
+                    fs::remove_file(dir.join("stop")).unwrap();
+                    late(&mut agent);
+                }
+                set(&dir, 0o500);
+                if pressed {
+                    agent.stop_target(id).unwrap_err();
+                }
+                agent.pump();
+                set(&dir, 0o700);
+
+                for n in [1, 2] {
+                    if n == 2 {
+                        let mut next = make();
+                        next["request"] = 2.into();
+                        next["call_id"] = "c2".into();
+                        let mut record = File::options()
+                            .append(true)
+                            .open(dir.join("record"))
+                            .unwrap();
+                        writeln!(record, "{next}").unwrap();
+                        let second = |a: &mut Agent| a.asks() == Some((id, 2));
+                        wait(&mut agent, "the next question", second);
+                    }
+                    let why = format!("question {n}, alone {alone}, pressed {pressed}");
+                    assert!(!agent.approve_unasked(|_| false), "{why}");
+                    assert_eq!(agent.asks(), Some((id, n)), "{why}");
+                    assert!(!agent.alone(), "{why}");
+                    assert_eq!(agent.held(), alone.then_some(id), "{why}");
+                    assert!(!agent.go_on(id).unwrap(), "{why}");
+                    agent.show_review(id, n, true);
+                    assert!(agent.decide(id, n, true), "{why}");
+                    assert!(dir.join(format!("answer-{n}")).exists());
+                }
+                assert!(agent.stop_target(id).unwrap());
+                end_engines([engine]);
+            }
+        }
+    }
+
+    #[test]
+    fn closing_does_not_take_a_stop_that_nobody_knows_of_for_one() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        let id = agent.target().unwrap();
+        assert_eq!(agent.untold(), Some(id));
+        agent.flight.as_mut().unwrap().lock.file = None;
+        set(&dir, 0o000);
+        for before in [false, true] {
+            let e = agent.stop_to_close().unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(agent.last().status, UNCHECKED);
+            assert_eq!(agent.stance(), "may still be working");
+            assert_eq!(agent.untold(), Some(id), "Axio would close");
+            assert_eq!(agent.stays_unclosed(), before);
+        }
+        set(&dir, 0o700);
+        agent.stop_to_close().unwrap();
+        assert!(dir.join("stop").exists() && agent.untold().is_none());
+        assert_eq!(agent.last().status, "Stopping");
+        end_engines([engine]);
+        // The turn was over before anybody saw that.
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        set(&dir, 0o500);
+        end_engines([engine]);
+        agent.stop_to_close().unwrap();
+        set(&dir, 0o700);
+    }
+
+    #[test]
     fn a_stop_is_not_on_its_way_if_nobody_can_tell_whether_the_turn_runs() {
         for (told, says) in [(true, "Stopped"), (false, "Incomplete reply")] {
             let data = fixture();

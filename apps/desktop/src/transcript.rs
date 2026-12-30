@@ -439,6 +439,7 @@ fn looked(run: &[&Step]) -> String {
 }
 
 const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
+const DEFIED: &str = "You tried to stop this turn, but Axio could not pass that on. It waits before its next change.";
 const SEEN: &str =
     "This question still waits for your answer. After that the turn goes on without asking.";
 
@@ -838,12 +839,15 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if i == last
             && let Some(turn) = chat.agent.held()
         {
-            let goes_on = chat.agent.alone();
-            let mut runs = vec![
-                Run::new(if goes_on { SEEN } else { HELD }, markdown::WARNING),
-                Run::new("   ", 0),
-            ];
-            if !goes_on {
+            let (why, offers) = if chat.agent.alone() {
+                (SEEN, false)
+            } else if chat.agent.defied() {
+                (DEFIED, false)
+            } else {
+                (HELD, true)
+            };
+            let mut runs = vec![Run::new(why, markdown::WARNING), Run::new("   ", 0)];
+            if offers {
                 runs.push(Run::link(
                     "Go on without asking",
                     format!("axio:go-on/{turn}"),

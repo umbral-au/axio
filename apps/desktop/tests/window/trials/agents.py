@@ -124,12 +124,12 @@ def run(ctx):
         if list((state / "runs").iterdir()):
             sys.exit("Turns that were listed left folders behind.")
     # A folder that takes no new file, which Windows has no such rights for.
-    if os.name != "nt":
-        state = ctx.root / "unheard-data"
+    for options in [] if os.name == "nt" else [[], ["unknown"]]:
+        state = ctx.root / f"unheard-data{len(options)}"
         state.mkdir(mode=0o700)
         found.update(HOME=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(state / "turn.json"))
         try:
-            agents_trial("-", "--unheard")
+            agents_trial("-", "--unheard", *options)
         finally:
             for turn in (state / "runs").iterdir():
                 turn.chmod(0o700)
