@@ -49,7 +49,7 @@ mod tests {
     use axio_runtime::{Kind, Phase};
 
     use super::*;
-    use crate::provider::explain;
+    use crate::provider::explain::explain;
 
     fn retry(reason: Reason, status: Option<u16>) -> Retry {
         Retry {
