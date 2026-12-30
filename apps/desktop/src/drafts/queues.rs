@@ -5,8 +5,7 @@ use super::*;
 use crate::project::{Chat, FollowUp, MAX_FOLLOW_UPS};
 #[cfg(test)]
 use crate::storage::queues::FILE;
-pub(super) use crate::storage::queues::Row;
-use crate::storage::queues::{Copies, available, expired, open, write};
+use crate::storage::queues::{Copies, Row, available, expired, open, too_many, write};
 use crate::{Axio, Context, Window, decision};
 #[cfg(test)]
 mod tests;
@@ -15,6 +14,14 @@ const SAVED: &str = "On";
 const SKIPPED: &str = "Some not saved";
 const FAILED: &str = "Not saving";
 const STALE: &str = "Could not update the follow-up copies. Save important text separately.";
+
+pub(super) struct Removed {
+    row: Row,
+    // If deleting the chat made two files fit in one, reopening that file
+    // would lose which messages came from which. Keep the lease until the
+    // deletion has either finished or been undone.
+    split: Option<Box<(Copies, Vec<Row>)>>,
+}
 
 pub struct Queues {
     store: Copies,
@@ -30,6 +37,7 @@ pub struct Queues {
 fn collect(
     store: &Copies,
     saved: &[Row],
+    returning: Option<&Row>,
     waiting: &[Row],
     chats: &[Chat],
     now: u64,
@@ -52,6 +60,7 @@ fn collect(
     let fresh = |item: &FollowUp| {
         !saved
             .iter()
+            .chain(returning)
             .flat_map(|r| &r.items)
             .any(|old| Arc::ptr_eq(&old.text, &item.text))
     };
@@ -107,14 +116,19 @@ impl Queues {
         like(&self.saved) >= like(&self.waiting) + open.filter(|i| *i == item).count()
     }
 
-    fn save(&mut self, chats: &mut [Chat], now: u64) -> io::Result<usize> {
-        let result = self.update(chats, now);
+    fn save(&mut self, chats: &mut [Chat], now: u64, returning: Option<&Row>) -> io::Result<usize> {
+        let result = self.update(chats, now, returning);
         self.failed = result.is_err();
         self.skipped = *result.as_ref().unwrap_or(&self.skipped);
         result
     }
 
-    fn update(&mut self, chats: &mut [Chat], now: u64) -> io::Result<usize> {
+    fn update(
+        &mut self,
+        chats: &mut [Chat],
+        now: u64,
+        returning: Option<&Row>,
+    ) -> io::Result<usize> {
         // An unchanged queue must not claim a copy that is no longer there.
         self.store.unchanged()?;
         let open = chats.iter_mut().flat_map(|c| &mut c.follow_ups);
@@ -131,7 +145,14 @@ impl Queues {
             row.items.retain(|i| !expired(i, now));
         }
         self.waiting.retain(|row| !row.items.is_empty());
-        let (rows, skipped) = collect(&self.store, &self.saved, &self.waiting, chats, now);
+        let (rows, skipped) = collect(
+            &self.store,
+            &self.saved,
+            returning,
+            &self.waiting,
+            chats,
+            now,
+        );
         if rows != self.saved {
             write(&mut self.store, &rows)?;
             self.saved = rows;
@@ -272,7 +293,7 @@ impl Project {
     // Returns how many open follow-ups have no copy.
     pub fn save_queues(&mut self, now: u64) -> io::Result<usize> {
         match &mut self.queues {
-            Some(active) => active.save(&mut self.work.chats, now),
+            Some(active) => active.save(&mut self.work.chats, now, None),
             None => Ok(0),
         }
     }
@@ -300,34 +321,63 @@ impl Project {
     }
 
     /// Forgets the follow-ups of a chat that is no longer in the window.
-    /// Returns those that the user has not chosen to recover.
+    /// Keeps the old copies available until deletion succeeds.
     pub(super) fn drop_queue(
         &mut self,
         data: &Path,
         key: &str,
         now: u64,
-    ) -> io::Result<Option<Row>> {
-        if self.queues.is_some() {
-            return self.save_queues(now).map(|_| None);
+    ) -> io::Result<Option<Removed>> {
+        let own = |row: &Row| row.chat.as_deref() == Some(key);
+        if let Some(active) = &mut self.queues {
+            let previous = if too_many(&active.saved) {
+                active.saved.iter().find(|row| own(row)).cloned()
+            } else {
+                None
+            };
+            active.save(&mut self.work.chats, now, None)?;
+            return Ok(previous.map(|row| Removed { row, split: None }));
         }
         if !available(data, &self.root) {
             return Ok(None);
         }
         let (mut store, mut rows) = open(data, &self.root, now)?;
-        let at = rows.iter().position(|row| row.chat.as_deref() == Some(key));
-        let own = at.map(|at| rows.remove(at));
-        if own.is_some() {
-            write(&mut store, &rows)?;
-        }
+        let Some(at) = rows.iter().position(own) else {
+            self.queues_found = !rows.is_empty();
+            return Ok(None);
+        };
+        let split = too_many(&rows);
+        let row = rows.remove(at);
+        write(&mut store, &rows)?;
         self.queues_found = !rows.is_empty();
-        Ok(own)
+        Ok(Some(Removed {
+            row,
+            split: split.then(|| Box::new((store, rows))),
+        }))
     }
 
-    pub(super) fn return_queue(&mut self, data: &Path, row: Row, now: u64) -> io::Result<()> {
-        let (mut store, mut rows) = open(data, &self.root, now)?;
-        rows.push(row);
+    pub(super) fn return_queue(
+        &mut self,
+        data: &Path,
+        removed: Removed,
+        now: u64,
+    ) -> io::Result<()> {
+        if let Some(active) = &mut self.queues {
+            return active
+                .save(&mut self.work.chats, now, Some(&removed.row))
+                .map(drop);
+        }
+        let (mut store, mut rows) = match removed.split {
+            Some(split) => *split,
+            None => open(data, &self.root, now)?,
+        };
+        rows.push(removed.row);
+        for row in &mut rows {
+            row.items.retain(|item| !expired(item, now));
+        }
+        rows.retain(|row| !row.items.is_empty());
         write(&mut store, &rows)?;
-        self.queues_found = true;
+        self.queues_found = !rows.is_empty();
         Ok(())
     }
 

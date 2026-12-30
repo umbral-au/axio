@@ -199,11 +199,12 @@ pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
         copies.flip();
         saved?;
     }
-    copies.original.clear();
+    // A failed chat deletion can still bring back the same messages.
+    copies.original.retain(|text| text.strong_count() > 0);
     Ok(())
 }
 
-fn too_many(rows: &[Row]) -> bool {
+pub(crate) fn too_many(rows: &[Row]) -> bool {
     let items = rows.iter().flat_map(|r| &r.items);
     items.clone().count() > MAX_COUNT || items.map(|i| i.text.len()).sum::<usize>() > MAX_BYTES
 }

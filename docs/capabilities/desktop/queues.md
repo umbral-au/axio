@@ -56,7 +56,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   eight recovered messages and a restart with both files at capacity.
   It checks a crash between writes for unsaved chats, including repeated
   messages and partial matches, and saving Axio’s own messages with
-  an unreadable file for other agents.
+  an unreadable file for other agents. A failed chat deletion restores
+  the copies from both files with recovery on or off.
   [Delivery tests](../../../apps/desktop/src/agent/start/tests.rs)
   keep the queue paused when delivery is uncertain and preserve a
   confirmed receipt if the next event cannot be read.

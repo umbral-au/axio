@@ -168,7 +168,7 @@ fn deleting_a_chat_and_expiry_both_reach_the_other_file() {
                 .drop_queue(&data, &fingerprint(b"chat"), 30)
                 .unwrap()
                 .unwrap();
-            assert_eq!(removed.items.len(), 3);
+            assert_eq!(removed.row.items.len(), 3);
         } else {
             p.check_queues(&data, TTL + 29);
             assert_eq!(copies(&SECOND.path(&data, &p.root)), [["last"]]);
@@ -377,5 +377,43 @@ fn an_unreadable_agent_file_still_allows_axio_to_save_its_own_messages() {
         assert_eq!(texts(p.chat()), ["mine"]);
         assert!(p.chat().queue_paused());
         assert_eq!(fs::read(&bad).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn if_deletion_fails_both_full_queues_get_their_copies_back() {
+    for active in [false, true] {
+        let (root, data) = (fixture(), fixture());
+        let mut p = project(&root);
+        let at = now();
+        let old = json!({"text":"keep me","queued":at});
+        put_rows(
+            &data,
+            &p.root,
+            FILE,
+            vec![json!({"chat":fingerprint(b"chat"),"items":[old]})],
+        );
+        let away = json!({"text":"another","queued":at,"agent":"claude"});
+        let rows = (0..MAX_COUNT / MAX_FOLLOW_UPS)
+            .map(|_| json!({"chat":null,"items":vec![&away;MAX_FOLLOW_UPS]}))
+            .collect();
+        put_rows(&data, &p.root, SECOND, rows);
+        if active {
+            assert_eq!(
+                p.enable_queues(&data, true, at).unwrap(),
+                (MAX_COUNT + 1, 0)
+            );
+        }
+        let n = p.selected;
+        let gone = p.take_chat(&data, n, at).unwrap();
+        p.put_back(&data, n, gone, at).unwrap();
+        drop(p);
+        let mut p = project(&root);
+        assert_eq!(
+            p.enable_queues(&data, true, at).unwrap(),
+            (MAX_COUNT + 1, 0)
+        );
+        assert_eq!(texts(p.chat()), ["keep me"]);
+        assert!(p.chat().queue_paused());
     }
 }

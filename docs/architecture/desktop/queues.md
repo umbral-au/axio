@@ -48,10 +48,15 @@ copies by its text, time and agent. For an unsaved chat, all the messages
 in one row of `queues.json` must occur in a single unsaved row of
 `agent-queues.json`, including repeats. Each row can match only once.
 Otherwise both queues stay paused and separate.
-If more than eight messages belong
-to one saved chat, the rest open in a separate paused chat. While the
+
+If more than eight messages belong to one saved chat, the rest open
+in a separate paused chat. While the
 copies together exceed a file’s count or size limit, each file keeps
-its own messages. New copies wait for room. An unreadable file stays
-untouched. If that file is `agent-queues.json`, Axio can still save
+its own messages. If deleting a chat makes them fit in one file, Axio
+keeps the original split in memory until deletion succeeds. That way
+it can restore the copies if the chat stays. New copies wait for room.
+
+An unreadable file stays untouched. If that file is
+`agent-queues.json`, Axio can still save
 its own follow-ups. Messages to other agents stay in the window and
 count as unsaved.

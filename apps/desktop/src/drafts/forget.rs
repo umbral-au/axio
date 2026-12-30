@@ -11,7 +11,7 @@ use crate::saved::delete::Unsent;
 pub(super) struct Taken {
     chat: Chat,
     choice: Option<chats::Preference>,
-    queue: Option<queues::Row>,
+    queue: Option<queues::Removed>,
     drafts: BTreeMap<String, (Draft, u64)>,
     // Whether the project's shortcut led to the chat.
     shortcut: bool,
