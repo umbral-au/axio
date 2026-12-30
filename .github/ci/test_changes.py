@@ -219,7 +219,7 @@ class AreaTests(unittest.TestCase):
 
     def test_an_engine_change_needs_the_engine_on_windows_too(self):
         # None of these has any code for Windows.
-        for path in ("crates/axio-engine/src/usage.rs", "crates/axio-term/src/text.rs", "apps/cli/tests/cli/help.rs",
+        for path in ("crates/axio-engine/src/usage.rs", "crates/axio-core/src/permission.rs", "apps/cli/tests/cli/help.rs",
                      "scripts/live.py", "docs/public.json", "AGENTS.md"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"engine", "windows"})
@@ -248,6 +248,7 @@ class AreaTests(unittest.TestCase):
         self.assertEqual(changes.read_by_desktop("HEAD", ROOT), self.shared)
         self.assertGreater(len(self.shared), 5)
         self.assertIn("crates/axio-protocol/", self.shared)
+        self.assertEqual(self.areas("crates/axio-term/src/text.rs"), {"engine", "desktop", "windows"})
         for path in self.shared:
             with self.subTest(path=path):
                 # A folder is a crate that Desktop depends on.

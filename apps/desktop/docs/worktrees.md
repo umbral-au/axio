@@ -153,7 +153,9 @@ Return alone cancels. Confirming creates the worktree, opens it and
 starts the turn there. The [limits above](#start-a-task-in-a-worktree)
 apply. If you chose files or a command for
 [new worktrees](#set-up-new-worktrees), the review names them, and the
-agent starts only when all of that has worked.
+agent starts only when all of that has worked. If the folder is already
+open in Axio, the turn gets a separate chat when you’ve named, pinned
+or set up the current one, even if you haven’t sent a prompt there.
 
 If the prompt came from this chat’s [queue](queues.md#queue-follow-ups), sending
 it this way pauses the messages behind it. Choose **Send next** to go on.

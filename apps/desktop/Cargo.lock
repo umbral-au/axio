@@ -530,6 +530,7 @@ dependencies = [
  "axio-files",
  "axio-git",
  "axio-protocol",
+ "axio-term",
  "axio-worktrees",
  "dictation",
  "gpui",
@@ -569,6 +570,16 @@ dependencies = [
 [[package]]
 name = "axio-protocol"
 version = "0.1.0-alpha.3"
+
+[[package]]
+name = "axio-term"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "libc",
+ "unicode-segmentation",
+ "unicode-width",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "axio-worktrees"

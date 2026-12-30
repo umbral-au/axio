@@ -527,6 +527,7 @@ pub async fn run(
     trial.edit(cx);
     press(handle, cx, "new");
     trial.saves(cx, "New chat");
+    super::rights::keep_chat(handle, cx).await;
     let (empty, count, added) = handle
         .read_with(cx, |app, _| {
             let p = app.project();
