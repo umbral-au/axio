@@ -151,6 +151,7 @@ ForgetAllowed: as usual
 TogglePlan: as usual
 ApiKey: as usual
 MissingKey: as usual
+ReturnKey: list stays (settings); page stays (settings)
 SignIn: as usual
 StopSignIn: as usual
 DeclineNote: list stays

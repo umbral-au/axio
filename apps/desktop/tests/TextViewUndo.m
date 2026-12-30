@@ -467,6 +467,23 @@ int main(void) {
         expect(axio_draft_insert(chat, axio_draft_stamp(chat), "there", 5), "replace failed");
         expect(shows(chat, @"Hold there"), "selection replacement added a space");
 
+        axio_return_sends(chat, true);
+        for (NSString *lines in @[@"\none\ntwo\n", @"\r\none\r\ntwo\r\n"]) {
+            NSString *whole=[@"Read this:" stringByAppendingString:lines];
+            load(chat, "Read this:", 3, "line breaks");
+            const char *said=lines.UTF8String;
+            expect(axio_draft_insert(chat, axio_draft_stamp(chat), said, strlen(said)) &&
+                shows(chat, whole), "a dictated line break did not stay text");
+            undo(chat);
+            // A board of its own, never the clipboard.
+            NSPasteboard *board=[NSPasteboard pasteboardWithUniqueName];
+            [board setString:lines forType:NSPasteboardTypeString];
+            expect([textView(chat) readSelectionFromPasteboard:board type:NSPasteboardTypeString] &&
+                shows(chat, whole), "a pasted line break did not stay text");
+            [board releaseGlobally];
+        }
+        axio_return_sends(chat, false);
+
         load(chat, "A", 3, "typing");
         expect(axio_draft_insert(chat, axio_draft_stamp(chat), "B", 1), "insert failed");
         expect(!textView(chat).undoManager.groupingLevel, "dictation left a group open");
