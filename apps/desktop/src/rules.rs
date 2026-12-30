@@ -3,7 +3,7 @@
 //! what each command does differently.
 use crate::keys::Region;
 use crate::project::Dock;
-use crate::{Axio, Command, picker};
+use crate::{Axio, Command, search};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -138,7 +138,7 @@ impl Command {
             },
             once: matches!(
                 self,
-                Command::ProjectEdit(picker::search::replace::Action::Apply(_))
+                Command::ProjectEdit(search::replace::Action::Apply(_))
             ),
             ..Rules::default()
         }

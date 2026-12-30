@@ -298,7 +298,7 @@ impl Axio {
                     }
                     if redraw {
                         if let Some(picker) = &mut app.picker
-                            && let Some(filter) = picker.activity
+                            && let Some(filter) = picker.activity_filter()
                             && filter != picker::Filter::All
                         {
                             picker.filter_activity(filter, &app.projects, &app.returned);
