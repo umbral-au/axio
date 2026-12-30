@@ -6,6 +6,7 @@ use super::interaction::draw;
 use super::pictures::{act, says, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::{agents, models, terminal};
+use gpui::{AnyWindowHandle, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
 use std::path::PathBuf;
 
 const DRAFT: &str = "Which reef is this?";
@@ -17,19 +18,42 @@ fn heads(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<(String, String)>
         .unwrap()
 }
 
-/// Goes down the list with the arrow key and presses Return on one row.
-fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
+/// Goes down the list with the arrow key.
+fn select(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
     let rows = handle
         .read_with(cx, |app, _| app.picker.as_ref().unwrap().matches.len())
         .unwrap();
     for _ in 0..rows {
         if handle.read_with(cx, |app, _| on(app) == label).unwrap() {
             hears(handle, cx, label);
-            return list_key(handle, cx, "enter");
+            return;
         }
         list_key(handle, cx, "down");
     }
     panic!("no row {label:?}");
+}
+
+fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
+    select(handle, cx, label);
+    list_key(handle, cx, "enter");
+}
+
+fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, held: Option<bool>) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            let keystroke = Keystroke::parse("enter").unwrap();
+            let event = match held {
+                Some(is_held) => PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke,
+                    is_held,
+                    prefer_character_input: false,
+                }),
+                None => PlatformInput::KeyUp(KeyUpEvent { keystroke }),
+            };
+            w.dispatch_event(event, cx);
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
 }
 
 /// The words of the selected row, which name its agent for a screen reader.
@@ -108,7 +132,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
 
     // The command to sign in waits at the prompt of a new tab.
-    pick(handle, cx, "Sign in with Codex’s own program…");
+    select(handle, cx, "Sign in with Codex’s own program…");
+    enter(handle, cx, Some(false));
     told(
         handle,
         cx,
@@ -117,19 +142,64 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     .await;
     until(handle, cx, "the typed command", |app| {
         let shell = app.work().shell().unwrap();
-        shell.parser.screen().contents().contains("codex login")
+        programs.with_file_name("shell-ready").exists()
+            && shell.parser.screen().contents().contains("codex login")
     })
     .await;
+    draw(handle, cx);
+    enter(handle, cx, Some(true));
+    #[cfg(target_os = "linux")]
+    {
+        // X11 can repeat an unmarked down, with or without a quick up.
+        enter(handle, cx, Some(false));
+        enter(handle, cx, None);
+        enter(handle, cx, Some(false));
+    }
+    enter(handle, cx, None);
     let before = std::fs::read_to_string(&asked).unwrap();
     assert!(
         !before.lines().any(|line| line == "codex login"),
         "{before}"
     );
+    for key in ["space", "a", "g", "a", "i", "n", "enter"] {
+        list_key(handle, cx, key);
+    }
+    until(handle, cx, "the edited command", |_| {
+        std::fs::read_to_string(&asked)
+            .unwrap()
+            .lines()
+            .any(|line| line == "codex login again")
+    })
+    .await;
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
 
-    // Once signed in, the list says so after another look.
-    std::fs::write(programs.with_file_name("signed-in"), "").unwrap();
+    // The result of Check again replaces its own row, with no selection.
     open(handle, cx).await;
+    assert_eq!(heads(handle, cx)[2], pair("Codex", "Not signed in"));
+    std::fs::write(programs.with_file_name("signed-in"), "").unwrap();
+    pick(handle, cx, "Check again, Codex");
+    until(handle, cx, "the new status", |app| {
+        app.picker.is_some() && !app.agents.checking
+    })
+    .await;
+    draw(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.picker.as_ref().unwrap().choice().is_none());
+        })
+        .unwrap();
+    let log = std::fs::read_to_string(&asked).unwrap();
+    let logins: Vec<_> = log
+        .lines()
+        .filter(|line| line.starts_with("codex login") && *line != "codex login status")
+        .collect();
+    assert_eq!(logins, ["codex login again"]);
+    assert_eq!(
+        log.lines()
+            .filter(|line| *line == "codex login status")
+            .count(),
+        3
+    );
     assert_eq!(heads(handle, cx)[2], pair("Codex", "Ready · 9.8.7"));
 
     // Two rows read alike here, one for each agent.

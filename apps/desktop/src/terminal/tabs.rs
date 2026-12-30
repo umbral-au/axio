@@ -16,6 +16,7 @@ pub struct Terminals {
     slots: [Option<Box<Tab>>; 4],
     active: usize,
     pair: Option<[u64; 2]>,
+    pub(super) last_key: Option<(u64, String)>,
 }
 
 #[derive(Default)]

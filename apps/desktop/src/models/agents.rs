@@ -132,9 +132,11 @@ impl Found {
     /// What it does its own way, whatever the user chooses here.
     pub fn limits(&self) -> Option<&'static str> {
         match self.agent.id.as_str() {
-            "codex" => Some("Commands allowed in Codex run without asking, outside its sandbox."),
+            "codex" => Some(
+                "Commands allowed by your rules or a project you trust in Codex run without asking, outside its sandbox.",
+            ),
             "claude" => Some(
-                "Starts without your hooks, and without this project’s Claude Code settings and CLAUDE.md.",
+                "Starts without your hooks, this project’s Claude Code settings or CLAUDE.md. Your organisation’s managed hooks can still run.",
             ),
             _ => None,
         }

@@ -171,6 +171,16 @@ excluded folder has the state `inside_project`, so nobody is told to
 install it. It asks only the programs themselves, in the
 home folder and for at most 10 seconds each, and reads none of their files.
 
+In the [Desktop trial](../../apps/desktop/tests/window/agent_choice.rs),
+opening the model list or choosing Check again asks the CLI for these lines
+in the background. A refresh keeps the search and follows the selected
+agent only while its action stays the same. Sign in opens a new terminal and
+types a fixed command without pressing Return. The user can edit the command
+before running it. The shell looks up the program in its own search path.
+Desktop keeps the last agent beside the last Axio model. It leaves a newer
+file or one it could not read in full alone. The regular window still uses
+only the Axio model and offers no other agents.
+
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
 search path that holds nothing else. They run on macOS, Linux and Windows,

@@ -84,9 +84,8 @@ fn each_state_has_its_words_and_one_thing_to_do() {
 /// Where the user chooses, whatever else is said about the agent.
 #[test]
 fn an_agent_that_can_be_chosen_says_what_it_does_its_own_way() {
-    let codex = "Commands allowed in Codex run without asking, outside its sandbox.";
-    let claude =
-        "Starts without your hooks, and without this project’s Claude Code settings and CLAUDE.md.";
+    let codex = "Commands allowed by your rules or a project you trust in Codex run without asking, outside its sandbox.";
+    let claude = "Starts without your hooks, this project’s Claude Code settings or CLAUDE.md. Your organisation’s managed hooks can still run.";
     for (id, name, limits) in [("codex", "Codex", codex), ("claude", "Claude Code", claude)] {
         assert_eq!(found(id, name, "ready").note().unwrap(), limits);
         let tried = found(id, name, "unknown").note().unwrap();

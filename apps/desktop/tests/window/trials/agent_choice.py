@@ -1,3 +1,4 @@
+import shlex
 import subprocess
 import sys
 from voice_trials import app, verify
@@ -11,6 +12,13 @@ def run(ctx):
     cove, state, programs = ctx.root / "agent-cove", ctx.root / "agent-cove-data", ctx.root / "made-up/bin"
     for folder in [cove, state, programs.parent, programs]:
         folder.mkdir(mode=0o700)
+    # The new terminal has its own login files. Before pressing Return
+    # the trial waits for proof that only the made-up programs can run.
+    startup = (f"export PATH={shlex.quote(str(programs))}\n"
+               'export HISTFILE=/dev/null\n'
+               ': > "$PATH/../shell-ready"\n')
+    for name in [".bash_profile", ".zshrc", ".zlogin"]:
+        (state / name).write_text(startup)
     for name, version, signed_in in [
             ("claude", "9.8.7 (Claude Code)", 'echo \'{"loggedIn": true, "authMethod": "claude.ai"}\''),
             ("codex", "codex-cli 9.8.7", "[ -e \"$here/../signed-in\" ] && echo Logged in using ChatGPT || { echo Not logged in >&2; exit 1; }")]:

@@ -95,6 +95,24 @@ pub(super) fn terminal_line(
     gpui::StyledText::new(s).with_highlights(styles)
 }
 
+impl Terminals {
+    // A key held since a list opened a new shell must not submit the
+    // command that was just typed there.
+    fn accepts_key(&mut self, id: u64, key: &str, repeated: bool) -> bool {
+        if self.current() != Some(id) {
+            return false;
+        }
+        if repeated {
+            return self
+                .last_key
+                .as_ref()
+                .is_some_and(|(tab, last)| *tab == id && last == key);
+        }
+        self.last_key = Some((id, key.to_owned()));
+        true
+    }
+}
+
 impl Axio {
     pub(crate) fn terminal_panel(
         &self,
@@ -564,7 +582,14 @@ impl Axio {
                     }
                 }),
             )
-            .on_key_down(cx.listener(|app, e: &gpui::KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(move |app, e: &gpui::KeyDownEvent, window, cx| {
+                let key = e.keystroke.key.as_str();
+                // X11 may repeat Return without marking the event.
+                let repeated = e.is_held || key == "enter" && !question::pressed_anew(cx);
+                if !live(app) || !app.work_mut().terminals.accepts_key(id, key, repeated) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if let Some(t) = app.work_mut().shell_mut()
                     && !t.mark.borrow().text.is_empty()
                 {
@@ -682,4 +707,23 @@ impl Axio {
             .child(content)
             .into_any_element()
     }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_repeat_belongs_to_the_terminal_that_got_the_press() {
+    let dir = crate::project::fixture();
+    let mut tabs = Terminals::default();
+    tabs.fixture(Terminal::launch(&dir, &dir, 12, 80).unwrap());
+    let id = tabs.current().unwrap();
+    assert!(
+        !tabs.accepts_key(id, "enter", true),
+        "Return came from the list"
+    );
+    assert!(tabs.accepts_key(id, "left", false));
+    assert!(tabs.accepts_key(id, "left", true));
+    assert!(!tabs.accepts_key(id, "enter", true));
+    assert!(tabs.accepts_key(id, "enter", false));
+    assert!(tabs.accepts_key(id, "enter", true));
+    assert!(!tabs.accepts_key(id + 1, "enter", true));
 }
