@@ -37,7 +37,7 @@ updates:
   # Desktop has its own lockfile, and most of what it ships is only named
   # there. GPUI brings its own window code, so it comes alone.
   - package-ecosystem: cargo
-    directory: /desktop
+    directory: /apps/desktop
     schedule:
       interval: weekly
       day: saturday

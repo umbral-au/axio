@@ -115,7 +115,7 @@ router is set out in
   `a_newer_catalogue_format_is_refused` and
   `malformed_catalogues_are_refused` (3) and
   `every_bundled_entry_is_complete_with_its_sources` (4), and
-  `tests/cli/usage.rs` `local_commands_never_load_the_model_catalogue`
+  `apps/cli/tests/cli/usage.rs` `local_commands_never_load_the_model_catalogue`
   (1 and 3) · **Docs.** [Providers and models](../target-architecture.md#providers-and-models),
   [Model registry and usage](../architecture.md#model-registry-and-usage)
 
@@ -184,9 +184,9 @@ router is set out in
   `hidden_key_entry_has_no_filter_cursor` in the picker tests. For statement 2, the choice
   applies from the next request, for the session only, keeping the
   conversation, and requests and usage records name the new model
-  (`tests/cli/interactive/commands.rs`
+  (`apps/cli/tests/cli/interactive/commands.rs`
   `the_model_picker_changes_the_next_request_and_keeps_the_conversation`;
-  `src/interactive/models/tests.rs`). The next prompt records the choice and
+  `apps/cli/src/interactive/models/tests.rs`). The next prompt records the choice and
   carries a model update note without changing the original instructions. Statement 3 holds for built-in providers with `/provider`
   and `/model`. Custom endpoints use environment variables. See
   `browse_providers_add_a_hidden_key_and_select_a_model_without_sending`
@@ -227,14 +227,14 @@ router is set out in
   chosen with `--reasoning` rather than a suffix, and a level the model
   lacks becomes the nearest with a notice (PRV-012), so statement 3
   holds for that flag. Evidence:
-  `tests/cli.rs` `the_json_result_names_the_model_and_sums_its_usage`,
+  `apps/cli/tests/cli.rs` `the_json_result_names_the_model_and_sums_its_usage`,
   `invalid_provider_settings_exit_2_and_name_the_setting`,
   `an_anthropic_model_edits_a_file_through_the_messages_provider` and
   `an_anthropic_model_needs_its_own_key_and_valid_settings`, and
-  `tests/cli/reasoning.rs`
+  `apps/cli/tests/cli/reasoning.rs`
   `a_level_the_model_lacks_becomes_the_nearest_with_a_notice`. The
   interactive session takes the same `--model` flag
-  (`tests/cli/interactive/commands.rs`
+  (`apps/cli/tests/cli/interactive/commands.rs`
   `the_model_flag_chooses_the_interactive_model`). Inside a session,
   `/model ID` also takes a part of an id that only one known model has,
   and refuses an ambiguous one, naming the candidates (PRV-004). The
@@ -244,12 +244,12 @@ router is set out in
   refused before any key is read or request sent, with the same message
   naming its source and showing `openai:NAME:ID` for an OpenAI id that
   contains a colon. An id without a colon still runs on OpenAI.
-  Evidence: `tests/cli/endpoints.rs`
+  Evidence: `apps/cli/tests/cli/endpoints.rs`
   `an_unknown_provider_is_refused_alike_from_every_source_before_a_request`
   and `the_openai_prefix_keeps_a_model_id_that_contains_a_colon`,
-  `tests/cli/setup.rs`
+  `apps/cli/tests/cli/setup.rs`
   `doctor_and_models_refuse_an_unknown_provider_without_a_lookup` and
-  `src/interactive/models/tests.rs`
+  `apps/cli/src/interactive/models/tests.rs`
   `resolve_takes_exact_names_unique_parts_and_named_providers` ·
   **Docs.** [Providers and models](../target-architecture.md#providers-and-models),
   [Headless tasks](../architecture.md#headless-tasks)
@@ -274,7 +274,7 @@ router is set out in
   file renamed over it, keeping every other setting and refusing a file
   that does not parse, is too large or is a symbolic link. It names the
   model variable or project settings that still override it
-  (`tests/cli/interactive/commands.rs`
+  (`apps/cli/tests/cli/interactive/commands.rs`
   `ctrl_s_saves_the_default_model_and_keeps_every_other_setting`;
   `crates/axio-runtime/src/settings/tests.rs`
   `saving_the_model_keeps_every_other_setting_and_writes_privately` and
@@ -324,7 +324,7 @@ router is set out in
   availability and model counts. Words, `--provider NAME` and `--ready`
   narrow the model list. `--json`
   writes one object per model
-  ([setup tests](../../tests/cli/setup.rs)). Statement 3 has no hosted
+  ([setup tests](../../apps/cli/tests/cli/setup.rs)). Statement 3 has no hosted
   benchmark yet. · **Docs.** [Performance targets](../performance.md#targets-for-the-agent)
 
 ## PRV-009 · Switch model mid-session
@@ -430,7 +430,7 @@ router is set out in
   `sends_the_thinking_settings_after_the_output_limit`; in
   `crates/axio-runtime/src/session/tests.rs`,
   `a_change_of_reasoning_level_is_recorded_and_a_branch_keeps_its_latest`;
-  in `tests/cli/reasoning.rs`,
+  in `apps/cli/tests/cli/reasoning.rs`,
   `each_level_reaches_the_responses_api_as_its_effort` and
   `each_level_reaches_the_messages_api_as_its_thinking` (statement 1),
   `a_level_the_model_lacks_becomes_the_nearest_with_a_notice`,
@@ -443,7 +443,7 @@ router is set out in
   (3),
   `the_compaction_threshold_leaves_room_for_the_reply_the_level_allows`
   and `a_summary_request_reasons_at_most_at_high_with_the_usual_output_limit`;
-  in `tests/cli/interactive.rs`,
+  in `apps/cli/tests/cli/interactive.rs`,
   `reasoning_shows_the_levels_and_a_change_applies_from_the_next_request`,
   `reasoning_waits_for_the_turn_to_end` (2 and 3) and
   `a_level_chosen_mid_session_moves_the_compaction_threshold` ·
@@ -556,9 +556,9 @@ router is set out in
   `cancels_while_reading_the_body`,
   `a_later_turn_sends_the_earlier_turns_before_its_prompt` and
   `sends_the_instructions_and_a_compacted_conversation`; in
-  `tests/cli.rs`, `an_anthropic_model_edits_a_file_through_the_messages_provider` and
+  `apps/cli/tests/cli.rs`, `an_anthropic_model_edits_a_file_through_the_messages_provider` and
   `anthropic_errors_are_reported_in_one_line_with_exit_code_1`; in
-  `tests/cli/interactive.rs`,
+  `apps/cli/tests/cli/interactive.rs`,
   `ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on` ·
   **Docs.** [Offline Messages codec](../architecture.md#offline-messages-codec),
   [Messages provider](../architecture.md#messages-provider),
@@ -613,7 +613,7 @@ router is set out in
   `cancels_while_waiting_for_the_response_head` and
   `cancels_while_reading_the_body`. `axio ask` runs the provider with a
   configured model, and its command tests replay the same fixtures from
-  a loopback server: in `tests/cli.rs`,
+  a loopback server: in `apps/cli/tests/cli.rs`,
   `ask_edits_a_file_through_the_responses_provider_under_its_rules`,
   `the_json_result_names_the_model_and_sums_its_usage`,
   `provider_errors_are_reported_in_one_line_with_exit_code_1` and, on
@@ -661,7 +661,7 @@ router is set out in
   `a_keyless_local_server_runs_a_file_task_across_three_requests`,
   `other_endpoints_never_send_reasoning_back` and
   `classifies_failures_without_bodies_or_the_key`; in
-  `tests/cli/endpoints.rs`,
+  `apps/cli/tests/cli/endpoints.rs`,
   `a_keyless_local_endpoint_edits_a_file_without_any_key` ·
   **Docs.** [Offline Chat Completions codec](../architecture.md#offline-chat-completions-codec),
   [Chat Completions provider](../architecture.md#chat-completions-provider),
@@ -864,7 +864,7 @@ router is set out in
   `only_the_user_defines_endpoints_and_a_project_may_choose_among_them`,
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name`
   and `an_endpoint_may_list_the_reasoning_levels_it_accepts`;
-  in `tests/cli/endpoints.rs`,
+  in `apps/cli/tests/cli/endpoints.rs`,
   `a_keyless_local_endpoint_edits_a_file_without_any_key`,
   `a_local_endpoint_sends_only_the_key_configured_for_it` and
   `a_trusted_project_chooses_among_the_user_endpoints_but_cannot_add_one` ·
@@ -1057,8 +1057,8 @@ router is set out in
 - **Verification.** Unit test; PTY script
 - **Stage.** 07 · **Status.** Partially implemented. OpenAI, Anthropic and
   OpenCode Go accept environment and saved keys. One-run key input
-  remains open. See `tests/cli/auth.rs` and `tests/cli/setup.rs`.
-  Evidence: `tests/cli.rs`
+  remains open. See `apps/cli/tests/cli/auth.rs` and `apps/cli/tests/cli/setup.rs`.
+  Evidence: `apps/cli/tests/cli.rs`
   `ask_without_an_api_key_exits_2_before_reading_anything`,
   `ask_edits_a_file_through_the_responses_provider_under_its_rules`,
   `provider_errors_are_reported_in_one_line_with_exit_code_1`,
@@ -1110,7 +1110,7 @@ router is set out in
   4. Without a terminal, sign-in never prompts: it prints one line naming
      the setup command and exits with status 2.
 - **Verification.** Unit test; PTY script; scripted provider fixture
-- **Stage.** 07 · **Status.** Partially implemented. Hidden input, source listing and local removal are covered by `tests/cli/auth.rs`. In-session entry, cancellation and timeout use `tests/cli/interactive/commands.rs`. ChatGPT browser authorization, logout and revocation are covered under PRV-052. Device sign-in remains open. · **Docs.** [Launch and first run](../interaction.md#launch-and-first-run)
+- **Stage.** 07 · **Status.** Partially implemented. Hidden input, source listing and local removal are covered by `apps/cli/tests/cli/auth.rs`. In-session entry, cancellation and timeout use `apps/cli/tests/cli/interactive/commands.rs`. ChatGPT browser authorization, logout and revocation are covered under PRV-052. Device sign-in remains open. · **Docs.** [Launch and first run](../interaction.md#launch-and-first-run)
 
 ## PRV-044 · Secure credential storage
 
@@ -1142,12 +1142,12 @@ router is set out in
   working system store on macOS, restart, token rotation, switching back,
   conflicting files and refusal of damaged or exposed keys.
   `chatgpt_keychain_choice_before_first_login_keeps_unrelated_files`
-  checks that selecting Keychain early persists. `src/auth/chatgpt.rs`
-  tests the first sign-in notice. In `tests/cli/auth.rs`,
+  checks that selecting Keychain early persists. `apps/cli/src/auth/chatgpt.rs`
+  tests the first sign-in notice. In `apps/cli/tests/cli/auth.rs`,
   `chatgpt_storage_requires_explicit_confirmation_and_can_be_reversed`
   checks the default, cancellation, switching both ways and preservation
   of a saved API key. On macOS, API key listings request item attributes.
-  `tests/cli/auth.rs` and `tests/cli/interactive/commands.rs` check that
+  `apps/cli/tests/cli/auth.rs` and `apps/cli/tests/cli/interactive/commands.rs` check that
   filtering or explicitly selecting another provider skips the ChatGPT
   account store. Native prompts, round trips and separate API key writer
   processes need platform checks. · **Docs.** [ChatGPT plan access](../architecture.md#chatgpt-plan-access)
@@ -1168,7 +1168,7 @@ router is set out in
   2. A failed token refresh fails the request instead of switching to
      another key.
 - **Verification.** Unit test
-- **Stage.** 08 · **Status.** Partially implemented. `saved_keys_apply_only_to_the_matching_official_provider` in `tests/cli/setup.rs` covers environment precedence. Token refresh remains open. · **Docs.** [Configuration](../target-architecture.md#configuration)
+- **Stage.** 08 · **Status.** Partially implemented. `saved_keys_apply_only_to_the_matching_official_provider` in `apps/cli/tests/cli/setup.rs` covers environment precedence. Token refresh remains open. · **Docs.** [Configuration](../target-architecture.md#configuration)
 
 ## PRV-046 · Safe token refresh
 
@@ -1215,8 +1215,8 @@ router is set out in
   presence from verified access without contacting the provider.
   The JSON availability value `authenticated` means a key is present
   or a ChatGPT account is signed in. A custom endpoint named `chatgpt`
-  is `unavailable` until renamed. See `tests/cli/setup.rs` and
-  `src/interactive/models/tests.rs` for conflicts and plan labels.
+  is `unavailable` until renamed. See `apps/cli/tests/cli/setup.rs` and
+  `apps/cli/src/interactive/models/tests.rs` for conflicts and plan labels.
   Separate readiness exit codes and token output remain open. See
   `providers_show_availability_model_count_and_default_without_secrets`,
   `doctor_checks_the_default_model_key_without_printing_it` and
@@ -1321,9 +1321,9 @@ router is set out in
   checks safe diagnostics and
   `chatgpt_callback_clears_the_query_without_claiming_success` checks
   the return page sent to the browser. Axio Desktop starts the same
-  sign-in from a click. `tests/cli/auth.rs` checks that nothing opens
-  without the word that the click sends, `desktop/src/sign_in.rs` that a
-  closed window ends the attempt, and `desktop/tests/window/sign_in.rs`
+  sign-in from a click. `apps/cli/tests/cli/auth.rs` checks that nothing opens
+  without the word that the click sends, `apps/desktop/src/sign_in.rs` that a
+  closed window ends the attempt, and `apps/desktop/tests/window/sign_in.rs`
   goes through the dialogs with a made-up tool.
   `crates/axio-runtime/src/provider/tests/plan/completion.rs` covers a
   final event without repeated output, empty text deltas, annotations,
@@ -1337,7 +1337,7 @@ router is set out in
   split frames, sequence numbers, late errors and the stricter API key
   route.
   `crates/axio-openai/src/tests.rs` checks tool namespaces and
-  separate request limits. `tests/cli/auth.rs` checks terminal-only
+  separate request limits. `apps/cli/tests/cli/auth.rs` checks terminal-only
   login, setup hints and isolation from API keys. A manual macOS run
   completed two consecutive text turns with usage totals. The updated
   browser page, storage changes with native credentials and live edits
@@ -1489,7 +1489,7 @@ router is set out in
   1. Each preset needs only a key to answer a scripted turn.
   2. Its model list comes from the vendor's list endpoint.
 - **Verification.** Scripted provider fixture
-- **Stage.** 13 · **Status.** Partially implemented. OpenCode Go has a fixed endpoint and session header covered by `crates/axio-runtime/src/provider/tests/chat.rs`. Its requests ask for Axio's usual output limit of 32,768 tokens as `max_tokens` (`opencode_go_asks_for_the_output_limit_and_other_endpoints_for_none`; `tests/cli/endpoints.rs` `a_go_request_asks_for_the_usual_output_limit_at_every_level`). Its requests send each assistant message's reasoning back as `reasoning_content` whenever they declare tools, from earlier turns and continued sessions too, as the thinking modes of DeepSeek and Kimi require, and requests without tools send none (`opencode_go_sends_a_tool_reply_reasoning_back_in_the_next_request`, `opencode_go_sends_earlier_reasoning_back_only_with_tools`; `tests/cli/endpoints.rs` `a_go_tool_turn_sends_its_reasoning_back_and_a_user_endpoint_does_not`). The picker includes `deepseek-v4.1-flash`, `deepseek-v4-pro` and `kimi-k3`
+- **Stage.** 13 · **Status.** Partially implemented. OpenCode Go has a fixed endpoint and session header covered by `crates/axio-runtime/src/provider/tests/chat.rs`. Its requests ask for Axio's usual output limit of 32,768 tokens as `max_tokens` (`opencode_go_asks_for_the_output_limit_and_other_endpoints_for_none`; `apps/cli/tests/cli/endpoints.rs` `a_go_request_asks_for_the_usual_output_limit_at_every_level`). Its requests send each assistant message's reasoning back as `reasoning_content` whenever they declare tools, from earlier turns and continued sessions too, as the thinking modes of DeepSeek and Kimi require, and requests without tools send none (`opencode_go_sends_a_tool_reply_reasoning_back_in_the_next_request`, `opencode_go_sends_earlier_reasoning_back_only_with_tools`; `apps/cli/tests/cli/endpoints.rs` `a_go_tool_turn_sends_its_reasoning_back_and_a_user_endpoint_does_not`). The picker includes `deepseek-v4.1-flash`, `deepseek-v4-pro` and `kimi-k3`
   (`the_picker_offers_the_checked_go_models_once`). Live model discovery remains open. · **Docs.** [Providers and models](../target-architecture.md#providers-and-models)
 
 ## PRV-061 · Subscription usage limits
