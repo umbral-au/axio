@@ -54,6 +54,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "axio-io"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "http-body-util",
+ "hyper",
+ "libc",
+ "native-tls",
+ "sha2",
+ "tokio",
+ "tokio-native-tls",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "axio-openai"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -69,20 +83,16 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-anthropic",
  "axio-core",
+ "axio-io",
  "axio-openai",
  "base64",
- "http-body-util",
- "hyper",
  "libc",
- "native-tls",
  "regex-lite",
  "ring",
  "security-framework",
  "serde",
  "serde_json",
  "sha2",
- "tokio",
- "tokio-native-tls",
  "windows-sys 0.61.2",
 ]
 

@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const LOCK_TRIES: u32 = 100;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Access {
+pub enum Access {
     /// Read only.
     Read,
     /// Read and write an existing file.
@@ -32,7 +32,7 @@ fn unsafe_path() -> io::Error {
 
 /// Opens a file without following a symbolic link in its final component.
 /// New files are private to the owner.
-pub(crate) fn open(path: &Path, access: Access) -> io::Result<File> {
+pub fn open(path: &Path, access: Access) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
     match access {
@@ -87,7 +87,7 @@ pub(crate) fn open(path: &Path, access: Access) -> io::Result<File> {
 
 /// Takes a lock with `lock`, waiting a moment for whoever has it to finish
 /// reading or to leave. Returns whether it is held now.
-pub(crate) fn hold(mut lock: impl FnMut() -> Result<(), TryLockError>) -> io::Result<bool> {
+pub fn hold(mut lock: impl FnMut() -> Result<(), TryLockError>) -> io::Result<bool> {
     for _ in 0..LOCK_TRIES {
         match lock() {
             Ok(()) => return Ok(true),
@@ -100,7 +100,7 @@ pub(crate) fn hold(mut lock: impl FnMut() -> Result<(), TryLockError>) -> io::Re
 
 /// Checks that `dir` is a real directory, creating it and any missing
 /// parents privately when `create` is set.
-pub(crate) fn directory(dir: &Path, create: bool) -> io::Result<()> {
+pub fn directory(dir: &Path, create: bool) -> io::Result<()> {
     if create {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
@@ -126,7 +126,7 @@ pub(crate) fn directory(dir: &Path, create: bool) -> io::Result<()> {
 /// Why others could change a file or folder with this `mode` and
 /// `owner`, when the current user is `user`.
 #[cfg(unix)]
-pub(crate) fn exposed(mode: u32, owner: u32, user: u32) -> Option<&'static str> {
+pub fn exposed(mode: u32, owner: u32, user: u32) -> Option<&'static str> {
     if owner != user {
         Some("belongs to another user")
     } else if mode & 0o022 != 0 {
@@ -139,7 +139,7 @@ pub(crate) fn exposed(mode: u32, owner: u32, user: u32) -> Option<&'static str> 
 /// Refuses `path`, described by `metadata`, when someone besides the
 /// current user could change it. Only Unix modes and owners are checked;
 /// Windows access control lists are not.
-pub(crate) fn private(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
+pub fn private(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -163,7 +163,7 @@ pub(crate) fn private(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
 }
 
 /// Checks `path` with [`private`] when it exists, following links.
-pub(crate) fn private_if_present(path: &Path) -> io::Result<()> {
+pub fn private_if_present(path: &Path) -> io::Result<()> {
     match fs::metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
@@ -172,7 +172,7 @@ pub(crate) fn private_if_present(path: &Path) -> io::Result<()> {
 }
 
 /// Makes a newly created entry in `dir` durable.
-pub(crate) fn sync_directory(dir: &Path) -> io::Result<()> {
+pub fn sync_directory(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     // Windows has no portable way to sync a directory through the
@@ -183,7 +183,7 @@ pub(crate) fn sync_directory(dir: &Path) -> io::Result<()> {
 }
 
 /// A fresh session id: milliseconds since the epoch, then 64 random bits.
-pub(crate) fn new_id() -> String {
+pub fn new_id() -> String {
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let millis = now_millis();
     let mut hasher = RandomState::new().build_hasher();
@@ -193,14 +193,14 @@ pub(crate) fn new_id() -> String {
     format!("{millis:012x}-{:016x}", hasher.finish())
 }
 
-pub(crate) fn now_millis() -> u64 {
+pub fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
 /// Ids name files, so they are limited to a safe alphabet.
-pub(crate) fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && !id.starts_with('-')
         && id

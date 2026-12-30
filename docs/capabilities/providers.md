@@ -905,7 +905,7 @@ router is set out in
   connection's peer, is loopback, and refuses otherwise before sending
   anything. Listing models (statement 1) and reading reasoning levels
   (statement 2) are later work. Evidence: in
-  `crates/axio-runtime/src/tests.rs`,
+  `crates/axio-io/src/tests.rs`,
   `a_loopback_request_connects_only_to_loopback_addresses`; in
   `crates/axio-runtime/src/provider/tests/chat.rs`,
   `a_local_server_must_be_reached_on_a_loopback_address` ·

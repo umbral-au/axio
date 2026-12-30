@@ -226,31 +226,3 @@ fn saved_regression_cancelled_capture_freezes_inline_and_kept_bytes_together() {
         }
     }
 }
-
-#[test]
-fn an_exit_just_after_a_poll_leaves_the_final_bytes_for_the_next_poll() {
-    use super::Background;
-    use crate::{Cancel, background::Processes};
-    use std::time::Duration;
-
-    let child = Background::exiting_after_a_poll();
-    let processes = Processes::new();
-    processes.add(child, "fixture", Duration::ZERO);
-    let poll = || {
-        processes
-            .call(r#"{"handle":"bg-1","action":"poll"}"#, &Cancel::new())
-            .unwrap()
-    };
-    let first = poll();
-    assert!(
-        first.contains("first\n") && !first.contains("last\n"),
-        "{first}"
-    );
-    assert_eq!(processes.handles(), ["bg-1"], "{first}");
-    let last = poll();
-    assert!(
-        last.starts_with("bg-1 exited with code 0") && last.ends_with("\n\nlast\n"),
-        "{last}"
-    );
-    assert!(processes.handles().is_empty());
-}

@@ -722,7 +722,7 @@ in the target architecture. The user-facing behaviour is in
   `only_a_local_endpoint_may_use_plain_http` in
   `crates/axio-runtime/src/provider/tests/chat.rs`;
   `a_loopback_request_connects_only_to_loopback_addresses` in
-  `crates/axio-runtime/src/tests.rs`;
+  `crates/axio-io/src/tests.rs`;
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name` in
   `crates/axio-runtime/src/settings/tests.rs`; and
   `a_local_endpoint_never_takes_a_cloud_key`,

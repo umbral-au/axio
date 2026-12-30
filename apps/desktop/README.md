@@ -1050,7 +1050,7 @@ start, its unsent question and a newer draft can both be recovered as
 separate drafts within the same storage limits.
 
 Copies include relative file paths and live under `desktop/drafts` in the
-[Axio data folder](../../crates/axio-runtime/src/places.rs). On macOS and Linux,
+[Axio data folder](../../crates/axio-io/src/places.rs). On macOS and Linux,
 Axio stores **unencrypted text** in owner-only folders and files. On Windows,
 Axio uses DPAPI for the current user and refuses a plaintext fallback. Other programs running as
 you and system backups may read them. Axio skips likely credentials

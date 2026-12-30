@@ -21,10 +21,10 @@ use axio_core::{Batch, Effect, Stop, Tool};
 use serde_json::{Value, json};
 
 use crate::background::{self, Processes};
-use crate::cancel::Wake;
 use crate::outputs::{self, Outputs};
 use crate::process::{self, Cleanup, End, Kept, Limits, Outcome, Progress, Spec};
 use crate::{Cancel, Runtime};
+use axio_io::Wake;
 
 /// The tool's name in declarations and calls.
 pub const NAME: &str = "shell";

@@ -17,7 +17,7 @@ EXCEPTIONS = {
 # merge unless they have code for it. Each file is named, never a whole folder.
 SAME_ON_A_MAC = {
     "crates/axio-runtime/src/files/ledger.rs", "crates/axio-runtime/src/files/undo.rs",
-    "crates/axio-runtime/src/lib.rs", "crates/axio-runtime/src/outputs/mod.rs",
+    "crates/axio-io/src/lib.rs", "crates/axio-runtime/src/outputs/mod.rs",
     "crates/axio-runtime/src/runs.rs", "crates/axio-runtime/src/session/blobs.rs",
     "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/session/mod.rs",
     "crates/axio-runtime/src/settings/save.rs", "crates/axio-runtime/src/settings/trust.rs",
@@ -182,7 +182,7 @@ class SourceTests(unittest.TestCase):
         for path, lines in ended.items():
             self.assertEqual(len(lines), len(plain.get(path, [])) + 1, path)
         for path in ("apps/cli/src/main.rs", "apps/cli/src/usage.rs", "apps/desktop/src/main.rs", "apps/desktop/src/changes.rs",
-                     "crates/axio-runtime/src/process/unix/watcher.rs"):
+                     "crates/axio-io/src/process/unix/watcher.rs"):
             self.assertIn(path, ended)
 
     def test_risky_code_needs_a_mac_or_a_decision_that_it_does_not(self):

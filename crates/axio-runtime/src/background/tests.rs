@@ -102,3 +102,30 @@ fn handles_follow_the_highest_an_earlier_run_gave() {
             .contains("used every background handle number")
     );
 }
+
+#[test]
+fn an_exit_just_after_a_poll_leaves_the_final_bytes_for_the_next_poll() {
+    use crate::Cancel;
+    use crate::process::Background;
+
+    let child = Background::exiting_after_a_poll();
+    let processes = Processes::new();
+    processes.add(child, "fixture", Duration::ZERO);
+    let poll = || {
+        processes
+            .call(r#"{"handle":"bg-1","action":"poll"}"#, &Cancel::new())
+            .unwrap()
+    };
+    let first = poll();
+    assert!(
+        first.contains("first\n") && !first.contains("last\n"),
+        "{first}"
+    );
+    assert_eq!(processes.handles(), ["bg-1"], "{first}");
+    let last = poll();
+    assert!(
+        last.starts_with("bg-1 exited with code 0") && last.ends_with("\n\nlast\n"),
+        "{last}"
+    );
+    assert!(processes.handles().is_empty());
+}
