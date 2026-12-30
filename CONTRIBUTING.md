@@ -143,6 +143,11 @@ it from the project's repository as the message says. If the licence is
 not approved, ask before changing the list in
 [`scripts/notices.py`](docs/alpha.md#licences).
 
+Dependabot proposes updates once a week, for the engine and for Desktop
+in pull requests of their own. An update can bring packages that were not
+there before. Look for new names in the lockfile and get approval for
+them as for any other new package.
+
 `just check` runs the formatting, lint and test commands from CI in
 order, with the pinned toolchain, and stops at the first failure:
 
