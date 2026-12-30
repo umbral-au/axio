@@ -541,6 +541,10 @@ impl Axio {
         if p.dock != Some(Dock::Files) {
             return None;
         }
+        // Commands over Settings still refer to the row that had the keyboard.
+        if let Some(settings) = self.settings_page() {
+            return settings.file_row.clone();
+        }
         let (path, folder) = p.row(self.file_browser.focused_index(window, cx)?)?;
         Some((path.to_owned(), folder))
     }

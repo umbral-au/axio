@@ -1,11 +1,11 @@
 //! A question whose answer gives an agent rights or deletes work is Axio's own
 //! on every system, and a stray key does neither.
-use super::clicks::draw;
+use super::clicks::{draw, press};
 use super::list_key;
 use crate::runner::front::{self, CHANGES};
 use crate::{
-    AskAgent, Axio, CloseProject, CloseWindow, Command, Commands, NextReview, Quit, StartChat,
-    StopAgent, agent::Mode, files, settings, turns,
+    AskAgent, Axio, CloseProject, CloseWindow, Command, Commands, NextReview, PickSelected, Quit,
+    StartChat, StopAgent, agent::Mode, chats, files, group, keys::hint, settings, turns,
 };
 use gpui::{
     AnyWindowHandle, AsyncApp, Context, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window,
@@ -19,18 +19,51 @@ fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput) {
         .unwrap();
 }
 
-fn down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is_held: bool) {
+pub fn down(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is_held: bool) {
     let event = KeyDownEvent {
         keystroke: Keystroke::parse(key).unwrap(),
         is_held,
         prefer_character_input: false,
     };
+    crate::runner::as_a_person(key);
     send(handle, cx, PlatformInput::KeyDown(event));
+    crate::runner::went_down(key);
 }
 
-fn up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
+pub fn up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
     let keystroke = Keystroke::parse(key).unwrap();
     send(handle, cx, PlatformInput::KeyUp(KeyUpEvent { keystroke }));
+    crate::runner::came_up(key);
+}
+
+/// Presses keys at the milliseconds given, from when they go down until they
+/// come up. Only the first of them waits for a person's pace.
+#[cfg(feature = "window-trial")]
+pub fn timed(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    keys: &[(&'static str, u64, u64)],
+    mut after: impl FnMut(usize, &mut AsyncApp),
+) {
+    crate::runner::as_a_person(keys[0].0);
+    let start = Instant::now();
+    let until = |ms| {
+        std::thread::sleep(Duration::from_millis(ms).saturating_sub(start.elapsed()));
+    };
+    for (n, &(key, from, to)) in keys.iter().enumerate() {
+        until(from);
+        let keystroke = Keystroke::parse(key).unwrap();
+        let event = KeyDownEvent {
+            keystroke,
+            is_held: false,
+            prefer_character_input: false,
+        };
+        send(handle, cx, PlatformInput::KeyDown(event));
+        crate::runner::went_down(key);
+        until(to);
+        up(handle, cx, key);
+        after(n, cx);
+    }
 }
 
 // Goes down, repeats for as long as it is held and comes up.
@@ -65,25 +98,54 @@ fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-// A shortcut takes the press that opens the question, so nothing in the window
-// sees it, and the key stays down.
+// Return moves from search to the setting. Hold it down through a click
+// that opens the question, so its eventual release cannot answer it.
 fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             focus_prompt(app, w, cx);
             app.act(Command::Settings(settings::Command::Open), w, cx);
-            app.field
-                .set("what this chat may do", (8, "Search commands"), 21, "", cx);
-            app.update_picker(0, w, cx);
-            assert_eq!(app.picker.as_ref().unwrap().total, 1);
+            let search = &app.settings_page().unwrap().search;
+            let query = "what this chat may do";
+            search.set(query, (15, "Search settings"), query.len(), "", cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    // A repeat that follows the keyboard to the result cannot choose it.
+    down(handle, cx, "enter", false);
+    draw(handle, cx);
+    // X11 may pass a second down with no repeat flag.
+    down(handle, cx, "enter", false);
+    up(handle, cx, "enter");
+    draw(handle, cx);
+    hold(handle, cx, "enter", 3);
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open() && !app.confirming);
+            app.act(Command::Settings(settings::Command::Open), w, cx);
         })
         .unwrap();
     draw(handle, cx);
     down(handle, cx, "enter", false);
     draw(handle, cx);
     handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                app.page
+                    .as_ref()
+                    .unwrap()
+                    .list
+                    .focused_index(w, cx)
+                    .is_some()
+            );
+            assert!(!app.confirming);
+        })
+        .unwrap();
+    super::clicks::press(handle, cx, "setting-What this chat may do…");
+    handle
         .update(cx, |app, w, _| {
-            assert!(app.picker.is_none(), "Return chose nothing");
+            assert!(!app.covered(), "the setting is still open");
             assert!(app.confirming && w.has_active_prompt(), "nothing was asked");
         })
         .unwrap();
@@ -122,6 +184,77 @@ async fn chosen(handle: WindowHandle<Axio>, key: &str, cx: &mut AsyncApp) -> Opt
         .unwrap()
 }
 
+// New chat can replace the chat without changing its index.
+fn shown(app: &Axio) -> (usize, usize, chats::Added) {
+    (
+        app.index,
+        app.project().selected,
+        app.project().chat().added,
+    )
+}
+
+// Try both questions while the chat is still eligible for reuse and another
+// project is open. The next shortcut in the trial reuses this very slot.
+pub(super) async fn keep_chat(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let (before, other) = handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().chat().untouched());
+            let other = group::homes(&app.projects)
+                .find(|&i| i != app.index)
+                .unwrap();
+            (shown(app), other)
+        })
+        .unwrap();
+    let heading = |i| format!("project-{i}");
+    press(handle, cx, heading(other));
+    assert_eq!(handle.read_with(cx, |app, _| app.index).unwrap(), other);
+    press(handle, cx, heading(before.0));
+    for question in [turns::Command::Access, turns::Command::WebSearch] {
+        press(handle, cx, "commands");
+        handle
+            .update(cx, |app, w, cx| {
+                app.field.set("new chat", (8, "Search commands"), 8, "", cx);
+                app.update_picker(0, w, cx);
+                assert!(matches!(
+                    app.picker.as_ref().unwrap().choice(),
+                    Some(Command::Chats(chats::Command::New))
+                ));
+                app.act(Command::Turns(question), w, cx);
+                assert!(app.confirming && w.has_active_prompt() && app.picker.is_none());
+            })
+            .unwrap();
+        draw(handle, cx);
+        handle
+            .update(cx, |_, w, cx| {
+                assert!(!w.is_action_available(&StartChat, cx));
+                assert!(!w.is_action_available(&Commands, cx));
+                assert!(!w.is_action_available(&PickSelected, cx));
+                w.dispatch_action(Box::new(StartChat), cx);
+                w.dispatch_action(Box::new(Commands), cx);
+                w.dispatch_action(Box::new(PickSelected), cx);
+            })
+            .unwrap();
+        list_key(handle, cx, hint("cmd-n", "ctrl-n"));
+        list_key(handle, cx, hint("cmd-shift-p", "ctrl-shift-p"));
+        press(handle, cx, "commands");
+        press(handle, cx, heading(other));
+        press(handle, cx, "new");
+        handle
+            .update(cx, |app, w, _| {
+                assert!(app.confirming && w.has_active_prompt() && app.picker.is_none());
+                assert!(shown(app) == before && app.project().chat().untouched());
+            })
+            .unwrap();
+        list_key(handle, cx, "escape");
+        answered(handle, "escape", cx).await;
+        handle
+            .read_with(cx, |app, _| {
+                assert!(shown(app) == before && app.project().chat().untouched());
+            })
+            .unwrap();
+    }
+}
+
 // The Mac's menu stays usable while a question of Axio's own is open. What it
 // asks for reaches the window through the element with the keyboard.
 fn menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -154,13 +287,6 @@ fn menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle.update(cx, focus_prompt).unwrap();
     draw(handle, cx);
     reach(cx, false);
-    let shown = |app: &Axio| {
-        (
-            app.index,
-            app.project().selected,
-            app.project().chat().added,
-        )
-    };
     let before = handle.read_with(cx, |app, _| shown(app)).unwrap();
     let new_chat = super::clicks::drawn(handle, cx, &"new".into()).unwrap();
     ask(handle, cx);

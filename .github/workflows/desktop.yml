@@ -17,6 +17,10 @@ on:
         description: Check macOS
         type: boolean
         required: true
+      mac_tests:
+        description: Also run the tests on macOS, not only the window trials. An ordinary pull request leaves them to the merge
+        type: boolean
+        required: true
       variants:
         description: Also check the variant with local voice. Linux and Windows then drive the voice controls too, which the Mac always does
         type: boolean
@@ -265,7 +269,7 @@ jobs:
   # own branches. Forks and every other run get GitHub's machine.
   mac-tests:
     name: tests (macos-latest)
-    if: ${{ !cancelled() && inputs.mac }}
+    if: ${{ !cancelled() && inputs.mac && inputs.mac_tests }}
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNNER || 'macos-latest' }}
     timeout-minutes: 45
     env: &mac
@@ -344,5 +348,5 @@ jobs:
       - id: verdict
         env:
           NEEDS: ${{ toJSON(needs) }}
-          EXPECTED: ${{ inputs.linux && 'tests window' || '' }} ${{ inputs.linux && inputs.variants && 'voice' || '' }} ${{ inputs.windows && 'windows-tests windows-window' || '' }} ${{ inputs.windows && inputs.variants && 'windows-voice' || '' }} ${{ inputs.mac && 'mac-tests mac-window' || '' }}
+          EXPECTED: ${{ inputs.linux && 'tests window' || '' }} ${{ inputs.linux && inputs.variants && 'voice' || '' }} ${{ inputs.windows && 'windows-tests windows-window' || '' }} ${{ inputs.windows && inputs.variants && 'windows-voice' || '' }} ${{ inputs.mac && inputs.mac_tests && 'mac-tests' || '' }} ${{ inputs.mac && 'mac-window' || '' }}
         run: python3 -B .github/ci/verdict.py

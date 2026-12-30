@@ -10,13 +10,18 @@ pub mod notify;
 pub mod other_agents;
 pub mod pictures;
 pub mod place;
+#[cfg(not(axio_appkit))]
+mod presses;
 pub mod pull_requests;
 mod quit;
 mod reopen;
 mod resume;
+mod settings_page;
 pub mod sign_in;
 pub mod tables;
 pub mod traces;
+#[cfg(unix)]
+mod unheard;
 mod voice_settings;
 pub mod worktree_removal;
 pub mod worktree_setup;

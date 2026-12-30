@@ -521,12 +521,24 @@ pub async fn run(
     press(handle, cx, "reopen");
     trial.saves(cx, "Show sidebar");
     trial.edit(cx);
+    let editor_focus = handle
+        .update(cx, |_, w, cx| w.focused(cx).unwrap())
+        .unwrap();
     press(handle, cx, "settings");
     list_key(handle, cx, "escape");
+    handle
+        .update(cx, |app, w, _| {
+            assert!(
+                !app.covered() && editor_focus.is_focused(w),
+                "the gear took the keyboard"
+            );
+        })
+        .unwrap();
     trial.saves(cx, "Settings");
     trial.edit(cx);
     press(handle, cx, "new");
     trial.saves(cx, "New chat");
+    super::rights::keep_chat(handle, cx).await;
     let (empty, count, added) = handle
         .read_with(cx, |app, _| {
             let p = app.project();

@@ -298,7 +298,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         let model = provider.spec().unwrap_or_default();
         return report(exit::USAGE, &provider::cannot_search(&model));
     }
-    let store = match Store::locate() {
+    let store = match crate::chats() {
         Ok(store) => store,
         Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
             return report(exit::USAGE, &format!("{error}."));

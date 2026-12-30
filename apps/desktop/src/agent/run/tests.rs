@@ -404,7 +404,7 @@ fn a_turn_that_cannot_be_read_is_only_stopped_by_the_user() {
         assert!(agent.running() && agent.pending_review().is_none());
         assert!(!run.file("stop").exists(), "a newer app stopped a turn");
         let id = agent.target().unwrap();
-        assert!(agent.stop_target(id));
+        assert!(agent.stop_target(id).unwrap());
         assert!(run.file("stop").exists());
         held.unlock().unwrap();
         finish(&mut agent);
@@ -542,7 +542,7 @@ fn a_turn_whose_folder_was_damaged_can_still_be_answered_and_stopped() {
         agent.show_review(id, 1, true);
         assert!(agent.decide(id, 1, true));
         assert!(run.file("answer-1").exists());
-        assert!(agent.stop_target(id));
+        assert!(agent.stop_target(id).unwrap());
         assert!(run.file("stop").exists());
         held.unlock().unwrap();
         finish(&mut agent);
@@ -805,7 +805,7 @@ fn a_turn_that_can_never_be_checked_can_be_left() {
     agent.attach(&dir).unwrap();
     wait(&mut agent, "the question", |a| a.pending_review().is_some());
     let id = agent.target().unwrap();
-    assert!(agent.stop_target(id));
+    assert!(agent.stop_target(id).unwrap());
     agent.pump();
     assert_eq!(agent.last().status, "Stopping");
 
@@ -936,6 +936,590 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
             reply == Some(true)
         );
     }
+}
+
+#[test]
+fn a_reason_is_only_named_if_it_is_known() {
+    use io::ErrorKind::{NotFound, Other, PermissionDenied, ReadOnlyFilesystem, StorageFull};
+    for (kind, names) in [
+        (StorageFull, "your disk isn’t full, then press Stop again."),
+        (NotFound, "your disk isn’t full, then press Stop again."),
+        (Other, "your disk isn’t full, then press Stop again."),
+        (
+            PermissionDenied,
+            "Axio’s data folder, then press Stop again.",
+        ),
+        (
+            ReadOnlyFilesystem,
+            "Axio’s data folder, then press Stop again.",
+        ),
+    ] {
+        use super::super::lifetime::{UNSTOPPED, reason};
+        let said = reason(&kind.into(), UNSTOPPED);
+        assert!(said.ends_with(names), "{kind:?}: {said}");
+        assert!(super::super::unheard(said));
+    }
+    assert!(!super::super::unheard(
+        "The request changed. Nothing was approved."
+    ));
+}
+
+/// Nothing can be written into the folder of a turn that another app started.
+#[cfg(unix)]
+mod closed_folder {
+    use super::super::super::{STOP_GRACE, UNCHECKED, lifetime::UNSENT};
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn set(dir: &Path, mode: u32) {
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn make() -> Value {
+        json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"})
+    }
+
+    fn waiting(data: &Path, mode: Mode) -> (Agent, PathBuf, File) {
+        let (dir, engine) = asking(data, mode, &make());
+        if mode == Mode::Alone {
+            fs::write(dir.join("keep"), choice(0)).unwrap();
+        }
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        wait(&mut agent, "the question", |a| a.pending_review().is_some());
+        (agent, dir, engine)
+    }
+
+    fn goes_on(agent: &Agent, dir: &Path) {
+        assert_eq!(agent.last().status, "Needs you");
+        assert!(agent.pending_review().is_some(), "the question is gone");
+        assert!(!agent.stopped() && agent.target().is_some());
+        assert!(!dir.join("stop").exists() && !dir.join("answer-1").exists());
+    }
+
+    // What the user has yet to read about it.
+    fn news(agent: &mut Agent) -> Option<&'static str> {
+        agent.unsaid().then(|| agent.unheard().unwrap())
+    }
+
+    fn late(agent: &mut Agent) {
+        let flight = agent.flight.as_mut().unwrap();
+        flight.stopped = Instant::now().checked_sub(STOP_GRACE);
+    }
+
+    #[test]
+    fn a_stop_that_could_not_be_written_changes_nothing_and_can_be_tried_again() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        let id = agent.target().unwrap();
+        set(&dir, 0o500);
+        for _ in 0..2 {
+            agent.stop_target(id).unwrap_err();
+            let said = news(&mut agent).unwrap();
+            assert!(said.contains("still running") && said.contains("data folder"));
+            agent.pump();
+            goes_on(&agent, &dir);
+        }
+        set(&dir, 0o700);
+        assert!(agent.stop_target(id).unwrap());
+        assert_eq!(agent.last().status, "Stopping");
+        assert!(dir.join("stop").exists() && agent.pending_review().is_none());
+        end_engines([engine]);
+        finish(&mut agent);
+        assert_eq!(agent.last().status, "Stopped");
+    }
+
+    #[test]
+    fn a_turn_that_was_not_told_to_stop_ends_with_its_own_result() {
+        for (more, says) in [(0, "Incomplete reply"), (usize::MAX, "Complete")] {
+            let data = fixture();
+            let mut events = whole_turn("bay", "High tide.");
+            let rest = events.split_off(1);
+            let (dir, engine) = left_behind(&data, Some(Mode::ReadOnly), None, &events);
+            let mut agent = Agent::default();
+            agent.attach(&dir).unwrap();
+            wait(&mut agent, "the start", |a| a.session.is_some());
+            set(&dir, 0o500);
+            agent.stop_target(agent.target().unwrap()).unwrap_err();
+            set(&dir, 0o700);
+            let mut record = File::options()
+                .append(true)
+                .open(dir.join("record"))
+                .unwrap();
+            for event in rest.iter().take(more) {
+                writeln!(record, "{event}").unwrap();
+            }
+            end_engines([engine]);
+            finish(&mut agent);
+            assert_eq!(agent.last().status, says);
+            // The user wanted it to stop, so nothing follows by itself.
+            assert!(!agent.last().finished());
+        }
+    }
+
+    #[test]
+    fn a_stop_that_is_lost_later_is_not_said_to_be_on_its_way() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        let id = agent.target().unwrap();
+        let stop = dir.join("stop");
+        assert!(agent.stop_target(id).unwrap());
+        fs::remove_file(&stop).unwrap();
+        // The second try can put it back.
+        late(&mut agent);
+        agent.pump();
+        assert!(stop.exists() && agent.unheard().is_none());
+        assert_eq!(agent.last().status, "Stopping");
+
+        fs::remove_file(&stop).unwrap();
+        set(&dir, 0o500);
+        assert!(agent.pump());
+        assert!(news(&mut agent).unwrap().contains("still running"));
+        goes_on(&agent, &dir);
+        agent.pump();
+        assert_eq!(news(&mut agent), None, "it says so again and again");
+        set(&dir, 0o700);
+        assert!(agent.stop_target(id).unwrap() && stop.exists());
+        end_engines([engine]);
+        finish(&mut agent);
+        assert_eq!(agent.last().status, "Stopped");
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_no_stop_on_its_way() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        let id = agent.target().unwrap();
+        assert!(agent.stop_target(id).unwrap());
+        fs::remove_file(dir.join("stop")).unwrap();
+        // The window has looked at the lock before, so it can still tell.
+        agent.flight.as_mut().unwrap().lock.state();
+        set(&dir, 0o000);
+        late(&mut agent);
+        assert!(agent.pump());
+        assert!(news(&mut agent).unwrap().contains("still running"));
+        set(&dir, 0o700);
+        goes_on(&agent, &dir);
+
+        // Once nobody can tell whether it runs either, nobody says that it does.
+        assert!(agent.stop_target(id).unwrap());
+        fs::remove_file(dir.join("stop")).unwrap();
+        set(&dir, 0o000);
+        agent.flight.as_mut().unwrap().lock.file = None;
+        late(&mut agent);
+        assert!(agent.pump());
+        assert_eq!(agent.last().status, UNCHECKED);
+        assert!(agent.unheard().is_none() && agent.untold() == Some(id));
+        set(&dir, 0o700);
+        assert!(agent.pump() && dir.join("stop").exists());
+        assert_eq!(agent.last().status, "Stopping");
+        end_engines([engine]);
+        finish(&mut agent);
+        assert_eq!(agent.last().status, "Stopped");
+    }
+
+    #[test]
+    fn a_turn_whose_stop_got_lost_is_not_said_to_have_stopped() {
+        for (mode, waited) in [(0o700, false), (0o700, true), (0o500, true)] {
+            for closes in [false, true] {
+                let data = fixture();
+                let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+                assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+                fs::remove_file(dir.join("stop")).unwrap();
+                set(&dir, mode);
+                // It dies by itself, with nothing said about a stop.
+                end_engines([engine]);
+                if waited {
+                    late(&mut agent);
+                }
+                if closes {
+                    closes_over(&mut agent);
+                }
+                finish(&mut agent);
+                let case = format!("{mode:o} {waited} {closes}");
+                assert_eq!(agent.last().status, "Incomplete reply", "{case}");
+                assert!(!agent.last().finished());
+            }
+        }
+    }
+
+    // Closing finds nothing to stop in a turn that has just ended.
+    fn closes_over(agent: &mut Agent) {
+        let mut chat = crate::project::Chat {
+            agent: std::mem::take(agent),
+            ..Default::default()
+        };
+        let stop = crate::closing::Agents::Stop;
+        let (end, _) = crate::closing::stop_turns(&mut [&mut chat], &stop);
+        *agent = chat.agent;
+        assert_eq!(end, crate::closing::End::Closed);
+        assert_eq!(agent.unheard(), None);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_for_a_moment_loses_no_stop() {
+        for waited in [false, true] {
+            let data = fixture();
+            let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+            assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+            agent.flight.as_mut().unwrap().lock.state();
+            set(&dir, 0);
+            if waited {
+                late(&mut agent);
+                agent.pump();
+            } else {
+                agent.check_stop();
+            }
+            assert!(agent.untold().is_some(), "nobody can see the stop");
+            set(&dir, 0o700);
+            end_engines([engine]);
+            finish(&mut agent);
+            assert_eq!(agent.last().status, "Stopped", "waited: {waited}");
+        }
+    }
+
+    #[test]
+    fn closing_tells_no_engine_to_stop_that_is_over() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        set(&dir, 0o500);
+        agent.stop_target(agent.target().unwrap()).unwrap_err();
+        set(&dir, 0o700);
+        end_engines([engine]);
+        closes_over(&mut agent);
+        assert!(!dir.join("stop").exists());
+        assert!(agent.stopped(), "its queue could go on");
+        finish(&mut agent);
+        assert_eq!(agent.last().status, "Incomplete reply");
+
+        // One whose folder is gone by then.
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+        agent.flight.as_mut().unwrap().lock.state();
+        end_engines([engine]);
+        fs::remove_dir_all(&dir).unwrap();
+        closes_over(&mut agent);
+        assert_eq!(agent.last().status, "Stopping");
+    }
+
+    #[test]
+    fn an_answer_and_a_stop_that_could_not_be_written_leave_the_question() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        let id = agent.target().unwrap();
+        agent.show_review(id, 1, true);
+        set(&dir, 0o500);
+        for allow in [true, false] {
+            assert!(!agent.decide(id, 1, allow));
+            assert_eq!(news(&mut agent), Some(UNSENT[1]));
+            goes_on(&agent, &dir);
+        }
+        set(&dir, 0o700);
+        assert!(agent.decide(id, 1, true));
+        assert!(dir.join("answer-1").exists() && agent.unheard().is_none());
+        end_engines([engine]);
+
+        // Axio itself tries once, and then the user has to.
+        let (mut agent, dir, engine) = waiting(&data, Mode::Alone);
+        let id = agent.target().unwrap();
+        set(&dir, 0o500);
+        assert!(!agent.approve_unasked(|_| false));
+        assert_eq!(news(&mut agent), Some(UNSENT[1]));
+        assert!(!agent.pending_review().unwrap().1.open, "it grew");
+        set(&dir, 0o700);
+        assert!(!agent.approve_unasked(|_| false) && news(&mut agent).is_none());
+        goes_on(&agent, &dir);
+        agent.show_review(id, 1, true);
+        assert!(agent.decide(id, 1, true) && dir.join("answer-1").exists());
+        end_engines([engine]);
+    }
+
+    #[test]
+    fn an_answer_from_another_window_ends_what_failed_here() {
+        for tries in [false, true] {
+            let data = fixture();
+            let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+            let id = agent.target().unwrap();
+            agent.show_review(id, 1, true);
+            set(&dir, 0o500);
+            assert!(!agent.decide(id, 1, true));
+            assert_eq!(news(&mut agent), Some(UNSENT[1]));
+            set(&dir, 0o700);
+
+            let mut other = Agent::default();
+            other.attach(&dir).unwrap();
+            wait(&mut other, "the question", |a| a.pending_review().is_some());
+            let turn = other.target().unwrap();
+            other.show_review(turn, 1, true);
+            assert!(other.decide(turn, 1, true));
+            // This window tries again, or only looks.
+            if tries {
+                assert!(!agent.decide(id, 1, true));
+            } else {
+                assert!(agent.pump());
+            }
+            assert!(agent.pending_review().is_none());
+            assert_eq!(agent.unheard(), None, "tries: {tries}");
+            end_engines([engine]);
+        }
+    }
+
+    #[test]
+    fn axio_answers_nothing_by_itself_after_a_stop_that_failed() {
+        for alone in [true, false] {
+            // The user pressed Stop, or a stop got lost and could not be
+            // written again.
+            for pressed in [true, false] {
+                let data = fixture();
+                let mode = if alone { Mode::Alone } else { Mode::Review };
+                let (mut agent, dir, engine) = waiting(&data, mode);
+                let id = agent.target().unwrap();
+                if !alone {
+                    agent
+                        .allowed
+                        .extend(agent.pending_review().unwrap().1.allowed());
+                }
+                if !pressed {
+                    assert!(agent.stop_target(id).unwrap());
+                    fs::remove_file(dir.join("stop")).unwrap();
+                    late(&mut agent);
+                }
+                set(&dir, 0o500);
+                if pressed {
+                    agent.stop_target(id).unwrap_err();
+                }
+                agent.pump();
+                set(&dir, 0o700);
+
+                for n in [1, 2] {
+                    if n == 2 {
+                        let mut next = make();
+                        next["request"] = 2.into();
+                        next["call_id"] = "c2".into();
+                        let mut record = File::options()
+                            .append(true)
+                            .open(dir.join("record"))
+                            .unwrap();
+                        writeln!(record, "{next}").unwrap();
+                        let second = |a: &mut Agent| a.asks() == Some((id, 2));
+                        wait(&mut agent, "the next question", second);
+                    }
+                    let why = format!("question {n}, alone {alone}, pressed {pressed}");
+                    assert!(!agent.approve_unasked(|_| false), "{why}");
+                    assert_eq!(agent.asks(), Some((id, n)), "{why}");
+                    assert!(!agent.alone(), "{why}");
+                    assert_eq!(agent.held(), alone.then_some(id), "{why}");
+                    assert!(!agent.go_on(id).unwrap(), "{why}");
+                    agent.show_review(id, n, true);
+                    assert!(agent.decide(id, n, true), "{why}");
+                    assert!(dir.join(format!("answer-{n}")).exists());
+                }
+                assert!(agent.stop_target(id).unwrap());
+                end_engines([engine]);
+            }
+        }
+    }
+
+    #[test]
+    fn closing_does_not_take_a_stop_that_nobody_knows_of_for_one() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        let id = agent.target().unwrap();
+        assert_eq!(agent.untold(), Some(id));
+        agent.flight.as_mut().unwrap().lock.file = None;
+        set(&dir, 0o000);
+        for before in [false, true] {
+            let e = agent.stop_to_close().unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(agent.last().status, UNCHECKED);
+            assert_eq!(agent.stance(), "may still be working");
+            assert_eq!(agent.untold(), Some(id), "Axio would close");
+            assert_eq!(agent.stays_unclosed(), before);
+        }
+        set(&dir, 0o700);
+        agent.stop_to_close().unwrap();
+        assert!(dir.join("stop").exists() && agent.untold().is_none());
+        assert_eq!(agent.last().status, "Stopping");
+        end_engines([engine]);
+        // The turn was over before anybody saw that.
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        set(&dir, 0o500);
+        end_engines([engine]);
+        agent.stop_to_close().unwrap();
+        set(&dir, 0o700);
+    }
+
+    #[test]
+    fn closing_anyway_leaves_only_the_turns_that_the_question_named() {
+        use crate::closing::{Agents, End, stop_turns};
+        use crate::project::Chat;
+        use std::collections::BTreeSet;
+        let closes = |chats: &mut [&mut Chat], agents| stop_turns(chats, &agents).0;
+        // The window may have noticed by itself that a stop got lost.
+        for noticed in [true, false] {
+            let data = fixture();
+            let chat = || {
+                let (agent, dir, engine) = waiting(&data, Mode::Review);
+                let chat = Chat {
+                    agent,
+                    ..Default::default()
+                };
+                (chat, dir, engine)
+            };
+            let (mut first, dir, engine) = chat();
+            set(&dir, 0o500);
+            assert_eq!(closes(&mut [&mut first], Agents::Stop), End::Open);
+            let (mut second, place, other) = chat();
+            let ends = closes(&mut [&mut first, &mut second], Agents::Stop);
+            assert_eq!(ends, End::Unheard);
+            let named = BTreeSet::from([first.agent.untold().unwrap()]);
+            assert_eq!(second.agent.untold(), None);
+
+            // The question is on screen while the second one loses its stop.
+            fs::remove_file(place.join("stop")).unwrap();
+            set(&place, 0o500);
+            if noticed {
+                late(&mut second.agent);
+                assert!(second.agent.pump());
+            }
+            let anyway = || Agents::StopOrWork(named.clone());
+            let ends = closes(&mut [&mut first, &mut second], anyway());
+            assert_eq!(ends, End::Unheard, "it goes on without a word");
+            assert_ne!(second.agent.last().status, "Stopping");
+            // The next question names both.
+            let turn = second.agent.untold().unwrap();
+            let both = Agents::StopOrWork(&named | &BTreeSet::from([turn]));
+            let ends = closes(&mut [&mut first, &mut second], both);
+            assert_eq!(ends, End::Closed);
+            // One that can be told again needs no question.
+            set(&place, 0o700);
+            let ends = closes(&mut [&mut first, &mut second], anyway());
+            assert_eq!(ends, End::Closed);
+            assert!(place.join("stop").exists());
+            set(&dir, 0o700);
+            end_engines([engine, other]);
+        }
+    }
+
+    #[test]
+    fn a_stop_is_not_on_its_way_if_nobody_can_tell_whether_the_turn_runs() {
+        for (told, says) in [(true, "Stopped"), (false, "Incomplete reply")] {
+            let data = fixture();
+            let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+            agent.flight.as_mut().unwrap().lock.file = None;
+            set(&dir, 0o000);
+            assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+            agent.pump();
+            assert_eq!(agent.last().status, UNCHECKED);
+            // Somebody puts the rights back before the turn ends, or after.
+            if told {
+                set(&dir, 0o700);
+                late(&mut agent);
+                assert!(agent.pump() && dir.join("stop").exists());
+                assert_eq!(agent.last().status, "Stopping");
+            }
+            end_engines([engine]);
+            set(&dir, 0o700);
+            finish(&mut agent);
+            assert_eq!(agent.last().status, says);
+        }
+    }
+}
+
+/// What another window did about the only question of a turn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Other {
+    Nothing,
+    Says(bool),
+    /// This window cannot read it.
+    SaysSomething,
+}
+
+#[test]
+fn an_action_that_another_window_allowed_before_a_stop_may_have_run() {
+    use Other::{Nothing, Says, SaysSomething};
+    let call = json!({"type":"tool_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make\"}"});
+    let native = [
+        json!({"type":"turn.started","session":"bay","version":1}),
+        json!({"type":"item.started","id":1,"item":call}),
+        json!({"type":"item.completed","id":1,"item":call}),
+        json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}),
+    ];
+    let foreign = [
+        native[0].clone(),
+        json!({"type":"desktop.review","request":1,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","outside":false,"repeat":false,"note":false}),
+    ];
+    // Before the stop, or in the same moment and only seen after it.
+    for (before, after, may_have_run) in [
+        (Says(true), Nothing, true),
+        (Nothing, Says(true), true),
+        (SaysSomething, Nothing, true),
+        (Says(false), Nothing, false),
+        (Nothing, Says(false), false),
+        (Nothing, Nothing, false),
+    ] {
+        for harbour in [false, true] {
+            let what = format!("{before:?}, then {after:?}, Harbour {harbour}");
+            let data = fixture();
+            let (dir, engine) = if harbour {
+                super::super::tests::left_by_other(&data, Mode::Review, None, &foreign)
+            } else {
+                left_behind(&data, Some(Mode::Review), None, &native)
+            };
+            let put = |other| match other {
+                Nothing => {}
+                Says(allow) => {
+                    let reply = json!({"request":1,"allow":allow});
+                    fs::write(dir.join("answer-1"), format!("{reply}\n")).unwrap();
+                }
+                SaysSomething => fs::create_dir(dir.join("answer-1")).unwrap(),
+            };
+            let mut agent = Agent::default();
+            agent.attach(&dir).unwrap();
+            wait(&mut agent, &what, |a| a.pending_review().is_some());
+            // This window has not looked again since.
+            put(before);
+            assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+            assert!(agent.pending_review().is_none() && agent.last().review.is_none());
+            put(after);
+            end_engines([engine]);
+            wait(&mut agent, &what, |a| !a.running());
+            let last = agent.last();
+            assert_eq!(last.status, "Stopped", "{what}");
+            assert_eq!(
+                last.notice == super::super::UNSETTLED,
+                may_have_run,
+                "{what}"
+            );
+            if !harbour {
+                let says = if may_have_run {
+                    "Outcome unknown"
+                } else {
+                    "Not run"
+                };
+                assert_eq!(last.tools[0].result, says, "{what}");
+            }
+        }
+    }
+
+    // What the engine says about it counts more than an answer.
+    let data = fixture();
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &native);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "the question", |a| a.pending_review().is_some());
+    fs::write(dir.join("answer-1"), "{\"request\":1,\"allow\":true}\n").unwrap();
+    assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+    let result = json!({"type":"item.completed","id":2,"stop":null,"item":{"type":"tool_result","call_id":"c1","status":"interrupted","output":""}});
+    let mut record = File::options()
+        .append(true)
+        .open(dir.join("record"))
+        .unwrap();
+    writeln!(record, "{result}").unwrap();
+    end_engines([engine]);
+    finish(&mut agent);
+    assert_eq!(agent.last().tools[0].result, "Stopped");
+    assert_eq!(agent.last().notice, "");
 }
 
 /// A turn of this version that stopped being followed while it asked `event`.
@@ -1069,7 +1653,7 @@ mod whole_turns {
             .unwrap();
         assert_eq!(turns(&dir.join("data")).len(), 1);
         let run = agent.target().unwrap();
-        assert!(agent.stop_target(run));
+        assert!(agent.stop_target(run).unwrap());
         finish(&mut agent);
         assert_eq!(agent.last().status, "Stopped");
         assert!(turns(&dir.join("data")).is_empty());
@@ -1401,7 +1985,7 @@ mod whole_turns {
                 assert_eq!(next.last().status, "Complete", "{}", next.last().cause);
                 assert_eq!(real.count(), 3);
             } else {
-                assert!(next.stop_target(run));
+                assert!(next.stop_target(run).unwrap());
                 finish(&mut next);
                 assert_eq!(next.last().status, "Stopped");
                 assert_eq!(real.count(), 1);
@@ -1493,7 +2077,7 @@ mod whole_turns {
         let pid = command_of(&real);
         let mut next = real.follow();
         let run = next.target().unwrap();
-        assert!(next.stop_target(run));
+        assert!(next.stop_target(run).unwrap());
         finish(&mut next);
         assert_eq!(next.last().status, "Stopped");
         assert!(gone(pid), "a command outlived its turn");

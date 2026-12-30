@@ -1,0 +1,744 @@
+use super::interaction::draw;
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::{activity, chats, prompt, settings, tables::labels::label, voice, worktrees};
+
+pub(super) fn check_links(app: &Axio) {
+    let entries = &app.picker.as_ref().unwrap().entries;
+    let sections = app.setting_sections();
+    let mut seen = std::collections::HashSet::new();
+    for section in &sections {
+        for row in &section.rows {
+            assert!(seen.insert(row.id()), "duplicate setting {}", row.label);
+            let links = entries.iter().filter(|e| {
+                if e.label != row.label { return false; }
+                match row.command {
+                    Command::Sidebar | Command::Wider | Command::Narrower |
+                    Command::DefaultText | Command::LargerText | Command::SmallerText |
+                    // These have an entry of their own in Commands.
+                    Command::Shortcuts |
+                    Command::Worktrees(worktrees::Command::SetUp) |
+                    Command::Chats(chats::Command::ChatOrganization) |
+                    Command::Prompt(prompt::Command::FollowUpRecovery) =>
+                        label(&e.command) == label(&row.command),
+                    _ => matches!(
+                        &e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label
+                    ),
+                }
+            });
+            assert_eq!(links.count(), 1, "Commands link for {}", row.label);
+            let found = sections
+                .iter()
+                .flat_map(|s| s.results("", &row.label))
+                .filter(|r| r.label == row.label);
+            assert_eq!(found.count(), 1, "search for {}", row.label);
+            assert!(!row.value.is_empty() && !row.note.is_empty());
+            for part in [row.label.as_str(), &row.value, row.note] {
+                assert!(row.spoken().contains(part));
+            }
+        }
+    }
+}
+
+pub(super) fn rows(app: &Axio) -> Vec<String> {
+    let mut out = Vec::new();
+    for section in app.setting_sections() {
+        out.push(format!("[{}]", section.title));
+        for row in section.rows {
+            let value = match row.command {
+                Command::Voice(voice::Command::Model)
+                | Command::Activity(activity::Command::Notify(_))
+                | Command::Worktrees(worktrees::Command::SetUp) => "…",
+                _ => &row.value,
+            };
+            out.push(format!("{} ({value}) = {}", row.label, label(&row.command)));
+        }
+    }
+    out
+}
+
+pub(super) fn describe(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
+    draw(handle, cx);
+    let mut out = handle
+        .update(cx, |app, w, cx| {
+            let state = app.settings_page().unwrap();
+            let search = state.search.focused(w, cx);
+            let field = state.search.raw.borrow();
+            let title = app.page.as_ref().unwrap().page.title();
+            let count = app
+                .setting_sections()
+                .iter()
+                .map(|s| s.results(state.section, "").len())
+                .sum::<usize>();
+            assert!(field.field());
+            format!(
+                "page: {title} / {}\nkeyboard: {}\nfield: {}, one line\ncount: {count}\n",
+                state.section,
+                if search { "Search" } else { "Results" },
+                field.name
+            )
+        })
+        .unwrap();
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Settings(settings::Command::Open), w, cx)
+        })
+        .unwrap();
+    // The Mac's own text view draws the word itself.
+    let word = |cx: &mut AsyncApp| crate::runner::drawn(handle, cx, &"Search settings".into());
+    if cfg!(not(axio_appkit)) {
+        let (word, field) = (
+            word(cx),
+            crate::runner::drawn(handle, cx, &"settings-search".into()),
+        );
+        let starts = field.unwrap().left() + gpui::px(crate::editor::TEXT_LEFT);
+        assert_eq!(word.expect("an empty search says nothing").left(), starts);
+    }
+    for _ in 0..2 {
+        list_key(handle, cx, "q");
+    }
+    assert!(word(cx).is_none(), "the word stands beside what was typed");
+    handle
+        .read_with(cx, |app, _| {
+            let state = app.settings_page().unwrap();
+            let query = state.search.text();
+            assert_eq!(query, "qq");
+            let count = app
+                .setting_sections()
+                .iter()
+                .map(|s| s.results(state.section, &query).len())
+                .sum::<usize>();
+            out += &format!("qq: {count}\n");
+        })
+        .unwrap();
+    let empty = "No settings found. Try a shorter search or clear the field.";
+    assert!(crate::runner::drawn(handle, cx, &empty.into()).is_some());
+    list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_page().unwrap().search.focused(w, cx));
+        })
+        .unwrap();
+    out
+}
+
+pub(super) fn search(handle: WindowHandle<Axio>, cx: &mut AsyncApp, query: &str) {
+    list_key(handle, cx, crate::keys::hint("cmd-f", "ctrl-f"));
+    handle
+        .update(cx, |app, w, cx| {
+            let state = app.settings_page().unwrap();
+            assert!(state.search.focused(w, cx));
+            state
+                .search
+                .set(query, (15, "Search settings"), query.len(), "", cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    list_key(handle, cx, "down");
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(
+                app.page
+                    .as_ref()
+                    .unwrap()
+                    .list
+                    .focused_index(w, cx)
+                    .is_some()
+            );
+            value(app, query);
+        })
+        .unwrap();
+}
+
+pub(super) fn value(app: &Axio, query: &str) -> String {
+    assert!(app.settings_open());
+    let state = app.settings_page().unwrap();
+    assert_eq!(state.search.text(), query);
+    let sections = app.setting_sections();
+    let rows: Vec<_> = sections
+        .iter()
+        .flat_map(|s| s.results(state.section, query))
+        .collect();
+    assert_eq!(rows.len(), 1, "{query}");
+    rows[0].value.clone()
+}
+
+pub(super) fn round_trip(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let saved = handle
+        .update(cx, |app, _, _| {
+            let parts = (0..70)
+                .map(|i| crate::saved::Part::Reply(format!("Tide {i}")))
+                .collect();
+            let saved = app.project_mut().chat_mut().transcript.replace(parts);
+            app.sync_transcript();
+            app.transcript.start();
+            saved
+        })
+        .unwrap();
+    draw(handle, cx);
+    let before = handle
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx));
+            let mut text = app.transcript.raw.borrow_mut();
+            assert!(text.text.contains("Tide 69"));
+            text.scroll = 5;
+            (
+                app.index,
+                app.project().selected,
+                app.editor.cursor(),
+                text.scroll,
+                text.range(),
+            )
+        })
+        .unwrap();
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open() && app.settings_page().unwrap().search.focused(w, cx));
+            assert!(!app.shows_chat(w));
+        })
+        .unwrap();
+    search(handle, cx, "Wrap editor");
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx) && !app.covered());
+            let text = app.transcript.raw.borrow();
+            assert_eq!(
+                (
+                    app.index,
+                    app.project().selected,
+                    app.editor.cursor(),
+                    text.scroll,
+                    text.range()
+                ),
+                before
+            );
+            drop(text);
+            app.project_mut().chat_mut().transcript = saved;
+            app.sync_transcript();
+        })
+        .unwrap();
+}
+
+// Commands over a changed Settings page must keep the focused file,
+// even when a different file is open.
+pub(super) fn selected_file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::keys::hint;
+    handle
+        .update(cx, |app, _, cx| {
+            app.file_browser.focus_row("file-note-0.txt");
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    let old_size = handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.focused_row(w, cx), Some(("note-0.txt".into(), false)));
+            assert_ne!(app.project().active.as_deref(), Some("note-0.txt"));
+            app.text_size
+        })
+        .unwrap();
+    list_key(handle, cx, hint("cmd-,", "ctrl-,"));
+    list_key(handle, cx, hint("cmd-=", "ctrl-="));
+    list_key(handle, cx, hint("cmd-shift-p", "ctrl-shift-p"));
+    handle
+        .update(cx, |app, w, cx| {
+            assert_ne!(old_size, app.text_size);
+            assert_eq!(app.focused_row(w, cx), Some(("note-0.txt".into(), false)));
+            let query = "Rename or move file";
+            app.field
+                .set(query, (8, "Search commands"), query.len(), "", cx);
+            app.update_picker(0, w, cx);
+            assert!(matches!(
+                app.picker.as_ref().unwrap().choice(),
+                Some(Command::Files(crate::files::Command::Move))
+            ));
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.field.text(), "note-0.txt"))
+        .unwrap();
+    list_key(handle, cx, "escape");
+    list_key(handle, cx, hint("cmd--", "ctrl--"));
+    handle
+        .read_with(cx, |app, _| assert_eq!(app.text_size, old_size))
+        .unwrap();
+}
+
+// The buttons of the sections are not in the frame while a list is over them.
+pub(super) fn from_a_section(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    handle
+        .update(cx, |app, w, cx| {
+            let sections = &app.settings_page().unwrap().sections;
+            w.focus(&sections.focus, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    list_key(handle, cx, "down");
+    let here = |cx: &mut AsyncApp| {
+        let state = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            let state = app.settings_page().unwrap();
+            (state.section, state.sections.focused_index(w, cx))
+        };
+        handle.update(cx, state).unwrap()
+    };
+    let before = here(cx);
+    assert!(before.1.is_some_and(|at| at > 0), "{before:?}");
+    list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    list_key(handle, cx, "escape");
+    assert_eq!(here(cx), before, "Commands lost the section's button");
+    list_key(handle, cx, "enter");
+    assert_ne!(here(cx).0, before.0, "Return chose no section");
+    list_key(handle, cx, "escape");
+}
+
+pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    let before = handle
+        .update(cx, |app, w, cx| {
+            let query = "Wrap editor lines";
+            app.field
+                .set(query, (8, "Search commands"), query.len(), "", cx);
+            app.update_picker(0, w, cx);
+            app.unwrapped
+        })
+        .unwrap();
+    let enter = gpui::Keystroke::parse("enter").unwrap();
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_keystroke(enter, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    // The key repeats on the new row with no is_held flag on X11.
+    list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.settings_page().unwrap().section, "Look");
+            // The heading of the section is above the first row.
+            assert_eq!(
+                app.page.as_ref().unwrap().list.focused_index(w, cx),
+                Some(1)
+            );
+            assert_eq!(app.unwrapped, before, "the same Return toggled wrapping");
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    // The entry that says it toggles needs no second press on a row.
+    for unwrapped in [!before, before] {
+        list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+        handle
+            .update(cx, |app, w, cx| {
+                let query = "Toggle line wrapping";
+                app.field
+                    .set(query, (8, "Search commands"), query.len(), "", cx);
+                app.update_picker(0, w, cx);
+            })
+            .unwrap();
+        list_key(handle, cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                assert!(!app.covered(), "it led to its setting");
+                assert_eq!(app.unwrapped, unwrapped);
+            })
+            .unwrap();
+    }
+}
+
+// The second of two quick presses was meant for what the first one left: the
+// search, or whatever was there before a list opened in the same place.
+pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let pause = async |cx: &mut AsyncApp, time| cx.background_executor().timer(time).await;
+    let short = std::time::Duration::from_millis(125);
+    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let mut slips = Vec::new();
+    for from in ["the search", "Commands"] {
+        let commands = from == "Commands";
+        let open = if commands {
+            crate::keys::hint("cmd-shift-p", "ctrl-shift-p")
+        } else {
+            crate::keys::hint("cmd-,", "ctrl-,")
+        };
+        list_key(handle, cx, open);
+        handle
+            .update(cx, |app, w, cx| {
+                let query = "Wrap editor lines";
+                if commands {
+                    app.field
+                        .set(query, (8, "Search commands"), query.len(), "", cx);
+                    app.update_picker(0, w, cx);
+                } else {
+                    let search = &app.settings_page().unwrap().search;
+                    search.set(query, (15, "Search settings"), query.len(), "", cx);
+                }
+            })
+            .unwrap();
+        draw(handle, cx);
+        let before = wraps(cx);
+        list_key(handle, cx, "enter");
+        draw(handle, cx);
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        if wraps(cx) != before {
+            slips.push(format!("Return twice in {from} changed the setting"));
+        } else {
+            pause(cx, crate::question::READ).await;
+            list_key(handle, cx, "enter");
+            assert_ne!(wraps(cx), before, "a later Return did nothing");
+        }
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        assert_eq!(wraps(cx), before);
+        list_key(handle, cx, "escape");
+    }
+    // A list or a question over a setting gives the keyboard back to it.
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    for over in ["Commands", "a question"] {
+        search(handle, cx, "Wrap editor");
+        let before = wraps(cx);
+        if over == "Commands" {
+            list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+        }
+        let asked = handle
+            .update(cx, |app, w, cx| {
+                let query = "Actual size";
+                if over == "Commands" {
+                    app.field
+                        .set(query, (8, "Search commands"), query.len(), "", cx);
+                    app.update_picker(0, w, cx);
+                    assert!(matches!(
+                        app.picker.as_ref().unwrap().choice(),
+                        Some(Command::DefaultText)
+                    ));
+                    return None;
+                }
+                let answers = vec![("Go", ())];
+                Some(crate::decision::ask("High tide?", "", answers, w, cx))
+            })
+            .unwrap();
+        draw(handle, cx);
+        list_key(handle, cx, "enter");
+        drop(asked);
+        draw(handle, cx);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.settings_open() && !app.decision_pending(w));
+                let list = &app.page.as_ref().unwrap().list;
+                assert!(list.focused_index(w, cx).is_some());
+            })
+            .unwrap();
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        if wraps(cx) != before {
+            slips.push(format!("Return twice in {over} changed the setting below"));
+        } else {
+            pause(cx, crate::question::READ).await;
+            list_key(handle, cx, "enter");
+            assert_ne!(wraps(cx), before, "a later Return did nothing");
+        }
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        assert_eq!(wraps(cx), before);
+    }
+    list_key(handle, cx, "escape");
+    list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    let (id, shown) = handle
+        .update(cx, |app, w, cx| {
+            let query = "Toggle sidebar";
+            app.field
+                .set(query, (8, "Search commands"), query.len(), "", cx);
+            app.update_picker(0, w, cx);
+            let picker = app.picker.as_ref().unwrap();
+            let id = gpui::ElementId::from(("pick", picker.matches[picker.selected]));
+            (id, app.layout.sidebar)
+        })
+        .unwrap();
+    super::other_agents::press_again(handle, cx, id.clone());
+    let sidebar = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.layout.sidebar).unwrap();
+    if sidebar(cx) != shown {
+        slips.push("The second click of a double click chose from the list under it".into());
+    } else {
+        crate::runner::press(handle, cx, id);
+        assert_ne!(sidebar(cx), shown, "a click of its own did nothing");
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.layout.sidebar = shown;
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    assert!(slips.is_empty(), "{slips:#?}");
+}
+
+// A key that went down somewhere else changes no setting, however late it comes
+// up, and moves nobody out of the search.
+pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::runner::{down, up};
+    let label = "Wrap editor lines";
+    let act = |cx: &mut AsyncApp, command| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(command, w, cx);
+                cx.notify();
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    let pause = async |cx: &mut AsyncApp, ms| {
+        let time = std::time::Duration::from_millis(ms);
+        cx.background_executor().timer(time).await;
+    };
+    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let on_the_row = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.settings_open() && !app.decision_pending(w));
+                let list = &app.page.as_ref().unwrap().list;
+                assert!(list.focused_index(w, cx).is_some());
+            })
+            .unwrap();
+    };
+    let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
+    let visit = || Command::Settings(settings::Command::Visit(label.into()));
+    for from in ["Commands", "a question", "Activity"] {
+        for key in ["enter", "space"] {
+            for marked in [true, false] {
+                // Only X11 doesn't mark the repeats.
+                if !marked && !x11 {
+                    continue;
+                }
+                let before = wraps(cx);
+                let mut asked = None;
+                match from {
+                    "Commands" => {
+                        act(cx, Command::Commands);
+                        handle
+                            .update(cx, |app, w, cx| {
+                                app.field
+                                    .set(label, (8, "Search commands"), label.len(), "", cx);
+                                app.update_picker(0, w, cx);
+                            })
+                            .unwrap();
+                    }
+                    "Activity" => act(cx, Command::Activity(activity::Command::List)),
+                    _ => {
+                        act(cx, visit());
+                        let ask =
+                            |_: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+                                let answers = vec![("Go", ())];
+                                crate::decision::ask("High tide?", "", answers, w, cx)
+                            };
+                        asked = Some(handle.update(cx, ask).unwrap());
+                    }
+                }
+                draw(handle, cx);
+                down(handle, cx, key, false);
+                draw(handle, cx);
+                match from {
+                    "a question" => list_key(handle, cx, "escape"),
+                    // Return has chosen the row itself.
+                    "Commands" if key == "enter" => (),
+                    _ => act(cx, visit()),
+                }
+                drop(asked);
+                draw(handle, cx);
+                on_the_row(cx);
+                // So only when it went down tells.
+                pause(cx, 750).await;
+                for _ in 0..3 {
+                    down(handle, cx, key, marked);
+                    draw(handle, cx);
+                }
+                up(handle, cx, key);
+                draw(handle, cx);
+                let what = format!("{key} from {from}, marked {marked}");
+                assert_eq!(wraps(cx), before, "a held {what} changed it");
+                on_the_row(cx);
+                for wanted in [!before, before] {
+                    pause(cx, 150).await;
+                    list_key(handle, cx, key);
+                    draw(handle, cx);
+                    assert_eq!(wraps(cx), wanted, "the next was lost after {what}");
+                }
+                list_key(handle, cx, "escape");
+            }
+        }
+    }
+    // The Return that opened the page stays in the search.
+    for marked in [true, false] {
+        if !marked && !x11 {
+            continue;
+        }
+        act(cx, Command::Commands);
+        handle
+            .update(cx, |app, w, cx| {
+                let query = "Settings…";
+                app.field
+                    .set(query, (8, "Search commands"), query.len(), "", cx);
+                app.update_picker(0, w, cx);
+            })
+            .unwrap();
+        draw(handle, cx);
+        down(handle, cx, "enter", false);
+        draw(handle, cx);
+        let searches = |cx: &mut AsyncApp| {
+            handle
+                .update(cx, |app, w, cx| {
+                    assert!(app.settings_open());
+                    app.settings_page().unwrap().search.focused(w, cx)
+                })
+                .unwrap()
+        };
+        assert!(searches(cx));
+        for _ in 0..3 {
+            down(handle, cx, "enter", marked);
+            draw(handle, cx);
+            assert!(searches(cx), "a held Return left it, marked {marked}");
+        }
+        up(handle, cx, "enter");
+        list_key(handle, cx, "enter");
+        draw(handle, cx);
+        assert!(!searches(cx), "the next Return was lost");
+        list_key(handle, cx, "escape");
+    }
+}
+
+// The click that brings the window to the front was meant for the window. Not
+// every system marks it, and a press can come in before the window is told.
+pub(super) async fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::{FRONT, hold};
+    use gpui::{MouseDownEvent, MouseUpEvent, PlatformInput};
+    let id = "setting-Wrap editor lines";
+    let query = "Wrap editor";
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    search(handle, cx, query);
+    let shown = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| value(app, query)).unwrap();
+    let send = |cx: &mut AsyncApp, event| {
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+    };
+    let before = shown(cx);
+    let mut slips = Vec::new();
+    for marked in [true, false] {
+        let position = crate::runner::drawn(handle, cx, &id.into())
+            .unwrap()
+            .center();
+        FRONT.set(marked);
+        let down = MouseDownEvent {
+            position,
+            click_count: 1,
+            first_mouse: marked,
+            ..Default::default()
+        };
+        send(cx, PlatformInput::MouseDown(down));
+        FRONT.set(true);
+        draw(handle, cx);
+        let up = MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        send(cx, PlatformInput::MouseUp(up));
+        draw(handle, cx);
+        if shown(cx) != before {
+            slips.push(format!("The click to the front counted, marked {marked}"));
+            crate::runner::press(handle, cx, id);
+        }
+    }
+    // Nor was a key that was down there already. X11 marks no repeats.
+    let pause = async |cx: &mut AsyncApp, time| cx.background_executor().timer(time).await;
+    let short = std::time::Duration::from_millis(125);
+    for (key, after) in [("enter", short), ("space", crate::question::READ)] {
+        pause(cx, crate::question::READ).await;
+        handle
+            .update(cx, |app, w, cx| {
+                app.switched_window(w, cx);
+                // The trial's own window is never the active one.
+                app.back_from_another_app(w, cx);
+            })
+            .unwrap();
+        pause(cx, after).await;
+        hold(handle, cx, key, 0);
+        draw(handle, cx);
+        if shown(cx) != before {
+            slips.push(format!("{key} from another window counted after {after:?}"));
+        } else {
+            pause(cx, crate::question::READ).await;
+            hold(handle, cx, key, 0);
+            draw(handle, cx);
+            assert_ne!(shown(cx), before, "{key} did nothing later either");
+        }
+        pause(cx, short).await;
+        hold(handle, cx, key, 0);
+        draw(handle, cx);
+        assert_eq!(shown(cx), before);
+        search(handle, cx, query);
+    }
+    assert!(slips.is_empty(), "{slips:#?}");
+    crate::runner::press(handle, cx, id);
+    assert_ne!(shown(cx), before, "the next click did nothing");
+    crate::runner::press(handle, cx, id);
+    assert_eq!(shown(cx), before);
+    list_key(handle, cx, "escape");
+}
+
+pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let id = "setting-Wrap editor lines";
+    let query = "Wrap editor";
+    search(handle, cx, query);
+    crate::runner::press(handle, cx, id);
+    super::other_agents::press_again(handle, cx, id.into());
+    handle
+        .read_with(cx, |app, _| assert_eq!(value(app, query), "Off"))
+        .unwrap();
+    crate::runner::press(handle, cx, id);
+    handle
+        .read_with(cx, |app, _| assert_eq!(value(app, query), "On"))
+        .unwrap();
+
+    // Repeated width adjustments are intentional and don't switch rows.
+    let initial = handle
+        .update(cx, |app, _, _| {
+            let before = (app.layout.sidebar, app.layout.sidebar_width);
+            app.layout.sidebar_width = gpui::px(198.);
+            before
+        })
+        .unwrap();
+    search(handle, cx, "Widen sidebar");
+    let id = "setting-Widen sidebar";
+    crate::runner::press(handle, cx, id);
+    super::other_agents::press_again(handle, cx, id.into());
+    handle
+        .update(cx, |app, w, _| {
+            let twice = crate::ui::sidebar_width(gpui::px(246.), w.viewport_size().width);
+            assert_eq!(app.layout.sidebar_width, twice);
+            (app.layout.sidebar, app.layout.sidebar_width) = initial;
+        })
+        .unwrap();
+}
+
+// With local voice the shortcut belongs to the composer. The menu can
+// still dispatch the same action while a page has the keyboard.
+pub(super) fn send_key_or_menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let menu = handle
+        .update(cx, |_, w, cx| {
+            let menu = w.bindings_for_action(&crate::AskAgent).is_empty();
+            if menu {
+                w.dispatch_action(Box::new(crate::AskAgent), cx);
+            }
+            menu
+        })
+        .unwrap();
+    if menu {
+        draw(handle, cx);
+    } else {
+        list_key(handle, cx, crate::keys::hint("cmd-enter", "ctrl-enter"));
+    }
+}

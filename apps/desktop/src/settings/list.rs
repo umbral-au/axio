@@ -1,90 +1,402 @@
-//! The list of settings.
+//! One source for the sections on the page and the links in Commands.
 use super::*;
 use crate::Command;
-use picker::{Entry, List, Rows};
-use std::borrow::Cow;
 
-struct Settings;
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
 
-impl List for Settings {
-    fn title(&self, _: &Axio) -> Cow<'static, str> {
-        "Settings".into()
+type Fill = fn(&Axio, &mut Section);
+pub(super) const SECTIONS: &[(&str, Fill)] = &[
+    ("Chat", Axio::chat_settings),
+    ("Look", Axio::look_settings),
+    ("Notifications", Axio::notification_settings),
+    ("Voice", Axio::voice_settings),
+    ("Projects", Axio::project_settings),
+    ("Terminal", Axio::terminal_settings),
+    ("Sign-in and keys", |app, section| {
+        section.accounts(app.signing_in.as_ref())
+    }),
+    ("General", Axio::general_settings),
+];
+
+pub(crate) struct Row {
+    pub label: String,
+    pub value: String,
+    pub note: &'static str,
+    pub command: Command,
+    pub enabled: bool,
+}
+
+impl Row {
+    // A toggle can change its name without moving the keyboard.
+    pub fn id(&self) -> String {
+        let name = match self.command {
+            Command::Sidebar => "Toggle sidebar",
+            _ => &self.label,
+        };
+        format!("setting-{name}")
     }
 
-    fn field(&self) -> (i32, &'static str) {
-        (15, "Search settings")
-    }
-
-    fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
-        "Try a shorter search or clear the field."
+    pub fn spoken(&self) -> String {
+        format!("{}. {} {}", self.label, self.note, self.value)
     }
 }
 
-impl Axio {
-    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(back) = self.leave_list(window, cx) else {
-            return;
-        };
-        let mut rows = Rows::default();
-        rows.entries = self.setting_rows();
-        self.show_rows(Settings, rows, "", back, window, cx);
+pub(crate) struct Section {
+    pub title: &'static str,
+    pub scope: Option<String>,
+    pub message: Option<&'static str>,
+    pub rows: Vec<Row>,
+}
+
+fn on(value: bool) -> &'static str {
+    if value { "On" } else { "Off" }
+}
+
+impl Section {
+    fn new(title: &'static str) -> Self {
+        Self {
+            title,
+            scope: None,
+            message: None,
+            rows: Vec::new(),
+        }
     }
 
-    /// Commands offers these too.
-    pub fn setting_rows(&self) -> Vec<Entry> {
-        let mut rows = Vec::new();
-        let mut add = |label: &str, hint: &str, cmd| rows.push(Entry::new(label.into(), hint, cmd));
-        add("Keyboard shortcuts…", "", Command::Shortcuts);
-        add(
+    pub(crate) fn add(&mut self, label: &str, note: &'static str, value: &str, command: Command) {
+        self.rows.push(Row {
+            label: label.into(),
+            note,
+            value: value.into(),
+            command,
+            enabled: true,
+        });
+    }
+
+    pub fn results(&self, selected: &str, query: &str) -> Vec<&Row> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return if selected == self.title {
+                self.rows.iter().collect()
+            } else {
+                Vec::new()
+            };
+        }
+        self.rows
+            .iter()
+            .filter(|r| {
+                let words = format!("{} {} {}", self.title, r.label, r.note).to_lowercase();
+                query.split_whitespace().all(|word| words.contains(word))
+            })
+            .collect()
+    }
+
+    fn chat(&mut self, agent: &agent::Agent, scripted: bool) {
+        if agent.running() {
+            self.message = Some("You can change these settings when this turn ends.");
+            return;
+        }
+        if !scripted {
+            self.add(
+                "Chat model…",
+                "Choose the model for this chat and new chats here.",
+                agent.choice.model.as_deref().unwrap_or("Default"),
+                Command::Models(models::Command::Open),
+            );
+            self.add(
+                "Chat reasoning…",
+                "Choose how much the model reasons on the next turn.",
+                agent.choice.reasoning.unwrap_or("Default"),
+                Command::Models(models::Command::Choose(choice::Pick::Levels)),
+            );
+        }
+        self.add(
+            "What this chat may do…",
+            "Choose when Axio asks before running commands or changing files.",
+            agent
+                .access
+                .map_or("Asks when you send", agent::Mode::label),
+            Command::Turns(turns::Command::Access),
+        );
+        if agent.offers_web_search() {
+            self.add(
+                "Search the web in this chat…",
+                "Choose whether the model may look up information online.",
+                on(agent.web_search()),
+                Command::Turns(turns::Command::WebSearch),
+            );
+        }
+    }
+
+    fn text_size(&mut self, percent: u8) {
+        let size = format!("{}%", percent);
+        for (label, note, command, enabled) in [
+            (
+                "Larger text",
+                "Increase text size throughout this window.",
+                Command::LargerText,
+                percent < 150,
+            ),
+            (
+                "Smaller text",
+                "Decrease text size throughout this window.",
+                Command::SmallerText,
+                percent > 85,
+            ),
+        ] {
+            self.rows.push(Row {
+                label: label.into(),
+                note: if enabled {
+                    note
+                } else {
+                    "Text size is already at this limit."
+                },
+                value: size.clone(),
+                command,
+                enabled,
+            });
+        }
+        self.add(
+            "Actual size (100%)",
+            "Return text to its original size.",
+            &size,
+            Command::DefaultText,
+        );
+    }
+
+    fn keep_preferences(&mut self) {
+        self.add(
             if cfg!(feature = "voice-local") {
                 "Save window, editor and voice preferences"
             } else {
                 "Save window, editor and dictation preferences"
             },
+            "Use these preferences when you open a new window.",
             "New windows",
             Command::Settings(settings::Command::SavePreferences),
         );
-        add(
+        self.add(
             "Clear saved preferences",
+            "Forget saved preferences, the last model and notification choices.",
             "New windows",
             Command::Settings(settings::Command::ClearPreferences),
         );
-        add(
-            "Open where I left off…",
-            if self.place.is_some() {
-                "On"
-            } else if self.place_unavailable {
-                "Unavailable"
-            } else {
-                "Off"
-            },
-            Command::Settings(settings::Command::KeepPlace),
+    }
+
+    fn accounts(&mut self, attempt: Option<&sign_in::Attempt>) {
+        // The dialogs alone ask the bundled tool about credentials.
+        let state = match attempt {
+            Some(a) if a.waiting() => "Waiting for your browser",
+            Some(_) => "Cancelling",
+            None => "Check…",
+        };
+        self.add(
+            "ChatGPT sign-in…",
+            "Check your sign-in or choose which account to use.",
+            state,
+            Command::Settings(settings::Command::SignIn),
         );
-        add(
+        for provider in api_key::PROVIDERS {
+            self.add(
+                &format!("{} key…", provider.name),
+                "Check, save or remove this provider’s API key.",
+                "Check…",
+                Command::Settings(settings::Command::ApiKey(provider)),
+            );
+        }
+    }
+}
+
+impl Axio {
+    pub(crate) fn setting_sections(&self) -> Vec<Section> {
+        SECTIONS
+            .iter()
+            .filter_map(|&(title, fill)| {
+                let mut section = Section::new(title);
+                fill(self, &mut section);
+                (!section.rows.is_empty() || section.message.is_some()).then_some(section)
+            })
+            .collect()
+    }
+
+    fn chat_settings(&self, section: &mut Section) {
+        if self.index == 0 {
+            section.message = Some("Open a project chat to choose its model and permissions.");
+            return;
+        }
+        let chat = self.project().chat();
+        // An unnamed draft can contain private text. Keep it out of headings.
+        let title = if chat.title.is_empty()
+            && chat.custom_title.is_empty()
+            && chat.agent.history.is_empty()
+        {
+            "New chat".to_owned()
+        } else {
+            chat.label()
+        };
+        section.scope = Some(format!("In this chat: {title}"));
+        section.chat(&chat.agent, work::scripted());
+    }
+
+    fn look_settings(&self, section: &mut Section) {
+        let panes = self.current_panes();
+        section.add(
+            "Wrap editor lines",
+            "Fit long lines to the width of the editor.",
+            on(!self.unwrapped),
+            Command::Files(files::Command::ToggleWrap),
+        );
+        section.text_size(panes.text_size.percent());
+        section.add(
+            if panes.visible {
+                "Hide sidebar"
+            } else {
+                "Show sidebar"
+            },
+            "Show or hide the list of projects and chats.",
+            if panes.visible { "Visible" } else { "Hidden" },
+            Command::Sidebar,
+        );
+        let width = format!("{} px", panes.sidebar);
+        section.add(
+            "Widen sidebar",
+            "Give the project list more room.",
+            &width,
+            Command::Wider,
+        );
+        section.add(
+            "Narrow sidebar",
+            "Give the chat more room.",
+            &width,
+            Command::Narrower,
+        );
+        let changed = panes != drafts::Panes::default() || self.work().expanded;
+        section.add(
+            "Reset window layout",
+            "Restore the original pane sizes, sidebar and text size.",
+            if changed { "Custom" } else { "Default" },
+            Command::ResetLayout,
+        );
+    }
+
+    fn notification_settings(&self, section: &mut Section) {
+        section.add(
             "Signal background reviews and replies",
-            if self.quiet { "Off" } else { "On" },
+            "Draw attention to chats that need you or have unread replies.",
+            on(!self.quiet),
             Command::Activity(activity::Command::ToggleAttention),
         );
         for kind in notify::KINDS {
-            add(
+            let note = match kind {
+                notify::Kind::Needs => "Get a system notification when a question needs an answer.",
+                notify::Kind::Failed => "Get a system notification when a turn fails.",
+                notify::Kind::Done => "Get a system notification when a turn finishes.",
+            };
+            section.add(
                 kind.row(),
+                note,
                 self.tell_me.hint(kind),
                 Command::Activity(activity::Command::Notify(kind)),
             );
         }
-        #[cfg(unix)]
-        add(
-            "Load shell startup files in the terminal",
-            if self.bare_shell { "Off" } else { "On" },
-            Command::Terminal(terminal::Command::ToggleStartup),
+    }
+
+    fn voice_settings(&self, section: &mut Section) {
+        #[cfg(feature = "voice-local")]
+        if cfg!(feature = "voice-integrated") {
+            section.add(
+                "Local voice controls",
+                "Show controls for a local conversation in the prompt.",
+                on(self.voice_controls),
+                Command::Voice(voice::Command::Toggle),
+            );
+        }
+        let outside = self.outside();
+        self.add_dictation_key(outside.space_taken, &mut |label, value, command| {
+            section.add(
+                label,
+                "Choose the key to hold while you dictate.",
+                value,
+                command,
+            );
+        });
+        section.add(
+            "Dictation style",
+            "Choose how Axio writes the words you dictate.",
+            if self.writing.style == writing::Style::Symbols {
+                "Commands and code"
+            } else {
+                "Sentences"
+            },
+            Command::Voice(voice::Command::ToggleStyle),
         );
-        add(
-            "Wrap editor lines",
-            if self.unwrapped { "Off" } else { "On" },
-            Command::Files(files::Command::ToggleWrap),
+        section.add(
+            "Dictation spelling",
+            "Cycle through Australian, British and American spelling.",
+            writing::spelling_name(self.writing.spelling),
+            Command::Voice(voice::Command::NextSpelling),
         );
-        if self.index != 0 {
+        section.add(
+            "Dictation words…",
+            "Choose how to write particular names and phrases.",
+            &self.words_hint(),
+            Command::Voice(voice::Command::Words),
+        );
+        section.add(
+            "Speech model…",
+            "Check or download the model for dictation on this device.",
+            &dictate::model_hint(outside.model),
+            Command::Voice(voice::Command::Model),
+        );
+        #[cfg(feature = "voice-local")]
+        {
+            section.add(
+                "Voice setup…",
+                "Check what is available for local conversations.",
+                if speech::microphone() {
+                    "Mic"
+                } else {
+                    "Sample"
+                },
+                Command::Voice(voice::Command::Setup),
+            );
+            section.add(
+                "Spoken replies",
+                "Read replies aloud in local conversations.",
+                if self.replies.muted { "Muted" } else { "On" },
+                Command::Voice(voice::Command::ToggleReplies),
+            );
+            section.add(
+                "Spoken reply length",
+                "Choose how much of each reply to read aloud.",
+                if self.replies.short {
+                    "Short"
+                } else {
+                    "Standard"
+                },
+                Command::Voice(voice::Command::ToggleShortReplies),
+            );
+            if outside.can_interrupt {
+                section.add(
+                    "Speak to interrupt replies",
+                    "Start speaking to interrupt a reply that is playing.",
+                    on(!self.voice.wait_for_playback),
+                    Command::Voice(voice::Command::ToggleInterruption),
+                );
+            }
+        }
+    }
+
+    fn project_settings(&self, section: &mut Section) {
+        if self.index == 0 {
+            section.message = Some("Open a project to change its recovery and worktree settings.");
+        } else {
             let p = self.project();
+            section.scope = Some(format!(
+                "In this project: {}",
+                ui::project_label(&self.projects, self.index)
+            ));
             let state = if p.panes.is_some() {
                 "Drafts + layout"
             } else if p.drafts.is_some() {
@@ -94,209 +406,57 @@ impl Axio {
             } else {
                 "Off"
             };
-            add(
+            section.add(
                 "Project recovery…",
+                "Choose whether to keep draft copies and the window layout.",
                 state,
                 Command::Prompt(prompt::Command::DraftRecovery),
             );
-            add(
-                if self.recent.iter().any(|e| e.path == p.root) {
+            let remembered = self.recent.iter().any(|e| e.path == p.root);
+            section.add(
+                if remembered {
                     "Update recent project…"
                 } else {
                     "Remember this project…"
                 },
-                "7 days",
+                "Keep a shortcut to this project for seven days.",
+                if remembered { "Remembered" } else { "Off" },
                 Command::Chats(chats::Command::RememberProject(self.index)),
             );
-            let kept = match p.organized_keys().len() {
+            let kept = match p.organized_chats() {
                 _ if p.organization_unavailable => "Unavailable".into(),
                 0 => "None saved".into(),
                 1 => "1 chat".into(),
                 n => format!("{n} chats"),
             };
-            add(
+            section.add(
                 "Names and pins…",
+                "Manage saved chat names, pins and archive choices.",
                 &kept,
                 Command::Chats(chats::Command::ChatOrganization),
             );
-            add(
+            section.add(
                 "Follow-up recovery…",
+                "Choose whether to keep copies of queued follow-ups.",
                 &p.queue_summary(),
                 Command::Prompt(prompt::Command::FollowUpRecovery),
             );
-            if !p.chat().agent.running() {
-                let access = p.chat().agent.access;
-                add(
-                    "What this chat may do…",
-                    access.map_or("Asks when you send", agent::Mode::label),
-                    Command::Turns(turns::Command::Access),
-                );
-                if p.chat().agent.offers_web_search() {
-                    let on = p.chat().agent.web_search();
-                    add(
-                        "Search the web in this chat…",
-                        if on { "On" } else { "Off" },
-                        Command::Turns(turns::Command::WebSearch),
-                    );
-                }
-            }
-            if !work::scripted() && !p.chat().agent.running() {
-                let choice = &p.chat().agent.choice;
-                let model = choice.model.as_deref().unwrap_or("Default");
-                add(
-                    &format!("Chat model: {model}…"),
-                    "",
-                    Command::Models(crate::models::Command::Open),
-                );
-                add(
-                    "Chat reasoning…",
-                    choice.reasoning.unwrap_or("Default"),
-                    Command::Models(crate::models::Command::Choose(choice::Pick::Levels)),
-                );
-            }
-        }
-        #[cfg(feature = "voice-local")]
-        if cfg!(feature = "voice-integrated") {
-            add(
-                "Local voice controls",
-                if self.voice_controls { "On" } else { "Off" },
-                Command::Voice(voice::Command::Toggle),
-            );
-        }
-        self.add_dictation_key(&mut add);
-        add(
-            "Dictation style",
-            if self.writing.style == writing::Style::Symbols {
-                "Commands and code"
-            } else {
-                "Sentences"
-            },
-            Command::Voice(voice::Command::ToggleStyle),
-        );
-        add(
-            "Dictation spelling",
-            writing::spelling_name(self.writing.spelling),
-            Command::Voice(voice::Command::NextSpelling),
-        );
-        add(
-            "Dictation words…",
-            &self.words_hint(),
-            Command::Voice(voice::Command::Words),
-        );
-        add(
-            "Speech model…",
-            &self.model_hint(),
-            Command::Voice(voice::Command::Model),
-        );
-        add(
-            "ChatGPT sign-in…",
-            if self.signing_in.is_some() {
-                "Waiting for your browser"
-            } else {
-                ""
-            },
-            Command::Settings(settings::Command::SignIn),
-        );
-        for provider in crate::api_key::PROVIDERS {
-            add(
-                &format!("{} key…", provider.name),
-                "",
-                Command::Settings(settings::Command::ApiKey(provider)),
-            );
-        }
-        #[cfg(feature = "voice-local")]
-        add(
-            "Voice setup…",
-            if speech::microphone() {
-                "Mic"
-            } else {
-                "Sample"
-            },
-            Command::Voice(voice::Command::Setup),
-        );
-        #[cfg(feature = "voice-local")]
-        add(
-            "Spoken replies",
-            if self.replies.muted { "Muted" } else { "On" },
-            Command::Voice(voice::Command::ToggleReplies),
-        );
-        #[cfg(feature = "voice-local")]
-        {
-            add(
-                "Spoken reply length",
-                if self.replies.short {
-                    "Short"
+            section.add(
+                "Set up new worktrees…",
+                if cfg!(unix) {
+                    "Choose files to copy and a command to run in new worktrees."
                 } else {
-                    "Standard"
+                    "Choose files to copy into new worktrees."
                 },
-                Command::Voice(voice::Command::ToggleShortReplies),
-            );
-            if speech::interruption_available() {
-                add(
-                    "Speak to interrupt replies",
-                    if self.voice.wait_for_playback {
-                        "Off"
-                    } else {
-                        "On"
-                    },
-                    Command::Voice(voice::Command::ToggleInterruption),
-                );
-            }
-        }
-        add(
-            if self.layout.sidebar {
-                "Hide sidebar"
-            } else {
-                "Show sidebar"
-            },
-            keys::hint("⌘B", "Ctrl+B"),
-            Command::Sidebar,
-        );
-        add("Widen sidebar", "", Command::Wider);
-        add("Narrow sidebar", "", Command::Narrower);
-        if self.work().panel {
-            add(
-                "Increase terminal height",
-                "",
-                Command::Terminal(terminal::Command::Taller),
-            );
-            add(
-                "Decrease terminal height",
-                "",
-                Command::Terminal(terminal::Command::Shorter),
+                self.settings_page().map_or("Not checked", |s| &s.setup),
+                Command::Worktrees(worktrees::Command::SetUp),
             );
         }
-        let mut zoom = |name: &str, shortcut, command| {
-            add(
-                &format!("{name} · {}%", self.text_size.percent()),
-                shortcut,
-                command,
-            )
-        };
-        if self.text_size.percent() < 150 {
-            zoom(
-                "Larger text",
-                keys::hint("⌘+", "Ctrl++"),
-                Command::LargerText,
-            );
-        }
-        if self.text_size.percent() > 85 {
-            zoom(
-                "Smaller text",
-                keys::hint("⌘−", "Ctrl+−"),
-                Command::SmallerText,
-            );
-        }
-        add(
-            "Actual size (100%)",
-            keys::hint("⌘0", "Ctrl+0"),
-            Command::DefaultText,
-        );
-        add("Reset window layout", "", Command::ResetLayout);
         for entry in &self.recent {
             let path = entry.path.display();
-            add(
+            section.add(
                 &format!("Resume {path}"),
+                "Reopen this remembered project.",
                 if entry.chat.is_some() {
                     "With chat"
                 } else {
@@ -304,42 +464,70 @@ impl Axio {
                 },
                 Command::Chats(chats::Command::Resume(entry.clone())),
             );
-            add(
+            section.add(
                 &format!("Forget {path}"),
-                "Recent projects",
+                "Remove this shortcut from recent projects.",
+                "Remembered",
                 Command::Chats(chats::Command::ForgetRecent(entry.clone())),
             );
         }
-        rows
     }
 
-    pub fn refresh_settings(&mut self) {
-        if !self.settings_open() {
-            return;
-        }
-        let entries = self.setting_rows();
-        let typed = self.field.text();
-        let Some(picker) = &mut self.picker else {
-            return;
-        };
-        // A row of Files that had the keyboard isn't kept past a change.
-        picker.row = None;
-        let old = std::mem::take(&mut picker.rows);
-        picker.entries = entries;
-        picker.search(&typed);
-        if let Some(entry) = old.matches.get(old.selected)
-            && let Some(row) = picker
-                .matches
-                .iter()
-                .position(|i| picker.entries[*i].label == old.entries[*entry].label)
-        {
-            picker.selected = row;
-            picker.scroll.scroll_to_item(row);
+    fn terminal_settings(&self, section: &mut Section) {
+        #[cfg(unix)]
+        section.add(
+            "Load shell startup files in the terminal",
+            "Let new terminals use your shell’s startup files.",
+            on(!self.bare_shell),
+            Command::Terminal(terminal::Command::ToggleStartup),
+        );
+        if self.work().panel {
+            let height = self
+                .current_panes()
+                .terminal
+                .map_or_else(|| "Automatic".into(), |n| format!("{n} px"));
+            section.add(
+                "Increase terminal height",
+                "Give the terminal more vertical space.",
+                &height,
+                Command::Terminal(terminal::Command::Taller),
+            );
+            section.add(
+                "Decrease terminal height",
+                "Give the chat more vertical space.",
+                &height,
+                Command::Terminal(terminal::Command::Shorter),
+            );
         }
     }
 
-    pub fn settings_open(&self) -> bool {
-        let picker = self.picker.as_ref();
-        picker.is_some_and(|p| p.shown::<Settings>().is_some())
+    fn general_settings(&self, section: &mut Section) {
+        section.add(
+            "Keyboard shortcuts…",
+            "Look up the keys for each command.",
+            "View",
+            Command::Shortcuts,
+        );
+        self.add_return_key(&mut |label, value, command| {
+            section.add(
+                label,
+                "Choose whether it sends your message or makes a new line. Save preferences to use it in new windows.",
+                value,
+                command,
+            );
+        });
+        section.keep_preferences();
+        section.add(
+            "Open where I left off…",
+            "Choose whether to reopen your projects and chats on launch.",
+            if self.place.is_some() {
+                "On"
+            } else if self.place_unavailable {
+                "Unavailable"
+            } else {
+                "Off"
+            },
+            Command::Settings(settings::Command::KeepPlace),
+        );
     }
 }
