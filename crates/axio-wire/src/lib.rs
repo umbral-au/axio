@@ -72,3 +72,47 @@ pub fn feed<R, E: From<Error>>(
     }
     Ok(None)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stop_after_first_event(chunk: &[u8]) {
+        let (turn, cancel) = axio_core::turn();
+        let result = turn.run(
+            "prompt",
+            |_, stream| {
+                let mut remaining = BODY_LIMIT;
+                let mut accepted = 0;
+                let result = feed::<(), Error>(
+                    &mut sse::Frame::default(),
+                    &mut remaining,
+                    chunk,
+                    stream,
+                    |_, data, _| {
+                        assert_eq!(data, "first");
+                        accepted += 1;
+                        cancel.request();
+                        Ok(ControlFlow::Continue(()))
+                    },
+                );
+                assert_eq!(accepted, 1);
+                assert_eq!(result, Err(Error::Stopped(Stop::Cancelled)));
+                Ok(())
+            },
+            |_| panic!("unexpected output"),
+        );
+        assert_eq!(result, Err(Stop::Cancelled));
+    }
+
+    #[test]
+    fn stop_precedes_the_next_event_in_the_same_chunk() {
+        stop_after_first_event(b"data: first\n\ndata: second\n\n");
+    }
+
+    #[test]
+    fn stop_interrupts_a_long_comment_in_the_same_chunk() {
+        let chunk = format!("data: first\n\n: {}\n\n", "x".repeat(8193));
+        stop_after_first_event(chunk.as_bytes());
+    }
+}
