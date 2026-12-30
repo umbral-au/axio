@@ -48,7 +48,9 @@ def run(ctx):
                 held.append(options)
             output = b"".join(parts)
             show(output)
-        # A closed window can end the process before the script does.
+        # Closing the window can end the app before the script does, which counts as 1.
+        if trial.returncode not in (0, 1):
+            sys.exit(f"The app ended with {trial.returncode}: {options}")
         for line in [b"Agents passed.", b"Window script completed."]:
             if line not in output.splitlines() or b"panicked" in output:
                 sys.exit(f"Leaving agents at work did not finish: {options}")
@@ -123,5 +125,17 @@ def run(ctx):
         agents_trial("-", "--back")
         if list((state / "runs").iterdir()):
             sys.exit("Turns that were listed left folders behind.")
+    # A folder that takes no new file, which Windows has no such rights for.
+    for options in [] if os.name == "nt" else [[], ["unknown"], ["several"]]:
+        state = ctx.root / "-".join(["unheard-data", *options])
+        state.mkdir(mode=0o700)
+        found.update(HOME=str(state), AXIO_DIR=str(state), AXIO_DEV_SCRIPT=str(state / "turn.json"))
+        try:
+            agents_trial("-", "--unheard", *options)
+        finally:
+            for turn in (state / "runs").iterdir():
+                turn.chmod(0o700)
+        if runs("stop") or len(runs("record")) != 1 + 2 * ("several" in options):
+            sys.exit("Closing anyway lost a turn that Axio could not stop.")
     if held:
         sys.exit(f"An agent held the output of the app that started it: {held}")

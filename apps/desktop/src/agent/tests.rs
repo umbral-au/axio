@@ -205,10 +205,10 @@ fn an_attached_stop_waits_for_the_grace_period_when_the_lock_is_unreadable() {
     let mut a = Agent::default();
     a.attach(&dir).unwrap();
     let id = a.target().unwrap();
-    assert!(!a.stop_target(id + 1));
+    assert!(!a.stop_target(id + 1).unwrap());
     assert!(!dir.join("stop").exists());
-    assert!(a.stop_target(id));
-    assert!(!a.stop_target(id));
+    assert!(a.stop_target(id).unwrap());
+    assert!(!a.stop_target(id).unwrap());
     assert!(std::fs::read(dir.join("stop")).unwrap().is_empty());
     assert!(!a.give_way());
     assert!(a.running());
@@ -516,13 +516,39 @@ fn activity_clock_advances_during_quiet_turns_then_freezes() {
     assert_eq!(a.activity(), "Starting · 1:05 · quiet 1:05");
     assert!(!a.pump(), "quiet polling must not redraw every frame");
     let id = a.target().unwrap();
-    assert!(a.stop_target(id));
+    assert!(a.stop_target(id).unwrap());
     finish(&mut a);
     assert_eq!(a.last().status, "Stopped");
     let stopped = a.elapsed();
     assert!(!a.pump());
     assert_eq!(a.elapsed(), stopped);
     assert!(a.target().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_engine_that_cannot_be_told_to_stop_is_ended_by_force() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture();
+    let mut a = Agent::default();
+    let cmd = stand_in(&dir, "sleep 60");
+    a.start(cmd, Mode::ReadOnly, String::new(), "wait").unwrap();
+    let folder = a.flight.as_ref().unwrap().run.dir().to_owned();
+    let set = |mode| {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o500);
+    assert!(a.stop_target(a.target().unwrap()).unwrap());
+    assert!(!folder.join("stop").exists());
+    assert_eq!(a.last().status, "Stopping");
+    set(0o700);
+    let end = Instant::now() + Duration::from_secs(2);
+    while a.running() {
+        assert!(Instant::now() < end, "it runs on");
+        a.pump();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(a.last().status, "Stopped");
 }
 
 pub(crate) fn finish(a: &mut Agent) {
@@ -594,11 +620,11 @@ fn bundled_engine_streams_resumes_and_stops_without_accessing_an_account() {
     }
     let current = a.target().unwrap();
     assert_ne!(previous, current);
-    assert!(!a.stop_target(previous));
+    assert!(!a.stop_target(previous).unwrap());
     assert_eq!(a.target(), Some(current));
-    assert!(a.stop_target(current));
-    assert!(!a.stop_target(current));
-    a.stop();
+    assert!(a.stop_target(current).unwrap());
+    assert!(!a.stop_target(current).unwrap());
+    a.stop().unwrap();
     finish(&mut a);
     assert_eq!(a.last().text, "partial");
     assert_eq!(a.last().status, "Stopped");
@@ -968,11 +994,11 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
                 .unwrap();
             assert_eq!(agent.pending_prompt(), Some(question.as_str()));
             if let Some(old) = previous[i] {
-                assert!(!agent.stop_target(old));
+                assert!(!agent.stop_target(old).unwrap());
             }
             previous[i] = agent.target();
         }
-        assert!(!agents[0].stop_target(previous[1].unwrap()));
+        assert!(!agents[0].stop_target(previous[1].unwrap()).unwrap());
         let deadline = Instant::now() + Duration::from_secs(6);
         while agents
             .iter()
@@ -988,7 +1014,7 @@ fn overlapping_projects_resume_without_crossing_turns_or_recovering_sent_questio
             std::thread::sleep(Duration::from_millis(5));
         }
         if interrupt {
-            assert!(agents[0].stop_target(previous[0].unwrap()));
+            assert!(agents[0].stop_target(previous[0].unwrap()).unwrap());
         }
         for (i, agent) in agents.iter_mut().enumerate() {
             finish(agent);
@@ -1124,7 +1150,7 @@ fn declining_or_stopping_a_pending_review_never_applies_it() {
         );
         let (run, request) = wait_review(&mut a);
         if stop {
-            assert!(a.stop_target(run))
+            assert!(a.stop_target(run).unwrap())
         } else {
             assert!(a.decide(run, request, false))
         }
@@ -1306,8 +1332,8 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
     assert_eq!(p.visible_turn(), None);
     assert!(!p.allows_turn(Mode::ReadOnly));
     p.choose_chat(0);
-    assert!(!p.chat_mut().agent.stop_target(ids[1]));
-    assert!(p.chat_mut().agent.stop_target(ids[0]));
+    assert!(!p.chat_mut().agent.stop_target(ids[1]).unwrap());
+    assert!(p.chat_mut().agent.stop_target(ids[0]).unwrap());
     finish(&mut p.chat_mut().agent);
     assert_eq!(p.work.chats[1].agent.target(), Some(ids[1]));
     assert_eq!(p.visible_turn(), Some(ids[1]));
@@ -1315,7 +1341,7 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
     p.chat_mut().agent.session = p.work.chats[1].agent.session.clone();
     assert!(!p.allows_turn(Mode::ReadOnly));
     p.choose_chat(1);
-    assert!(p.chat_mut().agent.stop_target(ids[1]));
+    assert!(p.chat_mut().agent.stop_target(ids[1]).unwrap());
     finish(&mut p.chat_mut().agent);
     assert!(p.allows_turn(Mode::Review));
 }
@@ -1377,7 +1403,7 @@ fn same_project_review_is_exclusive_through_cancellation() {
     p.new_chat();
     assert!(!p.allows_turn(Mode::ReadOnly));
     assert!(!p.allows_turn(Mode::Review));
-    assert!(p.work.chats[0].agent.stop_target(run));
+    assert!(p.work.chats[0].agent.stop_target(run).unwrap());
     assert!(!p.allows_turn(Mode::ReadOnly));
     finish(&mut p.work.chats[0].agent);
     assert!(p.allows_turn(Mode::ReadOnly));
@@ -2326,7 +2352,7 @@ fn stopping_a_turn_stays_visible_while_the_engine_finishes() {
     }
     assert!(agent.activity().starts_with("Retrying, attempt 2 · "));
     let id = agent.target().unwrap();
-    assert!(agent.stop_target(id));
+    assert!(agent.stop_target(id).unwrap());
     let end = Instant::now() + Duration::from_secs(6);
     while agent.running() {
         assert!(Instant::now() < end, "turn did not exit");
@@ -2468,7 +2494,7 @@ fn only_an_approved_action_may_have_partly_run() {
             agent.show_review(run, 1, true);
             assert!(agent.decide(run, 1, true));
         } else {
-            assert!(agent.stop_target(run));
+            assert!(agent.stop_target(run).unwrap());
         }
         finish(&mut agent);
         let answer = agent.last();
@@ -2512,7 +2538,7 @@ fn an_approved_action_that_the_stop_kept_from_running_is_told_as_skipped() {
     let run = agent.target().unwrap();
     agent.show_review(run, 1, true);
     assert!(agent.decide(run, 1, true));
-    assert!(agent.stop_target(run));
+    assert!(agent.stop_target(run).unwrap());
     finish(&mut agent);
     assert_eq!(agent.writes(), 0);
     let answer = agent.last();
@@ -2552,7 +2578,7 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
         let (mut agent, _dir) = reviewed(&start, late, &script);
         until(&mut agent, |a| !a.last().text.is_empty());
         let run = agent.target().unwrap();
-        assert!(agent.stop_target(run));
+        assert!(agent.stop_target(run).unwrap());
         assert_eq!(agent.last().status, "Stopping");
         finish(&mut agent);
         let answer = agent.last();
@@ -2871,7 +2897,7 @@ fn a_reviewed_turn_is_never_approved_for_the_user() {
     let (run, _) = wait_review(&mut a);
     assert!(!a.approve_unasked(|_| false));
     assert!(a.pending_review().is_some());
-    assert!(a.stop_target(run));
+    assert!(a.stop_target(run).unwrap());
     finish(&mut a);
     assert!(!dir.join("no").exists());
 }

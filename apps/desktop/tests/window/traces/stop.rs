@@ -158,7 +158,8 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                 .update(cx, |app, w, cx| {
                     let chat = app.project_mut().chat_mut();
                     assert_ne!(chat.agent.target().unwrap(), id);
-                    assert_eq!(chat.stop_turn(id), Some("That turn has already ended."));
+                    let late = chat.stop_turn(id).unwrap();
+                    assert_eq!(late, Some("That turn has already ended."));
                     app.confirm_stop(id, w, cx);
                     assert!(!app.confirming);
                 })

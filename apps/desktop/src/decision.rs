@@ -9,9 +9,9 @@ use gpui::{
 };
 use std::time::{Duration, Instant};
 
-/// The title and the buttons of the latest question in a window.
+/// The title, the buttons and the text of the latest question in a window.
 #[cfg(feature = "window-trial")]
-struct Latest(String, Vec<String>);
+struct Latest(String, Vec<String>, String);
 
 #[cfg(feature = "window-trial")]
 impl gpui::Global for Latest {}
@@ -26,6 +26,13 @@ pub fn latest_title(cx: &App) -> &str {
 #[cfg(feature = "window-trial")]
 pub fn latest_buttons(cx: &App) -> &[String] {
     cx.try_global::<Latest>().map_or(&[], |latest| &latest.1)
+}
+
+/// The text below its title.
+#[cfg(feature = "window-trial")]
+#[cfg_attr(not(unix), allow(dead_code, reason = "only a trial for Unix reads it"))]
+pub fn latest_detail(cx: &App) -> &str {
+    cx.try_global::<Latest>().map_or("", |latest| &latest.2)
 }
 
 /// The question that a trial asked last, in both of its programs.
@@ -109,6 +116,7 @@ fn prompt(
     cx.set_global(Latest(
         title.to_owned(),
         buttons.iter().map(|b| b.label().to_string()).collect(),
+        detail.unwrap_or_default().to_owned(),
     ));
     let view = cx.new(|cx| Decision {
         since: Instant::now(),

@@ -299,8 +299,9 @@ decline work in another chat. If the check finishes after you switch
 chats, edit the prompt or change the model or what the chat may do, Axio
 keeps the draft and explains why it did not send. The same holds while Axio
 asks before a first message. Sending again ends the send that still waits.
-**Outcome unknown** means a tool result never arrived. Check
-the project before retrying an action that may have partly run.
+**Outcome unknown** means a tool result never arrived. That can happen
+when you stop a turn just after you allowed its action in another window.
+Check the project before retrying an action that may have partly run.
 
 A failed turn says why in one line, such as a missing model, sign-in or
 an unreachable provider. **Show details** reveals the engine's error

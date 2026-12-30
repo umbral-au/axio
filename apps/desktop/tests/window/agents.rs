@@ -3,6 +3,7 @@
 use super::access::{answer, choose, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::closing::{Agents, End};
 use crate::project::Earlier;
 use crate::runner::{answers, press};
 use crate::{activity, chats, settings, turns};
@@ -28,6 +29,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--ends" => ends(handle, cx).await,
         "--quit" => quit(handle, cx).await,
         "--back" => back(handle, cx).await,
+        #[cfg(unix)]
+        "--unheard" => super::unheard::run(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -101,10 +104,21 @@ fn close(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+// The app ends with its window, maybe before the script does. So only the end
+// of the window says that the script got there.
+pub(super) fn passes_once_closed(cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        cx.on_window_closed(|_, _| {
+            eprintln!("Agents passed.");
+            eprintln!("Window script completed.");
+        })
+    })
+    .detach();
+}
+
 // The window goes with the last answer, and the app with the window.
 async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
-    eprintln!("Agents passed.");
-    eprintln!("Window script completed.");
+    passes_once_closed(cx);
     for _ in 0..choice {
         list_key(handle, cx, "tab");
     }
@@ -160,8 +174,11 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // An answer covers only the turns that the question named.
     handle
         .update(cx, |app, w, _| {
-            for keep in [false, true] {
-                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w));
+            let anyway = Agents::StopOrWork(Default::default());
+            for agents in [Agents::Stop, anyway, Agents::Work] {
+                let none = Default::default();
+                let end = app.finish_closing(&none, &Default::default(), &agents, w);
+                assert_eq!(end, End::Open);
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
         })
@@ -183,7 +200,7 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 // Accepts that unsaved work is lost, and waits for the question about agents.
-async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+pub(super) async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     choose(handle, cx, choice);
     let end = Instant::now() + Duration::from_secs(3);
     loop {

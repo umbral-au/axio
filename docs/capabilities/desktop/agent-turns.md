@@ -8,7 +8,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **13.** For an explicitly reviewed turn, show the exact command or full
       hunk, confirm each action separately, reject stale answers and
       report individual tool outcomes. Respect existing denials. Once the
-      turn was asked to stop, run nothing on a yes, whoever gave it. Refuse
+      turn was asked to stop, run nothing on a yes, whoever gave it. If
+      another window gave one just before, never say that the action did
+      not run unless the engine reported that. If a stop cannot be passed
+      on, say that the turn still runs, keep its question, let the user try
+      again and answer nothing for them from then on. Refuse
       a hunk over 1 MiB or with characters that do not show, and give the
       model and the user each a reason they can act on. In a turn that
       works without asking, never refuse a hunk for its length. If it has

@@ -4,6 +4,7 @@
 use super::*;
 
 mod notices;
+mod why;
 
 /// How many notices, limits and names of running work are kept.
 const FEW_LINES: usize = 20;
@@ -260,82 +261,6 @@ impl Other {
         };
         self.limits.iter().filter_map(near).collect()
     }
-
-    // When the last limit starts over that can be used up, if the agent said
-    // that of each. The time of another one would be wrong.
-    fn resets(&self) -> Option<u64> {
-        let full = |limit: &&Limit| limit.used.is_none_or(|used| used >= 100);
-        let resets = self.limits.iter().filter(full).map(|limit| limit.resets);
-        resets.collect::<Option<Vec<_>>>()?.into_iter().max()
-    }
-
-    /// Why a turn that did not complete ended, and what to do next.
-    pub(super) fn cause(&self, status: &str, hint: Option<&'static str>) -> String {
-        let name = &self.name;
-        let Some(failure) = &self.failure else {
-            return match status {
-                UNSURE => {
-                    "Something may still run, so check the project before you send another message."
-                        .into()
-                }
-                "Could not start" => hint.map_or_else(
-                    || format!("Axio could not start {name}, so nothing was sent."),
-                    Into::into,
-                ),
-                "Incomplete reply" | "Engine failed" => {
-                    let words = format!("Axio lost touch with {name} in the middle of its work.");
-                    format!("{words} {PARTLY}")
-                }
-                _ => super::cause(status, None, hint).into(),
-            };
-        };
-        // The turn's process ended it for a reason of its own, and says which.
-        if matches!(status, "Stopped" | UNSURE) {
-            return [&*failure.error, &failure.next].join(" ").trim().into();
-        }
-        let mut said = match failure.cause.as_str() {
-            cause::NOT_INSTALLED => format!("{name} isn’t on this computer."),
-            cause::TOO_OLD => format!("This version of {name} is too old for Axio."),
-            cause::NOT_SIGNED_IN => format!("{name} isn’t signed in."),
-            cause::START_TIMEOUT => format!("{name} didn’t start in time."),
-            cause::SILENT | cause::CRASHED => {
-                format!("{name} ended in the middle of its work. {PARTLY}")
-            }
-            cause::PROTOCOL => {
-                format!("{name} sent something Axio couldn’t read, so Axio stopped it.")
-            }
-            cause::LIMIT => {
-                let when = match self.resets() {
-                    Some(at) => clock(at).map(|at| format!(" It starts over {at}.")),
-                    None => Some(" The agent doesn’t say when it starts over.".into()),
-                };
-                let when = when.unwrap_or_default();
-                format!("Your {name} limit is used up.{when}")
-            }
-            cause::CONVERSATION_LOST => {
-                format!("{name} no longer has this conversation. The text here is still saved.")
-            }
-            cause::CANNOT_READ_ONLY => format!("{name} can’t promise Read only."),
-            cause::FOLDER_BUSY => "Another turn is at work in this folder.".into(),
-            cause::TOO_LARGE => format!("This message is too large for {name}."),
-            cause::PROGRAM_CHANGED => {
-                format!("The program that runs as {name} is not the one you allowed.")
-            }
-            _ if failure.error.is_empty() => format!("{name} gave up without a reason."),
-            _ => format!("{name} could not finish: {}", failure.error),
-        };
-        // Said only with the proof for it.
-        said.push_str(match self.message {
-            Some(Delivery::NotArrived) => " Nothing was sent.",
-            Some(Delivery::Unknown) => " Axio can’t tell whether your message arrived.",
-            _ => "",
-        });
-        if !failure.next.is_empty() {
-            said.push(' ');
-            said.push_str(&failure.next);
-        }
-        said
-    }
 }
 
 /// Stands for an approved action that belongs to no step.
@@ -346,48 +271,7 @@ pub(super) fn loose(request: u64) -> String {
 // What the turn's process says when it could not use an answer. It then asks
 // the same again, so nobody has to hear that the first question is gone.
 const AGAIN: &str = "Axio could not use an answer, so nothing was allowed. It asks again.";
-const PARTLY: &str = "The last step may have partly run, so check Changes.";
 const NO_ROOM: &str = "The agent wrote more than Axio shows of one turn.";
-
-/// The time of day where the user is, with the day unless that is today.
-#[cfg(unix)]
-fn clock(seconds: u64) -> Option<String> {
-    let local = |seconds: u64| {
-        let at = libc::time_t::try_from(seconds).ok()?;
-        let mut parts = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // SAFETY: both pointers are valid, and `localtime_r` fills `parts`
-        // whole unless it returns null.
-        unsafe {
-            (!libc::localtime_r(&at, parts.as_mut_ptr()).is_null()).then(|| parts.assume_init())
-        }
-    };
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    let (at, now) = (local(seconds)?, local(now.ok()?.as_secs())?);
-    let time = format!("at {:02}:{:02}", at.tm_hour, at.tm_min);
-    if (at.tm_year, at.tm_yday) == (now.tm_year, now.tm_yday) {
-        return Some(time);
-    }
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    let month = MONTHS.get(usize::try_from(at.tm_mon).ok()?)?;
-    Some(format!("on {} {month} {time}", at.tm_mday))
-}
-#[cfg(not(unix))]
-fn clock(_: u64) -> Option<String> {
-    None
-}
 
 // The words of Axio's own steps for what another agent did. One that is
 // something else has the name its agent gives it.
@@ -633,6 +517,7 @@ impl Answer {
         if other.unshown == Some(request) {
             return;
         }
+        self.aside = Default::default();
         let tried = self.review.as_ref().is_some_and(Review::tried);
         let review = self.review.as_ref().and_then(|it| it.other.as_ref());
         let asked = self.questions.take().map(|asked| asked.who);
@@ -759,7 +644,7 @@ impl Answer {
         let name = called(&item["kind"]);
         let looks = matches!(name, "Read file" | "Search files" | "Web page");
         if !result.is_empty() {
-            self.approved.remove(&id.to_string());
+            self.reported(&id.to_string());
             // Anything else can have written something, whatever came of it.
             self.writes += usize::from(!looks && !matches!(result, "Declined" | "Skipped"));
         }
@@ -819,6 +704,7 @@ impl Answer {
         let before = self.approved.len();
         self.approved.retain(|call| call.parse::<u64>().is_ok());
         self.other_mut().cut |= self.approved.len() < before;
+        self.aside.0.take_if(|review| review.call().is_none());
         let declined = self.tools.iter().any(|step| step.result == "Declined");
         let ended = v["cleanup"] == status::COMPLETE;
         let outcome = match v["outcome"].as_str() {
