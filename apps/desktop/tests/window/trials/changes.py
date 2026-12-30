@@ -2,7 +2,7 @@ import os
 import subprocess
 import sys
 from trials import original
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 6
 
@@ -20,10 +20,10 @@ def run(ctx):
             cwd=view, env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
             check=True, timeout=10)
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", view, "--test-changes"], cwd=ctx.root,
-        env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
-                 AXIO_DEV_SCRIPT=str(state / "turn.json")),
-        timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", view, "--test-changes"], cwd=ctx.root,
+                    env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                             AXIO_DEV_SCRIPT=str(state / "turn.json")),
+                    timeout=60)
     verify(run)
     if b"Live changes passed." not in run.stdout:
         sys.exit("The live changes trial did not finish.")

@@ -125,6 +125,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), SOURCE);
         })
         .unwrap();
+    super::step("Filtered project search");
     project_search(handle, cx).await;
     eprintln!(
         "Precise Find passed. Case and word filters governed navigation, review, replace and undo."
