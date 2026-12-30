@@ -15,21 +15,27 @@ impl Project {
         }
         let mut roots = vec![folder.to_owned()];
         for top in folder.ancestors() {
-            if home.as_ref().is_some_and(|home| home.starts_with(top)) {
+            if top != folder && home.as_ref().is_some_and(|home| home.starts_with(top)) {
                 break;
             }
             let git = top.join(".git");
             let Ok(marker) = git.symlink_metadata() else {
                 continue;
             };
-            roots.push(top.to_owned());
+            if top != folder {
+                roots.push(top.to_owned());
+            }
             if marker.is_dir() {
                 linked_checkouts(&git, &mut roots);
             } else if marker.is_file()
-                && let Some(main) = main_checkout(top)
+                && let Some(common) = common_directory(&git)
             {
-                linked_checkouts(&main.join(".git"), &mut roots);
-                roots.push(main);
+                linked_checkouts(&common, &mut roots);
+                if common.file_name().is_some_and(|name| name == ".git")
+                    && let Some(main) = common.parent()
+                {
+                    roots.push(main.to_owned());
+                }
             }
         }
         Self(roots)
@@ -108,17 +114,16 @@ fn read_path(file_path: &Path, prefix: &str) -> Option<PathBuf> {
     Some(file_path.parent()?.join(name))
 }
 
-// A linked worktree's records are in MAIN/.git/worktrees/NAME.
-fn main_checkout(top: &Path) -> Option<PathBuf> {
-    let admin = read_path(&top.join(".git"), "gitdir: ")?
-        .canonicalize()
-        .ok()?;
-    let worktrees = admin.parent()?;
-    let common = worktrees.parent()?;
-    if worktrees.file_name()? != "worktrees" || common.file_name()? != ".git" {
-        return None;
+// A linked worktree points to COMMON/worktrees/NAME. A checkout
+// with a separate Git directory points straight to COMMON.
+fn common_directory(git: &Path) -> Option<PathBuf> {
+    let admin = read_path(git, "gitdir: ")?.canonicalize().ok()?;
+    if let Some(parent) = admin.parent()
+        && parent.file_name().is_some_and(|name| name == "worktrees")
+    {
+        return Some(parent.parent()?.to_owned());
     }
-    Some(common.parent()?.to_owned())
+    Some(admin)
 }
 
 fn linked_checkouts(git: &Path, roots: &mut Vec<PathBuf>) {
