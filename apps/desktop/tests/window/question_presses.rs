@@ -896,6 +896,9 @@ mod dialog {
         let mut answer = it.ask(cx);
         let mut place = it.discard(cx);
         read();
+        // On X11, the first Tab after coming back can be one that is held.
+        // Another key shows that it is not.
+        list_key(handle, cx, "up");
         list_key(handle, cx, "tab");
         for (what, key_first) in AT_ONCE {
             key_and_mouse(handle, cx, place, key_first);
