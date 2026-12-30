@@ -398,6 +398,35 @@ class Check(unittest.TestCase):
                 self.check(run, **env)
             self.assertFalse(self.out.exists())
 
+    def test_without_a_tag_it_says_what_a_release_would_refuse(self):
+        # Files that wait to be joined come last, since they stay.
+        for changelog, releases, waiting, said in (
+                (CHANGELOG, [], "", ""), (CHANGELOG, [TAG], "", "already exists"),
+                (CHANGELOG.replace("(16 December 2026)", "(unreleased candidate)"), [], "", "still marks"),
+                (CHANGELOG, [], "added-find-it.md", "still holds added-find-it.md")):
+            if waiting:
+                (self.root / "changelog.d").mkdir()
+                (self.root / "changelog.d" / waiting).write_text("- Find it.\n", encoding="utf-8")
+            self.changelog.write_text(changelog, encoding="utf-8")
+            _, run = fake(releases=releases)
+            with self.subTest(said=said), patch("builtins.print") as printed:
+                self.check(run, TAG="")
+                text = "".join(str(call.args[0]) for call in printed.call_args_list)
+                self.assertRegex(text, f"^::notice.*{said}" if said else "^$")
+
+    def test_a_rehearsal_too_needs_main_and_the_dispatched_commit(self):
+        for env, reason in ((dict(GITHUB_REF="refs/heads/feature"), "from main"),
+                            (dict(GITHUB_SHA="d" * 40), "dispatched commit")):
+            _, run = fake()
+            with self.subTest(env=env), self.assertRaisesRegex(ValueError, reason):
+                self.check(run, TAG="", **env)
+
+    def test_a_blank_tag_is_a_wrong_tag_and_no_rehearsal(self):
+        for tag in (" ", "\n"):
+            _, run = fake()
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "must be"):
+                self.check(run, TAG=tag)
+
     def test_small_files_left_over_are_refused_before_any_notes(self):
         folder = self.root / "changelog.d"
         folder.mkdir()

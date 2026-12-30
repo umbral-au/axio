@@ -20,11 +20,12 @@ logs are visible on GitHub, and the workflow cannot tag or publish.
 [Alpha release](../.github/workflows/release.yml) repeats those builds
 and checks and keeps the files as workflow artifacts for seven days.
 Anyone signed in to GitHub can download those from the run until they
-expire. Its final job, the only one that can write to the repository,
-creates a draft prerelease without the Mac files. It never signs, tags
-or publishes. The owner [signs the Mac files](#sign-the-mac-files) on
-their own Mac, adds them to the draft and publishes it by hand. GitHub
-holds no signing key.
+expire. With a tag, its final job, the only one that can write to the
+repository, creates a draft prerelease without the Mac files. Without a
+tag that job is skipped, so the run is a rehearsal that can only read.
+It never signs, tags or publishes. The owner [signs the Mac
+files](#sign-the-mac-files) on their own Mac, adds them to the draft and
+publishes it by hand. GitHub holds no signing key.
 
 ## What remains for alpha.2
 
@@ -41,14 +42,23 @@ later releases.
 
 ## Rehearse on main
 
+Either workflow can rehearse. **Alpha release** without a tag runs the
+same jobs as a release up to the check of the complete set, and creates
+no draft. It says what a release would still refuse, such as a changelog
+heading that says unreleased, but goes on. Its files can never be signed
+for a release, since `scripts/sign.py` refuses a run that created no draft.
+**Alpha rehearsal** stays until such a run has replaced it once. Only that
+one can measure terminal latency.
+
 1. Check that the intended features are merged. Run **Alpha rehearsal**
-   manually on main. Verify the workflow SHA and require all three jobs
-   to pass, and Desktop's tests and window trials beside them. Each
-   platform runs full workspace checks before packaging.
-   Linux also checks formatting, privacy and CI scripts.
-   Optionally enable
-   `terminal_latency` for [first frame, idle echo and streaming echo](performance.md#terminal-latency-of-a-prebuilt-binary)
-   on Linux and macOS. The results go to the job log. Missing a timing
+   manually on main, or **Alpha release** with the tag left empty. Verify
+   the workflow SHA and require all three jobs to pass, and Desktop's tests
+   and window trials beside them. Each platform runs full workspace checks
+   before packaging. Linux also checks formatting, privacy and CI scripts.
+   In **Alpha rehearsal** you can enable `terminal_latency` for [first
+   frame, idle echo and streaming
+   echo](performance.md#terminal-latency-of-a-prebuilt-binary) on Linux and
+   macOS. The results go to the job log. Missing a timing
    target is advisory. Failure to complete the measurement fails the job.
 2. The pinned Rust toolchain builds the locked ship profile for each
    native target. Each job extracts the archive into a temporary folder
@@ -96,9 +106,9 @@ later releases.
    for a reason outside the code, such as a Mac that never came, choose
    **Re-run failed jobs**: a repeat uses the same commit and keeps what
    passed. After a fix on main, start a new run.
-   The rehearsal's runners discard the files. The release workflow
-   keeps them and runs the index command, which requires a complete
-   set of files ([release a draft](#release-a-draft)).
+   The runners of **Alpha rehearsal** discard the files. The release workflow,
+   with or without a tag, keeps them and runs the index command, which
+   requires a complete set of files ([release a draft](#release-a-draft)).
 
 `scripts/rehearse.py` packages only the version its `CANDIDATE` names, so
 a version change in Cargo alone cannot start a new release.
@@ -217,13 +227,14 @@ Website rollout is a separate review.
 4. The three build jobs are the rehearsal's, step for step. Each also
    keeps its files and build records as the artifact `axio-TARGET`. A
    repeated job replaces its own artifact.
-5. The final job runs only once all three and Desktop's jobs have passed.
+5. The next job runs only once all three and Desktop's jobs have passed.
    It downloads the run's artifacts, recomputes each file's size and
    SHA-256 against its build record, which must name the same commit and
    run, and refuses a missing, damaged or unknown file. It keeps the
-   checked set as the artifact `candidate` and
-   repeats the first job's checks with write access, which also finds
-   drafts. It then creates a draft prerelease that targets the full
+   checked set as the artifact `candidate`. The final job, which only a
+   run with a tag has, checks the files in the same way and repeats the
+   first job's checks with write access, which also finds drafts. It then
+   creates a draft prerelease that targets the full
    commit, titled "not ready", with only the Linux and Windows archives.
    Its notes start with the same warning. Without the Mac files or
    `SHA256SUMS`, publishing it by mistake cannot offer a Mac file that

@@ -890,17 +890,40 @@ fi
         text = workflow("release.yml")
         trigger = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
         self.assertEqual(re.findall(r"(?m)^  (\S+):", trigger), ["workflow_dispatch"])
-        self.assertRegex(trigger, r"\n      tag:\n(        .+\n)*        required: true\n")
+        self.assertRegex(trigger, r"\n      tag:\n(        .+\n)*        required: false\n")
+        self.assertNotIn("default:", trigger)
         parts = jobs(text)
-        self.assertEqual(list(parts), ["preflight", "build", "desktop", "release"])
+        self.assertEqual(list(parts), ["preflight", "build", "desktop", "candidate", "release"])
         # The first job runs from any ref so that a wrong one fails loudly.
         self.assertNotRegex(parts["preflight"], r"(?m)^    if:")
         self.assertIn("run: python3 -B scripts/release.py check\n", parts["preflight"])
         for name, before in (("build", "preflight"), ("desktop", "preflight"),
-                             ("release", "[build, desktop]")):
-            self.assertIn(f"    needs: {before}\n    if: github.ref == 'refs/heads/main'\n",
-                          parts[name])
+                             ("candidate", "[build, desktop]"), ("release", "candidate")):
+            self.assertIn(f"    needs: {before}\n    if: github.ref == 'refs/heads/main'", parts[name])
+            for ref, tag in (("refs/heads/main", ""), ("refs/heads/main", "v1"),
+                             ("refs/heads/topic", ""), ("refs/heads/topic", "v1")):
+                with self.subTest(job=name, ref=ref, tag=tag):
+                    self.assertEqual(condition(parts[name], github_ref=ref, inputs_tag=tag),
+                                     ref == "refs/heads/main" and (name != "release" or tag != ""))
         self.assertNotRegex(text, r"always\(\)|cancelled\(\)|continue-on-error")
+
+    def test_without_a_tag_the_release_is_a_rehearsal_that_only_reads(self):
+        """It builds and checks the same. Only the job that drafts is left out,
+        and no other job can write or knows how to draft."""
+        parts = jobs(workflow("release.yml"))
+        for name, job in parts.items():
+            if name != "release":
+                with self.subTest(job=name):
+                    self.assertNotRegex(job, r"permissions:|gh release|git (tag|push)")
+        # What is drafted is checked again by the job that drafts it.
+        for name in ("Download this run's archives and build records",
+                     "Check each archive against its build record"):
+            self.assertEqual(step(parts["candidate"], name).rstrip(),
+                             step(parts["release"], name).rstrip())
+        # A rehearsal must never take the place of a release that waits.
+        group = re.search(r"\n  group: \$\{\{ (.+) \}\}\n", workflow("release.yml"))[1]
+        self.assertEqual(evaluate(group, inputs_tag="v1"), "release")
+        self.assertEqual(evaluate(group), "rehearsal")
 
     def test_release_checks_the_tag_before_building_and_again_before_the_draft(self):
         text = workflow("release.yml")
@@ -953,10 +976,10 @@ fi
         self.assertIn("pattern: axio-*\n", fetch)
         self.assertIn("merge-multiple: true\n", fetch)
         self.assertIn("runs-on: ubuntu-latest\n", parts["release"])
-        owner = step(parts["release"], "Keep the checked files together for the owner")
+        owner = step(parts["candidate"], "Keep the checked files together for the owner")
         self.assertIn("name: candidate\n", owner)
-        self.assertLess(parts["release"].index("rehearse.py index candidate"),
-                        parts["release"].index("name: candidate\n"))
+        self.assertLess(parts["candidate"].index("rehearse.py index candidate"),
+                        parts["candidate"].index("name: candidate\n"))
 
     def test_a_repeat_keeps_what_passed_and_never_mixes_runs(self):
         """"Re-run failed jobs" leaves the files of the jobs that passed. A

@@ -407,6 +407,13 @@ class Signing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidate mismatch for .*run"):
             self.sign(apple)
 
+    def test_the_files_of_a_rehearsal_are_never_signed(self):
+        """Without a tag the run succeeds, but its last job is skipped."""
+        next(job for job in self.github.jobs if job["name"] == "release")["conclusion"] = "skipped"
+        with self.assertRaisesRegex(ValueError, "is not a successful release run"):
+            self.sign(Apple())
+        self.assertFalse(self.unfinished.exists())
+
     def test_the_mac_app_is_compared_with_the_mac_job_s_log(self):
         mac, linux, _ = self.github.logs
         self.github.logs[linux].append(self.github.logs[mac].pop())
