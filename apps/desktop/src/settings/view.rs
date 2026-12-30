@@ -202,8 +202,7 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 if !enabled
                     || !app.settings_open()
                     || app.decision_pending(window)
-                    || (event.is_keyboard()
-                        && (!question::tapped(cx) || app.just_came_to_a_setting()))
+                    || (event.is_keyboard() && !app.chose_a_setting(cx))
                     || (event.click_count() > 1
                         && !matches!(cmd, crate::Command::Wider | crate::Command::Narrower))
                 {

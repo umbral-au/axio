@@ -358,6 +358,56 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
         assert_eq!(wraps(cx), before);
         list_key(handle, cx, "escape");
     }
+    // A list or a question over a setting gives the keyboard back to it.
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    for over in ["Commands", "a question"] {
+        search(handle, cx, "Wrap editor");
+        let before = wraps(cx);
+        if over == "Commands" {
+            list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+        }
+        let asked = handle
+            .update(cx, |app, w, cx| {
+                let query = "Actual size";
+                if over == "Commands" {
+                    app.field
+                        .set(query, (8, "Search commands"), query.len(), "", cx);
+                    app.update_picker(0, w, cx);
+                    assert!(matches!(
+                        app.picker.as_ref().unwrap().choice(),
+                        Some(Command::DefaultText)
+                    ));
+                    return None;
+                }
+                let answers = vec![("Go", ())];
+                Some(crate::decision::ask("High tide?", "", answers, w, cx))
+            })
+            .unwrap();
+        draw(handle, cx);
+        list_key(handle, cx, "enter");
+        drop(asked);
+        draw(handle, cx);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.settings_open() && !app.decision_pending(w));
+                let list = &app.page.as_ref().unwrap().list;
+                assert!(list.focused_index(w, cx).is_some());
+            })
+            .unwrap();
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        if wraps(cx) != before {
+            slips.push(format!("Return twice in {over} changed the setting below"));
+        } else {
+            pause(cx, crate::question::READ).await;
+            list_key(handle, cx, "enter");
+            assert_ne!(wraps(cx), before, "a later Return did nothing");
+        }
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        assert_eq!(wraps(cx), before);
+    }
+    list_key(handle, cx, "escape");
     list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
     let (id, shown) = handle
         .update(cx, |app, w, cx| {

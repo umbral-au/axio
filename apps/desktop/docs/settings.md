@@ -19,9 +19,10 @@ change immediately. Keyboard shortcuts, worktree setup, recovery, names and
 pins open there too. Other settings take you to their row.
 Return changes nothing in the first 700 milliseconds after it took you to
 a row, so pressing it twice is safe. The same goes for Return and Space
-right after you come back to the window, and for a key you were already
-holding. A click that only brings the window to the front changes nothing
-either.
+right after a list or question above Settings closes or you come back to
+the window, and for a key you were already holding. A press that begins
+too early never counts. A click that only brings the window to the front
+changes nothing either.
 At 85% and 150%, the text size control at its limit stays in place
 and explains why the size cannot change further.
 

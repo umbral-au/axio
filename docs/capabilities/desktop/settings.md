@@ -12,7 +12,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       directly, and open shortcuts, worktree setup, recovery, names and
       pins there.
       Keep the search and keyboard on a switch as its value changes.
-      A held key, the second of two quick presses, a key from before the
+      A held key, the second of two quick presses, also when the first
+      closed a list or question over the page, a key from before the
       window came back and a click that only brings it to the front change
       nothing.
       Escape restores the chat, draft, scroll position and keyboard.

@@ -75,6 +75,7 @@ impl Render for Axio {
         self.watch_agents(window, cx);
         self.await_click(window, cx);
         self.await_offer(window, cx);
+        self.watch_settings(window);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);
         self.sync_transcript();

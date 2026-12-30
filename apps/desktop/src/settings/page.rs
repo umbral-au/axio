@@ -11,9 +11,11 @@ pub(crate) struct SettingsPage {
     pub file_row: Option<(String, bool)>,
     pub search: Editor,
     pub setup: String,
-    /// When Return or a click moved the keyboard to a row. The second of two
-    /// quick presses was not meant for that row.
+    /// When a row got the keyboard without a key that moves there. The second
+    /// of two quick presses was not meant for that row.
     came: Option<Instant>,
+    /// A list or a question is over the page.
+    under: bool,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
 }
@@ -87,10 +89,17 @@ impl SettingsPage {
             search,
             setup: "Checking…".into(),
             came: None,
+            under: false,
             _changes: watch,
             _read: read,
         }
     }
+}
+
+/// Whether a press of Space or Return that `began` then was meant for the row
+/// that has the keyboard. How long it lasts makes no difference.
+fn meant(began: Instant, came: Option<Instant>) -> bool {
+    came.is_none_or(|came| began.saturating_duration_since(came) >= question::READ)
 }
 
 fn setup_value(setup: &drafts::setup::Setup) -> String {
@@ -124,10 +133,29 @@ impl Axio {
         self.picker.is_none() && self.settings_page().is_some()
     }
 
-    pub(super) fn just_came_to_a_setting(&self) -> bool {
-        self.settings_page()
-            .and_then(|state| state.came)
-            .is_some_and(|at| at.elapsed() < question::READ)
+    /// Whether the Space or Return that came up last chose the setting that has
+    /// the keyboard.
+    pub(super) fn chose_a_setting(&self, cx: &App) -> bool {
+        let state = self.settings_page().filter(|state| !state.under);
+        let began = question::tapped_at(cx);
+        began
+            .zip(state)
+            .is_some_and(|(began, state)| meant(began, state.came))
+    }
+
+    /// Whatever was over the page gives the keyboard back to where it was, and
+    /// the key that closed it can come once more.
+    pub(crate) fn watch_settings(&mut self, window: &Window) {
+        let under = self.picker.is_some() || self.decision_pending(window);
+        if let Some(Open {
+            page: Page::Settings(state),
+            ..
+        }) = &mut self.page
+            && std::mem::replace(&mut state.under, under)
+            && !under
+        {
+            state.came = Some(Instant::now());
+        }
     }
 
     /// A key that is down when the window comes to the front was not pressed
@@ -249,6 +277,19 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_press_counts_from_when_it_went_down() {
+        let came = Instant::now();
+        for (began, counts) in [(0, false), (500, false), (699, false), (700, true)] {
+            let began = came + Duration::from_millis(began);
+            assert_eq!(meant(began, Some(came)), counts);
+            assert!(meant(began, None));
+        }
+        let before = came.checked_sub(Duration::from_millis(5)).unwrap_or(came);
+        assert!(!meant(before, Some(came)));
+    }
 
     #[test]
     fn only_counts_and_the_presence_of_a_command_are_shown() {
