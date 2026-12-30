@@ -131,9 +131,10 @@ runs the tests beside the window trials and packaging, in two jobs for
 each system. An ordinary pull request tests the variant that ships, on
 Linux and Windows. [Voice code](#verification) and every run after a
 merge add local voice and the voice window trial there. Changes that need
-a Mac and every run after a merge add macOS with its AppKit text views. Each system
-runs the editor in a real window and opens a development package. Linux uses Xvfb. Packages stay
-on the runner and are never attached to the release.
+a Mac and every run after a merge add macOS with its AppKit text views.
+Each system runs the editor in a real window and opens a development
+package. Linux uses Xvfb. Packages stay on the runner and are never
+attached to the release.
 CLI builds on all platforms remain independent of GPUI.
 
 A new or updated dependency may stop the tests or `./desktop/check.sh`

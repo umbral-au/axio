@@ -56,13 +56,13 @@ limits. CLI tests are in `tests/cli.rs`.
   Linux and Windows. A Mac runs there only for sign-in, keys, processes,
   the release, manifests and files with code for the Mac, and Desktop's
   local voice and voice trial only for voice code.
-  [The lists](.github/ci/changes.py) and the label `full` ask for them. The job `gate` must be green. It does not
-  wait for the Mac, whose checks somebody reads before merging a change
-  that needs them. Everything runs after the merge: if it is red on
-  `main`, fix that before other work. A red Mac there stops merges of
-  Desktop changes until it is repaired. Rehearsal and release need the
-  engine and Desktop on all three platforms. Performance reports run
-  nightly and on demand.
+  [The lists](.github/ci/changes.py) and the label `full` ask for them.
+  The job `gate` must be green. It does not wait for the Mac, whose
+  checks somebody reads before merging a change that needs them.
+  Everything runs after the merge: if it is red on `main`, fix that
+  before other work. A red Mac there stops merges of Desktop changes
+  until it is repaired. Rehearsal and release need the engine and Desktop
+  on all three platforms. Performance reports run nightly and on demand.
 - The orchestrator reviews and integrates related changes on one branch,
   runs `just check` on the combined result and owns the PR and final
   handoff. Share the PR link when open. Use one PR per outcome, even
