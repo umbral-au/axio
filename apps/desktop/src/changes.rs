@@ -19,12 +19,13 @@ pub mod worktrees;
 pub use axio_git::changes::{
     Change, Kind, Location, PREVIEW_WIDTH, Reference, Scope, Snapshot, branches, history,
 };
-use axio_git::changes::{LISTING, commit, compare, link, stage, storage, working_tree, write};
+use axio_git::changes::{LISTING, commit, compare, link, stage, storage, write};
 #[cfg(test)]
 pub(crate) use axio_git::changes::{PREVIEW_LINES, Pages, numbered};
 #[cfg(test)]
 use axio_git::lines::diff;
 pub(crate) use axio_git::lines::line_edits;
+#[cfg(test)]
 pub(crate) use axio_git::run::git_command;
 #[cfg(all(test, windows))]
 pub(crate) use axio_git::run::starter;
