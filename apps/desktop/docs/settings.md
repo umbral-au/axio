@@ -14,7 +14,8 @@ text size, resize the sidebar and terminal or reset the layout. The same
 menu offers the chat model when it can be changed and spoken replies in
 voice builds. Choose **Save window and editor preferences** (also labelled
 with voice when included) to keep pane sizes, sidebar visibility, text
-size, wrapping and terminal startup files for new windows. Voice builds
+size, wrapping, what Return does in the message box and terminal startup
+files for new windows. Voice builds
 also save mute, reply length and whether to wait through playback. **Clear
 saved preferences** returns new windows to defaults and forgets the last
 model you chose. Neither action changes
