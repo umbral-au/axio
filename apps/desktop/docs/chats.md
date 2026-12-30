@@ -32,8 +32,10 @@ The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
 Axio finds the [tools you installed](settings.md#find-your-developer-tools) for
 commands and Git hooks.
-The conversation shows retries, compaction, token counts and estimated
-cost when the engine reports them. Estimates are not a billing record.
+The conversation shows retries, token counts and estimated cost when the
+engine reports them. Once the chat has cost more than its last turn, the
+cost of the whole chat stands beside it. Estimates are not a billing
+record. See also [what changed beside a turn](#what-changed-beside-a-turn).
 
 Click **Send** or press **⌘Return**. The first time in a chat, review the
 project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
@@ -385,6 +387,22 @@ show:
 - a value on the line after its name
 - a key or token that is split over two lines
 - a password after an option that does not name it, such as `-p`
+
+### What changed beside a turn
+
+A turn can begin with a quiet line about:
+
+- files that changed since Axio’s last edit, by your hand or another
+  program. Each change is named once. Click a name to open the file.
+  Axio leaves out files that the agent’s own commands changed.
+- the `AGENTS.md` files that Axio follows, in the first turn and when they
+  are no longer the same files. If one is too long or cannot be used, a
+  warning says what is missing.
+
+When Axio summarizes earlier messages to make room, a line between the
+steps says how many tokens they took before and after, or why it did not
+work. A saved chat that you open again shows none of these lines for its
+earlier turns.
 
 ### Keep your place
 

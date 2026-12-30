@@ -22,6 +22,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--after" => after(handle, cx).await,
         "--commands" => {
             commands(handle, cx).await;
+            tells(handle, cx).await;
             #[cfg(target_os = "linux")]
             saves_a_key(handle, cx).await;
         }
@@ -728,6 +729,64 @@ async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     finish(handle, cx).await;
     assert_eq!(written().lines().count(), 2);
     std::fs::remove_file(folder("shore").join("again.txt")).unwrap();
+}
+
+// What the helper says beside the work: which instruction file it follows and
+// that a file it wrote has changed since. Each once, and the name opens the file.
+async fn tells(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let ask = |cx: &mut AsyncApp, prompt: &str, calls: Value| {
+        script(calls);
+        handle
+            .update(cx, |app, w, cx| {
+                app.focus_editor(w, cx);
+                app.editor.raw.borrow_mut().insert(prompt);
+                app.act(Command::Turns(turns::Command::Ask), w, cx);
+                assert!(app.project().chat().agent.running());
+            })
+            .unwrap();
+    };
+    let said = |cx: &mut AsyncApp, line: &str| {
+        draw(handle, cx);
+        handle
+            .read_with(cx, |app, _| {
+                let shown = crate::transcript::blocks(app.project().chat(), false);
+                shown.iter().filter(|block| block.text() == line).count()
+            })
+            .unwrap()
+    };
+    let follows = "Following the instructions in AGENTS.md.";
+    let changed = "Changed since Axio’s last edit: ebb.txt.";
+    let [rules, file] = ["AGENTS.md", "ebb.txt"].map(|name| folder("shore").join(name));
+    std::fs::write(&rules, "Write little.\n").unwrap();
+    ask(cx, "write", json!([write("ebb.txt")]));
+    asks(handle, cx).await;
+    ready(handle, cx).await;
+    for down in [true, false] {
+        super::interaction::press_approve(handle, cx, down, 1);
+    }
+    until(handle, cx, "the approved change", |app| {
+        app.project().chat().agent.pending_review().is_none()
+    })
+    .await;
+    assert_eq!(finish(handle, cx).await, "Complete");
+    assert_eq!((said(cx, follows), said(cx, changed)), (1, 0));
+
+    std::fs::write(&file, "low\n").unwrap();
+    for prompt in ["look", "look again"] {
+        ask(cx, prompt, json!([{"text":"Low."}]));
+        assert_eq!(finish(handle, cx).await, "Complete");
+        assert_eq!((said(cx, follows), said(cx, changed)), (1, 1), "{prompt}");
+    }
+    assert!(offers(handle, cx, "./ebb.txt"));
+    handle
+        .update(cx, |app, w, cx| {
+            app.follow("./ebb.txt", w, cx);
+            assert_eq!(app.document.text().trim(), "low");
+        })
+        .unwrap();
+    for file in [rules, file] {
+        std::fs::remove_file(file).unwrap();
+    }
 }
 
 // Only where the key goes to the trial's own data folder. Elsewhere it would

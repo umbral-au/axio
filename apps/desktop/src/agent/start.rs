@@ -276,6 +276,7 @@ impl Agent {
             root: about.project,
             read_only: about.mode == Mode::ReadOnly,
             other: about.agent.map(|agent| Other::new(&agent)),
+            news: self.history.last().map(Answer::known).unwrap_or_default(),
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {
