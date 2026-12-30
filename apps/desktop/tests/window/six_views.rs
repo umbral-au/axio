@@ -1,13 +1,16 @@
-//! Pictures of six views as macOS shows them. Unlike the other trials this one
+//! Pictures of the app’s main views as macOS shows them. Unlike the other trials this one
 //! needs a window that is really on the screen, because the toolkit places the
 //! native text views only when a frame is shown. `six_views.py` starts it.
 use super::checked;
-use crate::{Axio, Command, agent, changes, chats, files, turns};
-use gpui::{AsyncApp, Context, Pixels, Size, Window, WindowHandle, px};
+use crate::{Axio, Command, agent, changes, chats, files, terminal, turns};
+use gpui::{
+    AnyWindowHandle, AsyncApp, Context, KeyUpEvent, Keystroke, Pixels, PlatformInput, Size, Window,
+    WindowHandle, px,
+};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
-    ffi::{CString, c_char},
+    ffi::{CString, c_char, c_void},
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -17,6 +20,7 @@ unsafe extern "C" {
     fn axio_picture_show();
     fn axio_picture_window() -> u32;
     fn axio_picture_allowed() -> bool;
+    fn axio_picture_scroll(view: *mut c_void, up: f64);
     fn axio_picture_take(path: *const c_char) -> bool;
     fn axio_picture_check(
         path: *const c_char,
@@ -41,6 +45,33 @@ pub fn can_cross(&self, now: Height, draught: i32) -> bool {
 ```
 
 The margin grows with the tidal range, so a spring tide asks for a little more water than a neap tide.";
+
+/// Longer than the window, so that there is something to scroll.
+const LONG: &str = "The office follows the season, because most boats come in summer.
+
+### In summer
+
+From May to September the office opens at seven. The first boats leave with the morning tide, and somebody has to be there to tell them the height of the water.
+
+### In winter
+
+From October to April it opens at eight. Few boats go out before the light is good, so an early start helps nobody.
+
+### On the day of a spring tide
+
+A spring tide leaves less water at its lowest point. On those days the office opens one hour before low water, whatever the season:
+
+1. Look up the time of low water in the tide table.
+2. Open one hour earlier.
+3. Write the height of the water on the board at the door.
+
+### What the program does with it
+
+`src/tide.rs` works out whether a boat can cross the bar. It does not know the opening times. They are only in `docs/office.md`, so a change of the hours needs no change of the program.
+
+### What to do next
+
+Say in `docs/office.md` which months count as summer. A visitor who reads the page in April cannot tell whether seven or eight is right.";
 
 struct Trial {
     window: WindowHandle<Axio>,
@@ -74,7 +105,10 @@ pub async fn run(window: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
     good &= checked(trial.file()).await;
     good &= checked(trial.project()).await;
     good &= checked(trial.approval()).await;
-    trial.say(&format!("Six views finished. Missing: {:?}", trial.missing));
+    good &= checked(trial.question_over_a_file()).await;
+    good &= checked(trial.question_over_a_terminal()).await;
+    good &= checked(trial.latest()).await;
+    trial.say(&format!("Views finished. Missing: {:?}", trial.missing));
     good && trial.missing.is_empty()
 }
 
@@ -161,8 +195,35 @@ impl Trial {
         unsafe { axio_picture_window() };
     }
 
+    /// Presses a key in the app alone. The desktop does not see it.
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        // Not through `with`, which holds the app while the key needs it.
+        let pressed = AnyWindowHandle::from(self.window).update(&mut self.cx, |_, w, cx| {
+            w.dispatch_keystroke(keystroke.clone(), cx);
+            w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        });
+        self.say(&format!(
+            "press {key}: {}",
+            if pressed.is_ok() { "done" } else { "FAILED" }
+        ));
+    }
+
     /// Writes `NAME.png` and says whether the native text is in it.
     async fn picture(&mut self, name: &'static str) {
+        self.take(name, false).await;
+    }
+
+    /// The same for a question, which covers some of the native text.
+    async fn question(&mut self, name: &'static str) {
+        let asked = |_: &Axio, w: &Window| w.has_active_prompt();
+        if !self.until("the question is open", 10, asked).await {
+            self.notice();
+        }
+        self.take(name, true).await;
+    }
+
+    async fn take(&mut self, name: &'static str, covered: bool) {
         self.frames(2).await;
         // Highlighting, scrolling and a button that waits a moment come later.
         self.wait(1500).await;
@@ -183,7 +244,11 @@ impl Trial {
             }
         }
         let parts = c(self.pictures.join("parts").join(name));
-        let together = c(self.pictures.join(format!("{name}-put-together.png")));
+        let together = if covered {
+            c(PathBuf::new())
+        } else {
+            c(self.pictures.join(format!("{name}-put-together.png")))
+        };
         // SAFETY: as above.
         let share = unsafe { axio_picture_check(file.as_ptr(), parts.as_ptr(), together.as_ptr()) };
         if !taken {
@@ -194,6 +259,7 @@ impl Trial {
             if taken { "taken" } else { "MISSING" },
             match share {
                 ..0 => "none to look for".to_owned(),
+                _ if covered => format!("{share} %, as a question covers some of it"),
                 0..60 => format!("{share} %, SEE {name}-put-together.png"),
                 _ => format!("{share} %"),
             }
@@ -322,5 +388,80 @@ impl Trial {
         self.act("stop the turn", Command::Turns(turns::Command::Stop));
         let ended = |app: &Axio, _: &Window| !app.project().chat().agent.running();
         self.until("stopped", 10, ended).await;
+    }
+
+    async fn question_over_a_file(&mut self) {
+        let open = files::Command::Open("src/tide.rs".into());
+        self.act("open src/tide.rs", Command::Files(open));
+        self.frames(2).await;
+        let edited = self.with(|app, _, _| {
+            let text = app.document.text();
+            let text = text.replace("20 + self.range()", "30 + self.range()");
+            let edited = app.document.recover(app.document.revision(), &text);
+            app.capture();
+            edited && app.project().current().is_some_and(|file| file.dirty())
+        });
+        self.say(&format!("edit the file without saving: {edited:?}"));
+        self.act("close the file", Command::Files(files::Command::Close));
+        self.question("7-question-file").await;
+        self.press("escape");
+        let closed = |_: &Axio, w: &Window| !w.has_active_prompt();
+        self.until("the question is closed", 5, closed).await;
+        self.act("save the file", Command::Files(files::Command::Save));
+        self.act("close the file", Command::Files(files::Command::Close));
+    }
+
+    async fn question_over_a_terminal(&mut self) {
+        // Without the startup files of whoever owns the machine.
+        self.with(|app, _, _| app.bare_shell = true);
+        let toggle = Command::Terminal(terminal::Command::Toggle);
+        self.act("open the terminal", toggle);
+        let runs = |app: &Axio, _: &Window| app.work().shell().is_some_and(|s| s.running());
+        if !self.until("the shell runs", 10, runs).await {
+            self.notice();
+        }
+        self.wait(1500).await;
+        self.with(|app, w, cx| app.send_keys(b"ls\r", w, cx));
+        self.wait(700).await;
+        match self.with(|app, _, _| app.work().terminals.current()) {
+            Some(Some(id)) => {
+                let close = Command::Terminal(terminal::Command::Close(id));
+                self.act("close the terminal", close);
+            }
+            _ => self.say("close the terminal: FAILED, there is none"),
+        }
+        self.question("8-question-terminal").await;
+        self.press("tab");
+        self.wait(200).await;
+        self.press("enter");
+        let closed = |app: &Axio, w: &Window| {
+            !w.has_active_prompt() && app.work().terminals.current().is_none()
+        };
+        if !self.until("the terminal is closed", 10, closed).await {
+            self.press("escape");
+        }
+    }
+
+    async fn latest(&mut self) {
+        self.act("new chat", Command::Chats(chats::Command::New));
+        self.wait(300).await;
+        self.send("Explain the opening times", json!([[{ "text": LONG }]]))
+            .await;
+        let answered = |app: &Axio, _: &Window| {
+            let agent = &app.project().chat().agent;
+            !agent.running() && !agent.history.is_empty()
+        };
+        if !self.until("answered", 30, answered).await {
+            self.notice();
+        }
+        self.frames(3).await;
+        self.wait(1000).await;
+        if let Some(view) = self.with(|app, _, _| app.transcript.raw.as_ptr()) {
+            // SAFETY: the app keeps this view, and this is the main thread.
+            unsafe { axio_picture_scroll(view, 140.) };
+        }
+        let above = |app: &Axio, _: &Window| app.transcript.events.latest().is_some();
+        self.until("“Latest” is offered", 5, above).await;
+        self.picture("9-latest").await;
     }
 }

@@ -1,9 +1,10 @@
-"""Six pictures of the app as macOS shows it, for a hosted runner.
+"""Pictures of the app as macOS shows it, for a hosted runner.
 
     python3 -B six_views.py APP ENGINE PICTURES
 
 Makes a project, starts APP on it with scripted replies and saves
-`1-project`, `2-answer`, `3-changes`, `4-file`, `5-picker` and `6-approval`.
+`1-project`, `2-answer`, `3-changes`, `4-file`, `5-picker`, `6-approval`,
+`7-question-file`, `8-question-terminal` and `9-latest`.
 APP is built with the feature `navigation-trial`: the feature `window-trial`
 swaps the native text views of macOS for the portable ones.
 """
@@ -16,8 +17,9 @@ import sys
 import tempfile
 import time
 
-VIEWS = ["1-project", "2-answer", "3-changes", "4-file", "5-picker", "6-approval"]
-LIMIT = 300
+VIEWS = ["1-project", "2-answer", "3-changes", "4-file", "5-picker", "6-approval",
+         "7-question-file", "8-question-terminal", "9-latest"]
+LIMIT = 400
 
 TIDE = """//! Works out when a boat can cross the bar.
 
@@ -106,7 +108,7 @@ def follow(app, log):
         log.flush()
         sys.stdout.buffer.write(said)
         sys.stdout.flush()
-        if b"Six views finished." in said:
+        if b"Views finished." in said:
             deadline = min(deadline, time.monotonic() + 15)
     step("the app is still open, so it is closed now")
 
@@ -156,7 +158,7 @@ def main(app, engine, pictures):
         step(f"{path.relative_to(pictures)}: {path.stat().st_size} bytes")
     if missing:
         sys.exit(f"Missing pictures: {', '.join(missing)}")
-    step("all six pictures are there")
+    step("all pictures are there")
 
 
 if __name__ == "__main__":

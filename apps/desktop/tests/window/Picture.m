@@ -93,6 +93,17 @@ uint32_t axio_picture_window(void) {
     return window.windowNumber > 0 ? (uint32_t)window.windowNumber : 0;
 }
 
+// Scrolls the conversation up, as somebody does who reads something again.
+void axio_picture_scroll(void *view, double up) {
+    NSScrollView *scroll = (__bridge NSScrollView *)view;
+    NSClipView *clip = scroll.contentView;
+    CGFloat top = NSMinY(clip.bounds);
+    [clip scrollToPoint:NSMakePoint(NSMinX(clip.bounds), MAX(0, top - up))];
+    [scroll reflectScrolledClipView:clip];
+    fprintf(stderr, "  conversation %.0f high in a view of %.0f, scrolled from %.0f to %.0f\n",
+            NSHeight(scroll.documentView.frame), NSHeight(clip.bounds), top, NSMinY(clip.bounds));
+}
+
 // Whether a picture of the screen needs no question. This asks nobody.
 bool axio_picture_allowed(void) {
     return CGPreflightScreenCaptureAccess();
@@ -127,7 +138,8 @@ bool axio_picture_take(const char *path) {
 
 // Draws each native text view below `root` on its own and looks for its letters
 // in the picture at `path`. Returns the lowest share in percent, or -1 if none
-// of them has text. Views that are missing are put on top in a second picture.
+// of them has text. Views that are missing are put on top in a second picture,
+// unless `together` is empty.
 static int check(NSView *root, double backing, NSString *path, NSString *parts, NSString *together) {
     NSData *data = [NSData dataWithContentsOfFile:path];
     NSBitmapImageRep *picture = data ? [NSBitmapImageRep imageRepWithData:data] : nil;
@@ -184,7 +196,7 @@ static int check(NSView *root, double backing, NSString *path, NSString *parts, 
         }
         CGContextRelease(part);
     }
-    if (lowest >= 0 && lowest < 60) saved(both, together);
+    if (together.length && lowest >= 0 && lowest < 60) saved(both, together);
     CGContextRelease(both);
     CGContextRelease(whole);
     return lowest;
