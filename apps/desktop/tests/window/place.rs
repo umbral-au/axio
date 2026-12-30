@@ -3,6 +3,7 @@
 use super::access::answer;
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, history, list_key};
+use crate::{chats, files, prompt, settings, turns};
 use std::time::{Duration, Instant};
 
 const THOUGHT: &str = "half a thought";
@@ -44,8 +45,16 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.open(&root.join("shore"), w, cx));
             app.display(w, cx);
-            app.act(Command::File("wave.txt".into()), w, cx);
-            app.act(Command::File("tide.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
+            app.act(
+                Command::Files(files::Command::Open("tide.txt".into())),
+                w,
+                cx,
+            );
             app.document.raw.borrow_mut().insert("unsaved ");
             app.editor.raw.borrow_mut().insert(THOUGHT);
         })
@@ -87,7 +96,7 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.project_mut().chat_mut().note.clear();
             app.display(w, cx);
-            app.act(Command::Chat(1, 0), w, cx);
+            app.act(Command::Chats(chats::Command::Show(1, 0)), w, cx);
             assert_eq!(app.editor.text(), THOUGHT);
             assert!(app.may_close(w, cx), "quitting asked about kept work");
         })
@@ -111,7 +120,7 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let ask = |cx: &mut AsyncApp| {
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::KeepPlace, w, cx);
+                app.act(Command::Settings(settings::Command::KeepPlace), w, cx);
             })
             .unwrap();
         draw(handle, cx);
@@ -126,8 +135,16 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.open(&root.join("shore"), w, cx));
             app.display(w, cx);
-            app.act(Command::File("wave.txt".into()), w, cx);
-            app.act(Command::File("tide.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
+            app.act(
+                Command::Files(files::Command::Open("tide.txt".into())),
+                w,
+                cx,
+            );
             app.document.raw.borrow_mut().insert("unsaved ");
             app.editor.raw.borrow_mut().insert(THOUGHT);
             assert!(!app.may_close(w, cx), "quitting would lose this work");
@@ -147,22 +164,30 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.capture();
             assert!(app.open(&root.join("reef"), w, cx));
             app.display(w, cx);
-            app.act(Command::LoadSaved, w, cx);
+            app.act(Command::Chats(chats::Command::LoadSaved), w, cx);
         })
         .unwrap();
     history::wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Restore(2, "spring-tide".into()), w, cx);
+            app.act(
+                Command::Chats(chats::Command::Restore(2, "spring-tide".into())),
+                w,
+                cx,
+            );
         })
         .unwrap();
     history::wait_loaded(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             app.project_mut().chat_mut().custom_title = NAME.into();
-            app.act(Command::Pin, w, cx);
+            app.act(Command::Chats(chats::Command::Pin), w, cx);
             app.project_mut().chat_mut().unread = true;
-            app.act(Command::Restore(2, "low-tide".into()), w, cx);
+            app.act(
+                Command::Chats(chats::Command::Restore(2, "low-tide".into())),
+                w,
+                cx,
+            );
         })
         .unwrap();
     history::wait_loaded(handle, cx).await;
@@ -170,7 +195,7 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.project().chat().agent.session.is_some());
             app.editor.raw.borrow_mut().insert(QUESTION);
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
             // Everything here is kept, so quitting has nothing to ask.
             assert!(app.may_close(w, cx), "quitting asked about kept work");
         })
@@ -287,7 +312,7 @@ async fn stopped(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.projects.iter().all(|p| !p.root.is_absolute()));
             assert!(app.notice.problem.as_deref().unwrap().contains("stopped"));
             app.act(Command::Dismiss, w, cx);
-            app.act(Command::Reopen, w, cx);
+            app.act(Command::Chats(chats::Command::Reopen), w, cx);
             assert_eq!(app.absent_projects(), 0, "offered while opening");
         })
         .unwrap();
@@ -300,7 +325,11 @@ async fn stopped(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             check_shore(app, 1);
             check_reef(app, 2);
             // The first click opens it in its own project.
-            app.act(Command::Restore(2, "spring-tide".into()), w, cx);
+            app.act(
+                Command::Chats(chats::Command::Restore(2, "spring-tide".into())),
+                w,
+                cx,
+            );
             assert_eq!(app.index, 2);
         })
         .unwrap();
@@ -330,7 +359,10 @@ async fn stopped(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.open(&reef, w, cx));
             app.display(w, cx);
             assert!(app.project().loading && app.project().chat().agent.session.is_none());
-            for command in [Command::Ask, Command::QueueFollowUp] {
+            for command in [
+                Command::Turns(turns::Command::Ask),
+                Command::Prompt(prompt::Command::QueueFollowUp),
+            ] {
                 app.act(command, w, cx);
                 assert_eq!(app.notice.text, "Draft kept. The chat is still loading.");
             }
@@ -343,7 +375,7 @@ async fn stopped(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             check_reef(app, app.index);
             assert!(app.can_confirm(w), "still refused once loaded");
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
             assert!(app.may_close(w, cx));
         })
         .unwrap();
@@ -405,7 +437,7 @@ async fn folder(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let shown = String::from_utf8_lossy(&copy.stderr);
             assert!(shown.contains("Window script completed."), "{shown}");
             // A draft that Axio won't copy is asked about, however new it is.
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
             app.project_mut().chat_mut().note = SECRET.into();
             app.display(w, cx);
             assert!(!app.project().unkept());
@@ -418,7 +450,7 @@ async fn folder(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.project_mut().chat_mut().note = THOUGHT.into();
             app.display(w, cx);
-            app.act(Command::Project(2), w, cx);
+            app.act(Command::Chats(chats::Command::Project(2)), w, cx);
             app.manage_drafts(false, w, cx);
         })
         .unwrap();
@@ -427,7 +459,7 @@ async fn folder(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.project().panes.is_none(), "drafts only was not chosen");
-            app.act(Command::KeepPlace, w, cx);
+            app.act(Command::Settings(settings::Command::KeepPlace), w, cx);
         })
         .unwrap();
     draw(handle, cx);
@@ -439,7 +471,7 @@ async fn folder(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             // Only the project with a choice of its own is still copied.
             assert!(app.projects[2].drafts.is_some());
             assert!(app.projects[1].drafts.is_none() && app.projects[1].recoverable);
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
             app.editor.raw.borrow_mut().insert(LATER);
             assert!(!app.may_close(w, cx), "nothing keeps the new text");
         })
@@ -472,7 +504,7 @@ async fn off(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert_eq!(app.projects.len(), 1);
             assert!(!app.projects[0].dirty() && app.notice.problem.is_none());
-            app.act(Command::KeepPlace, w, cx);
+            app.act(Command::Settings(settings::Command::KeepPlace), w, cx);
         })
         .unwrap();
     draw(handle, cx);
@@ -480,7 +512,7 @@ async fn off(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.place.is_some());
-            app.act(Command::KeepPlace, w, cx);
+            app.act(Command::Settings(settings::Command::KeepPlace), w, cx);
         })
         .unwrap();
     draw(handle, cx);

@@ -3,7 +3,7 @@
 For messages waiting to be sent, see [queues](queues.md).
 
 Each project owns its chats, file buffers and terminal. On request the
-[history reader](../../../apps/desktop/src/saved.rs) runs the bundled CLI's
+[history reader](../../../apps/desktop/src/saved/command.rs) runs the bundled CLI's
 `sessions` and `sessions export` commands in that folder. It checks the
 exact session ID and ready state before export. It checks the returned
 ID, format, damage flag and message roles before display. The reader

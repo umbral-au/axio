@@ -47,7 +47,7 @@ impl Picker {
             picker.entries.push(Entry::new(
                 label,
                 &chat.agent.choice.label(),
-                Command::MoveDraftTo(Arc::new(row)),
+                Command::Prompt(prompt::Command::MoveDraftTo(Arc::new(row))),
             ));
         }
         picker.search("");
@@ -71,7 +71,7 @@ impl Axio {
                 && picker.query.as_ref() == Some(&self.field.text().trim().to_lowercase())
                 && picker.matches.iter().any(|&i| {
                     matches!(&picker.entries[i].command,
-                    Command::MoveDraftTo(item) if Arc::ptr_eq(item, row))
+                    Command::Prompt(prompt::Command::MoveDraftTo(item)) if Arc::ptr_eq(item, row))
                 })
         })
     }
@@ -128,7 +128,9 @@ fn move_draft_filters_unavailable_chats_and_keeps_sidebar_names() {
     );
     assert!(list.choice().is_none());
     list.step(true);
-    assert!(matches!(list.choice(),Some(Command::MoveDraftTo(r)) if r.target==4));
+    assert!(
+        matches!(list.choice(),Some(Command::Prompt(prompt::Command::MoveDraftTo(r))) if r.target==4)
+    );
     list.search("private");
     assert_eq!(list.total, 0);
     list.search("");

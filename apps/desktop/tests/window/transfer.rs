@@ -1,15 +1,16 @@
 //! Recover an unsent prompt into a different open chat without sending.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::{chats, prompt};
 
 pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let initial = "draft\nkeep this unsent";
     let draft = "🌊 draft\nkeep this unsent";
     let (source, target) = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             app.project_mut().chat_mut().custom_title = "Lagoon notes".into();
             let target = app.project().selected;
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             let chat = app.project_mut().chat_mut();
             chat.title = "Recovered · draft".into();
             chat.custom_title = "Original chat".into();
@@ -128,7 +129,7 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             #[cfg(not(axio_appkit))]
             app.editor.raw.borrow_mut().history(true);
             assert_eq!(app.editor.text(), draft);
-            app.act(Command::MoveDraft, w, cx);
+            app.act(Command::Prompt(prompt::Command::MoveDraft), w, cx);
             app.field
                 .set("original chat", (4, "Search chats"), 13, "", cx);
             app.update_picker(0, w, cx);

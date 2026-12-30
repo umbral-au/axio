@@ -1,37 +1,8 @@
+use super::steps::set_up_steps;
 use super::*;
+use crate::activity::row::activity;
 use crate::picker::Place;
-use crate::picker::setup::{Act, Change, SetUp};
-use crate::state::{self, State};
-
-/// What a row of Activity or Commands says about its chat.
-struct Row {
-    state: Option<State>,
-    detail: String,
-    heard: String,
-}
-
-// The state is the one that the chat's row in the sidebar shows. What else is
-// true comes with the detail.
-fn activity(chat: &project::Chat) -> Row {
-    let mut states = state::all(chat);
-    let turn = chat.agent.activity();
-    let mut heard = state::spoken(&states);
-    if chat.unread {
-        heard.push_str(" · unread");
-    }
-    if !turn.is_empty() {
-        heard.push_str(" · ");
-        heard.push_str(&turn);
-    }
-    states.retain(|state| state.shows());
-    let mut detail: Vec<_> = states.iter().skip(1).map(|state| state.word()).collect();
-    detail.extend((!turn.is_empty()).then_some(turn));
-    Row {
-        state: state::shown(&states),
-        detail: detail.join(" · "),
-        heard,
-    }
-}
+use crate::picker::setup::{Act, Change};
 
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
@@ -292,7 +263,7 @@ impl Axio {
                                     "confirm-note",
                                     "Review note…",
                                     None,
-                                    Command::SendDecline(run, request),
+                                    Command::Turns(turns::Command::SendDecline(run, request)),
                                     cx,
                                 ))
                             }),
@@ -319,9 +290,11 @@ impl Axio {
             let own = picker.list().map(|list| list.look(e));
             let (dir, title) = if let Some(own) = &own {
                 (own.folder, own.title)
-            } else if let Command::VisitWorktree(at) | Command::ReviewRemoval(at) = &e.command {
+            } else if let Command::Worktrees(worktrees::Command::Visit(at))
+            | Command::Worktrees(worktrees::Command::ReviewRemoval(at)) = &e.command
+            {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
-            } else if let Command::Resume(entry) = &e.command
+            } else if let Command::Chats(chats::Command::Resume(entry)) = &e.command
                 && picker.recent
             {
                 (
@@ -338,8 +311,10 @@ impl Axio {
                 ("", e.label.as_str())
             };
             let chat = match e.command {
-                Command::Chat(i, n) => Some(&self.projects[i].work.chats[n]),
-                Command::Returned(turn) => crate::picker::turn_chat(&self.returned, turn),
+                Command::Chats(chats::Command::Show(i, n)) => Some(&self.projects[i].work.chats[n]),
+                Command::Activity(crate::activity::Command::Returned(turn)) => {
+                    crate::picker::turn_chat(&self.returned, turn)
+                }
                 _ => None,
             };
             let activity = chat.map(activity);
@@ -365,68 +340,82 @@ impl Axio {
                 _ => hint,
             };
             let glyph = match e.command {
-                Command::CreateFile(..)
-                | Command::NewFile
-                | Command::File(_)
-                | Command::InsertPath
-                | Command::PlacePath(_)
-                | Command::FocusFile => Icon::File,
-                Command::SwitchWorktree
-                | Command::VisitWorktree(_)
-                | Command::ReviewRemoval(_)
-                | Command::Branches(_)
-                | Command::PickBase(_)
-                | Command::SetUpWorktrees
-                | Command::ShowSetUp
-                | Command::ReviewTask(..) => Icon::Branch,
-                Command::RecentProjects
-                | Command::NewFolder
-                | Command::CreateFolder(..)
-                | Command::Files
-                | Command::Pick
-                | Command::GetWorktreeBack
-                | Command::Resume(_)
-                | Command::RememberProject(_) => Icon::Folder,
-                Command::ForgetRecent(_)
-                | Command::DeleteFile
-                | Command::RemoveWorktree
-                | Command::RemoveThisWorktree
-                | Command::ChangeSetUp(Change::Skip(_) | Change::RunNothing | Change::Forget)
-                | Command::SetUpAct(Act::Cancel) => Icon::Close,
-                Command::ChangeSetUp(Change::Copy(_)) => Icon::File,
-                Command::ChangeSetUp(Change::Run(_)) => Icon::Terminal,
-                Command::SetUpAct(Act::Again) => Icon::Reload,
-                Command::SetUpAct(Act::Start) => Icon::Chat,
-                Command::SetUpAct(_) => Icon::Check,
-                Command::Terminal => Icon::Terminal,
-                Command::WebSearch => Icon::Search,
-                Command::Choose(_) | Command::Access => Icon::Chat,
-                Command::NewChat | Command::NewChatHere => Icon::Note,
-                Command::Chat(..)
-                | Command::Returned(_)
-                | Command::NextUnread
-                | Command::MoveDraft
-                | Command::MoveDraftTo(_) => Icon::Chat,
-                Command::ActivityList | Command::ActivityFilter(_) | Command::DraftRecovery => {
-                    Icon::History
+                Command::Files(files::Command::Create(..))
+                | Command::Files(files::Command::New)
+                | Command::Files(files::Command::Open(_))
+                | Command::Prompt(prompt::Command::InsertPath)
+                | Command::Prompt(prompt::Command::PlacePath(_))
+                | Command::Files(files::Command::Focus) => Icon::File,
+                Command::Worktrees(worktrees::Command::Switch)
+                | Command::Worktrees(worktrees::Command::Visit(_))
+                | Command::Worktrees(worktrees::Command::ReviewRemoval(_))
+                | Command::Worktrees(worktrees::Command::Branches(_))
+                | Command::Worktrees(worktrees::Command::PickBase(_))
+                | Command::Worktrees(worktrees::Command::SetUp)
+                | Command::Worktrees(worktrees::Command::ShowSetUp)
+                | Command::Worktrees(worktrees::Command::ReviewTask(..)) => Icon::Branch,
+                Command::Chats(chats::Command::RecentProjects)
+                | Command::Files(files::Command::NewFolder)
+                | Command::Files(files::Command::CreateFolder(..))
+                | Command::Files(files::Command::Toggle)
+                | Command::Chats(chats::Command::Pick)
+                | Command::Worktrees(worktrees::Command::GetBack)
+                | Command::Chats(chats::Command::Resume(_))
+                | Command::Chats(chats::Command::RememberProject(_)) => Icon::Folder,
+                Command::Chats(chats::Command::ForgetRecent(_))
+                | Command::Files(files::Command::Delete)
+                | Command::Worktrees(worktrees::Command::Remove)
+                | Command::Worktrees(worktrees::Command::RemoveThis)
+                | Command::Worktrees(worktrees::Command::ChangeSetUp(
+                    Change::Skip(_) | Change::RunNothing | Change::Forget,
+                ))
+                | Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel)) => Icon::Close,
+                Command::Worktrees(worktrees::Command::ChangeSetUp(Change::Copy(_))) => Icon::File,
+                Command::Worktrees(worktrees::Command::ChangeSetUp(Change::Run(_))) => {
+                    Icon::Terminal
                 }
-                Command::Settings => Icon::Settings,
+                Command::Worktrees(worktrees::Command::SetUpAct(Act::Again)) => Icon::Reload,
+                Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)) => Icon::Chat,
+                Command::Worktrees(worktrees::Command::SetUpAct(_)) => Icon::Check,
+                Command::Terminal(terminal::Command::Toggle) => Icon::Terminal,
+                Command::Turns(turns::Command::WebSearch) => Icon::Search,
+                Command::Models(models::Command::Choose(_))
+                | Command::Turns(turns::Command::Access) => Icon::Chat,
+                Command::Chats(chats::Command::New) | Command::Chats(chats::Command::NewHere) => {
+                    Icon::Note
+                }
+                Command::Chats(chats::Command::Show(..))
+                | Command::Activity(crate::activity::Command::Returned(_))
+                | Command::Activity(crate::activity::Command::NextUnread)
+                | Command::Prompt(prompt::Command::MoveDraft)
+                | Command::Prompt(prompt::Command::MoveDraftTo(_)) => Icon::Chat,
+                Command::Activity(crate::activity::Command::List)
+                | Command::Activity(crate::activity::Command::Filter(_))
+                | Command::Prompt(prompt::Command::DraftRecovery) => Icon::History,
+                Command::Settings(settings::Command::Open) => Icon::Settings,
                 Command::ResetLayout => Icon::Reload,
                 Command::Narrower | Command::Wider => Icon::Sidebar,
-                Command::NextReview | Command::CompareScope(_) => Icon::Diff,
-                Command::TallerTerminal | Command::ShorterTerminal => Icon::Terminal,
+                Command::Activity(crate::activity::Command::NextReview)
+                | Command::Changes(changes::Command::CompareScope(_)) => Icon::Diff,
+                Command::Terminal(terminal::Command::Taller)
+                | Command::Terminal(terminal::Command::Shorter) => Icon::Terminal,
                 Command::Sidebar => Icon::Sidebar,
-                Command::Draft => Icon::Chat,
-                Command::Latest => Icon::Down,
-                Command::GoToLine
-                | Command::JumpTo(..)
-                | Command::GoToSymbol
-                | Command::JumpToSymbol(_) => Icon::Location,
-                Command::LocationBack => Icon::Back,
-                Command::LocationForward => Icon::Forward,
-                Command::Rename | Command::MoveFile | Command::MoveTo(..) => Icon::Pen,
-                Command::Changes | Command::ChangedLines | Command::OpenChange(..) => Icon::Diff,
-                Command::Archived | Command::ChatOrganization => Icon::Archive,
+                Command::Prompt(prompt::Command::Draft) => Icon::Chat,
+                Command::Chats(chats::Command::Latest) => Icon::Down,
+                Command::Files(files::Command::GoToLine)
+                | Command::Files(files::Command::JumpTo(..))
+                | Command::Files(files::Command::GoToSymbol)
+                | Command::Files(files::Command::JumpToSymbol(_)) => Icon::Location,
+                Command::Files(files::Command::LocationBack) => Icon::Back,
+                Command::Files(files::Command::LocationForward) => Icon::Forward,
+                Command::Chats(chats::Command::Rename)
+                | Command::Files(files::Command::Move)
+                | Command::Files(files::Command::MoveTo(..)) => Icon::Pen,
+                Command::Changes(changes::Command::Toggle)
+                | Command::Changes(changes::Command::Lines)
+                | Command::Changes(changes::Command::Open(..)) => Icon::Diff,
+                Command::Chats(chats::Command::Archived)
+                | Command::Chats(chats::Command::ChatOrganization) => Icon::Archive,
                 _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();
@@ -491,7 +480,11 @@ impl Axio {
                 Command::Commands,
             )
         } else {
-            ("Quick open", keys::hint("⌘P", "Ctrl+P"), Command::QuickOpen)
+            (
+                "Quick open",
+                keys::hint("⌘P", "Ctrl+P"),
+                Command::Files(files::Command::QuickOpen),
+            )
         };
         column()
             .flex_1()
@@ -523,7 +516,7 @@ impl Axio {
                                         "remove-follow-up",
                                         "Remove…",
                                         None,
-                                        Command::RemoveFollowUp(item),
+                                        Command::Prompt(prompt::Command::RemoveFollowUp(item)),
                                         cx,
                                     )
                                     .child(muted(keys::hint("⇧⌘⌫", "Ctrl+Shift+Del"))),
@@ -630,11 +623,17 @@ impl Axio {
                         ] {
                             let selected = active == filter;
                             filters = filters.child(
-                                button(label, label, glyph, Command::ActivityFilter(filter), cx)
-                                    .aria_selected(selected)
-                                    .when(selected, |s| {
-                                        s.bg(SURFACE_ACTIVE).border_color(BORDER_STRONG)
-                                    }),
+                                button(
+                                    label,
+                                    label,
+                                    glyph,
+                                    Command::Activity(crate::activity::Command::Filter(filter)),
+                                    cx,
+                                )
+                                .aria_selected(selected)
+                                .when(selected, |s| {
+                                    s.bg(SURFACE_ACTIVE).border_color(BORDER_STRONG)
+                                }),
                             );
                         }
                         s.child(filters)
@@ -700,40 +699,6 @@ impl Axio {
                     ),
             )
     }
-}
-
-/// How far the set-up of a worktree is, and what its command wrote last.
-fn set_up_steps(set_up: &SetUp) -> impl IntoElement {
-    let steps = set_up.steps().into_iter().enumerate();
-    column()
-        .id("set-up-steps")
-        .flex_shrink_0()
-        .max_h(px(260.))
-        .overflow_y_scroll()
-        .gap(px(4.))
-        .children(steps.map(|(n, (what, word))| {
-            row()
-                .id(("set-up-step", n))
-                .role(Role::Label)
-                .aria_label(format!("{what}. {word}"))
-                .items_start()
-                .gap(px(9.))
-                .child(div().flex_1().min_w_0().child(what))
-                .child(muted(word).flex_shrink_0())
-        }))
-        .when_some(set_up.problem().map(str::to_owned), |s, why| {
-            s.child(muted(why).text_color(STATUS_WARNING_FG))
-        })
-        .when(!set_up.output().is_empty(), |s| {
-            s.child(
-                column()
-                    .p(px(10.))
-                    .rounded(px(7.))
-                    .bg(SURFACE_INPUT)
-                    .font_family(mono_family())
-                    .children(set_up.output().lines().map(|line| muted(line.to_owned()))),
-            )
-        })
 }
 
 impl Axio {
@@ -921,50 +886,4 @@ impl Axio {
                 .child(footer),
         )
     }
-}
-
-#[cfg(test)]
-#[test]
-fn a_chat_has_the_same_state_in_activity_as_in_the_sidebar() {
-    for (status, unread, draft, detail, heard) in [
-        ("Complete", true, false, "0:00", " · done · unread · 0:00"),
-        ("Complete", false, false, "0:00", " · done · 0:00"),
-        (
-            "Incomplete reply",
-            true,
-            true,
-            "Draft · Incomplete reply · 0:00",
-            " · failed · draft · unread · Incomplete reply · 0:00",
-        ),
-        (
-            "Tool refused",
-            false,
-            true,
-            "Blocked · 0:00",
-            " · draft · blocked · 0:00",
-        ),
-        (
-            "From another version of Axio",
-            false,
-            false,
-            "From another version of Axio · 0:00",
-            " · can’t tell · From another version of Axio · 0:00",
-        ),
-    ] {
-        let mut answer = agent::Answer::default();
-        answer.status = status;
-        let mut chat = project::Chat {
-            unread,
-            ..Default::default()
-        };
-        chat.agent.history.push(answer);
-        if draft {
-            chat.note = "private words".into();
-        }
-        let row = activity(&chat);
-        assert_eq!(row.state, state::shown(&state::all(&chat)));
-        assert_eq!((row.detail.as_str(), row.heard.as_str()), (detail, heard));
-    }
-    let new = activity(&project::Chat::default());
-    assert!(new.state.is_none() && new.detail.is_empty() && new.heard.is_empty());
 }

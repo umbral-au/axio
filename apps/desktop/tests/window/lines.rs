@@ -1,7 +1,7 @@
 //! Exercise the same file shortcuts in AppKit and the portable editor.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::find;
-use crate::{keys::hint, project::Selection};
+use crate::{files, keys::hint, project::Selection};
 
 pub(super) fn history(app: &Axio, redo: bool) {
     #[cfg(axio_appkit)]
@@ -25,9 +25,28 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let span = |s: &str| s.rfind('🌊').unwrap()..s.rfind("reef\r\n").unwrap() + 6;
     let path = handle
         .update(cx, |app, w, cx| {
+            let editor = crate::editor::Editor::new(w, cx);
+            let text = "a\r\ne\u{301}🌊x";
+            editor.set(text, (1, "File editor"), 0, "", cx);
+            let wave = Selection::from_bytes(text, 6..10, false).unwrap();
+            assert!(editor.restore_location(wave));
+            assert_eq!(editor.location(), Some(wave));
+            assert_eq!(editor.selection(), Some(6..10), "selection must use bytes");
+            assert!(editor.jump_to(2, 3));
+            assert_eq!(editor.cursor(), 7, "cursor must use UTF-16");
+            assert_eq!(
+                (editor.line(), editor.column()),
+                (2, 3),
+                "column must count graphemes"
+            );
+
             let path = app.project().root.join("lines.rs");
             std::fs::write(&path, SOURCE).unwrap();
-            app.act(Command::File("lines.rs".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("lines.rs".into())),
+                w,
+                cx,
+            );
             let at = Selection::surviving(SOURCE, SOURCE, span(SOURCE), false).unwrap();
             assert!(app.document.restore_location(at));
             path
@@ -74,7 +93,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             assert!(app.project().review);
         })
         .unwrap();
@@ -82,7 +101,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.project().review);
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             check(app, DOUBLE);
             history(app, false);
             check(app, SOURCE);

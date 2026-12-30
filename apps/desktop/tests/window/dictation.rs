@@ -3,7 +3,7 @@
 use super::list_key;
 use crate::speech_model::Status;
 use crate::voice::{Effect, Mode};
-use crate::{Axio, Command, VoiceMessage};
+use crate::{Axio, Command, VoiceMessage, chats, voice};
 use dictation::Ended;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, WindowHandle};
 use std::time::Duration;
@@ -69,7 +69,7 @@ fn control(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
 fn own_words(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::DictationWords, w, cx);
+            app.act(Command::Voice(voice::Command::Words), w, cx);
             app.field.set(
                 "tide tables = TideTables",
                 (31, "Dictation words"),
@@ -113,7 +113,7 @@ async fn first_time(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(matches!(app.voice_message, Some(VoiceMessage::Model)));
             assert_eq!(app.speech.model.status(), Status::Missing(None));
             assert_eq!(app.model_action(), (Some("Download"), true));
-            app.act(Command::FetchModel(true), w, cx);
+            app.act(Command::Voice(voice::Command::FetchModel(true)), w, cx);
         })
         .unwrap();
     until(handle, cx, "speech model", |app| {
@@ -205,7 +205,7 @@ async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 async fn remove_model(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::SpeechModel, w, cx);
+            app.act(Command::Voice(voice::Command::Model), w, cx);
             assert!(app.confirming && w.has_active_prompt());
         })
         .unwrap();
@@ -234,7 +234,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             #[cfg(feature = "voice-local")]
             if app.voice_controls {
-                app.act(Command::ToggleVoice, w, cx);
+                app.act(Command::Voice(voice::Command::Toggle), w, cx);
             }
             assert!(app.open(&project, w, cx) && app.index != 0);
             app.space_key = true;
@@ -319,10 +319,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 let entries = &app.picker.as_ref().unwrap().entries;
                 entries
                     .iter()
-                    .any(|e| matches!(e.command, Command::KeptWords(true)))
+                    .any(|e| matches!(e.command, Command::Voice(voice::Command::KeptWords(true))))
             };
             assert!(offered(app));
-            app.act(Command::KeptWords(false), w, cx);
+            app.act(Command::Voice(voice::Command::KeptWords(false)), w, cx);
             assert!(idle(app) && app.kept_words.is_none());
             app.act(Command::Commands, w, cx);
             assert!(!offered(app));
@@ -334,7 +334,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The scratchpad takes words too.
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Project(0), w, cx);
+            app.act(Command::Chats(chats::Command::Project(0)), w, cx);
             app.focus_editor(w, cx);
         })
         .unwrap();

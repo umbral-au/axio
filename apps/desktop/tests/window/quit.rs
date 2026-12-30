@@ -1,4 +1,5 @@
 use super::{AsyncApp, Axio, Command, Pixels, Size, WindowHandle, agents, interaction, notify};
+use crate::{chats, files, prompt};
 
 pub(super) async fn interact(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) {
     interaction::decisions(handle, cx);
@@ -15,27 +16,55 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
             if option == "--test-quit" {
-                app.act(Command::NewFolder, w, cx);
+                app.act(Command::Files(files::Command::NewFolder), w, cx);
                 app.field.set("tide", (20, "New folder path"), 4, "", cx);
                 app.update_picker(0, w, cx);
                 app.choose(w, cx);
                 assert!(app.project().root.join("tide").is_dir());
-                app.act(Command::File("wave.txt".into()), w, cx);
+                app.act(
+                    Command::Files(files::Command::Open("wave.txt".into())),
+                    w,
+                    cx,
+                );
                 app.begin_recovery(&data, false, false, w, cx);
                 app.project_mut()
                     .enable_queues(&data, false, crate::drafts::now())
                     .unwrap();
                 app.editor.raw.borrow_mut().insert("later question");
-                app.act(Command::QueueFollowUp, w, cx);
+                app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
                 assert!(app.editor.text().is_empty());
+                assert!(app.editor.append_context("first draft"));
+                assert!(app.project().chat().note.is_empty());
+                app.act(Command::Chats(chats::Command::NewHere), w, cx);
+                assert!(app.editor.text().is_empty(), "draft followed the new chat");
+                // In a narrow window a new chat closes the files.
+                app.act(
+                    Command::Files(files::Command::Open("wave.txt".into())),
+                    w,
+                    cx,
+                );
+                assert!(app.project().editing());
                 app.document.raw.borrow_mut().insert("last edit");
-                app.editor.raw.borrow_mut().insert("last question");
+                assert!(app.editor.append_context("last question"));
+                assert!(app.project().chat().note.is_empty());
                 // Quit in this event, before the next capture or recovery tick.
             } else {
                 assert!(app.project().recoverable);
                 assert!(app.project().queues_found);
                 app.begin_recovery(&data, true, false, w, cx);
                 assert_eq!(app.editor.text(), "last question");
+                let drafts: Vec<_> = app
+                    .work()
+                    .chats
+                    .iter()
+                    .map(|chat| chat.note.as_str())
+                    .filter(|note| !note.is_empty())
+                    .collect();
+                assert_eq!(
+                    drafts,
+                    ["first draft", "last question"],
+                    "drafts crossed chats at quit"
+                );
                 assert!(app.work().chats.iter().all(|c| c.follow_ups.is_empty()));
                 assert_eq!(
                     app.project_mut()
@@ -50,7 +79,11 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
                         .is_some_and(|item| &*item.text == "later question")
                 }));
                 assert!(!app.work().running());
-                app.act(Command::File("wave.txt".into()), w, cx);
+                app.act(
+                    Command::Files(files::Command::Open("wave.txt".into())),
+                    w,
+                    cx,
+                );
                 assert!(app.document.text().contains("last edit"));
                 assert_eq!(app.editor.text(), "last question");
                 eprintln!("Quit recovery passed.");

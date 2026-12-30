@@ -2,10 +2,12 @@
 //! and one reader for all branches. Nothing asks GitHub before the first click
 //! in a project.
 use super::pace::{Pace, Read};
-use super::{Done, Seen, carry_out, check_words, glance, look, plural, read};
-use super::{Glance, Looked, Place, Plan, Pull, State, Stop, Tools, Trouble, Words};
+use super::question::{question, yes};
+use super::{Done, Seen, carry_out, check_words, glance, look, plural, programs, read};
+use super::{Glance, Looked, Place, Plan, Pull, State, Stop, Trouble, Words};
+use crate::changes::own::own;
 use crate::editor::Editor;
-use crate::{Axio, Command, Dock, Project};
+use crate::{Axio, Command, Dock, Project, changes, turns};
 use gpui::{App, Context, Focusable, Window};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -187,10 +189,10 @@ impl Pulls {
     fn put_away(&mut self) {
         if let Some(form) = self.form.take()
             && let Some(words) = form.words()
-            && words != form.plan.words
+            && words != *form.plan.words()
         {
             let row = self.rows.entry(form.folder).or_default();
-            row.kept = Some((form.plan.branch, words));
+            row.kept = Some((form.plan.branch().to_owned(), words));
         }
     }
 
@@ -308,8 +310,8 @@ impl Drop for Pulls {
 
 /// The one question before anything leaves this computer.
 fn ask_to_push(plan: &Plan, w: &mut Window, cx: &mut App) -> impl Future<Output = bool> + use<> {
-    let (title, detail) = plan.question();
-    let yes = vec![(plan.yes(), ())];
+    let (title, detail) = question(plan);
+    let yes = vec![(yes(plan), ())];
     let answer = crate::decision::ask(&title, &detail, yes, w, cx);
     async move { answer.await.is_some() }
 }
@@ -447,7 +449,7 @@ impl Axio {
             return;
         }
         if self.project().dock != Some(Dock::Changes) {
-            self.act(Command::Changes, w, cx);
+            self.act(Command::Changes(changes::Command::Toggle), w, cx);
         }
         self.pulls.put_away();
         let folder = self.project().root.clone();
@@ -458,9 +460,15 @@ impl Axio {
         let says = "Asking GitHub about this branch…";
         let (count, stop) = self.pulls.begin(&folder, says);
         let root = folder.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { look(&Tools::current(), &root, chosen.as_ref(), &stop) });
+        let task = cx.background_executor().spawn(async move {
+            look(
+                &programs::current(),
+                &root,
+                chosen.as_ref(),
+                &stop,
+                &crate::drafts::data_root,
+            )
+        });
         let typed = self.typed();
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
@@ -561,10 +569,10 @@ impl Axio {
     fn show_form(&mut self, folder: PathBuf, plan: Plan, w: &mut Window, cx: &mut Context<Self>) {
         let kept = self.pulls.rows.get_mut(&folder).and_then(|row| {
             let (branch, words) = row.kept.take()?;
-            (branch == plan.branch).then_some(words)
+            (branch == plan.branch()).then_some(words)
         });
-        let words = kept.unwrap_or_else(|| plan.words.clone());
-        let fields = plan.pull.is_none().then(|| {
+        let words = kept.unwrap_or_else(|| plan.words().clone());
+        let fields = plan.pull().is_none().then(|| {
             let make = |text: &str, field, w: &mut Window, cx: &mut Context<Self>| {
                 let editor = Editor::new(w, cx);
                 #[cfg(axio_appkit)]
@@ -603,8 +611,10 @@ impl Axio {
             return cmd;
         }
         match cmd {
-            Command::Ask => Command::PullRequest(Action::Send),
-            Command::CancelField => Command::PullRequest(Action::Cancel),
+            Command::Turns(turns::Command::Ask) => {
+                Command::Changes(changes::Command::PullRequest(Action::Send))
+            }
+            Command::CancelField => Command::Changes(changes::Command::PullRequest(Action::Cancel)),
             cmd => cmd,
         }
     }
@@ -682,7 +692,7 @@ impl Axio {
         let root = folder.clone();
         let asked = words.clone();
         let task = cx.background_executor().spawn(async move {
-            let done = carry_out(&Tools::current(), &plan, asked.as_ref(), &stop)?;
+            let done = carry_out(&programs::current(), &plan, asked.as_ref(), &stop, &own)?;
             let known = match &done {
                 Done::All { pull, .. } => Some(pull.head.as_str()),
                 Done::Pushed { .. } => None,
@@ -797,7 +807,7 @@ impl Axio {
         let root = folder.clone();
         let task = cx.background_executor().spawn(async move {
             let last = last.as_ref().map(|(branch, pull)| (branch.as_str(), pull));
-            let tools = Tools::current();
+            let tools = programs::current();
             read(&tools, &root, &place, chosen.as_ref(), last, &stop)
         });
         cx.spawn_in(w, async move |this, cx| {
@@ -875,7 +885,11 @@ impl Axio {
         };
         let mut list = Vec::new();
         let mut add = |label: String, hint, action| {
-            list.push((label, hint, Command::PullRequest(action)));
+            list.push((
+                label,
+                hint,
+                Command::Changes(changes::Command::PullRequest(action)),
+            ));
         };
         if self.pulls.work(&p.root).is_some() {
             add("Stop pull request work".into(), "", Action::Stop);

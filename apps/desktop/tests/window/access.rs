@@ -6,6 +6,9 @@ use crate::agent::Mode;
 use crate::choice::Catalogue;
 use crate::runner::shipped;
 use crate::work::queue::Flow;
+use crate::{chats, prompt, turns};
+#[cfg(unix)]
+use crate::{settings, terminal};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,7 +16,7 @@ fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) -> bool {
     let asked = shipped(handle, cx, |app, w, cx| {
         app.focus_editor(w, cx);
         app.editor.raw.borrow_mut().insert(prompt);
-        app.act(Command::Ask, w, cx);
+        app.act(Command::Turns(turns::Command::Ask), w, cx);
         assert_eq!(app.confirming, w.has_active_prompt());
         app.confirming
     });
@@ -100,7 +103,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 
     handle
-        .update(cx, |app, w, cx| app.act(Command::Ask, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Turns(turns::Command::Ask), w, cx)
+        })
         .unwrap();
     draw(handle, cx);
     answer(handle, cx, 3).await;
@@ -116,7 +121,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     clear();
 
     handle
-        .update(cx, |app, w, cx| app.act(Command::NewChat, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chats(chats::Command::New), w, cx)
+        })
         .unwrap();
     assert!(!send(handle, cx, "third"), "a new chat here asked again");
     assert_eq!(finish(handle, cx).await, "Complete");
@@ -124,7 +131,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Access, w, cx);
+            app.act(Command::Turns(turns::Command::Access), w, cx);
             assert!(app.confirming && w.has_active_prompt());
         })
         .unwrap();
@@ -168,32 +175,32 @@ async fn web_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap()
     };
 
-    choose(handle, cx, Command::WebSearch, 0).await;
+    choose(handle, cx, Command::Turns(turns::Command::WebSearch), 0).await;
     assert!(!on(cx), "Cancel switched web search on");
-    choose(handle, cx, Command::WebSearch, 1).await;
+    choose(handle, cx, Command::Turns(turns::Command::WebSearch), 1).await;
     assert!(on(cx), "web search did not go on");
     draw(handle, cx);
 
-    choose(handle, cx, Command::Access, 0).await;
+    choose(handle, cx, Command::Turns(turns::Command::Access), 0).await;
     assert!(on(cx), "Cancel switched web search off");
-    choose(handle, cx, Command::Access, 3).await;
+    choose(handle, cx, Command::Turns(turns::Command::Access), 3).await;
     assert!(!on(cx), "a chat that works without asking can search");
     handle
         .update(cx, |app, w, cx| {
             let said = &app.notice.text;
             assert!(said.contains("Web search is off now"), "{said}");
-            app.act(Command::WebSearch, w, cx);
+            app.act(Command::Turns(turns::Command::WebSearch), w, cx);
             assert!(!app.confirming && !w.has_active_prompt());
         })
         .unwrap();
 
-    choose(handle, cx, Command::Access, 1).await;
+    choose(handle, cx, Command::Turns(turns::Command::Access), 1).await;
     assert!(!on(cx), "web search came back by itself");
-    choose(handle, cx, Command::WebSearch, 1).await;
+    choose(handle, cx, Command::Turns(turns::Command::WebSearch), 1).await;
     let searching = handle
         .update(cx, |app, w, cx| {
             let chat = app.project().selected;
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             chat
         })
         .unwrap();
@@ -201,9 +208,13 @@ async fn web_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.work().chats[searching].agent.web_search());
-            app.act(Command::Chat(app.index, searching), w, cx);
+            app.act(
+                Command::Chats(chats::Command::Show(app.index, searching)),
+                w,
+                cx,
+            );
             // Off needs no question.
-            app.act(Command::WebSearch, w, cx);
+            app.act(Command::Turns(turns::Command::WebSearch), w, cx);
             assert!(!app.confirming && !w.has_active_prompt());
             assert!(!app.work().running(), "the switch sent something");
         })
@@ -246,11 +257,11 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle,
         cx,
         vec![
-            ("opening", Command::Ask),
+            ("opening", Command::Turns(turns::Command::Ask)),
             // The key that sends queues while this chat works.
-            ("next", Command::Ask),
-            ("last", Command::QueueFollowUp),
-            ("still typing", Command::NewChat),
+            ("next", Command::Turns(turns::Command::Ask)),
+            ("last", Command::Prompt(prompt::Command::QueueFollowUp)),
+            ("still typing", Command::Chats(chats::Command::New)),
         ],
     );
     let project = handle
@@ -281,7 +292,9 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     clear_draft(handle, cx);
     handle
-        .update(cx, |app, w, cx| app.act(Command::Chat(project, 0), w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chats(chats::Command::Show(project, 0)), w, cx)
+        })
         .unwrap();
     clear_draft(handle, cx);
 }
@@ -334,10 +347,10 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert("held");
-            app.act(Command::QueueFollowUp, w, cx);
-            app.act(Command::SendQueued, w, cx);
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
+            app.act(Command::Prompt(prompt::Command::SendQueued), w, cx);
             assert_eq!(app.project().chat().queue_state(), "Waiting to send");
-            app.act(Command::Stop, w, cx);
+            app.act(Command::Turns(turns::Command::Stop), w, cx);
         })
         .unwrap();
     stays_put(handle, cx, "Paused").await;
@@ -353,7 +366,7 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             };
             agree(app, "cove");
             check(app);
-            app.act(Command::Stop, w, cx);
+            app.act(Command::Turns(turns::Command::Stop), w, cx);
             app.checked(&token, models(), w, cx);
             assert_eq!(app.project().chat().queue_state(), "Paused");
 
@@ -362,7 +375,7 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.checked(&token, models(), w, cx);
             assert_eq!(app.project().chat().queue_state(), "Waiting to send");
             app.confirming = false;
-            app.act(Command::Stop, w, cx);
+            app.act(Command::Turns(turns::Command::Stop), w, cx);
 
             agree(app, "reef");
             check(app);
@@ -403,8 +416,8 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             agree(app, "");
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert("after the dialog");
-            app.act(Command::QueueFollowUp, w, cx);
-            app.act(Command::SendQueued, w, cx);
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
+            app.act(Command::Prompt(prompt::Command::SendQueued), w, cx);
             app.confirming = true;
         })
         .unwrap();
@@ -422,12 +435,15 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     type_and(
         handle,
         cx,
-        vec![("away", Command::Ask), ("follows", Command::QueueFollowUp)],
+        vec![
+            ("away", Command::Turns(turns::Command::Ask)),
+            ("follows", Command::Prompt(prompt::Command::QueueFollowUp)),
+        ],
     );
     let at = handle
         .update(cx, |app, w, cx| {
             let at = (app.index, app.project().selected);
-            app.act(Command::Chat(0, 0), w, cx);
+            app.act(Command::Chats(chats::Command::Show(0, 0)), w, cx);
             assert_eq!(app.index, 0);
             at
         })
@@ -439,7 +455,7 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     .await;
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Chat(at.0, at.1), w, cx);
+            app.act(Command::Chats(chats::Command::Show(at.0, at.1)), w, cx);
             assert!(prompts(app, at.1).ends_with(&["away", "follows"]));
         })
         .unwrap();
@@ -449,9 +465,9 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert("held");
-            app.act(Command::QueueFollowUp, w, cx);
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
             app.project_mut().chat_mut().agent.consent = None;
-            app.act(Command::SendQueued, w, cx);
+            app.act(Command::Prompt(prompt::Command::SendQueued), w, cx);
             assert!(app.confirming && w.has_active_prompt());
             assert_eq!(app.editor.text(), "held");
         })
@@ -462,21 +478,21 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(!app.work().running());
             agree(app, "");
-            app.act(Command::QueueFollowUp, w, cx);
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
         })
         .unwrap();
 
     // A reply that ends while its queue waits for an edit is news.
     let (project, chat) = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::NextFollowUp, w, cx);
-            app.act(Command::Ask, w, cx);
+            app.act(Command::Prompt(prompt::Command::NextFollowUp), w, cx);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
             assert!(app.work().running());
             app.editor.raw.borrow_mut().insert("edited");
-            app.act(Command::QueueFollowUp, w, cx);
-            app.act(Command::NextFollowUp, w, cx);
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
+            app.act(Command::Prompt(prompt::Command::NextFollowUp), w, cx);
             let at = (app.index, app.project().selected);
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             at
         })
         .unwrap();
@@ -489,7 +505,7 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let from = &app.work().chats[chat];
             assert_eq!(from.queue_state(), "Waits for your edit");
             assert!(from.unread, "a finished reply went unnoticed");
-            app.act(Command::Chat(project, chat), w, cx);
+            app.act(Command::Chats(chats::Command::Show(project, chat)), w, cx);
             assert_eq!(app.editor.text(), "edited");
         })
         .unwrap();
@@ -502,9 +518,9 @@ async fn paused(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle,
         cx,
         vec![
-            ("fourth", Command::Ask),
-            ("fifth", Command::QueueFollowUp),
-            ("sixth", Command::QueueFollowUp),
+            ("fourth", Command::Turns(turns::Command::Ask)),
+            ("fifth", Command::Prompt(prompt::Command::QueueFollowUp)),
+            ("sixth", Command::Prompt(prompt::Command::QueueFollowUp)),
         ],
     );
     assert_eq!(finish(handle, cx).await, "Tool refused");
@@ -518,7 +534,7 @@ async fn paused(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(!chat.agent.running(), "a refusal did not pause the queue");
             assert_eq!(chat.follow_ups.len(), 2);
             assert_eq!(chat.queue_state(), "Paused");
-            app.act(Command::SendQueued, w, cx);
+            app.act(Command::Prompt(prompt::Command::SendQueued), w, cx);
         })
         .unwrap();
     let end = Instant::now() + Duration::from_secs(5);
@@ -541,7 +557,7 @@ async fn paused(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::NextFollowUp, w, cx);
+            app.act(Command::Prompt(prompt::Command::NextFollowUp), w, cx);
             assert_eq!(app.editor.text(), "sixth");
         })
         .unwrap();
@@ -572,22 +588,28 @@ async fn shows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
 #[cfg(unix)]
 async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
-        .update(cx, |app, w, cx| app.act(Command::Doctor, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Terminal(terminal::Command::Doctor), w, cx)
+        })
         .unwrap();
     shows(handle, cx, "reef> ").await;
     let engine = crate::work::executable().unwrap();
-    let typed = crate::work::doctor(&engine, crate::work::own_data().as_deref()).unwrap();
+    let typed = crate::terminal::doctor(&engine, crate::work::own_data().as_deref()).unwrap();
     shows(handle, cx, std::str::from_utf8(&typed).unwrap()).await;
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::ToggleStartup, w, cx);
-            app.act(Command::SavePreferences, w, cx);
-            app.act(Command::ToggleStartup, w, cx);
+            app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
+            app.act(Command::Settings(settings::Command::SavePreferences), w, cx);
+            app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
             assert!(!app.bare_shell);
             app.load_preferences();
             assert!(app.bare_shell);
             let id = app.work().terminals.current();
-            app.act(Command::NewTerminal(app.index, id), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::New(app.index, id)),
+                w,
+                cx,
+            );
         })
         .unwrap();
     shows(handle, cx, "❯").await;
@@ -602,7 +624,11 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .contents()
                     .contains("reef")
             );
-            app.act(Command::ClearPreferences, w, cx);
+            app.act(
+                Command::Settings(settings::Command::ClearPreferences),
+                w,
+                cx,
+            );
             app.close_shells();
         })
         .unwrap();

@@ -14,7 +14,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       reviews and unread results when inactive, with an option to
       silence the signal. Count unread failures in collapsed projects.
       Filter Activity by failed or blocked turns, including read results.
-- **Verification for 49.** [Attention tests](../../../apps/desktop/src/attention.rs)
+- **Verification for 49.** [Attention tests](../../../apps/desktop/src/activity/attention.rs)
   cover transitions and title counts. [Preference tests](../../../apps/desktop/src/storage/preferences.rs)
   and the [window trial](../../../apps/desktop/tests/window/reopen.rs) exercise
   the setting. The desktop controls how a signal appears.
@@ -25,7 +25,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       until it was seen, then keep only the word of one that did not
       finish. Say that Axio can't tell about a turn it cannot read, never
       that it runs or is done. Never show the text of a draft.
-- **Verification for 73.** [State tests](../../../apps/desktop/src/state.rs) go
+- **Verification for 73.** [State tests](../../../apps/desktop/src/activity/state.rs) go
   through every kind of turn with and without a draft, a queue and a busy
   folder. They cover seen and unseen failures, a turn from another version
   while it works and after it ended, and chats that the last window left.
@@ -43,7 +43,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       and the keyboard as they were. Never answer a question from it, never
       open it by itself over a question, and never send a draft that it
       hides. Keep search and filters one step away.
-- **Verification for 77.** [Page tests](../../../apps/desktop/src/ui/activity.rs)
+- **Verification for 77.** [Page tests](../../../apps/desktop/src/activity/page.rs)
   put every kind of turn in one group, include turns whose project is not
   open and keep the text of drafts and queues out of what is shown and
   spoken. [Key tests](../../../apps/desktop/src/keys.rs) cover Escape with and

@@ -4,6 +4,7 @@ use super::access::{answer, choose, finish};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::agent::Mode;
+use crate::chats;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -107,7 +108,7 @@ fn problem(handle: WindowHandle<Axio>, cx: &mut AsyncApp, parts: &[&str]) {
 fn home(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Chat(1, 0), w, cx);
+            app.act(Command::Chats(chats::Command::Show(1, 0)), w, cx);
             assert_eq!(app.editor.text(), "");
             app.editor.raw.borrow_mut().history(false);
             assert_eq!(app.editor.text(), "", "undo brought back a sent prompt");
@@ -200,7 +201,7 @@ async fn failures(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
             let app = cx.entity();
             cx.observe_in(&app, w, move |app, _, w, cx| {
                 if app.creating_worktree && !seen.replace(true) {
-                    app.act(Command::NewChat, w, cx);
+                    app.act(Command::Chats(chats::Command::New), w, cx);
                 }
             })
         })
@@ -218,7 +219,7 @@ async fn failures(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
             let text = &app.notice.text;
             assert!(text.contains("Nothing sent") && text.contains("its chat"));
             assert!(!text.contains(PROMPT), "{text}");
-            app.act(Command::Chat(1, 0), w, cx);
+            app.act(Command::Chats(chats::Command::Show(1, 0)), w, cx);
             assert_eq!(app.editor.text(), PROMPT);
         })
         .unwrap();

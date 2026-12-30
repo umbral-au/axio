@@ -1,7 +1,461 @@
 //! Create a folder, or move or delete one file, from Files and the command
 //! list. The project module checks every path again before it changes disk.
+pub(crate) mod quick;
+mod refresh;
+mod view;
+
 use super::*;
 use project::Target;
+use rules::{OnList, OnPage, Rules};
+#[cfg(test)]
+pub(crate) use view::tab_titles;
+
+#[derive(Clone)]
+pub enum Command {
+    QuickOpen,
+    New,
+    Create(usize, String),
+    NewFolder,
+    CreateFolder(usize, String),
+    Move,
+    MoveRow(String),
+    MoveTo(usize, project::Target, String),
+    Delete,
+    DeleteRow(String),
+    EditLines(project::lines::Action, project::lines::Target),
+    Toggle,
+    Editor,
+    Open(String),
+    OpenAt(String, usize, usize),
+    Folder(String),
+    Save,
+    SaveAll,
+    CloseOtherSaved,
+    ToggleWrap,
+    CopyTo,
+    GoToLine,
+    JumpTo(usize, String, usize, usize),
+    GoToSymbol,
+    JumpToSymbol(picker::SymbolJump),
+    LocationBack,
+    LocationForward,
+    Next,
+    Previous,
+    Close,
+    ResolveUnavailable(usize, String),
+    Reopen,
+    Review,
+    CombineEdits(usize, String),
+    Focus,
+    Reload,
+}
+
+impl areas::Act for Command {
+    fn rules(&self, open: &rules::Open) -> Rules {
+        Rules {
+            list: match self {
+                Command::ToggleWrap if open.settings => OnList::Refreshes,
+                Command::QuickOpen
+                | Command::New
+                | Command::Create(..)
+                | Command::NewFolder
+                | Command::CreateFolder(..)
+                | Command::MoveTo(..)
+                | Command::GoToLine
+                | Command::JumpTo(..)
+                | Command::GoToSymbol
+                | Command::JumpToSymbol(_) => OnList::Stays,
+                _ => OnList::Closes,
+            },
+            page: match self {
+                Command::ToggleWrap if open.settings => OnPage::Stays,
+                Command::QuickOpen => OnPage::Stays,
+                Command::Close => OnPage::Ends,
+                Command::Toggle if open.dock == Some(Dock::Files) => {
+                    OnPage::Focuses(keys::Region::Dock)
+                }
+                _ => OnPage::Closes,
+            },
+            keeps_find: match self {
+                Command::EditLines(..) => true,
+                Command::Save | Command::SaveAll => open.editing && !open.review,
+                _ => false,
+            },
+            records_place: matches!(
+                self,
+                Command::Open(_)
+                    | Command::OpenAt(..)
+                    | Command::Reopen
+                    | Command::JumpTo(..)
+                    | Command::JumpToSymbol(_)
+                    | Command::Create(..)
+            ),
+            reveals_editor: matches!(self, Command::Editor | Command::Focus | Command::Close),
+            ..Rules::default()
+        }
+    }
+
+    fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
+        let mut held = Held::default();
+        match self {
+            // Check before prepare can cancel a hold, clear the input or silence a reply.
+            Command::JumpToSymbol(jump) if !app.check_symbol(jump, window, cx) => return None,
+            Command::GoToSymbol => {
+                if app.decision_pending(window) {
+                    return None;
+                }
+                if app.line_target().is_none() {
+                    app.tell("Open a file and finish composing text to go to a symbol.");
+                    cx.notify();
+                    return None;
+                }
+            }
+            Command::EditLines(_, target)
+                if app.decision_pending(window) || app.line_target().as_ref() != Some(target) =>
+            {
+                return None;
+            }
+            Command::Create(owner, path)
+                if app.index != *owner
+                    || !app
+                        .picker
+                        .as_ref()
+                        .is_some_and(|p| p.creating == Some(*owner))
+                    || app.field.text() != *path =>
+            {
+                return None;
+            }
+            Command::CreateFolder(..) | Command::MoveTo(..) if !app.naming_current(self) => {
+                return None;
+            }
+            Command::Move | Command::Delete => held.row = app.focused_row(window, cx),
+            Command::JumpTo(owner, path, line, column)
+                if *owner != app.index
+                    || !app.project().editing()
+                    || app.project().review
+                    || app.project().active.as_ref() != Some(path)
+                    || !app.picker.as_ref().is_some_and(|p| p.go_to.is_some())
+                    || picker::line_column(&app.field.text()) != Some((*line, *column)) =>
+            {
+                return None;
+            }
+            Command::OpenAt(_, line, column) => held.position = Some((*line, *column)),
+            Command::Open(_) => held.position = app.picker.as_ref().and_then(|p| p.position),
+            _ => {}
+        }
+        Some(held)
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {}
+
+impl Axio {
+    /// Whether the file has to be shown again. Nothing if the command stopped before its end.
+    pub fn run_files(
+        &mut self,
+        cmd: Command,
+        held: Held,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
+        let Held { position, row, .. } = held;
+        let mut reload = false;
+        match cmd {
+            Command::Create(_, name) => match self.project_mut().create_file(&name) {
+                Ok(()) => {
+                    self.dismiss_picker(window, cx);
+                    self.document.forget(&self.file_key());
+                    self.tell(format!("Created {name}"));
+                    reload = true;
+                }
+                Err(error) => self.fail(format!("Could not create the file. {error}")),
+            },
+            Command::CreateFolder(_, name) => self.create_folder(&name, window, cx),
+            Command::MoveTo(_, target, to) => self.confirm_move(target, to, window, cx),
+            Command::QuickOpen | Command::New | Command::NewFolder if self.index == 0 => {
+                self.pick(false, window, cx)
+            }
+            Command::Move | Command::MoveRow(_) | Command::Delete | Command::DeleteRow(_)
+                if self.index == 0 =>
+            {
+                self.tell("Open a project first.")
+            }
+            Command::Move => self.manage_focused(false, row, window, cx),
+            Command::Delete => self.manage_focused(true, row, window, cx),
+            Command::MoveRow(path) => self.name_file(&path, window, cx),
+            Command::DeleteRow(path) => self.confirm_delete(&path, window, cx),
+            Command::JumpToSymbol(jump) => {
+                let selection = self.project().current().and_then(|buffer| {
+                    project::Selection::from_bytes(&buffer.text, jump.range, false)
+                });
+                self.dismiss_picker(window, cx);
+                if !selection.is_some_and(|at| self.document.restore_location(at)) {
+                    self.tell("Couldn’t select that symbol. Try Find in File.");
+                }
+                self.focus_surface(window, cx);
+            }
+            Command::JumpTo(_, _, line, column) => {
+                if self.document.jump_to(line, column) {
+                    self.dismiss_picker(window, cx);
+                    self.focus_surface(window, cx);
+                } else if let Some(picker) = &mut self.picker {
+                    picker.reject_position();
+                    self.field.select_all();
+                }
+            }
+            Command::QuickOpen
+            | Command::GoToLine
+            | Command::GoToSymbol
+            | Command::New
+            | Command::NewFolder => self.open_picker(crate::Command::Files(cmd), window, cx),
+            Command::EditLines(action, target) => {
+                let text = self.document.text();
+                match project::lines::plan(&text, &target.path, target.selection, action) {
+                    Ok(edit) => {
+                        if self.document.edit_lines(target.revision, edit) {
+                            self.capture();
+                            self.focus_surface(window, cx);
+                        } else {
+                            self.tell("Finish editing before changing lines.");
+                        }
+                    }
+                    Err(message) => self.tell(message),
+                }
+            }
+            Command::Toggle if self.index == 0 => self.pick(false, window, cx),
+            Command::Toggle => self.toggle_dock(Dock::Files, window, cx),
+            Command::Editor => {
+                self.project_mut().dock = Some(Dock::Editor);
+                reload = true;
+            }
+            Command::LocationBack | Command::LocationForward => {
+                match self
+                    .project_mut()
+                    .navigate(matches!(cmd, Command::LocationForward))
+                {
+                    Ok(Some(at)) => {
+                        self.display(window, cx);
+                        if !self.document.restore_location(at) {
+                            self.tell("This editor position is unavailable.");
+                        }
+                    }
+                    Ok(None) => self.tell("No more editor locations."),
+                    Err(e) => self.tell(e),
+                }
+            }
+            Command::Reopen => match self.project_mut().reopen_file() {
+                Ok((selection, skipped)) => {
+                    self.display(window, cx);
+                    if let Some(at) = selection {
+                        self.document.restore_location(at);
+                    }
+                    if skipped > 0 {
+                        self.tell(format!(
+                            "Skipped {skipped} unavailable. Try again when the files return."
+                        ));
+                    }
+                }
+                Err(message) => self.tell(message),
+            },
+            Command::Previous | Command::Next => {
+                let file = self.project().adjacent(matches!(cmd, Command::Next));
+                if let Some(name) = file {
+                    self.act(
+                        crate::Command::Files(Command::Open(name.to_owned())),
+                        window,
+                        cx,
+                    );
+                } else {
+                    self.tell(keys::hint(
+                        "Open a file with ⌘P.",
+                        "Open a file with Ctrl+P.",
+                    ));
+                }
+            }
+            Command::ResolveUnavailable(owner, file) => {
+                if owner == self.index
+                    && self.project().active.as_ref() == Some(&file)
+                    && self
+                        .project()
+                        .current()
+                        .is_some_and(|b| b.conflict == Some(project::Conflict::Unavailable))
+                {
+                    self.resolve_file(window, cx);
+                }
+            }
+            Command::Close if self.project().editing() => {
+                let key = self.file_key();
+                match self.project_mut().close_file() {
+                    Ok(()) => {
+                        self.document.forget(&key);
+                        reload = true;
+                    }
+                    Err(_)
+                        if self.project().current().is_some_and(|b| {
+                            b.dirty() || b.conflict == Some(project::Conflict::Unavailable)
+                        }) =>
+                    {
+                        self.resolve_file(window, cx);
+                    }
+                    Err(e) => self.fail(e.to_string()),
+                }
+            }
+            Command::Close => self.tell("No file in the editor."),
+            Command::Open(name) | Command::OpenAt(name, _, _) => {
+                match self.project_mut().select(&name) {
+                    Ok(()) => {
+                        self.work_mut().expanded = false;
+                        self.project_mut().dock = Some(Dock::Editor);
+                        self.project_mut().review = false;
+                        if let Some((line, column)) = position {
+                            self.display(window, cx);
+                            if !self.document.jump_to(line, column) {
+                                self.tell(format!("No position at line {line}, column {column}."));
+                            }
+                        } else {
+                            reload = true
+                        }
+                    }
+                    Err(e) => self.fail(e.to_string()),
+                }
+            }
+            Command::Folder(dir) => {
+                let p = self.project_mut();
+                if let Err(e) = p.files.toggle(&p.root, &dir) {
+                    self.fail(e.to_string())
+                } else {
+                    p.file_scan = None;
+                }
+            }
+            Command::Reload => {
+                if self.project().editing() {
+                    self.confirm_reload(window, cx)
+                }
+            }
+            Command::Focus if self.index == 0 => self.pick(false, window, cx),
+            Command::Focus if self.project().editing() && !self.work().expanded => {
+                self.focus_region(keys::Region::Dock, window, cx);
+            }
+            Command::Focus => {
+                self.work_mut().expanded = false;
+                if self.project().active.is_some() {
+                    self.project_mut().dock = Some(Dock::Editor);
+                    reload = true;
+                } else {
+                    self.project_mut().dock = Some(Dock::Files);
+                    window.focus(&self.file_browser.focus, cx);
+                }
+            }
+            Command::CombineEdits(owner, name) => {
+                if self.index != owner
+                    || !self.project().editing()
+                    || self.project().review
+                    || self.project().active.as_ref() != Some(&name)
+                {
+                    return None;
+                }
+                if self.project_mut().check_disk() {
+                    self.tell("The file changed again. Check the latest version first.");
+                    cx.notify();
+                    return None;
+                }
+                let buf = self.project().current()?;
+                let Some(project::Conflict::Changed(disk)) = &buf.conflict else {
+                    return None;
+                };
+                if buf.recovered_base.is_some() {
+                    return None;
+                }
+                let Some(at) = self.document.location() else {
+                    self.tell("Finish editing, then try again.");
+                    cx.notify();
+                    return None;
+                };
+                let Some((text, selection)) =
+                    project::combine_at(&buf.original, &buf.text, disk, at)
+                else {
+                    self.fail("Could not safely separate these edits. Review or save a copy.");
+                    cx.notify();
+                    return None;
+                };
+                if self.document.combine(&text, &buf.original, disk, selection) {
+                    let disk = disk.clone();
+                    let buf = self.project_mut().buffers.get_mut(&name).unwrap();
+                    buf.original = disk;
+                    buf.text = text;
+                    buf.keep_history = false;
+                    buf.conflict = None;
+                    self.tell("Combined in the editor. Review before saving.");
+                } else {
+                    self.fail("Finish editing, then try again.");
+                }
+            }
+            Command::Review => {
+                if self.project().active.is_some() {
+                    self.project_mut().check_disk();
+                    self.project_mut().review = !self.project().review;
+                    self.project_mut().dock = Some(Dock::Editor);
+                    self.work_mut().expanded = false;
+                    reload = true
+                }
+            }
+            Command::ToggleWrap => {
+                self.unwrapped = !self.unwrapped;
+                if self.project().editing() && !self.project().review {
+                    self.document.wrap(!self.unwrapped);
+                }
+                self.tell(if self.unwrapped {
+                    "Line wrapping off"
+                } else {
+                    "Line wrapping on"
+                });
+            }
+            Command::CloseOtherSaved => {
+                let closed = self.project_mut().close_other_saved();
+                for name in &closed {
+                    self.document.forget(&format!("file {} {name}", self.index));
+                }
+                self.tell(format!("Closed {} saved tabs", closed.len()));
+            }
+            Command::SaveAll => {
+                let result = self.project_mut().save_all();
+                self.sync_saved_file();
+                self.project_mut().stale |= work::outdates(work::Activity::Saved);
+                match result {
+                    Ok(0) => self.tell("All files are up to date"),
+                    Ok(n) => {
+                        reload = self.project().review;
+                        self.project_mut().review = false;
+                        self.tell(format!("Saved {n} file{}", if n == 1 { "" } else { "s" }));
+                    }
+                    Err(e) => self.fail(e.to_string()),
+                }
+            }
+            Command::Save if self.project().saves_file() => {
+                match self.project_mut().save() {
+                    Ok(()) => {
+                        self.sync_saved_file();
+                        let p = self.project();
+                        reload = p.review && p.editing();
+                        if p.editing() {
+                            self.tell("Saved to disk");
+                        } else {
+                            // The file is out of sight, so say which one it was.
+                            self.tell(format!("Saved {}", p.active.as_deref().unwrap()));
+                        }
+                        self.project_mut().stale |= work::outdates(work::Activity::Saved);
+                        self.project_mut().review = false
+                    }
+                    Err(e) => self.fail(e.to_string()),
+                }
+            }
+            Command::CopyTo | Command::Save => self.copy_to(crate::Command::Files(cmd), window, cx),
+        }
+        Some(reload)
+    }
+}
 
 // What the open path field is for. Only this field can start its command.
 #[derive(Clone, PartialEq)]
@@ -11,15 +465,17 @@ pub enum Naming {
 }
 
 impl Naming {
-    pub fn from_command(cmd: &Command, project: usize) -> Option<Self> {
+    pub fn from_command(cmd: &crate::Command, project: usize) -> Option<Self> {
         match cmd {
-            Command::NewFolder => Some(Self::Folder(project)),
-            Command::MoveTo(owner, target, _) => Some(Self::Move(*owner, target.clone())),
+            crate::Command::Files(Command::NewFolder) => Some(Self::Folder(project)),
+            crate::Command::Files(Command::MoveTo(owner, target, _)) => {
+                Some(Self::Move(*owner, target.clone()))
+            }
             _ => None,
         }
     }
 
-    pub fn choice(&self, path: &str) -> Option<(String, &'static str, Command)> {
+    pub fn choice(&self, path: &str) -> Option<(String, &'static str, crate::Command)> {
         if path.trim().is_empty() || path.ends_with('/') || path.chars().any(char::is_control) {
             return None;
         }
@@ -27,13 +483,13 @@ impl Naming {
             Self::Folder(owner) => Some((
                 format!("Create {path}"),
                 "Folder",
-                Command::CreateFolder(*owner, path.into()),
+                crate::Command::Files(Command::CreateFolder(*owner, path.into())),
             )),
             Self::Move(_, target) if target.path == path => None,
             Self::Move(owner, target) => Some((
                 format!("Move to {path}"),
                 "Asks first",
-                Command::MoveTo(*owner, target.clone(), path.into()),
+                crate::Command::Files(Command::MoveTo(*owner, target.clone(), path.into())),
             )),
         }
     }
@@ -107,7 +563,8 @@ impl Axio {
         }
         match self.project().target(path) {
             Ok(target) => {
-                let cmd = Command::MoveTo(self.index, target, path.to_owned());
+                let cmd =
+                    crate::Command::Files(Command::MoveTo(self.index, target, path.to_owned()));
                 self.open_picker(cmd, window, cx);
             }
             Err(error) => self.fail(format!("Could not choose {path}. {error}")),
@@ -289,13 +746,15 @@ mod tests {
         }
         let (label, _, cmd) = naming.choice("src/tide.rs").unwrap();
         assert_eq!(label, "Move to src/tide.rs");
-        assert!(matches!(&cmd, Command::MoveTo(1, t, to) if *t == target && to == "src/tide.rs"));
+        assert!(
+            matches!(&cmd, crate::Command::Files(Command::MoveTo(1, t, to)) if *t == target && to == "src/tide.rs")
+        );
         assert!(Naming::from_command(&cmd, 2) == Some(naming));
-        let folder = Naming::from_command(&Command::NewFolder, 2).unwrap();
+        let folder = Naming::from_command(&crate::Command::Files(Command::NewFolder), 2).unwrap();
         assert!(folder.choice("src/").is_none());
         assert!(matches!(
             folder.choice("src/夜"),
-            Some((_, _, Command::CreateFolder(2, path))) if path == "src/夜"
+            Some((_, _, crate::Command::Files(Command::CreateFolder(2, path)))) if path == "src/夜"
         ));
     }
 

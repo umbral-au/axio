@@ -1,5 +1,5 @@
 //! A real scroll view with synthetic replies, including a moving status header.
-use crate::{Axio, Command, agent::Answer, find};
+use crate::{Axio, Command, agent::Answer, chats, find};
 use gpui::{AsyncApp, WindowHandle};
 
 #[cfg(axio_appkit)]
@@ -43,7 +43,7 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (project, chat) = handle
         .update(cx, |app, w, cx| {
             app.project_mut().dock = None;
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             let mut answer = Answer::default();
             answer.prompt = "Read the messages".into();
             answer.status = "Working";
@@ -113,7 +113,7 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             let answer = &mut app.project_mut().work.chats[chat].agent.history[0];
             answer.status = "Waiting for approval";
             answer.text.push_str("More messages");
@@ -122,7 +122,7 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(draw(cx).1, 0);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Chat(project, chat), w, cx)
+            app.act(Command::Chats(chats::Command::Show(project, chat)), w, cx)
         })
         .unwrap();
     let (after, selected) = draw(cx);
@@ -134,13 +134,13 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_ne!(project, 1);
-            app.act(Command::Chat(1, 0), w, cx);
+            app.act(Command::Chats(chats::Command::Show(1, 0)), w, cx);
         })
         .unwrap();
     assert_eq!(draw(cx).1, 0);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Chat(project, chat), w, cx)
+            app.act(Command::Chats(chats::Command::Show(project, chat)), w, cx)
         })
         .unwrap();
     assert_eq!(draw(cx).1, 1, "a project switch lost the selection");
@@ -191,7 +191,9 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     assert_eq!(draw(cx).1, 0, "unrelated words became selected");
     handle
-        .update(cx, |app, w, cx| app.act(Command::Latest, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chats(chats::Command::Latest), w, cx)
+        })
         .unwrap();
     let latest = draw(cx).0;
     assert!(latest > after);
@@ -291,7 +293,7 @@ fn keeps_the_end(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let long = (0..120).map(|i| format!("Message {i:03} 🪸 {tide}\n\n"));
             let answer = &mut app.project_mut().chat_mut().agent.history[0];
             let text = std::mem::replace(&mut answer.text, long.collect());
-            app.act(Command::Latest, w, cx);
+            app.act(Command::Chats(chats::Command::Latest), w, cx);
             (text, sidebar)
         })
         .unwrap();
@@ -331,7 +333,7 @@ fn keeps_the_end(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             change_room(app, w, Room::PaneCloses, cx);
             app.project_mut().chat_mut().agent.history[0].text = text;
             app.sidebar_width = sidebar;
-            app.act(Command::Latest, w, cx);
+            app.act(Command::Chats(chats::Command::Latest), w, cx);
         })
         .unwrap();
     assert!(draw(cx).1);
@@ -375,7 +377,7 @@ fn folding(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Find(find::Command::Close), w, cx);
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             let mut long = Answer::default();
             long.tools = (1..=6)
                 .map(|id| Step {

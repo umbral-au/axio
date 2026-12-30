@@ -33,7 +33,7 @@ impl Found {
                 "project-quick-open",
                 "Quick open",
                 Icon::Search,
-                Command::QuickOpen,
+                Command::Files(files::Command::QuickOpen),
                 cx,
             )
             .child(muted(keys::hint("⌘P", "Ctrl+P"))),

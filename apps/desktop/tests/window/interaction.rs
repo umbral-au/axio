@@ -1,6 +1,6 @@
 // These trials dispatch only to the disposable workspace.
 use super::list_key;
-use crate::{Axio, Command, decision, find, terminal};
+use crate::{Axio, Command, changes, chats, decision, files, find, prompt, terminal};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, Pixels, PlatformInput, PromptButton, PromptLevel,
     ScrollDelta, ScrollEvent, WindowHandle, point, px,
@@ -175,7 +175,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(selected(cx), initial);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Terminal, w, cx);
+            app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
             app.work_mut().terminals = Default::default();
         })
         .unwrap();
@@ -204,7 +204,7 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
         .update(cx, |app, w, cx| {
             // A platform sheet need not appear as an in-window prompt.
             app.closing = true;
-            app.act(Command::CloseProject, w, cx);
+            app.act(Command::Chats(chats::Command::CloseProject), w, cx);
             assert!(
                 !w.has_active_prompt() && !app.confirming,
                 "second sheet during workspace close"
@@ -215,12 +215,14 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
     for name in ["first.txt", "last.txt"] {
         std::fs::write(root.join(name), name).unwrap();
         handle
-            .update(cx, |app, w, cx| app.act(Command::File(name.into()), w, cx))
+            .update(cx, |app, w, cx| {
+                app.act(Command::Files(files::Command::Open(name.into())), w, cx)
+            })
             .unwrap();
     }
     for (i, action) in [
-        Some(Command::CloseProject),
-        Some(Command::RemoveProject),
+        Some(Command::Chats(chats::Command::CloseProject)),
+        Some(Command::Chats(chats::Command::RemoveProject)),
         None,
     ]
     .into_iter()
@@ -233,7 +235,11 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
         if i == 2 {
             handle
                 .update(cx, |app, w, cx| {
-                    app.act(Command::File("first.txt".into()), w, cx)
+                    app.act(
+                        Command::Files(files::Command::Open("first.txt".into())),
+                        w,
+                        cx,
+                    )
                 })
                 .unwrap();
         }
@@ -281,13 +287,13 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
     std::fs::write(root.join("first.txt"), "first.txt").unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::CloseFile, w, cx);
-            app.act(Command::CloseFile, w, cx);
+            app.act(Command::Files(files::Command::Close), w, cx);
+            app.act(Command::Files(files::Command::Close), w, cx);
         })
         .unwrap();
     for (name, action) in [
-        ("closing", Command::CloseProject),
-        ("removing", Command::RemoveProject),
+        ("closing", Command::Chats(chats::Command::CloseProject)),
+        ("removing", Command::Chats(chats::Command::RemoveProject)),
     ] {
         let folder = root.join(name);
         std::fs::create_dir(&folder).unwrap();
@@ -301,7 +307,11 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
             .update(cx, |app, w, cx| {
                 assert!(app.open(&folder, w, cx));
                 app.display(w, cx);
-                app.act(Command::File("known.txt".into()), w, cx);
+                app.act(
+                    Command::Files(files::Command::Open("known.txt".into())),
+                    w,
+                    cx,
+                );
                 std::fs::remove_file(path).unwrap();
                 app.act(action, w, cx);
                 assert!(w.has_active_prompt());
@@ -324,16 +334,20 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
 pub async fn close_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let path = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("wave.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
             app.document.raw.borrow_mut().insert("edit ");
             app.project().root.join("wave.txt")
         })
         .unwrap();
     let original = std::fs::read(&path).unwrap();
     for (command, cancel) in [
-        (Command::Reload, true),
-        (Command::CloseFile, true),
-        (Command::CloseFile, false),
+        (Command::Files(files::Command::Reload), true),
+        (Command::Files(files::Command::Close), true),
+        (Command::Files(files::Command::Close), false),
     ] {
         handle
             .update(cx, |app, w, cx| {
@@ -502,7 +516,7 @@ pub async fn patch_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             handle
                 .update(cx, |app, w, cx| {
                     let target = app.project().page_target(app.index, page).unwrap();
-                    app.act(Command::PatchPage(target), w, cx);
+                    app.act(Command::Changes(changes::Command::PatchPage(target)), w, cx);
                     assert_eq!(app.project().patch_page(), page);
                 })
                 .unwrap();
@@ -796,8 +810,12 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
     handle
         .update(cx, |app, w, cx| {
             app.editor.raw.borrow_mut().insert("a follow-up");
-            app.act(Command::QueueFollowUp, w, cx);
-            app.act(Command::File("wave.txt".into()), w, cx);
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
             app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert!(app.find.surface.is_some() && app.find.replacement.is_some());
             app.manage = true;

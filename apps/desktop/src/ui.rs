@@ -1,22 +1,23 @@
+#[path = "activity/page.rs"]
 pub(crate) mod activity;
-mod browse;
+pub(crate) mod browse;
 pub(crate) use browse::Browser;
-mod choice;
-#[cfg(feature = "voice-local")]
-mod conversation;
-mod dictation;
+mod changes_view;
 mod dock;
-mod parts;
+pub(crate) mod parts;
 mod picker;
 mod pictures;
-mod pull_request;
-mod sidebar;
-mod terminal_click;
-mod terminal_panes;
+#[path = "worktrees/steps.rs"]
+mod steps;
+mod turn;
 use super::*;
+pub(crate) use crate::chats::names::project_label;
+use crate::chats::sidebar;
 pub(crate) use sidebar::{chat_names, page_row};
-pub(super) use terminal_click::TerminalPress;
-use terminal_panes::split_width;
+#[cfg(test)]
+use terminal::grid_size;
+pub(super) use terminal::{TerminalPress, terminal_cell};
+use turn::question_width;
 pub(super) fn dock_width(
     wanted: Option<gpui::Pixels>,
     available: gpui::Pixels,
@@ -26,11 +27,11 @@ pub(super) fn dock_width(
 }
 use gpui::{
     AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, linear_color_stop, linear_gradient, rgb,
+    canvas, div, rgb,
 };
 
 use page::Page;
-use theme::*;
+pub(crate) use theme::*;
 
 // Window padding, the page border and the header above the workspace.
 const CHROME: f32 = 68.;
@@ -51,52 +52,8 @@ pub(super) fn terminal_height(viewport: gpui::Pixels, expanded: bool) -> gpui::P
 pub(super) fn clamp_height(height: gpui::Pixels, wanted: gpui::Pixels) -> gpui::Pixels {
     wanted.min(height - px(CHROME + CHAT_MINIMUM)).max(px(102.))
 }
-fn grid_size(
-    width: gpui::Pixels,
-    height: gpui::Pixels,
-    cell: gpui::Size<gpui::Pixels>,
-) -> (u16, u16) {
-    (
-        ((height - px(48.)) / cell.height).clamp(2., 120.) as u16,
-        (width / cell.width).clamp(25., 320.) as u16,
-    )
-}
-pub(super) fn terminal_cell(cx: &App, scale: f32) -> gpui::Size<gpui::Pixels> {
-    let system = cx.text_system();
-    let font = system.resolve_font(&gpui::font(mono_family()));
-    let font_size = px(13.) * scale;
-    let width = system
-        .advance(font, font_size, '0')
-        .map_or(px(8.) * scale, |s| s.width);
-    let height = system.ascent(font, font_size) + system.descent(font, font_size).abs();
-    size(
-        width.max(px(1.)),
-        px(f32::from(height).max(18. * scale).ceil()),
-    )
-}
-
-// The width of a question's text. The rest is the column's padding, the
-// composer's edge, the card's own and the space beside its code.
-fn question_width(column: gpui::Pixels) -> gpui::Pixels {
-    column.min(px(736.)) - px(40. + 14. + 18. + 12.)
-}
 
 const CODE_SIZE: f32 = 12.;
-
-// Letters of the interface font are narrower than this on average. The note
-// still grows if they are not.
-fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
-    (px(note.len() as f32 * 12. * 0.56 * scale) / room.max(px(1.)))
-        .ceil()
-        .max(1.)
-}
-
-fn question_height(card: &question::Card, room: gpui::Pixels, scale: f32) -> gpui::Pixels {
-    let rows = 1. + (card.path.len() + card.rows.len()) as f32;
-    let note = note_lines(&card.note, room, scale);
-    // Margins, padding, edges, the composer's gap and a pixel for rounding.
-    px(4. + 16. + 2. + 6. + 8. + 2. + 1.) + px((18. * rows + 16. * note) * scale)
-}
 
 fn diff_colors(line: &str) -> (gpui::Rgba, gpui::Rgba) {
     match line.as_bytes().first() {
@@ -106,8 +63,6 @@ fn diff_colors(line: &str) -> (gpui::Rgba, gpui::Rgba) {
         _ => (TEXT_SECONDARY, DIFF_CONTEXT_BG),
     }
 }
-
-struct ResizeTerminal;
 
 // Nobody reads a question in a window behind another one.
 fn in_front(window: &Window) -> bool {
@@ -336,7 +291,7 @@ pub fn mono_family() -> &'static str {
 pub(crate) fn row() -> Div {
     div().flex().items_center()
 }
-fn column() -> Div {
+pub(crate) fn column() -> Div {
     div().flex().flex_col().min_h_0().min_w_0()
 }
 pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
@@ -345,10 +300,10 @@ pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
         .text_color(TEXT_MUTED)
         .child(label.into())
 }
-fn dot(color: gpui::Rgba) -> Div {
+pub(crate) fn dot(color: gpui::Rgba) -> Div {
     div().size(px(7.)).flex_shrink_0().rounded_full().bg(color)
 }
-fn mark(d: f32) -> impl IntoElement {
+pub(crate) fn mark(d: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -415,7 +370,7 @@ pub(crate) enum Icon {
     Forward,
     Location,
 }
-fn icon(which: Icon) -> impl IntoElement {
+pub(crate) fn icon(which: Icon) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -689,7 +644,7 @@ pub(crate) fn button(
     button_in(None, id, label, glyph, cmd, cx)
 }
 
-fn button_in(
+pub(crate) fn button_in(
     fill: impl Into<Option<Fill>>,
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
@@ -747,32 +702,14 @@ fn input(padding: f32, focused: bool) -> Div {
         d.border_1().border_color(BORDER_STRONG).p(px(padding))
     }
 }
-fn name(p: &Path) -> String {
+pub(crate) fn name(p: &Path) -> String {
     p.file_name()
         .unwrap_or(p.as_os_str())
         .to_string_lossy()
         .into_owned()
 }
-fn tab_titles(tabs: &[String]) -> Vec<String> {
-    // Project paths always use '/'. Count component suffixes once for the
-    // entire strip, including the case of a root file with the same name.
-    let mut counts = std::collections::HashMap::new();
-    for path in tabs {
-        for (i, _) in path.match_indices('/') {
-            *counts.entry(&path[i + 1..]).or_insert(0) += 1;
-        }
-        *counts.entry(path.as_str()).or_insert(0) += 1;
-    }
-    tabs.iter()
-        .map(|path| {
-            path.rmatch_indices('/')
-                .map(|(i, _)| &path[i + 1..])
-                .find(|s| counts[s] == 1)
-                .unwrap_or(path)
-                .to_owned()
-        })
-        .collect()
-}
+#[cfg(test)]
+use crate::files::tab_titles;
 
 #[test]
 fn only_matching_filenames_need_their_distinguishing_parent_folders() {
@@ -804,26 +741,7 @@ fn only_matching_filenames_need_their_distinguishing_parent_folders() {
     assert_eq!(tab_titles(&tabs), ["readme", "main.rs"]);
 }
 
-// Show enough of a checkout path to distinguish same-named projects. A
-// worktree listed under its project has that project's name and its branch.
-pub(super) fn project_label(projects: &[Project], index: usize) -> String {
-    if let Some(branch) = group::branch(projects, index) {
-        let home = project_label(projects, group::home(projects, index));
-        return format!("{home} · {}", group::short(branch, 60));
-    }
-    let root = &projects[index].root;
-    for parent in root.ancestors().skip(1) {
-        let suffix = root.strip_prefix(parent).unwrap();
-        if !projects.iter().enumerate().any(|(i, p)| {
-            i != index && p.root.ends_with(suffix) && group::branch(projects, i).is_none()
-        }) {
-            return suffix.to_string_lossy().into_owned();
-        }
-    }
-    root.display().to_string()
-}
-
-fn drag() -> Div {
+pub(crate) fn drag() -> Div {
     row()
         .min_w_0()
         .flex_1()
@@ -869,7 +787,7 @@ impl Axio {
                     "page-search",
                     "Search…",
                     Icon::Search,
-                    Command::ActivityFilter(crate::picker::Filter::All),
+                    Command::Activity(crate::activity::Command::Filter(crate::picker::Filter::All)),
                     cx,
                 )
                 .aria_label("Search and filter activity"),
@@ -891,7 +809,7 @@ impl Axio {
                     "Move draft to project…"
                 },
                 Icon::Folder,
-                Command::Pick,
+                Command::Chats(chats::Command::Pick),
                 cx,
             )
         } else {
@@ -899,7 +817,7 @@ impl Axio {
                 "show",
                 keys::hint("Show in Finder", "Show project folder"),
                 Icon::Reveal,
-                Command::Reveal,
+                Command::Chats(chats::Command::Reveal),
                 cx,
             )
         };
@@ -919,7 +837,7 @@ impl Axio {
                     "write",
                     "Save draft…",
                     Icon::Save,
-                    Command::Save,
+                    Command::Files(files::Command::Save),
                     cx,
                 )
                 .into_any_element()
@@ -982,7 +900,7 @@ impl Axio {
                                     "resume-project",
                                     label,
                                     Icon::History,
-                                    Command::Resume(e.clone()),
+                                    Command::Chats(chats::Command::Resume(e.clone())),
                                     cx,
                                 )
                                 .min_w_0()
@@ -995,7 +913,7 @@ impl Axio {
                                     "all-recent",
                                     "All recent…",
                                     Icon::Folder,
-                                    Command::RecentProjects,
+                                    Command::Chats(chats::Command::RecentProjects),
                                     cx,
                                 ))
                             })
@@ -1006,7 +924,7 @@ impl Axio {
                             "reopen",
                             format!("Open again ({})", self.absent_projects()),
                             Icon::History,
-                            Command::Reopen,
+                            Command::Chats(chats::Command::Reopen),
                             cx,
                         ))
                     })
@@ -1017,7 +935,7 @@ impl Axio {
                                 "keep-place",
                                 "Open where I left off…",
                                 Icon::History,
-                                Command::KeepPlace,
+                                Command::Settings(settings::Command::KeepPlace),
                                 cx,
                             ))
                         },
@@ -1034,302 +952,6 @@ impl Axio {
                     .when(self.index != 0, |s| {
                         s.child(muted("Pick a file in the sidebar to edit it."))
                     }),
-            )
-            .into_any_element()
-    }
-    fn file_tabs(&self, cx: &mut Context<Self>) -> Div {
-        let p = self.project();
-        let mut strip = row()
-            .id("file-tabs")
-            .flex_1()
-            .min_w_0()
-            .overflow_x_scroll()
-            .track_scroll(&self.tabs_scroll)
-            .gap(px(3.));
-        for (i, (path, title)) in p.tabs.iter().zip(tab_titles(&p.tabs)).enumerate() {
-            let current = Some(path) == p.active.as_ref();
-            let dirty = p.buffers[path].dirty();
-            let label = if dirty {
-                format!("{path}, unsaved")
-            } else {
-                path.clone()
-            };
-            strip = strip.child(
-                button(
-                    ("file-tab", i),
-                    title,
-                    Icon::File,
-                    Command::File(path.clone()),
-                    cx,
-                )
-                .max_w(px(174.))
-                .aria_label(label)
-                .aria_selected(current)
-                .when(current, |s| {
-                    s.bg(SURFACE_SELECTED).font_weight(FontWeight::MEDIUM)
-                })
-                .when(!current, |s| s.text_color(TEXT_SECONDARY))
-                .when(dirty, |s| s.child(dot(STATUS_INFO_FG))),
-            );
-        }
-        row()
-            .h(px(40.))
-            .flex_shrink_0()
-            .gap(px(4.))
-            .px(px(7.))
-            .bg(SURFACE_PANEL)
-            .child(strip)
-            .child(
-                button(
-                    "close-file",
-                    "Close file",
-                    Icon::Close,
-                    Command::CloseFile,
-                    cx,
-                )
-                .aria_label(format!(
-                    "Close file {}",
-                    p.active.as_deref().unwrap_or_default()
-                )),
-            )
-    }
-
-    fn file(&self, width: gpui::Pixels, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        macro_rules! line_action {
-            ($key:ty, $action:ident) => {
-                cx.listener(|app, _: &$key, window, cx| {
-                    if let Some(target) = app.line_target() {
-                        app.act(
-                            Command::EditLines(project::lines::Action::$action, target),
-                            window,
-                            cx,
-                        );
-                    } else {
-                        cx.propagate();
-                    }
-                })
-            };
-        }
-        let b = self.project().current().unwrap();
-        let status = row();
-        #[cfg(feature = "window-trial")]
-        let status = status.on_children_prepainted(window_trial::editor::measure_status);
-        let actions = row();
-        #[cfg(feature = "window-trial")]
-        let actions = actions.on_children_prepainted(window_trial::editor::measure_file_actions);
-        // Leave room for the labels first. At higher zoom even the widest
-        // button must fit without squeezing Save outside the pane.
-        let show_icons = width >= px(184. + 210. * self.text_size.factor());
-        let action = |id: &'static str, label: &'static str, glyph, cmd, cx: &mut Context<Self>| {
-            button(id, label, show_icons.then_some(glyph), cmd, cx)
-                .when(!show_icons, |s| s.px(px(4.)))
-        };
-        let info = if self.project().review {
-            if b.dirty() {
-                "Reviewing edits"
-            } else {
-                "No edits to review"
-            }
-        } else if b.dirty() {
-            "Unsaved edits"
-        } else {
-            "Unmodified"
-        };
-        column()
-            .flex_1()
-            .w_full()
-            .bg(SURFACE_SUNKEN)
-            .when_some(b.conflict.as_ref(), |d, state| {
-                d.child(
-                    div()
-                        .bg(STATUS_WARNING_BG)
-                        .text_color(STATUS_WARNING_FG)
-                        .px(px(12.))
-                        .py(px(7.))
-                        .flex_shrink_0()
-                        .child(match state {
-                            project::Conflict::Unavailable => {
-                                "File unavailable. Save a copy to keep this buffer."
-                            }
-                            project::Conflict::Changed(_) if self.project().review => {
-                                "Comparing with the changed file on disk."
-                            }
-                            project::Conflict::Changed(_) => {
-                                "Changed on disk. Review, save a copy or reload."
-                            }
-                        })
-                        .when(matches!(state, project::Conflict::Unavailable), |s| {
-                            s.child(
-                                button(
-                                    "resolve-unavailable",
-                                    "Resolve…",
-                                    Icon::File,
-                                    Command::ResolveUnavailable(
-                                        self.index,
-                                        self.project().active.clone().unwrap(),
-                                    ),
-                                    cx,
-                                )
-                                .aria_label("Recreate the missing file or discard this tab"),
-                            )
-                        })
-                        .when(
-                            !self.project().review
-                                && b.dirty()
-                                && b.recovered_base.is_none()
-                                && matches!(state, project::Conflict::Changed(_)),
-                            |s| {
-                                s.child(
-                                    button(
-                                        "combine",
-                                        "Combine separate edits",
-                                        Icon::Diff,
-                                        Command::CombineEdits(
-                                            self.index,
-                                            self.project().active.clone().unwrap(),
-                                        ),
-                                        cx,
-                                    )
-                                    .bg(SURFACE_INPUT)
-                                    .aria_label(
-                                        "Combine separate edits in the editor without saving",
-                                    ),
-                                )
-                            },
-                        ),
-                )
-            })
-            .when(self.project().tabs.len() > 1, |d| {
-                d.child(self.file_tabs(cx))
-            })
-            .children(self.results_bar(cx))
-            .child(
-                actions
-                    .flex_wrap()
-                    .min_h(px(48.))
-                    .py(px(6.))
-                    .px(px(7.))
-                    .gap(px(3.))
-                    .flex_shrink_0()
-                    .border_b_1()
-                    .border_color(BORDER_DEFAULT)
-                    .child(if self.project().review {
-                        action("edit", "Edit", Icon::Pen, Command::Review, cx)
-                    } else {
-                        action("review", "Review", Icon::Diff, Command::Review, cx)
-                    })
-                    .child(div().flex_1())
-                    .child(action(
-                        "reload-file",
-                        "Reload",
-                        Icon::Reload,
-                        Command::Reload,
-                        cx,
-                    ))
-                    .child(action(
-                        "copy",
-                        "Save copy…",
-                        Icon::Copy,
-                        Command::CopyTo,
-                        cx,
-                    ))
-                    .when(b.dirty() && b.conflict.is_none(), |s| {
-                        let glyph = show_icons.then_some(Icon::Save);
-                        s.child(
-                            button_in(PRIMARY, "save", "Save", glyph, Command::Save, cx)
-                                .when(!show_icons, |s| s.px(px(4.))),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    // Tab indents a file being edited. A review is read-only,
-                    // so there it moves focus like anywhere else.
-                    .key_context(
-                        match (
-                            self.project().review,
-                            self.find.surface == Some(find::Surface::Document),
-                        ) {
-                            (false, false) => "FileEditor",
-                            (false, true) => "FileEditor DocumentFind",
-                            (true, false) => "FileReview",
-                            (true, true) => "FileReview DocumentFind",
-                        },
-                    )
-                    .on_action(line_action!(MoveLinesUp, Up))
-                    .on_action(line_action!(MoveLinesDown, Down))
-                    .on_action(line_action!(DuplicateLines, Duplicate))
-                    .on_action(line_action!(ToggleLineComment, Comment))
-                    .border_2()
-                    .border_color(if self.document.focused(window, cx) {
-                        FOCUS_RING
-                    } else {
-                        CLEAR
-                    })
-                    .child(self.document.view.clone()),
-            )
-            .child(
-                status
-                    .flex_shrink_0()
-                    .h(px(36.))
-                    .border_t_1()
-                    .border_color(BORDER_DEFAULT)
-                    .px(px(18.))
-                    .gap(px(8.))
-                    .when(!show_icons, |s| s.px(px(8.)).gap(px(4.)))
-                    .child(dot(if b.dirty() {
-                        STATUS_INFO_FG
-                    } else {
-                        STATUS_NEUTRAL_FG
-                    }))
-                    .when(
-                        !self.project().review && self.document.selection().is_some(),
-                        |s| {
-                            s.child(
-                                button(
-                                    "add-selection",
-                                    "Add selection",
-                                    Icon::Chat,
-                                    Command::AddSelection,
-                                    cx,
-                                )
-                                .aria_label("Add selected file text to the draft"),
-                            )
-                        },
-                    )
-                    .when(
-                        self.project().review || self.document.selection().is_none(),
-                        |s| s.child(muted(info).truncate()),
-                    )
-                    .child(div().flex_1())
-                    .child({
-                        let (line, column) = (self.document.line(), self.document.column());
-                        let at = format!("Ln {line}, Col {column}");
-                        let label = if show_icons {
-                            at.clone()
-                        } else {
-                            format!("{line}:{column}")
-                        };
-                        if self.project().review {
-                            muted(label).into_any_element()
-                        } else {
-                            button(
-                                "go-to-line",
-                                label,
-                                show_icons.then_some(Icon::Location),
-                                Command::GoToLine,
-                                cx,
-                            )
-                            .aria_label(format!("Go to line and column, {at}"))
-                            .text_size(type_size(12.))
-                            .px(px(3.))
-                            .into_any_element()
-                        }
-                    })
-                    .child(muted("UTF-8")),
             )
             .into_any_element()
     }
@@ -1446,16 +1068,28 @@ impl Render for Axio {
         if self.index != 0 {
             head = head
                 .child(
-                    button("manage", "", Icon::More, Command::Manage, cx)
-                        .aria_label("Chat options")
-                        .aria_expanded(self.manage)
-                        .aria_toggled(on(self.manage))
-                        .when(self.manage, |s| s.bg(SURFACE_SELECTED)),
+                    button(
+                        "manage",
+                        "",
+                        Icon::More,
+                        Command::Chats(chats::Command::Manage),
+                        cx,
+                    )
+                    .aria_label("Chat options")
+                    .aria_expanded(self.manage)
+                    .aria_toggled(on(self.manage))
+                    .when(self.manage, |s| s.bg(SURFACE_SELECTED)),
                 )
                 .when(p.work.expanded, |s| {
                     s.child(
-                        button("chat", "", Icon::Chat, Command::Draft, cx)
-                            .aria_label("Return to chat"),
+                        button(
+                            "chat",
+                            "",
+                            Icon::Chat,
+                            Command::Prompt(prompt::Command::Draft),
+                            cx,
+                        )
+                        .aria_label("Return to chat"),
                     )
                 })
                 .when(
@@ -1466,25 +1100,37 @@ impl Render for Axio {
                             "stop-head",
                             "Stop",
                             Icon::Stop,
-                            Command::Stop,
+                            Command::Turns(turns::Command::Stop),
                             cx,
                         ))
                     },
                 )
                 .child(
-                    button("files", "Files", Icon::Folder, Command::Files, cx)
-                        .aria_toggled(on(matches!(p.dock, Some(Dock::Files | Dock::Editor))))
-                        .when(matches!(p.dock, Some(Dock::Files | Dock::Editor)), |s| {
-                            s.bg(SURFACE_SELECTED)
-                        })
-                        .when(p.buffers.values().any(project::Buffer::dirty), |s| {
-                            s.child(dot(STATUS_INFO_FG))
-                        }),
+                    button(
+                        "files",
+                        "Files",
+                        Icon::Folder,
+                        Command::Files(files::Command::Toggle),
+                        cx,
+                    )
+                    .aria_toggled(on(matches!(p.dock, Some(Dock::Files | Dock::Editor))))
+                    .when(matches!(p.dock, Some(Dock::Files | Dock::Editor)), |s| {
+                        s.bg(SURFACE_SELECTED)
+                    })
+                    .when(p.buffers.values().any(project::Buffer::dirty), |s| {
+                        s.child(dot(STATUS_INFO_FG))
+                    }),
                 )
                 .child(
-                    button("changes", "Changes", Icon::Diff, Command::Changes, cx)
-                        .aria_toggled(on(p.dock == Some(Dock::Changes)))
-                        .when(p.dock == Some(Dock::Changes), |s| s.bg(SURFACE_SELECTED)),
+                    button(
+                        "changes",
+                        "Changes",
+                        Icon::Diff,
+                        Command::Changes(changes::Command::Toggle),
+                        cx,
+                    )
+                    .aria_toggled(on(p.dock == Some(Dock::Changes)))
+                    .when(p.dock == Some(Dock::Changes), |s| s.bg(SURFACE_SELECTED)),
                 );
         }
         head = head.child(
@@ -1492,7 +1138,7 @@ impl Render for Axio {
                 "terminal",
                 "Terminal",
                 Icon::Terminal,
-                Command::Terminal,
+                Command::Terminal(terminal::Command::Toggle),
                 cx,
             )
             .aria_toggled(on(p.work.panel))
@@ -1511,17 +1157,23 @@ impl Render for Axio {
                 "pin",
                 if p.chat().pinned { "Unpin" } else { "Pin" },
                 Icon::Pin,
-                Command::Pin,
+                Command::Chats(chats::Command::Pin),
                 cx,
             ))
-            .child(button("rename", "Rename", Icon::Pen, Command::Rename, cx))
+            .child(button(
+                "rename",
+                "Rename",
+                Icon::Pen,
+                Command::Chats(chats::Command::Rename),
+                cx,
+            ))
             .when(area >= px(580.) * scale && self.can_move_draft(), |s| {
                 s.child(
                     button(
                         "move-draft",
                         "Move draft…",
                         Icon::Chat,
-                        Command::MoveDraft,
+                        Command::Prompt(prompt::Command::MoveDraft),
                         cx,
                     )
                     .aria_label("Move draft to another chat"),
@@ -1532,7 +1184,7 @@ impl Render for Axio {
                     "archive",
                     "Archive",
                     Icon::Archive,
-                    Command::Archive,
+                    Command::Chats(chats::Command::Archive),
                     cx,
                 ))
             })
@@ -1546,7 +1198,7 @@ impl Render for Axio {
                             "delete-chat",
                             "Delete…",
                             Icon::Trash,
-                            Command::DeleteChat,
+                            Command::Chats(chats::Command::Delete),
                             cx,
                         )
                         .aria_label("Delete chat for good"),
@@ -1556,8 +1208,14 @@ impl Render for Axio {
             .child(div().flex_1())
             .when(p.chat().agent.session.is_some(), |s| {
                 s.child(
-                    button("copy-id", "Copy ID", Icon::Copy, Command::CopySession, cx)
-                        .aria_label("Copy session ID"),
+                    button(
+                        "copy-id",
+                        "Copy ID",
+                        Icon::Copy,
+                        Command::Chats(chats::Command::CopySession),
+                        cx,
+                    )
+                    .aria_label("Copy session ID"),
                 )
             })
             .when(p.chat().agent.session.is_none(), |s| {
@@ -1635,15 +1293,15 @@ impl Render for Axio {
         #[cfg(feature = "window-trial")]
         let page = page.on_children_prepainted(window_trial::interaction::measure_page);
         macro_rules! handle {
-            ($action:ty,$cmd:ident) => {
-                cx.listener(|app, _: &$action, window, cx| app.act(Command::$cmd, window, cx))
+            ($action:ty,$cmd:expr) => {
+                cx.listener(|app, _: &$action, window, cx| app.act($cmd, window, cx))
             };
         }
         areas::hear(question::followed(row()), cx)
             .size_full()
             .key_context("Axio")
             // The editor can own keyboard focus while the pointer is over the grid.
-            .when_some(grid, |s, frame: std::rc::Rc<terminal_click::Frame>| {
+            .when_some(grid, |s, frame: std::rc::Rc<terminal::Frame>| {
                 s.on_modifiers_changed(cx.listener(
                     move |app, e: &gpui::ModifiersChangedEvent, window, cx| {
                         if e.modifiers != gpui::Modifiers::secondary_key(cx) {
@@ -1664,23 +1322,46 @@ impl Render for Axio {
                     .on_action(|_: &Redo, _, cx| editor::history(true, cx));
                 view
             })
-            .on_action(handle!(ShowTerminal, Terminal))
+            .on_action(handle!(
+                ShowTerminal,
+                Command::Terminal(terminal::Command::Toggle)
+            ))
             .on_action(cx.listener(|app, _: &AddOutput, window, cx| {
-                app.act(Command::AddOutput(app.output_target(cx)), window, cx);
+                app.act(
+                    Command::Terminal(terminal::Command::AddOutput(app.output_target(cx))),
+                    window,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|app, _: &OpenOutput, window, cx| {
-                app.act(Command::OpenOutput(app.output_target(cx)), window, cx);
+                app.act(
+                    Command::Terminal(terminal::Command::OpenOutput(app.output_target(cx))),
+                    window,
+                    cx,
+                );
             }))
-            .on_action(handle!(TallerTerminal, TallerTerminal))
-            .on_action(handle!(ShorterTerminal, ShorterTerminal))
-            .on_action(handle!(ResetTerminal, ResetTerminal))
-            .on_action(handle!(ShowFiles, Files))
-            .on_action(handle!(ShowChanges, Changes))
-            .on_action(handle!(FindChat, Search))
-            .on_action(handle!(JumpLatest, Latest))
+            .on_action(handle!(
+                TallerTerminal,
+                Command::Terminal(terminal::Command::Taller)
+            ))
+            .on_action(handle!(
+                ShorterTerminal,
+                Command::Terminal(terminal::Command::Shorter)
+            ))
+            .on_action(handle!(
+                ResetTerminal,
+                Command::Terminal(terminal::Command::Reset)
+            ))
+            .on_action(handle!(ShowFiles, Command::Files(files::Command::Toggle)))
+            .on_action(handle!(
+                ShowChanges,
+                Command::Changes(changes::Command::Toggle)
+            ))
+            .on_action(handle!(FindChat, Command::Chats(chats::Command::Search)))
+            .on_action(handle!(JumpLatest, Command::Chats(chats::Command::Latest)))
             .on_action(cx.listener(|app, _: &SubmitField, window, cx| {
                 if app.input == Some(Field::Rename) {
-                    app.act(Command::ApplyTitle, window, cx);
+                    app.act(Command::Chats(chats::Command::ApplyTitle), window, cx);
                 } else if app.input == Some(Field::Search) && !app.archived {
                     let query = app.field.text();
                     if query.trim().is_empty() {
@@ -1692,22 +1373,35 @@ impl Render for Axio {
                         rows.first().copied()
                     });
                     if let Some((i, n)) = first {
-                        app.act(Command::Chat(i, n), window, cx);
+                        app.act(Command::Chats(chats::Command::Show(i, n)), window, cx);
                     } else if app.index != 0 {
                         let query = query.trim().to_lowercase();
                         let home = group::home(&app.projects, app.index);
                         let saved = group::saved(&app.projects, home, &query, false, app.index);
                         if let Some(&(i, row)) = saved.first() {
-                            app.act(Command::Restore(i, row.id.clone()), window, cx);
+                            app.act(
+                                Command::Chats(chats::Command::Restore(i, row.id.clone())),
+                                window,
+                                cx,
+                            );
                         } else {
-                            app.act(Command::SearchSaved, window, cx);
+                            app.act(Command::Chats(chats::Command::SearchSaved), window, cx);
                         }
                     }
                 }
             }))
-            .on_action(handle!(QuickOpen, QuickOpen))
-            .on_action(handle!(SwitchWorktree, SwitchWorktree))
-            .on_action(handle!(InsertPath, InsertPath))
+            .on_action(handle!(
+                QuickOpen,
+                Command::Files(files::Command::QuickOpen)
+            ))
+            .on_action(handle!(
+                SwitchWorktree,
+                Command::Worktrees(worktrees::Command::Switch)
+            ))
+            .on_action(handle!(
+                InsertPath,
+                Command::Prompt(prompt::Command::InsertPath)
+            ))
             .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
                 app.request_replace(window, cx);
             }))
@@ -1716,15 +1410,27 @@ impl Render for Axio {
                     app.act(panel.review(), window, cx);
                 }
             }))
-            .on_action(handle!(Commands, Commands))
-            .on_action(handle!(Settings, Settings))
-            .on_action(handle!(Shortcuts, Shortcuts))
-            .on_action(handle!(NewFile, NewFile))
-            .on_action(handle!(NewFolder, NewFolder))
-            .on_action(handle!(MoveFile, MoveFile))
-            .on_action(handle!(DeleteFile, DeleteFile))
-            .on_action(handle!(NextReview, NextReview))
-            .on_action(handle!(NextUnread, NextUnread))
+            .on_action(handle!(Commands, Command::Commands))
+            .on_action(handle!(
+                Settings,
+                Command::Settings(settings::Command::Open)
+            ))
+            .on_action(handle!(Shortcuts, Command::Shortcuts))
+            .on_action(handle!(NewFile, Command::Files(files::Command::New)))
+            .on_action(handle!(
+                NewFolder,
+                Command::Files(files::Command::NewFolder)
+            ))
+            .on_action(handle!(MoveFile, Command::Files(files::Command::Move)))
+            .on_action(handle!(DeleteFile, Command::Files(files::Command::Delete)))
+            .on_action(handle!(
+                NextReview,
+                Command::Activity(crate::activity::Command::NextReview)
+            ))
+            .on_action(handle!(
+                NextUnread,
+                Command::Activity(crate::activity::Command::NextUnread)
+            ))
             .on_action(cx.listener(|app, _: &PickPrevious, window, cx| {
                 app.update_picker(-1, window, cx);
                 cx.notify();
@@ -1759,37 +1465,74 @@ impl Render for Axio {
                     .as_ref()
                     .and_then(crate::picker::Picker::selected_follow_up)
                 {
-                    app.act(Command::RemoveFollowUp(item), window, cx);
+                    app.act(
+                        Command::Prompt(prompt::Command::RemoveFollowUp(item)),
+                        window,
+                        cx,
+                    );
                 }
             }))
-            .on_action(handle!(StartChat, NewChat))
-            .on_action(handle!(CancelField, CancelField))
-            .on_action(handle!(AskAgent, Ask))
-            .on_action(handle!(StopAgent, Stop))
-            .on_action(handle!(Open, Pick))
-            .on_action(handle!(Save, Save))
-            .on_action(handle!(SaveAll, SaveAll))
-            .on_action(handle!(CloseOtherSaved, CloseOtherSaved))
-            .on_action(handle!(CopyTo, CopyTo))
-            .on_action(handle!(ActivityList, ActivityList))
-            .on_action(handle!(DraftRecovery, DraftRecovery))
-            .on_action(handle!(CloseProject, CloseProject))
-            .on_action(handle!(RemoveProject, RemoveProject))
-            .on_action(handle!(SaveDraft, SaveDraft))
-            .on_action(handle!(RecoverDraft, RecoverDraft))
-            .on_action(handle!(Recover, Recover))
-            .on_action(handle!(GoToLine, GoToLine))
-            .on_action(handle!(GoToSymbol, GoToSymbol))
-            .on_action(handle!(LocationBack, LocationBack))
-            .on_action(handle!(LocationForward, LocationForward))
-            .on_action(handle!(NextFile, NextFile))
-            .on_action(handle!(PreviousFile, PreviousFile))
-            .on_action(handle!(CloseFile, CloseFile))
-            .on_action(handle!(ReopenFile, ReopenFile))
-            .on_action(handle!(Review, Review))
-            .on_action(handle!(Reload, Reload))
-            .on_action(handle!(FocusChat, Draft))
-            .on_action(handle!(FocusFile, FocusFile))
+            .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
+            .on_action(handle!(CancelField, Command::CancelField))
+            .on_action(handle!(AskAgent, Command::Turns(turns::Command::Ask)))
+            .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
+            .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
+            .on_action(handle!(Save, Command::Files(files::Command::Save)))
+            .on_action(handle!(SaveAll, Command::Files(files::Command::SaveAll)))
+            .on_action(handle!(
+                CloseOtherSaved,
+                Command::Files(files::Command::CloseOtherSaved)
+            ))
+            .on_action(handle!(CopyTo, Command::Files(files::Command::CopyTo)))
+            .on_action(handle!(
+                ActivityList,
+                Command::Activity(crate::activity::Command::List)
+            ))
+            .on_action(handle!(
+                DraftRecovery,
+                Command::Prompt(prompt::Command::DraftRecovery)
+            ))
+            .on_action(handle!(
+                CloseProject,
+                Command::Chats(chats::Command::CloseProject)
+            ))
+            .on_action(handle!(
+                RemoveProject,
+                Command::Chats(chats::Command::RemoveProject)
+            ))
+            .on_action(handle!(
+                SaveDraft,
+                Command::Prompt(prompt::Command::SaveDraft)
+            ))
+            .on_action(handle!(
+                RecoverDraft,
+                Command::Prompt(prompt::Command::RecoverDraft)
+            ))
+            .on_action(handle!(Recover, Command::Prompt(prompt::Command::Recover)))
+            .on_action(handle!(GoToLine, Command::Files(files::Command::GoToLine)))
+            .on_action(handle!(
+                GoToSymbol,
+                Command::Files(files::Command::GoToSymbol)
+            ))
+            .on_action(handle!(
+                LocationBack,
+                Command::Files(files::Command::LocationBack)
+            ))
+            .on_action(handle!(
+                LocationForward,
+                Command::Files(files::Command::LocationForward)
+            ))
+            .on_action(handle!(NextFile, Command::Files(files::Command::Next)))
+            .on_action(handle!(
+                PreviousFile,
+                Command::Files(files::Command::Previous)
+            ))
+            .on_action(handle!(CloseFile, Command::Files(files::Command::Close)))
+            .on_action(handle!(ReopenFile, Command::Files(files::Command::Reopen)))
+            .on_action(handle!(Review, Command::Files(files::Command::Review)))
+            .on_action(handle!(Reload, Command::Files(files::Command::Reload)))
+            .on_action(handle!(FocusChat, Command::Prompt(prompt::Command::Draft)))
+            .on_action(handle!(FocusFile, Command::Files(files::Command::Focus)))
             .on_action(cx.listener(|app, _: &FocusNext, window, cx| {
                 app.act(Command::Step(true), window, cx)
             }))
@@ -1802,15 +1545,15 @@ impl Render for Axio {
             .on_action(cx.listener(|app, _: &PreviousRegion, window, cx| {
                 app.act(Command::Region(false), window, cx)
             }))
-            .on_action(handle!(Sidebar, Sidebar))
-            .on_action(handle!(Close, Close))
-            .on_action(handle!(CloseWindow, CloseWindow))
-            .on_action(handle!(Quit, CloseWindow))
-            .on_action(handle!(LargerText, LargerText))
-            .on_action(handle!(SmallerText, SmallerText))
-            .on_action(handle!(DefaultText, DefaultText))
-            .on_action(handle!(Narrower, Narrower))
-            .on_action(handle!(Wider, Wider))
+            .on_action(handle!(Sidebar, Command::Sidebar))
+            .on_action(handle!(Close, Command::Close))
+            .on_action(handle!(CloseWindow, Command::CloseWindow))
+            .on_action(handle!(Quit, Command::CloseWindow))
+            .on_action(handle!(LargerText, Command::LargerText))
+            .on_action(handle!(SmallerText, Command::SmallerText))
+            .on_action(handle!(DefaultText, Command::DefaultText))
+            .on_action(handle!(Narrower, Command::Narrower))
+            .on_action(handle!(Wider, Command::Wider))
             .when(self.sidebar, |s| {
                 s.child(self.navigation(width, viewport.height < px(600.), window, cx))
                     .child(
@@ -1869,794 +1612,9 @@ fn terminal_leaves_the_composer_and_some_transcript_visible() {
     assert_eq!(terminal_height(px(774.), true), px(706.));
 }
 
-fn ansi_color(color: vt100::Color, base: gpui::Rgba) -> gpui::Rgba {
-    const PALETTE: [u32; 16] = [
-        0x282c36, 0xff8895, 0x81dcb1, 0xe7c075, 0x78aaff, 0xcba4ff, 0x72d6e3, 0xdadfe8, 0x8590a7,
-        0xffa8a5, 0xa7f2ca, 0xffda89, 0x98c0ff, 0xe1bfff, 0xadf4f5, 0xffffff,
-    ];
-    rgb(match color {
-        vt100::Color::Default => return base,
-        vt100::Color::Rgb(r, g, b) => (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
-        vt100::Color::Idx(n) if n < 16 => PALETTE[n as usize],
-        vt100::Color::Idx(n) if n >= 232 => u32::from(8 + (n - 232) * 10) * 0x010101,
-        vt100::Color::Idx(n) => {
-            let c = |k: u8| if k == 0 { 0 } else { 55 + 40 * u32::from(k) };
-            let v = n - 16;
-            c(v / 36) << 16 | c(v / 6 % 6) << 8 | c(v % 6)
-        }
-    })
-}
-fn terminal_line(
-    screen: &vt100::Screen,
-    y: u16,
-    focused: bool,
-    selection: Option<terminal::Selection>,
-) -> gpui::StyledText {
-    let mut s = String::new();
-    let mut styles: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> = Vec::new();
-    let cursor = screen.cursor_position();
-    for x in 0..screen.size().1.get() {
-        let Some(c) = screen.cell(y, x) else { continue };
-        if c.is_wide_continuation() {
-            continue;
-        }
-        let from = s.len();
-        s.push_str(if c.has_contents() { c.contents() } else { " " });
-        let mut fg = ansi_color(c.fgcolor(), TEXT_TERMINAL);
-        let mut bg = ansi_color(c.bgcolor(), SURFACE_TERMINAL);
-        if c.inverse() {
-            std::mem::swap(&mut fg, &mut bg);
-        }
-        if selection.is_some_and(|sel| sel.contains(screen, (y, x))) {
-            fg = ACTION_PRIMARY_TEXT;
-            bg = ACTION_PRIMARY;
-        } else if focused && screen.scrollback() == 0 && !screen.hide_cursor() && cursor == (y, x) {
-            fg = SURFACE_TERMINAL;
-            bg = STATUS_INFO_FG;
-        }
-        let style = gpui::HighlightStyle {
-            color: Some(fg.into()),
-            background_color: Some(bg.into()),
-            font_weight: c.bold().then_some(FontWeight::BOLD),
-            ..Default::default()
-        };
-        if let Some((range, prev)) = styles.last_mut()
-            && *prev == style
-        {
-            range.end = s.len();
-        } else {
-            styles.push((from..s.len(), style));
-        }
-    }
-    gpui::StyledText::new(s).with_highlights(styles)
-}
-
 impl Axio {
-    fn terminal_panel(
-        &self,
-        height: gpui::Pixels,
-        width: gpui::Pixels,
-        window: &Window,
-        cx: &mut Context<Self>,
-        grid: &mut Option<std::rc::Rc<terminal_click::Frame>>,
-    ) -> AnyElement {
-        let shell = self.work().shell().unwrap();
-        let id = self.work().terminals.current().unwrap();
-        let screen = shell.parser.screen();
-        let focused = self.terminal_focus.is_focused(window) && shell.running();
-        let composing = shell.mark.borrow().text.clone();
-        let open = |cx: &mut Context<Self>| {
-            let label = if width >= px(760.) * self.text_size.factor() {
-                "Open location"
-            } else {
-                ""
-            };
-            button(
-                "open-output",
-                label,
-                Icon::Location,
-                Command::OpenOutput(self.output_target(cx)),
-                cx,
-            )
-            .aria_label("Open selected terminal location in the project editor")
-        };
-        let add = |cx: &mut Context<Self>| {
-            let label = if width >= px(640.) * self.text_size.factor() {
-                "Add to draft"
-            } else {
-                ""
-            };
-            button(
-                "add-output",
-                label,
-                Icon::Chat,
-                Command::AddOutput(self.output_target(cx)),
-                cx,
-            )
-            .aria_label("Add selected terminal output to the draft")
-        };
-        let compact = width < px(610.) * self.text_size.factor();
-        let tabs = &self.work().terminals;
-        let room = width / self.text_size.factor();
-        let named = tabs
-            .list()
-            .filter(|(_, tab, _)| tabs.label(*tab).is_some())
-            .count();
-        let show_names = named > 0 && room >= px(840. + 80. * named as f32);
-        let mut switches = row().flex_shrink_0().gap(px(2.));
-        for (n, tab, running) in tabs.list() {
-            let shell = tabs.shell_name(tab);
-            let state = if running { shell } else { "exited" };
-            let name = tabs
-                .label(tab)
-                .map_or_else(|| n.to_string(), |label| format!("{n} · {label}"));
-            let label = if show_names {
-                name.clone()
-            } else if !compact && tabs.list().count() == 1 && named == 0 {
-                format!("{shell} {n}")
-            } else {
-                n.to_string()
-            };
-            switches = switches.child(
-                button(
-                    ("shell", tab),
-                    label,
-                    None,
-                    Command::SelectTerminal(tab),
-                    cx,
-                )
-                .max_w(px(110.) * self.text_size.factor())
-                .aria_label(format!("Terminal {name}, {state}"))
-                .aria_toggled(if tab == id {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .px(px(6.))
-                .when(tab == id, |s| s.bg(SURFACE_SELECTED))
-                .when(!running, |s| s.text_color(TEXT_MUTED)),
-            );
-        }
-        if !tabs.full() {
-            switches = switches.child(
-                button(
-                    "new-terminal",
-                    "+",
-                    None,
-                    Command::NewTerminal(self.index, Some(id)),
-                    cx,
-                )
-                .aria_label("New terminal")
-                .px(px(6.)),
-            );
-        }
-        switches = switches.child(
-            button(
-                "close-terminal",
-                "",
-                Icon::Close,
-                Command::CloseTerminal(id),
-                cx,
-            )
-            .aria_label("Close current terminal")
-            .px(px(4.)),
-        );
-        #[cfg(feature = "navigation-trial")]
-        let switches = switches.on_children_prepainted(runner::terminal_tabs);
-        let mut title = row()
-            .px(px(12.))
-            .h(px(40.))
-            .flex_shrink_0()
-            .gap(px(if compact { 5. } else { 7. }))
-            .child(icon(Icon::Terminal))
-            .child(switches)
-            .when(
-                room >= px(760.) && shell.selected.range().is_none() && !shell.selected.lost(),
-                |s| {
-                    let s = if let Some(other) = tabs.partner() {
-                        s.child(
-                            button(
-                                "unsplit-terminal",
-                                "Unsplit",
-                                None,
-                                Command::SingleTerminal(id, other),
-                                cx,
-                            )
-                            .aria_label("Unsplit terminal and keep both tabs"),
-                        )
-                    } else if !tabs.full()
-                        && split_width(width, terminal_cell(cx, self.text_size.factor())).is_some()
-                    {
-                        s.child(
-                            button(
-                                "split-terminal",
-                                "Split",
-                                None,
-                                Command::SplitTerminal(id, None),
-                                cx,
-                            )
-                            .aria_label("Split terminal with a new shell"),
-                        )
-                    } else {
-                        s
-                    };
-                    s.child(
-                        button(
-                            "rename-terminal",
-                            "Rename",
-                            None,
-                            Command::RenameTerminal(id),
-                            cx,
-                        )
-                        .aria_label("Rename current terminal"),
-                    )
-                },
-            )
-            .when(focused && !composing.is_empty(), |s| {
-                s.child(muted(composing).text_color(STATUS_INFO_FG).truncate())
-            })
-            .child(
-                muted(match shell.exit {
-                    _ if self.grid_link => {
-                        keys::hint("⌘-click to open location", "Ctrl-click to open location")
-                            .to_owned()
-                    }
-                    Some(code) => format!("Exited {code}"),
-                    None if shell.selected.lost() => "Selection changed · select again".to_owned(),
-                    None if screen.scrollback() > 0 => format!("{} lines up", screen.scrollback()),
-                    None if tabs.pair().is_some()
-                        && split_width(width, terminal_cell(cx, self.text_size.factor()))
-                            .is_none() =>
-                    {
-                        "Widen to show both panes".to_owned()
-                    }
-                    None => tabs
-                        .label(id)
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| name(&self.project().root)),
-                })
-                .truncate(),
-            )
-            .child(div().flex_1());
-        if let Some(reader) = &self.find.output {
-            let controls = row();
-            #[cfg(feature = "navigation-trial")]
-            let controls = controls.on_children_prepainted(runner::snapshot_controls);
-            return column()
-                .h(height)
-                .w_full()
-                .flex_shrink_0()
-                .bg(SURFACE_SUNKEN)
-                .border_t_2()
-                .border_color(FOCUS_RING)
-                .child(
-                    controls
-                        .h(px(40.))
-                        .px(px(10.))
-                        .gap(px(6.))
-                        .flex_shrink_0()
-                        .child(icon(Icon::Terminal))
-                        .child(
-                            muted(if shell.running() {
-                                "Snapshot · shell running"
-                            } else {
-                                "Snapshot · exited"
-                            })
-                            .truncate(),
-                        )
-                        .child(div().flex_1())
-                        .child(open(cx))
-                        .child(add(cx))
-                        .child(button(
-                            "refresh-output",
-                            "Refresh",
-                            Icon::Reload,
-                            Command::Find(find::Command::Output),
-                            cx,
-                        ))
-                        .child(button(
-                            "live-output",
-                            "Back to shell",
-                            Icon::Terminal,
-                            Command::Find(find::Command::Close),
-                            cx,
-                        )),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .key_context("TerminalReader")
-                        .child(reader.view.clone()),
-                )
-                .into_any_element();
-        }
-        title = title
-            .when(
-                shell.selected.range().is_some() || shell.selected.lost(),
-                |s| s.child(open(cx)).child(add(cx)),
-            )
-            .child(
-                button(
-                    "find-output",
-                    if compact { "" } else { "Find" },
-                    Icon::Search,
-                    Command::Find(find::Command::Output),
-                    cx,
-                )
-                .aria_label("Find and copy terminal output"),
-            )
-            .child(if shell.running() {
-                button(
-                    "int",
-                    if compact { "" } else { "Interrupt" },
-                    Icon::Stop,
-                    Command::Interrupt(id),
-                    cx,
-                )
-                .aria_label("Interrupt the current command")
-            } else {
-                button(
-                    "newsh",
-                    if compact { "" } else { "Restart" },
-                    Icon::Reload,
-                    Command::Restart(id),
-                    cx,
-                )
-                .aria_label("Restart this shell")
-            })
-            .child(
-                button("max", "", Icon::Expand, Command::Expand, cx).aria_label(
-                    if self.work().expanded {
-                        "Restore split"
-                    } else {
-                        "Expand terminal"
-                    },
-                ),
-            )
-            .child(
-                button("hide-term", "", Icon::Down, Command::Terminal, cx)
-                    .aria_label("Hide terminal"),
-            );
-        #[cfg(feature = "navigation-trial")]
-        if shell.selected.range().is_some() {
-            title = title.on_children_prepainted(runner::grid_controls);
-        }
-        let cell = terminal_cell(cx, self.text_size.factor());
-        let origin = self.grid_origin.clone();
-        let live = move |app: &Axio| {
-            app.work().panel
-                && app.find.output.is_none()
-                && app.work().terminals.current() == Some(id)
-        };
-        let app = cx.weak_entity();
-        let focus = self.terminal_focus.clone();
-        let mark = shell.mark.clone();
-        let (y, x) = screen.cursor_position();
-        let (rows, cols) = screen.size();
-        let locate = move |app: &Axio, position: gpui::Point<gpui::Pixels>| {
-            let delta = position - app.grid_origin.get();
-            (
-                ((delta.y / cell.height) as u16).min(rows.get() - 1),
-                ((delta.x / cell.width) as u16).min(cols.get() - 1),
-            )
-        };
-        let mut layouts = Vec::with_capacity(usize::from(rows.get()));
-        let lines = (0..rows.get())
-            .map(|y| {
-                let line = terminal_line(screen, y, focused, shell.selected.range());
-                layouts.push(line.layout().clone());
-                div()
-                    .h(cell.height)
-                    .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .child(line)
-            })
-            .collect::<Vec<_>>();
-        let frame = std::rc::Rc::new(terminal_click::Frame::new(self, layouts, cx));
-        let down = frame.clone();
-        let hover = frame.clone();
-        *grid = Some(frame.clone());
-        let content = column()
-            .id(("terminal-grid", id))
-            .track_focus(&self.terminal_focus)
-            // Tab goes to the shell here, so ⌃Tab is the way out.
-            .key_context("Terminal TerminalGrid")
-            .role(Role::Terminal)
-            .aria_label("Project shell")
-            .when(window.is_a11y_active(), |s| s.aria_value(screen.contents()))
-            .flex_1()
-            .px(px(13.))
-            .overflow_hidden()
-            .font_family(mono_family())
-            .text_size(type_size(13.))
-            .line_height(cell.height)
-            .cursor_text()
-            .when(self.grid_link, |s| s.cursor_pointer())
-            .on_hover(cx.listener(|app, over: &bool, _, cx| {
-                if !*over && app.grid_link {
-                    app.grid_link = false;
-                    cx.notify();
-                }
-            }))
-            .child(
-                canvas(
-                    move |bounds, _, _| origin.set(bounds.origin),
-                    move |b, _, w, cx| {
-                        if focused {
-                            let caret = Bounds::new(
-                                gpui::point(
-                                    b.origin.x + cell.width * f32::from(x),
-                                    b.origin.y + cell.height * f32::from(y),
-                                ),
-                                cell,
-                            );
-                            w.handle_input(
-                                &focus,
-                                terminal::composition::Input {
-                                    app: app.clone(),
-                                    mark: mark.clone(),
-                                    caret,
-                                },
-                                cx,
-                            );
-                        }
-                    },
-                )
-                .w_full()
-                .h(px(0.)),
-            )
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(move |app, e: &gpui::MouseDownEvent, window, cx| {
-                    if !live(app) {
-                        return;
-                    }
-                    app.grid_press = None;
-                    if e.modifiers == gpui::Modifiers::secondary_key(cx) {
-                        if e.click_count == 1 {
-                            app.grid_press = down.press(app, e.position, cx);
-                        }
-                        if e.click_count != 1 || app.grid_press.is_some() {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            return;
-                        }
-                    }
-                    let at = locate(app, e.position);
-                    if let Some(t) = app.work_mut().shell_mut() {
-                        t.selected.press(t.parser.screen(), at, e.click_count >= 2);
-                    }
-                    window.focus(&app.terminal_focus, cx);
-                    cx.notify();
-                }),
-            )
-            .on_mouse_move(cx.listener(move |app, e: &gpui::MouseMoveEvent, _, cx| {
-                if !live(app) {
-                    return;
-                }
-                if !e.dragging() {
-                    hover.hover(app, e.position, e.modifiers, cx);
-                    return;
-                }
-                if let Some(press) = &app.grid_press {
-                    if e.modifiers != gpui::Modifiers::secondary_key(cx) || !press.near(e.position)
-                    {
-                        app.grid_press = None;
-                    }
-                    return;
-                }
-                let at = locate(app, e.position);
-                if let Some(t) = app.work_mut().shell_mut()
-                    && t.selected.drag(t.parser.screen(), at)
-                {
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                gpui::MouseButton::Left,
-                cx.listener(move |app, e: &gpui::MouseUpEvent, window, cx| {
-                    if !live(app) {
-                        return;
-                    }
-                    if let Some(press) = app.grid_press.take() {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        if e.modifiers == gpui::Modifiers::secondary_key(cx)
-                            && frame
-                                .press(app, e.position, cx)
-                                .is_some_and(|up| press.matches(&up))
-                        {
-                            app.act(press.command(), window, cx);
-                        }
-                        return;
-                    }
-                    if let Some(t) = app.work_mut().shell_mut() {
-                        t.selected.release();
-                    }
-                }),
-            )
-            .on_mouse_up_out(
-                gpui::MouseButton::Left,
-                cx.listener(move |app, _, _, _| {
-                    if !live(app) {
-                        return;
-                    }
-                    app.grid_press = None;
-                    if let Some(t) = app.work_mut().shell_mut() {
-                        t.selected.release();
-                    }
-                }),
-            )
-            .on_key_down(cx.listener(|app, e: &gpui::KeyDownEvent, window, cx| {
-                if let Some(t) = app.work_mut().shell_mut()
-                    && !t.mark.borrow().text.is_empty()
-                {
-                    if e.keystroke.key == "escape"
-                        || (e.keystroke.modifiers.control && e.keystroke.key == "c")
-                    {
-                        t.mark = Default::default();
-                        cx.notify();
-                        cx.stop_propagation();
-                    }
-                    return;
-                }
-                if let Some(t) = app.work_mut().shell_mut()
-                    && t.scroll_key(&e.keystroke)
-                {
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
-                }
-                if let Some(bytes) = app.work().shell().and_then(|t| t.key_bytes(&e.keystroke)) {
-                    app.send_keys(&bytes, window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .on_action(cx.listener(|app, _: &SelectAll, window, cx| {
-                app.act(Command::Find(find::Command::SelectOutput), window, cx)
-            }))
-            .on_action(cx.listener(|app, _: &Paste, window, cx| {
-                let Some(t) = app.work().shell() else {
-                    return;
-                };
-                let bytes = cx
-                    .read_from_clipboard()
-                    .and_then(|item| item.text())
-                    .ok_or("The clipboard has no text. Copy some text, then paste again.")
-                    .and_then(|text| {
-                        let composing = !t.mark.borrow().text.is_empty();
-                        terminal::paste_bytes(&text, composing, t.parser.screen())
-                    });
-                match bytes {
-                    Ok(bytes) => app.send_keys(&bytes, window, cx),
-                    Err(reason) => {
-                        app.fail(reason);
-                        cx.notify();
-                    }
-                }
-            }))
-            .on_action(cx.listener(|app, _: &Copy, _, cx| {
-                if let Some(t) = app.work_mut().shell_mut() {
-                    match t.selected.copy(t.parser.screen_mut()) {
-                        Ok(text) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)),
-                        Err(reason) => {
-                            app.fail(reason);
-                            cx.notify();
-                        }
-                    }
-                }
-            }))
-            .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, _, cx| {
-                if !live(app) {
-                    return;
-                }
-                app.grid_press = None;
-                let dy = f32::from(e.delta.pixel_delta(cell.height).y);
-                if let Some(t) = app.work_mut().shell_mut()
-                    && t.scroll_pixels(dy, cell.height.into())
-                {
-                    app.grid_link = false;
-                    cx.notify();
-                }
-            }))
-            .children(lines);
-        let content =
-            self.terminal_panes(content.into_any_element(), width, height, cell, window, cx);
-        column()
-            .w_full()
-            .h(height)
-            .flex_shrink_0()
-            .bg(SURFACE_TERMINAL)
-            .border_t_2()
-            .border_color(if self.terminal_focus.is_focused(window) {
-                FOCUS_RING
-            } else {
-                BORDER_DEFAULT
-            })
-            .when(!self.work().expanded, |panel| {
-                panel.child(
-                    div()
-                        .id("resize-terminal")
-                        .w_full()
-                        .h(px(6.))
-                        .flex_shrink_0()
-                        .cursor_row_resize()
-                        .hover(|s| s.bg(SURFACE_GRIP))
-                        .on_click(cx.listener(|app, e: &gpui::ClickEvent, _, cx| {
-                            if e.click_count() == 2 {
-                                app.terminal_height = None;
-                                cx.notify();
-                            }
-                        }))
-                        .on_drag(ResizeTerminal, |_, _, _, cx| cx.new(|_| gpui::EmptyView))
-                        .on_drag_move::<ResizeTerminal>(cx.listener(
-                            |app, ev: &gpui::DragMoveEvent<ResizeTerminal>, w, cx| {
-                                let height = w.viewport_size().height;
-                                app.terminal_height = Some(clamp_height(
-                                    height,
-                                    height - ev.event.position.y - px(4.),
-                                ));
-                                cx.notify();
-                            },
-                        )),
-                )
-            })
-            .child(title)
-            .child(content)
-            .into_any_element()
-    }
-
-    fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
-        let p = self.project();
-        let a = &p.chat().agent;
-        let work = self.work();
-        let scale = self.text_size.factor();
-        let mut controls = row().pb(px(3.)).px(px(5.)).gap(px(6.));
-        if self.project_composer() {
-            #[cfg(feature = "navigation-trial")]
-            {
-                controls = controls.on_children_prepainted(runner::prompt_controls);
-            }
-            controls = controls.child(
-                button("insert-path", "@", None, Command::InsertPath, cx).aria_label(keys::hint(
-                    "Insert file path, Command Shift M",
-                    "Insert file path, Control Shift M",
-                )),
-            );
-            let (label, name) = match p.chat().pictures.len() {
-                0 => ("+".to_owned(), "Add picture".to_owned()),
-                n => (format!("+ {n}"), format!("Add picture, {n} added")),
-            };
-            controls = controls.child(
-                button("add-picture", label, None, Command::AddPicture, cx).aria_label(name),
-            );
-        }
-        #[cfg(feature = "voice-local")]
-        if cfg!(feature = "voice-integrated") {
-            controls = controls.child(
-                button("voice-mode", "Voice", Icon::Wave, Command::ToggleVoice, cx)
-                    .aria_label("Show local voice controls without recording"),
-            );
-        }
-        let can_send = p.allows_turn(agent::Mode::ReadOnly);
-        controls = controls
-            .child(self.choice_controls(cx))
-            .child(div().flex_1())
-            .when(can_send && !p.chat().note.trim().is_empty(), |s| {
-                s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
-            })
-            .when(
-                p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
-                |s| {
-                    // The composer is never wider than its column.
-                    let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
-                    let label = if roomy { "New worktree…" } else { "" };
-                    s.child(
-                        button(
-                            "send-worktree",
-                            label,
-                            Icon::Branch,
-                            Command::SendInWorktree,
-                            cx,
-                        )
-                        .aria_label("Send in a new worktree"),
-                    )
-                },
-            )
-            .child(if a.running() {
-                button_in(DANGER, "stop", "Stop", Icon::Stop, Command::Stop, cx)
-            } else if work.active_count() > 1 {
-                button_in(
-                    RUNNING,
-                    "running",
-                    "Activity",
-                    Icon::History,
-                    Command::ActivityList,
-                    cx,
-                )
-            } else if let Some(i) = work.chats.iter().position(|chat| chat.agent.running())
-                && (!can_send || p.chat().note.trim().is_empty())
-            {
-                button_in(
-                    RUNNING,
-                    "running",
-                    "View run",
-                    Icon::Chat,
-                    Command::Chat(self.index, i),
-                    cx,
-                )
-            } else if p.chat().note.trim().is_empty() {
-                row()
-                    .id("send-empty")
-                    .role(Role::Label)
-                    .aria_label("Send · type a prompt first")
-                    .h(px(32.))
-                    .px(px(10.))
-                    .gap(px(6.))
-                    .rounded(px(8.))
-                    .bg(SURFACE_DISABLED)
-                    .text_color(TEXT_MUTED)
-                    .child(icon(Icon::Up))
-                    .child("Send")
-            } else {
-                button_in(PRIMARY, "send", "Send", Icon::Up, Command::Ask, cx).aria_label(
-                    if a.consent.is_some() {
-                        keys::hint("Send, Command Return", "Send, Control Enter")
-                    } else {
-                        keys::hint(
-                            "Send for confirmation, Command Return",
-                            "Send for confirmation, Control Enter",
-                        )
-                    },
-                )
-            });
-        controls
-    }
-
-    /// What the chat's turns may do. It is a button while that can change.
-    fn access_status(&self, cx: &mut Context<Self>) -> Div {
-        let agent = &self.project().chat().agent;
-        let color = if agent.alone() || agent.access == Some(agent::Mode::Alone) {
-            STATUS_WARNING_FG
-        } else {
-            STATUS_INFO_FG
-        };
-        let fixed = if agent.alone() {
-            Some(agent::Mode::Alone.label())
-        } else if agent.held().is_some() {
-            Some("Waits before its next change")
-        } else if agent.reviewing() {
-            Some(agent::Mode::Review.label())
-        } else if agent.running() {
-            Some(agent::Mode::ReadOnly.label())
-        } else if self.local_composer() {
-            Some("On this device")
-        } else if self.index == 0 {
-            Some("Read only by default")
-        } else {
-            None
-        };
-        let status = row().gap(px(7.)).flex_shrink_0().child(dot(color));
-        match fixed {
-            Some(text) => status.child(muted(text).text_color(color).flex_shrink_0()),
-            None => {
-                let label = agent
-                    .access
-                    .map_or("Asks when you send", agent::Mode::label);
-                status.child(
-                    button("access", label, Icon::Down, Command::Access, cx)
-                        .text_size(type_size(12.))
-                        .text_color(color)
-                        .aria_label(format!("What this chat may do, {label}")),
-                )
-            }
-        }
-    }
-
     /// Whether the prompt has little room beside it.
-    fn narrow_prompt(&self, window: &Window) -> bool {
+    pub(crate) fn narrow_prompt(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
         let sidebar = if self.sidebar {
             sidebar_width(self.sidebar_width, width)
@@ -2664,33 +1622,6 @@ impl Axio {
             px(0.)
         };
         self.project().dock.is_some() || width - sidebar < px(720.) * self.text_size.factor()
-    }
-
-    /// Whether the chat may search the web, next to what else it may do. It
-    /// always shows while that is on.
-    fn web_status(&self, compact: bool, cx: &mut Context<Self>) -> Option<Div> {
-        let agent = &self.project().chat().agent;
-        let on = agent.web_search();
-        if self.index == 0 || self.local_composer() || compact && !on {
-            return None;
-        }
-        let label = if on {
-            "Web search on"
-        } else {
-            "Web search off"
-        };
-        let status = row().flex_shrink_0().mr(px(8.));
-        if !agent.offers_web_search() {
-            return on.then(|| status.child(muted(label)));
-        }
-        let search = button("web-search", label, Icon::Search, Command::WebSearch, cx);
-        Some(
-            status.child(
-                search
-                    .text_size(type_size(12.))
-                    .when(on, |s| s.text_color(STATUS_INFO_FG)),
-            ),
-        )
     }
 
     pub(super) fn local_composer(&self) -> bool {
@@ -2702,211 +1633,6 @@ impl Axio {
         {
             false
         }
-    }
-
-    fn question(&self, width: gpui::Pixels, cx: &App) -> Option<(question::Card, gpui::Pixels)> {
-        let (_, review) = self.project().chat().agent.pending_review()?;
-        if review.open {
-            return None;
-        }
-        let scale = self.text_size.factor();
-        let room = question_width(width);
-        let cell = terminal_cell(cx, scale * CODE_SIZE / 13.).width;
-        let folder = project_label(&self.projects, self.index);
-        let card = question::Card::new(review, &folder, (room / cell).max(0.) as usize)?;
-        let height = question_height(&card, room, scale);
-        Some((card, height))
-    }
-
-    fn question_card(&self, card: &question::Card, room: gpui::Pixels) -> Stateful<Div> {
-        let scale = self.text_size.factor();
-        let line = |text: &str| {
-            div()
-                .h(type_size(18.))
-                .flex_shrink_0()
-                .whitespace_nowrap()
-                .child(text.to_owned())
-        };
-        let code = |text: &str| line(text).px(px(6.));
-        let whole = column();
-        #[cfg(feature = "window-trial")]
-        let whole = whole.on_children_prepainted(window_trial::interaction::measure_question);
-        whole
-            .id("question")
-            .role(Role::Group)
-            .aria_label(format!(
-                "{} {} {} {}",
-                card.title,
-                card.note,
-                card.path.concat(),
-                card.rows.join("\n")
-            ))
-            .flex_shrink_0()
-            .mt(px(4.))
-            .p(px(8.))
-            .border_1()
-            .border_color(BORDER_DEFAULT)
-            .rounded(px(8.))
-            .bg(SURFACE_RAISED)
-            .child(
-                line(card.title)
-                    .text_size(type_size(13.))
-                    .line_height(type_size(18.))
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(
-                muted(card.note.clone())
-                    .min_h(type_size(16. * note_lines(&card.note, room, scale)))
-                    .line_height(type_size(16.))
-                    .flex_shrink_0(),
-            )
-            .child(
-                column()
-                    .flex_shrink_0()
-                    .mt(px(6.))
-                    .py(px(4.))
-                    .rounded(px(6.))
-                    .bg(DIFF_CONTEXT_BG)
-                    .font_family(mono_family())
-                    .text_size(type_size(CODE_SIZE))
-                    .line_height(type_size(18.))
-                    .children(
-                        card.path
-                            .iter()
-                            .map(|row| code(row).font_weight(FontWeight::SEMIBOLD)),
-                    )
-                    .children(card.rows.iter().map(|row| {
-                        let (fg, bg) = if card.path.is_empty() {
-                            (TEXT_PRIMARY, DIFF_CONTEXT_BG)
-                        } else {
-                            diff_colors(row)
-                        };
-                        code(row).text_color(fg).bg(bg)
-                    })),
-            )
-    }
-
-    fn composer_actions(
-        &self,
-        width: gpui::Pixels,
-        shown: bool,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let Some((run, r)) = self.project().chat().agent.pending_review() else {
-            #[cfg(feature = "voice-local")]
-            if !self.voice_controls {
-                return self.agent_controls(width, window, cx);
-            }
-            #[cfg(feature = "voice-local")]
-            return self.prompt_controls(window, cx);
-            #[cfg(not(feature = "voice-local"))]
-            return self.agent_controls(width, window, cx);
-        };
-        let request = r.request;
-        let compact = width < px(285. + 240. * self.text_size.factor());
-        let part = r.missing().is_some();
-        let review = if r.shell() {
-            "Review command"
-        } else if part {
-            "Review part"
-        } else {
-            "Review change"
-        };
-        let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
-        // A turn that can search the web asks about every command.
-        let searching = self.project().chat().agent.web_search();
-        let allow = (r.shell() && !searching && (r.open || shown)).then(|| {
-            button(
-                "allow-command",
-                if compact { "" } else { "Allow in chat…" },
-                Icon::Reload,
-                Command::AllowInChat(run, request),
-                cx,
-            )
-            .aria_label("Allow this command in this chat")
-            .when(!ready, |s| s.opacity(0.6))
-        });
-        let primary_action = if r.open || shown {
-            let (once, short) = match (r.shell(), r.open) {
-                (true, true) => ("Run…", "Run…"),
-                (true, false) => ("Run once", "Run"),
-                (false, _) if part => ("Apply…", "Apply…"),
-                (false, _) => ("Apply once", "Apply"),
-            };
-            // Each question has a button of its own, so that a press which
-            // began on the one before ends nowhere.
-            let id = format!("approve-{run}-{request}-{}", r.open);
-            let label = if compact { short } else { once };
-            let id = gpui::ElementId::Name(id.into());
-            let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
-            if ready {
-                face.on_click(
-                    cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                        let held = event.is_keyboard() && !question::tapped(cx);
-                        if event.click_count() == 1 && !held {
-                            app.act(Command::DecideAction(run, request, true), window, cx);
-                        }
-                    }),
-                )
-            } else {
-                face.opacity(0.6)
-            }
-        } else {
-            button_in(
-                PRIMARY,
-                "review-action",
-                if compact { "Review" } else { review },
-                if r.shell() {
-                    Icon::Terminal
-                } else {
-                    Icon::Diff
-                },
-                Command::ReviewAction(run, request, true),
-                cx,
-            )
-            .aria_label(review)
-        };
-        let controls = row();
-        #[cfg(feature = "window-trial")]
-        let controls = controls.on_children_prepainted(window_trial::interaction::measure_review);
-        controls
-            .h(px(35.))
-            .px(px(5.))
-            .gap(px(4.))
-            .child(button("stop", "", Icon::Stop, Command::Stop, cx).aria_label("Stop turn"))
-            .when(r.open, |s| {
-                s.child(
-                    button(
-                        "back-chat",
-                        if compact { "" } else { "Chat" },
-                        Icon::Chat,
-                        Command::ReviewAction(run, request, false),
-                        cx,
-                    )
-                    .aria_label("Back to chat"),
-                )
-            })
-            .child(div().flex_1())
-            .child(
-                button(
-                    "decline-note",
-                    if compact { "" } else { "Note…" },
-                    Icon::Pen,
-                    Command::DeclineNote(run, request),
-                    cx,
-                )
-                .aria_label("Decline with note"),
-            )
-            .child(button(
-                "decline",
-                "Decline",
-                (!compact).then_some(Icon::Close),
-                Command::DecideAction(run, request, false),
-                cx,
-            ))
-            .children(allow)
-            .child(primary_action)
     }
 
     /// What Axio last did and what it could not do. `near` puts them beside
@@ -2985,19 +1711,11 @@ impl Axio {
                     "choose-notifications",
                     "Choose…",
                     None,
-                    Command::ChooseNotifications,
+                    Command::Activity(crate::activity::Command::ChooseNotifications),
                     cx,
                 ))
         });
         Said { problem, notice }
-    }
-
-    fn queue_row(&self) -> bool {
-        let chat = self.project().chat();
-        !chat.follow_ups.is_empty()
-            || (!chat.note.is_empty()
-                && (self.work().running()
-                    || chat.agent.history.last().is_some_and(|a| !a.complete())))
     }
 
     fn conversation(
@@ -3075,14 +1793,20 @@ impl Axio {
             .h(px(33.))
             .flex_shrink_0()
             .child(
-                button("finder", location, glyph, Command::Reveal, cx)
-                    .aria_label(format!(
-                        "{} · {place}",
-                        keys::hint("Show in Finder", "Show project folder")
-                    ))
-                    .text_size(type_size(12.))
-                    .min_w_0()
-                    .flex_shrink(1.),
+                button(
+                    "finder",
+                    location,
+                    glyph,
+                    Command::Chats(chats::Command::Reveal),
+                    cx,
+                )
+                .aria_label(format!(
+                    "{} · {place}",
+                    keys::hint("Show in Finder", "Show project folder")
+                ))
+                .text_size(type_size(12.))
+                .min_w_0()
+                .flex_shrink(1.),
             )
             .child(div().flex_1())
             .when(
@@ -3118,12 +1842,17 @@ impl Axio {
                     div().flex_1()
                 })
                 .child(
-                    button("agent-send", "Send to agent…", Icon::Up, Command::Ask, cx).aria_label(
-                        keys::hint(
-                            "Send draft to agent for confirmation, Command Return",
-                            "Send draft to agent for confirmation, Control Enter",
-                        ),
-                    ),
+                    button(
+                        "agent-send",
+                        "Send to agent…",
+                        Icon::Up,
+                        Command::Turns(turns::Command::Ask),
+                        cx,
+                    )
+                    .aria_label(keys::hint(
+                        "Send draft to agent for confirmation, Command Return",
+                        "Send draft to agent for confirmation, Control Enter",
+                    )),
                 )
         } else {
             context
@@ -3165,7 +1894,7 @@ impl Axio {
                                     "review-queue",
                                     format!("{count} queued"),
                                     Icon::History,
-                                    Command::FollowUps,
+                                    Command::Prompt(prompt::Command::FollowUps),
                                     cx,
                                 )
                                 .aria_label(format!(
@@ -3182,7 +1911,7 @@ impl Axio {
                                     "send-queued",
                                     if running { "Resume" } else { "Send next" },
                                     Icon::Up,
-                                    Command::SendQueued,
+                                    Command::Prompt(prompt::Command::SendQueued),
                                     cx,
                                 )
                                 .aria_label(if running {
@@ -3196,8 +1925,14 @@ impl Axio {
                             count > 0 && !p.chat().queue_paused() && !p.chat().agent.running(),
                             |s| {
                                 s.child(
-                                    button("pause-queue", "Pause", Icon::Stop, Command::Stop, cx)
-                                        .aria_label("Keep the next follow-up from sending"),
+                                    button(
+                                        "pause-queue",
+                                        "Pause",
+                                        Icon::Stop,
+                                        Command::Turns(turns::Command::Stop),
+                                        cx,
+                                    )
+                                    .aria_label("Keep the next follow-up from sending"),
                                 )
                             },
                         )
@@ -3206,15 +1941,19 @@ impl Axio {
                                 "load-next",
                                 "Load next",
                                 Icon::History,
-                                Command::NextFollowUp,
+                                Command::Prompt(prompt::Command::NextFollowUp),
                                 cx,
                             )
                             .aria_label("Load next follow-up into the draft for review")
                         } else {
-                            button("queue", "Queue", Icon::Chat, Command::QueueFollowUp, cx)
-                                .aria_label(
-                                    "Queue this follow-up to send after the turns before it",
-                                )
+                            button(
+                                "queue",
+                                "Queue",
+                                Icon::Chat,
+                                Command::Prompt(prompt::Command::QueueFollowUp),
+                                cx,
+                            )
+                            .aria_label("Queue this follow-up to send after the turns before it")
                         }),
                 )
             })
@@ -3285,54 +2024,6 @@ fn side_by_side_never_squeezes_the_composer_or_file_actions() {
     // Until somebody chooses, both sides get the same.
     assert_eq!(dock_width(None, px(1182.)), Some(px(591.)));
     assert_eq!(dock_width(None, px(802.)), Some(px(386.)));
-}
-
-#[test]
-fn identical_folders_on_different_checkouts_get_distinct_labels() {
-    let roots = ["/alpha/work/clock", "/beta/work/clock", "/beta/work/docs"].map(|p| Project {
-        root: p.into(),
-        ..Default::default()
-    });
-    assert_eq!(project_label(&roots, 0), "alpha/work/clock");
-    assert_eq!(project_label(&roots, 1), "beta/work/clock");
-    assert_eq!(project_label(&roots, 2), "docs");
-}
-
-#[test]
-fn a_worktree_is_named_by_its_project_and_branch_while_that_is_open() {
-    let open = |root: &str, linked| Project {
-        root: root.into(),
-        linked,
-        ..Default::default()
-    };
-    let linked = |name| Some(group::tests::linked("/alpha/clock", name));
-    let mut projects = [
-        Project::default(),
-        // The folder of a worktree often repeats the name of the project.
-        open("/trees/clock", linked("fix-tide")),
-        open("/alpha/clock", None),
-        open("/beta/clock", None),
-        open("/trees/loose", linked("loose (detached)")),
-    ];
-    let labels = |projects: &[Project]| {
-        (1..5)
-            .map(|i| project_label(projects, i))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        labels(&projects),
-        [
-            "alpha/clock · fix-tide",
-            "alpha/clock",
-            "beta/clock",
-            "alpha/clock · loose (detached)"
-        ]
-    );
-    projects[2] = Project::default();
-    assert_eq!(
-        labels(&projects),
-        ["trees/clock", "", "beta/clock", "loose"]
-    );
 }
 
 #[test]
@@ -3593,13 +2284,4 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
     over.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap());
     over.dedup();
     assert!(over.is_empty(), "{} overflow: {over:?}", over.len());
-}
-
-#[test]
-fn split_terminal_width_accounts_for_both_gutters_and_zoom() {
-    let cell = size(px(8.), px(18.));
-    assert!(split_width(px(450.), cell).is_none());
-    assert!(split_width(px(700.), size(px(12.), px(27.))).is_none());
-    let width = split_width(px(700.), cell).unwrap();
-    assert!(width >= px(320.) && width * 2. + px(26.) <= px(700.));
 }

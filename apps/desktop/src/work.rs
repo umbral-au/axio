@@ -1,14 +1,18 @@
 pub mod queue;
-mod terminals;
+mod review;
+mod turn;
 use super::*;
 pub use crate::process::{default_interrupt, own_session};
+pub use crate::terminal::OutputTarget;
 use crate::{
     pictures::Message,
     project::{Buffer, Chat},
-    terminal::Terminal,
 };
+#[cfg(test)]
+pub(super) use review::ready_action;
 use std::{collections::BTreeMap, time::Duration};
-pub(super) use terminals::terminal_label;
+#[cfg(test)]
+use turn::{access, consent_detail, searching};
 
 // Runs `start` while this process ignores SIGINT, as it does when a script
 // starts the app as a background job. Tests that change it take turns.
@@ -22,29 +26,9 @@ pub fn ignoring_interrupts<T>(start: impl FnOnce() -> T) -> T {
     result
 }
 
-#[derive(Clone, PartialEq)]
-pub struct OutputTarget {
-    project: usize,
-    chat: usize,
-    terminal: Option<u64>,
-    snapshot: Option<gpui::FocusHandle>,
-}
-
-#[cfg(test)]
-impl OutputTarget {
-    pub fn sample() -> Self {
-        Self {
-            project: 1,
-            chat: 0,
-            terminal: None,
-            snapshot: None,
-        }
-    }
-}
-
 pub struct Work {
     pub chats: Vec<Chat>,
-    pub terminals: terminals::Terminals,
+    pub terminals: terminal::Terminals,
     pub panel: bool,
     pub expanded: bool,
 }
@@ -78,38 +62,6 @@ impl Project {
         pending_edit(&self.root, &self.buffers, target)
     }
 
-    // A review may modify this working tree. Keep it exclusive until its
-    // child has exited, including the interval after Stop closes the pipe.
-    pub fn allows_turn(&self, mode: agent::Mode) -> bool {
-        self.allows_turn_in(self.selected, mode)
-    }
-
-    fn allows_turn_in(&self, chat: usize, mode: agent::Mode) -> bool {
-        let chat = &self.work.chats[chat];
-        let selected = &chat.agent;
-        if self.git_writing
-            || self.root.as_os_str().is_empty()
-            || selected.running()
-            || chat.archived
-        {
-            return false;
-        }
-        let mut running = self
-            .work
-            .chats
-            .iter()
-            .map(|c| &c.agent)
-            .filter(|a| a.running());
-        let Some(other) = running.next() else {
-            return true;
-        };
-        mode == agent::Mode::ReadOnly
-            && running.next().is_none()
-            && !other.reviewing()
-            && other.target().is_some()
-            && (selected.session.is_none() || selected.session != other.session)
-    }
-
     pub fn visible_turn(&self) -> Option<u64> {
         if self.chat().agent.running() {
             return self.chat().agent.target();
@@ -120,26 +72,6 @@ impl Project {
             None
         } else {
             target
-        }
-    }
-}
-
-impl Chat {
-    pub fn failed(&self) -> bool {
-        state::turn(self).is_some_and(state::State::failed)
-    }
-
-    /// Archived chats wait for nothing, as in the sidebar's Activity counts.
-    pub fn waiting(&self) -> attention::Waiting {
-        if self.archived {
-            return attention::Waiting::default();
-        }
-        attention::Waiting {
-            review: self
-                .agent
-                .pending_review()
-                .map(|(run, review)| (run, review.request)),
-            unread: self.unread,
         }
     }
 }
@@ -171,28 +103,6 @@ pub fn outdates(activity: Activity) -> bool {
         // Return submits a line to the shell or the program reading it.
         Activity::Typed(keys) => keys.iter().any(|&b| b == b'\r' || b == b'\n'),
     }
-}
-
-/// Typed at the shell prompt for the user to read and run. It ends without
-/// Return, so nothing runs until they press it. Startup files can put another
-/// `axio` first on PATH or behind an alias, so this names the bundled one. The
-/// terminal does not inherit a data folder that was chosen for the app.
-#[cfg(unix)]
-pub fn doctor(engine: &Path, data: Option<&Path>) -> Option<Vec<u8>> {
-    let word = |path: &Path| {
-        let path = path.to_str().filter(|p| !p.chars().any(char::is_control))?;
-        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-".contains(c);
-        Some(if path.chars().all(plain) {
-            path.to_owned()
-        } else {
-            format!("'{}'", path.replace('\'', r"'\''"))
-        })
-    };
-    let engine = word(engine)?;
-    Some(match data {
-        Some(data) => format!("AXIO_DIR={} {engine} doctor", word(data)?).into_bytes(),
-        None => format!("{engine} doctor").into_bytes(),
-    })
 }
 
 /// The data folder chosen for this app instead of the usual one.
@@ -245,23 +155,6 @@ impl Axio {
         window.focus(&self.editor.view.focus_handle(cx), cx);
         self.editor.focus_text();
     }
-    /// Keeps the count in the window title current. A covered window may not
-    /// draw, so the work loop calls this as well as each draw.
-    pub fn show_waiting(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let count = self.chats().filter(|c| c.waiting().any()).count();
-        if let Some(title) = self.badge.show(count) {
-            // Setting a native title in the middle of a draw could re-enter it.
-            cx.defer_in(window, move |_, window, _| window.set_window_title(&title));
-        }
-    }
-    /// Whether the user can see the selected chat, so that a reply there needs
-    /// no mark.
-    pub fn shows_chat(&self, window: &Window) -> bool {
-        window.is_window_active()
-            && !self.covered()
-            && !self.work().expanded
-            && (self.project().dock.is_none() || !self.compact(window))
-    }
     pub fn watch_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return;
@@ -292,7 +185,7 @@ impl Axio {
                             let running = chat.agent.running();
                             let before = chat.waiting();
                             #[cfg(axio_appkit)]
-                            let waiting = chat.agent.pending_review().is_some();
+                            let waiting = chat.agent.asks().is_some();
                             let writes = chat.agent.writes();
                             let changed = chat.agent.pump();
                             if chat.agent.writes() != writes {
@@ -309,7 +202,7 @@ impl Axio {
                                 }
                                 redraw = true;
                                 #[cfg(axio_appkit)]
-                                if !waiting && chat.agent.pending_review().is_some() {
+                                if !waiting && chat.agent.asks().is_some() {
                                     transcript::announce("An agent needs you.");
                                 }
                             }
@@ -432,74 +325,6 @@ impl Axio {
         })
         .detach();
     }
-    pub fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.index == 0 {
-            self.pick(true, window, cx);
-            return;
-        }
-        if self.work().shell().is_none() && !self.launch_shell(false) {
-            cx.notify();
-            return;
-        }
-        self.work_mut().panel = true;
-        window.focus(&self.terminal_focus, cx);
-        self.watch_work(window, cx);
-        cx.notify();
-    }
-    pub fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.work().panel {
-            self.work_mut().panel = false;
-            self.work_mut().expanded = false;
-            if self.project().dock.is_some() && self.compact(window) {
-                self.focus_surface(window, cx);
-            } else {
-                self.focus_editor(window, cx);
-            }
-        } else {
-            self.show_terminal(window, cx)
-        }
-    }
-    pub fn send_keys(&mut self, input: &[u8], window: &mut Window, cx: &mut Context<Self>) {
-        let submitted = outdates(Activity::Typed(input));
-        self.project_mut().stale |= submitted;
-        if let Some(shell) = self.work_mut().shell_mut() {
-            if let Err(e) = shell.send(input) {
-                self.fail(e.to_string())
-            } else {
-                shell.pump();
-                if submitted && matches!(self.project().dock, Some(Dock::Files | Dock::Editor)) {
-                    self.work_mut().terminals.submitted();
-                }
-                self.notice.settle();
-            }
-            window.focus(&self.terminal_focus, cx);
-            cx.notify();
-        }
-    }
-    // Opens the terminal with the setup check typed at an idle prompt.
-    pub fn check_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.work().shell().is_some_and(|t| !t.running()) && !self.launch_shell(true) {
-            return;
-        }
-        self.show_terminal(window, cx);
-        match self.work().shell() {
-            // ConPTY doesn't expose the foreground process group. Never type
-            // into a program that could be reading a password.
-            #[cfg(windows)]
-            Some(_) => self.tell("At the shell prompt, type axio doctor to check your setup."),
-            #[cfg(unix)]
-            Some(shell) if shell.idle() => {
-                let engine = executable().ok().filter(|p| p.is_file());
-                match engine.and_then(|p| doctor(&p, own_data().as_deref())) {
-                    Some(typed) => self.send_keys(&typed, window, cx),
-                    None => self.fail("Could not find the bundled engine."),
-                }
-            }
-            #[cfg(unix)]
-            Some(_) => self.fail("The terminal is busy. Check setup again once it is free."),
-            None => {}
-        }
-    }
     #[cfg(feature = "voice-local")]
     pub fn agent_draft_ready(&self) -> bool {
         self.index != 0
@@ -511,288 +336,6 @@ impl Axio {
             && !self.replies.busy()
             && !self.project().chat().note.trim().is_empty()
             && std::env::var_os("AXIO_VOICE_AGENT").as_deref() == Some(std::ffi::OsStr::new("1"))
-    }
-
-    pub fn next_activity(
-        &mut self,
-        filter: picker::Filter,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let here = (self.index, self.project().selected);
-        let waits = |&(i, n): &(usize, usize)| filter.includes(&self.projects[i].work.chats[n]);
-        let Some((i, n)) = group::after(&self.projects, here).into_iter().find(waits) else {
-            let away = self.returned.iter().find(|r| filter.includes(&r.chat));
-            if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
-                return self.open_returned(turn, window, cx);
-            }
-            self.tell(if filter == picker::Filter::Unread {
-                "No unread replies."
-            } else {
-                "Nothing needs you."
-            });
-            return;
-        };
-        let agent = &mut self.projects[i].work.chats[n].agent;
-        if filter == picker::Filter::Review
-            && let Some((run, r)) = agent.pending_review()
-        {
-            agent.show_review(run, r.request, true);
-        }
-        self.act(Command::Chat(i, n), window, cx);
-    }
-
-    pub fn confirm_stop(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if self.decision_pending(window) || self.project().chat().agent.target() != Some(id) {
-            return;
-        }
-        let project = self.index;
-        let chat = self.project().selected;
-        let detail = format!(
-            "Project {} · {}. The partial reply will remain here.",
-            self.project().root.display(),
-            self.project().chat().label()
-        );
-        let decision = ask::choose(
-            PromptLevel::Warning,
-            "Stop this turn?",
-            &detail,
-            vec![(None, "Cancel"), (Some(()), "Stop turn")],
-            window,
-            cx,
-        );
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let accepted = decision.await.is_some();
-            let _ = this.update_in(cx, move |app, _, cx| {
-                app.confirming = false;
-                if accepted
-                    && (app.index, app.project().selected) == (project, chat)
-                    && let Some(late) = app.project_mut().chat_mut().stop_turn(id)
-                {
-                    app.tell(late);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn review_action(
-        &mut self,
-        id: u64,
-        request: u64,
-        allow: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.decision_pending(window) {
-            return;
-        }
-        if !allow {
-            self.project_mut()
-                .chat_mut()
-                .agent
-                .decide(id, request, false);
-            return;
-        }
-        if !self.has_read(id, request) {
-            return;
-        }
-        let p = self.project();
-        let Some((_, review)) = p.chat().agent.pending_review() else {
-            return;
-        };
-        let root = p.root.display();
-        let (title, detail, yes) = if let Some(missing) = review.missing() {
-            (
-                "Apply a change you can’t see in full?",
-                format!(
-                    "{missing} Axio applies the whole change, also what you have not seen.\n\n{root}\n\n{}",
-                    review.path
-                ),
-                "Apply all of it",
-            )
-        } else if review.open && review.shell() {
-            // Too long to show whole beside its button, or with letters that can
-            // look like others. A command cannot be undone, so ask once more.
-            (
-                "Run this command once?",
-                format!(
-                    "Runs with your account permissions, including access beyond this folder. Output can go to the provider.\n\n{root}\n\n{}",
-                    review.preview
-                ),
-                "Run once",
-            )
-        } else {
-            self.approve(id, request, false);
-            return;
-        };
-        self.ask_again(title, &detail, yes, window, cx, move |app| {
-            app.approve(id, request, false);
-        });
-    }
-
-    // A button belongs to one request. A click counts once that request has
-    // been on screen in full.
-    fn has_read(&self, id: u64, request: u64) -> bool {
-        self.asked
-            .as_ref()
-            .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
-    }
-
-    /// Asks whether the command that waits may run, now and whenever the agent
-    /// wants the same one in this chat.
-    pub fn allow_command(
-        &mut self,
-        id: u64,
-        request: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.decision_pending(window) || !self.has_read(id, request) {
-            return;
-        }
-        let p = self.project();
-        let Some((_, review)) = p.chat().agent.pending_review().filter(|(_, r)| r.shell()) else {
-            return;
-        };
-        let detail = format!("{ALLOWING}\n\n{}\n\n{}", p.root.display(), review.preview);
-        let title = "Allow this command in this chat?";
-        self.ask_again(title, &detail, "Allow", window, cx, move |app| {
-            app.approve(id, request, true);
-        });
-    }
-
-    // Asks a second time and does `then` once the user says `yes`.
-    fn ask_again(
-        &mut self,
-        title: &str,
-        detail: &str,
-        yes: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self) + 'static,
-    ) {
-        let decision = decision::ask(title, detail, vec![(yes, ())], window, cx);
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let accepted = decision.await.is_some();
-            let _ = this.update(cx, move |app, cx| {
-                app.confirming = false;
-                if accepted {
-                    then(app);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn approve(&mut self, id: u64, request: u64, always: bool) {
-        self.capture();
-        let agent = &mut self.project_mut().chat_mut().agent;
-        let open = agent.pending_review().is_some_and(|(_, r)| r.open);
-        agent.show_review(id, request, true);
-        if ready_action(self.project(), id, request).is_none() {
-            let agent = &mut self.project_mut().chat_mut().agent;
-            agent.show_review(id, request, open);
-            self.fail("The request changed, or its file has unsaved edits. Nothing was approved.");
-            return;
-        }
-        let agent = &mut self.project_mut().chat_mut().agent;
-        let approved = if always {
-            agent.allow_command(id, request)
-        } else {
-            agent.decide(id, request, true)
-        };
-        if approved {
-            self.follow_reply();
-            self.project_mut().stale = true;
-        } else {
-            self.fail("The request changed. Nothing was approved.");
-        }
-    }
-
-    pub fn output_target(&self, cx: &App) -> OutputTarget {
-        OutputTarget {
-            project: self.index,
-            chat: self.project().selected,
-            terminal: self.work().terminals.current(),
-            snapshot: self
-                .find
-                .output
-                .as_ref()
-                .map(|view| view.view.focus_handle(cx)),
-        }
-    }
-
-    fn finish_output_selection(&mut self) {
-        self.close_find();
-        // Revealing the editor or composer may resize the grid. Don't
-        // report a successfully used selection as lost.
-        self.work_mut().shell_mut().unwrap().selected.clear();
-    }
-
-    pub fn open_output(
-        &mut self,
-        location: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let text = if let Some(token) = location {
-            Ok(token)
-        } else if let Some(reader) = &self.find.output {
-            reader
-                .selection()
-                .and_then(|range| reader.text().get(range).map(str::to_owned))
-                .ok_or("Select a file location in the terminal snapshot first.")
-        } else {
-            let t = self.work_mut().shell_mut().unwrap();
-            t.selected
-                .excerpt(t.parser.screen_mut())
-                .map(|(_, text)| text)
-        };
-        match text.and_then(|s| self.project_mut().open_diagnostic(&s)) {
-            Err(message) => self.tell(message),
-            Ok(at) => {
-                self.finish_output_selection();
-                self.display(window, cx);
-                if self.document.restore_location(at) {
-                    let path = self.project().active.as_deref().unwrap();
-                    let note = if self.project().current().unwrap().dirty() {
-                        " · unsaved edits may have moved this line"
-                    } else {
-                        ""
-                    };
-                    self.tell(format!(
-                        "Opened {path}:{}:{}{note}",
-                        self.document.line(),
-                        self.document.column()
-                    ));
-                } else {
-                    self.tell("This editor position is unavailable.");
-                }
-            }
-        }
-    }
-
-    pub fn add_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.project().chat().note.len();
-        let block = if let Some(reader) = &self.find.output {
-            reader
-                .selection()
-                .ok_or("Select text in the terminal snapshot first.")
-                .and_then(|range| terminal::snapshot_draft(&reader.text(), range, draft))
-        } else {
-            let Some(t) = self.work_mut().shell_mut() else {
-                return;
-            };
-            t.selected.draft(t.parser.screen_mut(), draft)
-        };
-        if self.append_to_draft(block, "Terminal selection added", window, cx) {
-            self.finish_output_selection();
-        }
     }
 
     pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -852,283 +395,6 @@ impl Axio {
             });
         }
     }
-
-    /// Says so if the chat on screen is only there until its saved one loads.
-    pub fn still_loading(&mut self) -> bool {
-        let p = self.project();
-        let waits = p.awaiting == Some(p.selected);
-        if waits {
-            self.tell("Draft kept. The chat is still loading.");
-        }
-        waits
-    }
-
-    pub fn can_confirm(&mut self, window: &Window) -> bool {
-        if self.index == 0 || self.work().expanded || self.decision_pending(window) {
-            return false;
-        }
-        if self.still_loading() {
-            return false;
-        }
-        if !self.project().allows_turn(agent::Mode::ReadOnly) {
-            self.tell("Draft kept. Wait for the active turn or open Activity.");
-            return false;
-        }
-        if let Err(wrong) = self.project().chat().message() {
-            self.fail(wrong);
-            return false;
-        }
-        true
-    }
-
-    // Only a scripted run has no plan.
-    pub fn confirm_turn(
-        &mut self,
-        plan: Option<choice::Plan>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.can_confirm(window) {
-            return;
-        }
-        let Ok(message) = self.project().chat().message() else {
-            return;
-        };
-        let choice = self.project().chat().agent.choice.clone();
-        let index = self.index;
-        let selected = self.project().selected;
-        let session = self.project().chat().agent.session.clone();
-        let provider = plan.as_ref().map_or("", choice::Plan::provider).to_owned();
-        let agreed = self.project().chat().agent.agreed(&provider);
-        if let Some(mode) = agreed.filter(|&mode| self.project().allows_turn(mode)) {
-            self.start_turn(mode, plan.as_ref(), message, window, cx);
-            return;
-        }
-        let can_review = self.project().allows_turn(agent::Mode::Review);
-        let (title, mut detail) = match &plan {
-            None => (
-                "Run the offline fixture?".to_owned(),
-                "The local scripted provider will run through the bundled engine.".to_owned(),
-            ),
-            Some(plan) => (
-                plan.title(),
-                format!(
-                    "{}\n\n{}",
-                    plan.detail(),
-                    consent_detail(&self.project().root)
-                ),
-            ),
-        };
-        let choices = if can_review { &MODES[..] } else { &MODES[..1] };
-        if can_review {
-            detail.push_str(&format!("\n\n{REMEMBERED}"));
-            if self.project().chat().agent.web_search() {
-                detail.push_str(&format!("\n\n{UNSEARCHES}"));
-            }
-        } else {
-            detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
-        }
-        let decision = decision::ask(&title, &detail, choices.to_vec(), window, cx);
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let mode = decision.await;
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
-                let Some(mode) = mode else { return };
-                if app.index != index
-                    || app.project().selected != selected
-                    || app.project().chat().agent.session != session
-                    || !app.project().allows_turn(mode)
-                {
-                    return;
-                }
-                app.capture();
-                if !app.project().chat().still_says(&message)
-                    || app.project().chat().agent.choice != choice
-                {
-                    return;
-                }
-                // Read only was the one choice while another chat runs, so it
-                // says nothing about the turns after this one.
-                let mut unsearched = false;
-                if can_review {
-                    let agent = &mut app.project_mut().chat_mut().agent;
-                    unsearched = agent.agree(mode);
-                    agent.consent = Some(provider);
-                }
-                app.start_turn(mode, plan.as_ref(), message, window, cx);
-                if unsearched && app.project().chat().agent.running() {
-                    app.tell(UNSEARCHED);
-                }
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn start_turn(
-        &mut self,
-        mode: agent::Mode,
-        plan: Option<&choice::Plan>,
-        message: Message,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let selected = self.project().selected;
-        match self.launch_turn(self.index, selected, mode, plan, message) {
-            Ok(()) => {
-                let chat = self.project_mut().chat_mut();
-                chat.note.clear();
-                chat.pictures = Default::default();
-                chat.recalled = None;
-                self.follow_reply();
-                self.display_chat(window, cx);
-                self.watch_work(window, cx);
-            }
-            Err(e) => {
-                self.fail(format!("Could not start the bundled Axio engine. {e}"));
-                cx.notify()
-            }
-        }
-    }
-
-    // Leaves the draft and the view alone, since the chat can be off screen.
-    fn launch_turn(
-        &mut self,
-        project: usize,
-        chat: usize,
-        mode: agent::Mode,
-        plan: Option<&choice::Plan>,
-        message: Message,
-    ) -> std::io::Result<()> {
-        let turn = self.prepare_turn(project, chat, mode, plan, message)?;
-        let chat = &mut self.projects[project].work.chats[chat];
-        chat.launch(turn).map_err(agent::Prepared::discarded)
-    }
-
-    fn prepare_turn(
-        &self,
-        project: usize,
-        chat: usize,
-        mode: agent::Mode,
-        plan: Option<&choice::Plan>,
-        message: Message,
-    ) -> std::io::Result<agent::Prepared> {
-        let path = executable()?;
-        let project = &self.projects[project];
-        let model = plan.map(choice::Plan::model);
-        let mut cmd = agent::command(&path, &project.root, model, mode);
-        if let Some(plan) = plan {
-            cmd.args(["--reasoning", plan.reasoning()]);
-        }
-        // The engine passes this on to the commands it runs.
-        #[cfg(unix)]
-        if let Some(path) = crate::shell::path() {
-            cmd.env("PATH", path);
-        }
-        let used = plan.map(choice::Plan::label).unwrap_or_default();
-        project.work.chats[chat]
-            .agent
-            .prepare(cmd, mode, used, message)
-    }
-
-    /// Changes what this chat's next turns may do. It sends nothing.
-    pub fn choose_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.index == 0 || self.project().chat().agent.running() || self.decision_pending(window)
-        {
-            return;
-        }
-        let (index, selected) = (self.index, self.project().selected);
-        let agent = &self.project().chat().agent;
-        let now = agent
-            .access
-            .map_or("Asks when you send", agent::Mode::label);
-        let allowed = agent.allowed().map_or(String::new(), |allowed| {
-            format!(", {allowed}. Any choice here takes that back.")
-        });
-        let search = if agent.web_search() {
-            format!("\n\n{UNSEARCHES}")
-        } else {
-            String::new()
-        };
-        let access = access(&self.project().root);
-        let detail = format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
-        let decision = decision::ask(
-            "What may this chat do?",
-            &detail,
-            MODES.to_vec(),
-            window,
-            cx,
-        );
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let mode = decision.await;
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
-                let Some(mode) = mode else { return };
-                if app.index != index || app.project().selected != selected {
-                    return;
-                }
-                app.focus_editor(window, cx);
-                let agent = &mut app.project_mut().chat_mut().agent;
-                if agent.running() {
-                    return;
-                }
-                let unsearched = agent.agree(mode);
-                let mut said = format!("This chat: {}. Nothing sent.", mode.label());
-                if unsearched {
-                    said = format!("{said} {UNSEARCHED}");
-                }
-                app.tell(said);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Switches web search on for this chat, once the user knows what that
-    /// means, or off. It sends nothing.
-    pub fn choose_web_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.index == 0 || self.decision_pending(window) {
-            return;
-        }
-        let agent = &mut self.project_mut().chat_mut().agent;
-        if !agent.offers_web_search() {
-            return;
-        }
-        if agent.web_search() {
-            agent.set_web_search(false);
-            self.tell("Web search is off for this chat. Nothing sent.");
-            return cx.notify();
-        }
-        let detail = searching(agent.choice.model.as_deref());
-        let (index, selected) = (self.index, self.project().selected);
-        let decision = decision::ask(
-            "Let this chat search the web?",
-            &detail,
-            vec![("Switch on", ())],
-            window,
-            cx,
-        );
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let on = decision.await.is_some();
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
-                if !on || app.index != index || app.project().selected != selected {
-                    return;
-                }
-                app.focus_editor(window, cx);
-                let agent = &mut app.project_mut().chat_mut().agent;
-                if !agent.offers_web_search() {
-                    return;
-                }
-                agent.set_web_search(true);
-                app.tell("Web search is on for this chat. Nothing sent.");
-                cx.notify();
-            });
-        })
-        .detach();
-    }
 }
 
 pub(super) const PROVIDER: &str = "The provider may receive your prompt, its pictures, your conversation, project instructions and saved files, including hidden files such as .env. Usage may incur charges.\n\nAxio saves the session locally. Tool results go back to the provider.";
@@ -1138,18 +404,6 @@ const NO_GIT: &str =
 const WITH_A_KEY: &str = "With an OpenAI or Anthropic API key, a message gets at most 5 searches, each about $0.01 plus tokens. What it finds can count as tokens at each step of that answer, but not in later messages.";
 const WITH_A_PLAN: &str = "With a ChatGPT plan, searches use up the plan, and OpenAI doesn't say how much. They read OpenAI's saved copies of pages, which can be out of date. It only works with models that OpenAI's documentation lists for web search.\n\nA message on the plan gets at most 5 searches too, but only Axio counts them. Within one reply it can stop a sixth search only after it has started. The reply then ends unfinished.";
 
-/// What switching web search on means with `model`, or with either kind of
-/// model while the chat follows the CLI's settings.
-fn searching(model: Option<&str>) -> String {
-    let costs = match model.map(choice::on_plan) {
-        Some(true) => WITH_A_PLAN.into(),
-        Some(false) => WITH_A_KEY.into(),
-        None => format!("{WITH_A_KEY}\n\n{WITH_A_PLAN}"),
-    };
-    format!(
-        "The model decides when to search and writes the words itself. They go to your model's provider and its search. They can contain something from this chat or your project, and Axio shows them after each search.\n\n{costs}\n\nA web page can try to make the model do something. So a chat that works without asking cannot search the web, and while search is on Axio asks before every command, also one you allowed in this chat.\n\nIt stays on for this chat until you switch it off or close the project. This sends nothing."
-    )
-}
 const UNSEARCHES: &str = "Web search is on for this chat. Work without asking switches it off.";
 const UNSEARCHED: &str = "Web search is off now, because this chat works without asking.";
 const ALLOWING: &str = "It runs now. From then on Axio runs exactly this command without asking when the agent wants it in this chat, until you close the project. It asks again while web search is on. The command can do something else once the files it uses have changed.\n\nIt runs with your account permissions, including access beyond this folder. Output can go to the provider. Your deny rules still apply.";
@@ -1222,51 +476,6 @@ pub(super) fn context_block(
         return Err("Select a smaller excerpt to fit the 64 KiB prompt limit.");
     }
     Ok(chunk)
-}
-
-// A run id is unique across all windows and projects, even after a chat is removed.
-pub(super) fn ready_action(p: &Project, id: u64, request: u64) -> Option<&agent::Review> {
-    let (run, r) = p.chat().agent.pending_review()?;
-    if !r.open || run != id || r.request != request {
-        return None;
-    }
-    if !r.shell() && p.has_pending_edit(&p.root.join(&r.path)) {
-        return None;
-    }
-    Some(r)
-}
-
-fn consent_detail(root: &std::path::Path) -> String {
-    format!(
-        "Project on this device\n{}\n\n{PROVIDER}\n\n{}",
-        root.display(),
-        access(root)
-    )
-}
-
-// What the agent may do in a folder, and what is missing there.
-fn access(root: &std::path::Path) -> String {
-    if crate::project::in_git(root) {
-        ACCESS.into()
-    } else {
-        format!("{ACCESS}\n\n{NO_GIT}")
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn the_setup_check_is_typed_but_never_submitted() {
-    let typed = doctor(Path::new("/opt/Axio.app/axio"), None).unwrap();
-    assert_eq!(typed, b"/opt/Axio.app/axio doctor");
-    assert!(!outdates(Activity::Typed(&typed)));
-    let quoted = doctor(Path::new("/a friend's/$x/axio"), None).unwrap();
-    assert_eq!(quoted, br"'/a friend'\''s/$x/axio' doctor");
-    let own = doctor(Path::new("/opt/axio"), Some(Path::new("/data/Axio Two"))).unwrap();
-    assert_eq!(own, b"AXIO_DIR='/data/Axio Two' /opt/axio doctor");
-    for hidden in ["/a\nb/axio", "/a\x1bb/axio"] {
-        assert!(doctor(Path::new(hidden), None).is_none(), "{hidden:?}");
-        assert!(doctor(Path::new("/opt/axio"), Some(Path::new(hidden))).is_none());
-    }
 }
 
 #[test]

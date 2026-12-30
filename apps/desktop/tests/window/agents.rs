@@ -5,6 +5,7 @@ use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::project::Earlier;
 use crate::runner::{answers, press, shipped};
+use crate::{activity, chats, settings, turns};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -73,7 +74,7 @@ async fn send(
     shipped(handle, cx, |app, w, cx| {
         app.focus_editor(w, cx);
         app.editor.raw.borrow_mut().insert(prompt);
-        app.act(Command::Ask, w, cx);
+        app.act(Command::Turns(turns::Command::Ask), w, cx);
         assert!(app.confirming, "sent without asking");
         assert!(w.has_active_prompt(), "the system asked");
     });
@@ -270,7 +271,9 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 
     handle
-        .update(cx, |app, w, cx| app.act(Command::ActivityList, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Activity(activity::Command::List), w, cx)
+        })
         .unwrap();
     draw(handle, cx);
     handle
@@ -278,17 +281,20 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let rows = activity(app);
             let away = rows.iter().find(|row| row.project == "reef");
             let command = away.unwrap().cmd.clone();
-            assert!(matches!(command, Command::Returned(_)));
+            assert!(matches!(
+                command,
+                Command::Activity(activity::Command::Returned(_))
+            ));
             app.act(command.clone(), w, cx);
             assert!(app.project().root.ends_with("reef") && app.returned.is_empty());
             let last = app.project().chat().agent.history.last().unwrap();
             assert_eq!((last.status, last.text.as_str()), ("Complete", "Finished."));
             assert!(app.page.is_none());
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
             // A list can be older than the chat that now holds the turn.
             app.act(command, w, cx);
             assert!(app.project().root.ends_with("reef"));
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
         })
         .unwrap();
     draw(handle, cx);
@@ -357,7 +363,11 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         let (turn, request) = first.unwrap();
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::DecideAction(turn, request, true), w, cx)
+                app.act(
+                    Command::Turns(turns::Command::DecideAction(turn, request, true)),
+                    w,
+                    cx,
+                )
             })
             .unwrap();
         draw(handle, cx);
@@ -396,7 +406,7 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A picker or a page covers the question.
     for (over, cmd) in [
         ("a picker", Command::Commands),
-        ("a page", Command::ActivityList),
+        ("a page", Command::Activity(activity::Command::List)),
     ] {
         handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
         draw(handle, cx);
@@ -451,7 +461,11 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (turn, request) = first.unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::DecideAction(turn, request, true), w, cx)
+            app.act(
+                Command::Turns(turns::Command::DecideAction(turn, request, true)),
+                w,
+                cx,
+            )
         })
         .unwrap();
     asks(handle, cx).await;
@@ -563,7 +577,7 @@ async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert("again");
-            app.act(Command::Ask, w, cx);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
         })
         .unwrap();
     asks(handle, cx).await;
@@ -599,8 +613,12 @@ async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (turn, request) = question(handle, cx).unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::ForgetAllowed, w, cx);
-            app.act(Command::DecideAction(turn, request, false), w, cx);
+            app.act(Command::Turns(turns::Command::ForgetAllowed), w, cx);
+            app.act(
+                Command::Turns(turns::Command::DecideAction(turn, request, false)),
+                w,
+                cx,
+            );
         })
         .unwrap();
     until(handle, cx, "the question again", |app| {
@@ -611,7 +629,11 @@ async fn allows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (turn, request) = question(handle, cx).unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::DecideAction(turn, request, false), w, cx)
+            app.act(
+                Command::Turns(turns::Command::DecideAction(turn, request, false)),
+                w,
+                cx,
+            )
         })
         .unwrap();
     finish(handle, cx).await;
@@ -626,7 +648,13 @@ async fn saves_a_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let provider = crate::api_key::provider("opencode-go").unwrap();
     let asks = async |cx: &mut AsyncApp| {
         handle
-            .update(cx, |app, w, cx| app.act(Command::ApiKey(provider), w, cx))
+            .update(cx, |app, w, cx| {
+                app.act(
+                    Command::Settings(settings::Command::ApiKey(provider)),
+                    w,
+                    cx,
+                )
+            })
             .unwrap();
         until(handle, cx, "the key question", |app| app.confirming).await;
         draw(handle, cx);
@@ -706,10 +734,16 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let answered = || dir.join("answer-1").exists();
 
     // No card, so there is nothing to approve before the part is open.
-    choose(cx, Command::DecideAction(turn, request, true));
+    choose(
+        cx,
+        Command::Turns(turns::Command::DecideAction(turn, request, true)),
+    );
     assert!(!asked_again(cx) && !answered());
 
-    choose(cx, Command::ReviewAction(turn, request, true));
+    choose(
+        cx,
+        Command::Turns(turns::Command::ReviewAction(turn, request, true)),
+    );
     ready(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
@@ -729,7 +763,7 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(!answered(), "Cancel applied it");
 
     // Going on approves only what comes after it.
-    choose(cx, Command::GoOn(turn));
+    choose(cx, Command::Turns(turns::Command::GoOn(turn)));
     assert!(!asked_again(cx) && !answered(), "going on applied it");
     handle
         .read_with(cx, |app, _| {
@@ -786,7 +820,11 @@ async fn crashed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             let (run, review) = app.project().chat().agent.pending_review().unwrap();
-            app.act(Command::ReviewAction(run, review.request, false), w, cx);
+            app.act(
+                Command::Turns(turns::Command::ReviewAction(run, review.request, false)),
+                w,
+                cx,
+            );
         })
         .unwrap();
     draw(handle, cx);
@@ -861,7 +899,7 @@ async fn asked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let chat = app.project().chat();
             assert_eq!(chat.prompts(), ["first", "second"], "shown twice");
             assert_eq!(chat.agent.history.len(), 1);
-            app.act(Command::KeepPlace, w, cx);
+            app.act(Command::Settings(settings::Command::KeepPlace), w, cx);
         })
         .unwrap();
     draw(handle, cx);
@@ -890,7 +928,9 @@ async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(!app.covered(), "a page hid the question");
             assert!(app.notice.text.contains("1 waiting for your answer"));
             let rows = activity(app);
-            assert!(rows.len() == 1 && matches!(rows[0].cmd, Command::Chat(..)));
+            assert!(
+                rows.len() == 1 && matches!(rows[0].cmd, Command::Chats(chats::Command::Show(..)))
+            );
         })
         .unwrap();
     asks(handle, cx).await;
@@ -972,7 +1012,9 @@ async fn after(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     handle
-        .update(cx, |app, w, cx| app.act(Command::NewChat, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chats(chats::Command::New), w, cx)
+        })
         .unwrap();
     send(
         handle,
@@ -1023,7 +1065,7 @@ async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert("seventh");
-            app.act(Command::Ask, w, cx);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
         })
         .unwrap();
     asks(handle, cx).await;

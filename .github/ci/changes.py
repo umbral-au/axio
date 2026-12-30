@@ -58,39 +58,41 @@ DESKTOP = ("apps/desktop/", ".github/workflows/desktop.yml", ".github/ci/depende
 # test_changes.py finds voice code that is missing. On a Mac the variant is a
 # second round of the tests with the interface of the other systems. The voice
 # trial runs there whenever a Mac does.
-VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
-            ".github/workflows/desktop.yml",
+VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh", ".github/workflows/desktop.yml",
             "apps/desktop/dictation/", "apps/desktop/src/Conversation.swift",
-            "apps/desktop/src/LocalSpeech.swift", "apps/desktop/src/conversation.rs",
-            "apps/desktop/src/dictate.rs", "apps/desktop/src/dictation_key.rs",
-            "apps/desktop/src/storage/speech.rs", "apps/desktop/src/local/", "apps/desktop/src/speech.rs",
-            "apps/desktop/src/speech_model.rs", "apps/desktop/src/ui/conversation.rs",
-            "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/voice.rs", "apps/desktop/src/writing.rs",
-            "apps/desktop/tests/ConversationTrial.swift", "apps/desktop/tests/SpeechTrial.swift",
-            "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py",
-            "apps/desktop/tests/window/voice_settings.rs")
+            "apps/desktop/src/LocalSpeech.swift", "apps/desktop/src/storage/speech.rs",
+            "apps/desktop/src/local/", "apps/desktop/src/ui/turn.rs", "apps/desktop/src/voice.rs",
+            "apps/desktop/src/voice/", "apps/desktop/tests/ConversationTrial.swift",
+            "apps/desktop/tests/SpeechTrial.swift", "apps/desktop/tests/window/dictation.rs",
+            "apps/desktop/tests/window/voice_trials.py", "apps/desktop/tests/window/voice_settings.rs")
 # These need a Mac before the merge whatever changes in them, except tests: each
 # system does them in its own way, or the release depends on them. A path covers
 # everything that starts with it. test_sources.py finds files that delete,
 # overwrite, start or end something and holds those that a Mac can check later.
 RISKY = {
+    "turn controls and review actions": (
+        "apps/desktop/src/ui/turn.rs",
+        # Their checks say what waits while somebody speaks.
+        "apps/desktop/src/changes/commands.rs", "apps/desktop/src/prompt.rs", "apps/desktop/src/turns.rs",
+        "apps/desktop/src/voice/",
+    ),
     "sign-in and keys": (
         "crates/axio-protocol/src/provider.rs",
         "crates/axio-protocol/src/words.rs",
         "crates/axio-protocol/src/token.rs",
         "crates/axio-providers/src/credentials", "crates/axio-providers/src/provider/chatgpt/",
-        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/tui/src/key_entry", "crates/axio-key-entry/src/", "crates/axio-engine/src/redact",
+        "apps/desktop/src/settings/api_key.rs", "apps/desktop/src/settings/sign_in.rs", "apps/cli/src/auth", "apps/tui/src/key_entry", "crates/axio-key-entry/src/", "crates/axio-engine/src/redact",
         "crates/axio-engine/src/saved.rs",
     ),
     "starting and stopping processes": (
         "crates/axio-protocol/src/tool.rs",
         "crates/axio-runtime/src/background/", "crates/axio-io/src/cancel.rs",
         "crates/axio-io/src/process/", "crates/axio-runtime/src/shell/",
-        "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",
+        "apps/desktop/src/worktrees/repository/setup/group.rs", "apps/desktop/src/local/output.rs",
         "apps/desktop/src/shell", "apps/desktop/src/terminal",
-        "apps/desktop/src/work/terminals.rs", "apps/tui/src/external.rs", "apps/cli/src/interrupt",
+        "apps/tui/src/external.rs", "apps/cli/src/interrupt",
     ),
-    "moving to the Trash": ("apps/desktop/src/changes/worktrees/trash.rs",),
+    "moving to the Trash": ("apps/desktop/src/worktrees/repository/trash.rs",),
     "the release": (
         ".github/workflows/rehearse.yml", ".github/workflows/release.yml", "apps/desktop/build.rs",
         "apps/desktop/build.sh", "apps/desktop/check.sh", "apps/desktop/fetch.sh", "apps/desktop/package",
@@ -99,8 +101,10 @@ RISKY = {
     ),
 }
 # Files that are all about the Mac, and what marks code for it in other files. Git
-# reads the second by line. Tests do not count.
-MAC_FILES = r"\.(entitlements|h|m|plist|swift)$"
+# reads the second by line. Tests do not count. The rows of Settings hold the
+# controls of local voice, which people have on a Mac.
+MAC_FILES = (r"\.(entitlements|h|m|plist|swift)$"
+             r"|^apps/desktop/src/picker/setting_rows\.rs$")
 MAC_CODE = (r'target_os *= *"macos"|target_vendor *= *"apple"|axio_app(kit|le_voice)'
             r'|extern "C" \{')
 # These choose what gets built, so they need a Mac too.

@@ -305,7 +305,7 @@ fn a_group_that_cannot_save_one_queue_stays_open_and_goes_on_saving() {
     let staging = file.path(&data, &projects[1].root);
     let staging = staging.with_file_name("pending");
     fs::write(&staging, "").unwrap();
-    assert_eq!(controls::close_together(&mut projects, &[0, 1]), Err(1));
+    assert_eq!(closing::close_together(&mut projects, &[0, 1]), Err(1));
     for p in &projects {
         assert!(!p.root.as_os_str().is_empty() && p.chat().follow_ups.len() == 1);
         // Queues go first, so no draft was written for the last time.
@@ -314,7 +314,7 @@ fn a_group_that_cannot_save_one_queue_stays_open_and_goes_on_saving() {
     fs::remove_file(staging).unwrap();
     queue(&mut projects[0], "and at midnight");
     assert_eq!(projects[0].save_queues(now()).unwrap(), 0);
-    assert_eq!(controls::close_together(&mut projects, &[0, 1]), Ok(()));
+    assert_eq!(closing::close_together(&mut projects, &[0, 1]), Ok(()));
     drop(projects);
     let mut p = Project::open(&roots[0]).unwrap();
     assert_eq!(p.enable_queues(&data, true, now()).unwrap(), (2, 0));

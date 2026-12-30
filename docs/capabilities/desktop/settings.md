@@ -21,7 +21,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       and the agent out of the PATH lookup and clean shells.
 - **Verification for 62.** [Shell tests](../../../apps/desktop/src/shell/tests.rs)
   cover startup noise, hangs, failures, unusable entries and withheld
-  variables with fake and installed shells. [Terminal tests](../../../apps/desktop/src/terminal/tests.rs)
+  variables with fake and installed shells. [Terminal tests](../../../apps/desktop/src/terminal/session/tests.rs)
   check startup files, the clean shell and the bundled setup check. The
   [window trial](../../../apps/desktop/tests/window/access.rs) runs a turn that
   needs a tool from a startup file. The [package check](../../../apps/desktop/package.py)
@@ -45,10 +45,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       never show it and never pass it as an argument or a variable. Offer
       it when a prompt or a finished turn lacks the key, and keep the
       draft. Say when the provider's variable comes first.
-- **Verification for 71.** [Key tests](../../../apps/desktop/src/api_key.rs) cover
+- **Verification for 71.** [Key tests](../../../apps/desktop/src/settings/api_key.rs) cover
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and
   the [window trial](../../../apps/desktop/tests/window/agents.rs) does so in the
-  dialog. [Model tests](../../../apps/desktop/src/choice/tests.rs) and
+  dialog. [Model tests](../../../apps/desktop/src/models/choice/tests.rs) and
   [agent tests](../../../apps/desktop/src/agent/tests.rs) cover when Axio offers
   it.

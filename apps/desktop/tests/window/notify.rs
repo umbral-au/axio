@@ -8,6 +8,7 @@ use crate::notify::{Kind, Permission};
 use crate::picker::Filter;
 use crate::saved::Part;
 use crate::voice::Mode;
+use crate::{activity, chats, files};
 use gpui::{Context, Window};
 use serde_json::json;
 use std::io::Write;
@@ -22,7 +23,7 @@ const BUSY: [Busy; 3] = [
     (
         "typing in a list",
         |app, w, cx| {
-            app.act(Command::QuickOpen, w, cx);
+            app.act(Command::Files(files::Command::QuickOpen), w, cx);
             app.field.set("tide", (0, "Draft"), 4, "", cx);
         },
         |app| app.picker.is_some() && app.field.text() == "tide",
@@ -145,7 +146,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| assert!(app.notice.text.contains("Settings")))
         .unwrap();
     draw(handle, cx);
-    act(handle, cx, Command::ChooseNotifications);
+    act(
+        handle,
+        cx,
+        Command::Activity(activity::Command::ChooseNotifications),
+    );
     let rows = |app: &Axio| -> Vec<(String, String)> {
         let picker = app.picker.as_ref().unwrap();
         let rows = picker.matches.iter().map(|i| &picker.entries[*i]);
@@ -165,7 +170,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     // A no comes long after the press. It shows in the row, which then leads
     // to the system's settings.
-    act(handle, cx, Command::Notify(Kind::Needs));
+    act(
+        handle,
+        cx,
+        Command::Activity(activity::Command::Notify(Kind::Needs)),
+    );
     handle
         .read_with(cx, |app, _| {
             assert_eq!(rows(app)[0].1, "Waiting for macOS");
@@ -183,7 +192,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(problem.contains("System Settings"), "{problem}");
         })
         .unwrap();
-    act(handle, cx, Command::Notify(Kind::Needs));
+    act(
+        handle,
+        cx,
+        Command::Activity(activity::Command::Notify(Kind::Needs)),
+    );
     assert_eq!(log(handle, cx), ["look", "ask", "settings"]);
     handle
         .update(cx, |app, w, cx| {
@@ -204,7 +217,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let chat = app.project_mut().chat_mut();
             chat.custom_title = WORK.into();
             let turn = chat.agent.latest_id;
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             assert!(!app.project().chat().agent.running());
             app.watch_work(w, cx);
             turn
@@ -227,7 +240,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     // The row goes off, and quitting right after it still waits for the
     // system to take away what was up.
-    act(handle, cx, Command::Notify(Kind::Needs));
+    act(
+        handle,
+        cx,
+        Command::Activity(activity::Command::Notify(Kind::Needs)),
+    );
     until(handle, cx, "the removal", |app| {
         app.tell_me.system.taken() > 0
     })
@@ -247,7 +264,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let listed = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.lists_activity()).unwrap();
     assert!(listed(cx));
     // An open list stays as it is, and the click is not kept for later.
-    act(handle, cx, Command::ActivityFilter(Filter::Review));
+    act(
+        handle,
+        cx,
+        Command::Activity(activity::Command::Filter(Filter::Review)),
+    );
     handle
         .update(cx, |app, _, cx| {
             app.field.set("tide", (0, "Draft"), 4, "", cx)
@@ -264,13 +285,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(listed(cx), "the page under the list closed");
     click(cx, "axio-1-1");
     assert!(listed(cx), "a second click closed the page");
-    act(handle, cx, Command::ActivityList);
+    act(handle, cx, Command::Activity(activity::Command::List));
     draw(handle, cx);
     assert!(!listed(cx), "the page opened again");
 
     // What the user does goes on until they are done with it.
     for (what, begin, goes_on, end) in BUSY {
-        act(handle, cx, Command::NewChat);
+        act(handle, cx, Command::Chats(chats::Command::New));
         handle.update(cx, begin).unwrap();
         draw(handle, cx);
         click(cx, tag);
@@ -307,7 +328,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             // Nothing of this is left for the next trial.
             for kind in crate::notify::KINDS {
                 if app.tell_me.choice().on[kind as usize] {
-                    app.act(Command::Notify(kind), w, cx);
+                    app.act(Command::Activity(activity::Command::Notify(kind)), w, cx);
                 }
             }
             app.tell_me.starts(Permission::Unavailable);

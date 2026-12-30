@@ -2,8 +2,54 @@
 //! local conversations, a question may also converse, read status, show a run
 //! or request a confirmation.
 //! No event in this protocol can send a prompt or confirm an action.
+mod commands;
+#[cfg(feature = "voice-local")]
+mod controls;
+#[cfg(feature = "voice-local")]
+pub mod conversation;
+pub mod dictate;
+pub mod dictation_key;
+mod row;
+#[cfg(feature = "voice-local")]
+pub mod speech;
+pub mod speech_model;
+pub mod writing;
+pub use commands::Here;
+
 use dictation::Ended;
 use std::time::{Duration, Instant};
+
+#[derive(Clone)]
+pub enum Command {
+    Input(Input),
+    // Copy the words that could not be inserted, or let them go.
+    KeptWords(bool),
+    AllowMicrophone(crate::dictate::Access),
+    Model,
+    // Start downloading the speech model, or stop.
+    FetchModel(bool),
+    ToggleKey,
+    ToggleStyle,
+    NextSpelling,
+    Words,
+    AddWord(dictation::text::Entry),
+    EditWord(dictation::text::Entry),
+    RemoveWord(dictation::text::Entry),
+    #[cfg(feature = "voice-local")]
+    Setup,
+    #[cfg(feature = "voice-local")]
+    Toggle,
+    #[cfg(feature = "voice-local")]
+    ToggleInterruption,
+    #[cfg(feature = "voice-local")]
+    ToggleShortReplies,
+    #[cfg(feature = "voice-local")]
+    ToggleReplies,
+    #[cfg(feature = "voice-local")]
+    StartConversation,
+    #[cfg(feature = "voice-local")]
+    SpeakNow,
+}
 
 // The dictation key is also part of ordinary shortcuts and typed characters.
 // Below these limits a press was one of those, not somebody speaking.

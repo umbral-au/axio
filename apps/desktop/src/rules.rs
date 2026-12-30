@@ -3,7 +3,7 @@
 //! what each command does differently.
 use crate::keys::Region;
 use crate::project::Dock;
-use crate::{Axio, Command, page, picker};
+use crate::{Axio, Command, picker};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -99,210 +99,48 @@ impl Command {
         if let Some(own) = self.of() {
             return own.rules(open);
         }
-        let refreshes = open.settings && keeps_settings(self);
-        let words = keeps_words(self);
+        // These leave everything as it is.
+        if self.changes_text_size() {
+            return Rules {
+                list: OnList::Stays,
+                page: OnPage::Stays,
+                before: Before::Nothing,
+                ..Rules::default()
+            };
+        }
         Rules {
-            list: if refreshes {
-                OnList::Refreshes
-            } else if words || self.changes_text_size() || keeps_list(self) {
-                OnList::Stays
-            } else if matches!(self, Command::CancelField | Command::Close) {
-                OnList::Ends
-            } else {
-                OnList::Closes
+            list: match self {
+                Command::CancelField | Command::Close => OnList::Ends,
+                Command::Commands | Command::Shortcuts | Command::ProjectEdit(_) => OnList::Stays,
+                _ => OnList::Closes,
             },
-            page: if refreshes || words || page::keeps_page(self, open.project) {
-                OnPage::Stays
-            } else {
-                uncovers(self, open)
+            page: match self {
+                Command::Close => OnPage::Ends,
+                Command::Commands
+                | Command::Shortcuts
+                | Command::Sidebar
+                | Command::Narrower
+                | Command::Wider
+                | Command::CancelField
+                | Command::Step(_)
+                | Command::Region(_)
+                | Command::Dismiss
+                | Command::CloseWindow => OnPage::Stays,
+                _ => OnPage::Closes,
             },
             #[cfg(any(test, feature = "voice-local"))]
-            stops_reply: stops_reply(self),
-            before: if quiet(self) {
-                Before::Nothing
-            } else {
-                Before::All
+            stops_reply: matches!(self, Command::Sample | Command::CloseWindow),
+            keeps_find: matches!(self, Command::Sidebar),
+            field: match self {
+                // It uses what the text field in the sidebar holds.
+                Command::CancelField => OnField::Stays,
+                _ => OnField::Clears,
             },
-            keeps_find: keeps_find(self, open),
-            field: if keeps_field(self) {
-                OnField::Stays
-            } else if matches!(self, Command::Chat(..) | Command::Restore(..)) {
-                OnField::KeepsSearch
-            } else {
-                OnField::Clears
-            },
-            keeps_manage: matches!(self, Command::Manage | Command::Pin),
-            records_place: records_place(self),
-            reveals_editor: matches!(
+            once: matches!(
                 self,
-                Command::Editor | Command::FocusFile | Command::CloseFile
+                Command::ProjectEdit(picker::search::replace::Action::Apply(_))
             ),
-            once: once(self),
+            ..Rules::default()
         }
     }
-}
-
-/// Settings stay open to show the change, and so does a page below them.
-fn keeps_settings(cmd: &Command) -> bool {
-    match cmd {
-        Command::ToggleWrap | Command::ToggleAttention | Command::Notify(_) => true,
-        #[cfg(unix)]
-        Command::ToggleStartup => true,
-        Command::ToggleDictationKey | Command::ToggleDictationStyle | Command::NextSpelling => true,
-        #[cfg(feature = "voice-local")]
-        Command::ToggleReplies | Command::ToggleInterruption | Command::ToggleShortReplies => true,
-        _ => false,
-    }
-}
-
-/// These work on the list of dictation words, which stays with a page below it.
-fn keeps_words(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::DictationWords
-            | Command::AddWord(_)
-            | Command::EditWord(_)
-            | Command::RemoveWord(_)
-    )
-}
-
-/// These open another list, work on this one or close it themselves.
-fn keeps_list(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::Commands
-            | Command::DeclineNote(..)
-            | Command::ChangedLines
-            | Command::NewFile
-            | Command::CreateFile(..)
-            | Command::NewFolder
-            | Command::CreateFolder(..)
-            | Command::MoveTo(..)
-            | Command::JumpTo(..)
-            | Command::GoToLine
-            | Command::GoToSymbol
-            | Command::JumpToSymbol(_)
-            | Command::Settings
-            | Command::Shortcuts
-            | Command::FollowUps
-            | Command::MoveDraft
-            | Command::MoveDraftTo(_)
-            | Command::ProjectEdit(_)
-            | Command::RemoveFollowUp(_)
-            | Command::SwitchWorktree
-            | Command::RemoveWorktree
-            | Command::SetUpWorktrees
-            | Command::ChangeSetUp(_)
-            | Command::SetUpAct(_)
-            | Command::RenameTerminal(_)
-            | Command::CommitStaged
-            | Command::Branches(_)
-            | Command::RecentProjects
-            | Command::QuickOpen
-            | Command::InsertPath
-            | Command::PlacePath(_)
-            | Command::ActivityList
-            | Command::ActivityFilter(_)
-    )
-}
-
-fn uncovers(cmd: &Command, open: &Open) -> OnPage {
-    match cmd {
-        Command::Close | Command::Ask | Command::CloseFile => OnPage::Ends,
-        Command::Terminal if open.terminal => OnPage::Focuses(Region::Terminal),
-        Command::Files if open.dock == Some(Dock::Files) => OnPage::Focuses(Region::Dock),
-        Command::Changes if open.dock == Some(Dock::Changes) => OnPage::Focuses(Region::Dock),
-        _ => OnPage::Closes,
-    }
-}
-
-/// The first ones leave everything as it is. The others handle the spoken reply
-/// and the recording themselves.
-fn quiet(cmd: &Command) -> bool {
-    cmd.changes_text_size()
-        || match cmd {
-            Command::Voice(_) => true,
-            #[cfg(feature = "voice-local")]
-            Command::ToggleReplies | Command::StartConversation | Command::SpeakNow => true,
-            _ => false,
-        }
-}
-
-#[cfg(any(test, feature = "voice-local"))]
-fn stops_reply(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::Chat(..)
-            | Command::NewChat
-            | Command::NewChatHere
-            | Command::Archive
-            | Command::DeleteChat
-            | Command::Sample
-            | Command::Project(_)
-            | Command::CloseProject
-            | Command::RemoveProject
-            | Command::DraftRecovery
-            | Command::ChatOrganization
-            | Command::FollowUpRecovery
-            | Command::Pick
-            | Command::Restore(..)
-            | Command::CloseWindow
-            | Command::Ask
-            | Command::Stop
-    )
-}
-
-fn keeps_find(cmd: &Command, open: &Open) -> bool {
-    match cmd {
-        Command::Sidebar | Command::EditLines(..) => true,
-        Command::AddOutput(_) | Command::OpenOutput(_) => open.reader,
-        Command::Save | Command::SaveAll => open.editing && !open.review,
-        _ => false,
-    }
-}
-
-/// These use what the text field in the sidebar holds.
-fn keeps_field(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::Ask
-            | Command::SearchSaved
-            | Command::SearchMessages
-            | Command::SavedPage(..)
-            | Command::ApplyTitle
-            | Command::Search
-            | Command::CancelField
-            | Command::Rename
-    )
-}
-
-fn records_place(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::File(_)
-            | Command::ReopenFile
-            | Command::FileAt(..)
-            | Command::OpenOutput(_)
-            | Command::OpenOutputAt(..)
-            | Command::JumpTo(..)
-            | Command::JumpToSymbol(_)
-            | Command::CreateFile(..)
-            | Command::OpenChange(..)
-    )
-}
-
-fn once(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::DecideAction(..)
-            | Command::AllowInChat(..)
-            | Command::ReviewAction(..)
-            | Command::Stop
-            | Command::ProjectEdit(picker::search::replace::Action::Apply(_))
-            | Command::NewTerminal(..)
-            | Command::CloseTerminal(_)
-            | Command::Restart(_)
-            | Command::Interrupt(_)
-            | Command::PullRequest(_)
-    )
 }

@@ -31,7 +31,11 @@ impl List {
 const SIGN_IN: &str = "Sign in with ChatGPT…";
 
 fn entry(label: String, hint: String, pick: Pick) -> Entry {
-    let mut entry = Entry::new(label, "", Command::Choose(pick));
+    let mut entry = Entry::new(
+        label,
+        "",
+        Command::Models(crate::models::Command::Choose(pick)),
+    );
     entry.hint = hint;
     entry
 }
@@ -65,7 +69,11 @@ impl Picker {
         offer(&mut entries, true);
         if !list.signed_in() {
             let hint = "Uses your ChatGPT plan";
-            entries.push(Entry::new(SIGN_IN.into(), hint, Command::SignIn));
+            entries.push(Entry::new(
+                SIGN_IN.into(),
+                hint,
+                Command::Settings(settings::Command::SignIn),
+            ));
         }
         offer(&mut entries, false);
         let mut picker = Self {
@@ -478,7 +486,7 @@ fn a_typed_model_id_is_offered_last_and_follows_the_query() {
     assert_eq!(labels(&picker), ["openai:reef"]);
     assert!(matches!(
         picker.choice(),
-        Some(Command::Choose(Pick::Model(_, Some(spec)))) if spec == "openai:reef"
+        Some(Command::Models(crate::models::Command::Choose(Pick::Model(_, Some(spec))))) if spec == "openai:reef"
     ));
     picker.search("elsewhere:reef");
     assert!(picker.matches.is_empty());

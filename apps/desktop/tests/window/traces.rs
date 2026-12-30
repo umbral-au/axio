@@ -3,7 +3,7 @@ mod queue;
 mod stop;
 
 use super::{Axio, Command, access::until};
-use crate::{Project, agent::Mode};
+use crate::{Project, agent::Mode, turns};
 use gpui::{AsyncApp, WindowHandle};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,7 +45,7 @@ fn start(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, mode: Mode)
             p.choose_chat(0);
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert("A message");
-            app.act(Command::Ask, w, cx);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
         })
         .unwrap();
 }
