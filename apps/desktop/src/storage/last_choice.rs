@@ -40,9 +40,10 @@ pub(super) fn save(data: &Path, choice: &Choice) -> io::Result<()> {
         return Ok(());
     }
     let mut store = Store::acquire(data, None, FILE, dir)?;
-    // A damaged file holds nothing to keep, unlike one of a newer Axio.
+    // A damaged file holds nothing to keep. One of a newer Axio does, and
+    // nobody knows what is in one that could not be read whole.
     if let Err(e) = store.document(CAP)
-        && e.kind() == io::ErrorKind::Unsupported
+        && !damaged(&e)
     {
         return Err(e);
     }
@@ -144,6 +145,43 @@ mod tests {
             assert!(read(&base).is_err(), "{damaged}");
             save(&base, &choice).unwrap();
             assert_eq!(read(&base).unwrap(), choice);
+        }
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_read_whole_stays_until_the_user_clears_it() {
+        let base = fixture();
+        let path = base.join("desktop/model/local/last.json");
+        let choice = Choice {
+            model: Some("chatgpt:gpt-tide".into()),
+            ..Choice::default()
+        };
+        let long = format!("{}{{}}", " ".repeat(CAP as usize));
+        let stays = |what: &str| {
+            assert!(read(&base).is_err(), "{what}");
+            for choice in [&choice, &Choice::default()] {
+                assert!(save(&base, choice).is_err(), "{what}");
+                assert!(path.exists(), "{what}");
+            }
+        };
+        save(&base, &choice).unwrap();
+        fs::write(&path, &long).unwrap();
+        stays("too long");
+        assert_eq!(fs::read_to_string(&path).unwrap(), long);
+        clear(&base).unwrap();
+        assert!(!path.exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            save(&base, &choice).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0)).unwrap();
+            // Whoever may read everything finds a whole file here.
+            if fs::read(&path).is_err() {
+                stays("unreadable");
+                clear(&base).unwrap();
+                assert!(!path.exists());
+            }
         }
     }
 

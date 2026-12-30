@@ -58,6 +58,12 @@ impl Drop for Store {
     }
 }
 
+/// Whether the file was read, but makes no sense.
+pub(crate) fn damaged(error: &io::Error) -> bool {
+    use io::ErrorKind::{InvalidData, UnexpectedEof};
+    matches!(error.kind(), InvalidData | UnexpectedEof)
+}
+
 impl Store {
     pub(crate) fn lock_at(data: &Path, root: &Path, location: Location) -> io::Result<Self> {
         let mut dir = location.path(data, root);
@@ -137,7 +143,7 @@ impl Store {
             let theirs = project.is_some_and(|project| project != self.id());
             return Err(match newer || theirs {
                 true => io::Error::new(io::ErrorKind::Unsupported, reject()),
-                false => reject(),
+                false => io::Error::new(io::ErrorKind::InvalidData, reject()),
             });
         }
         Ok(doc)
