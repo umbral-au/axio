@@ -252,8 +252,8 @@ turn still runs, and the queue sends nothing after it. The same line comes
 back if the file is gone and cannot be written again when the turn takes too
 long to stop. A folder that cannot be read does not count as a stop there.
 Each turn keeps [its own failure](../../../apps/desktop/src/work/unheard.rs)
-until a stop or an answer gets through to it or it ends. The line is made from
-all of them. An answer that cannot be written stops the turn, and that can
+until a stop or an answer gets through to it, also one from another window, or
+it ends. The line is made from all of them. An answer that cannot be written stops the turn, and that can
 fail too. After a stop that failed, only the user answers, also in a turn
 that works without asking and for a command they allowed in this chat. If
 nobody can tell whether the engine still runs, the chat says that it may

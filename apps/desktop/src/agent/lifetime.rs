@@ -88,6 +88,14 @@ impl Flight {
         self.unheard = Some((why, false));
         why
     }
+    // Another window can answer too, and then what failed here is over.
+    pub(super) fn see_answer(&mut self, answer: &mut Answer) -> bool {
+        let seen = answer.see_answer(&self.run);
+        if seen {
+            self.unheard = None;
+        }
+        seen
+    }
     fn stop(&mut self) -> io::Result<()> {
         match (self.run.stop(), &mut self.child) {
             (Err(_), Some(child)) => child.kill(),

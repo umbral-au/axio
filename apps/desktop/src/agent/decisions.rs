@@ -429,7 +429,7 @@ impl Agent {
             }
             // The first answer counts, and this one came second.
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                answer.see_answer(&flight.run);
+                flight.see_answer(answer);
                 self.take_back();
                 false
             }

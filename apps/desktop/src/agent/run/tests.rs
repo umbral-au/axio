@@ -1151,6 +1151,36 @@ mod closed_folder {
     }
 
     #[test]
+    fn an_answer_from_another_window_ends_what_failed_here() {
+        for tries in [false, true] {
+            let data = fixture();
+            let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+            let id = agent.target().unwrap();
+            agent.show_review(id, 1, true);
+            set(&dir, 0o500);
+            assert!(!agent.decide(id, 1, true));
+            assert_eq!(news(&mut agent), Some(UNSENT[1]));
+            set(&dir, 0o700);
+
+            let mut other = Agent::default();
+            other.attach(&dir).unwrap();
+            wait(&mut other, "the question", |a| a.pending_review().is_some());
+            let turn = other.target().unwrap();
+            other.show_review(turn, 1, true);
+            assert!(other.decide(turn, 1, true));
+            // This window tries again, or only looks.
+            if tries {
+                assert!(!agent.decide(id, 1, true));
+            } else {
+                assert!(agent.pump());
+            }
+            assert!(agent.pending_review().is_none());
+            assert_eq!(agent.unheard(), None, "tries: {tries}");
+            end_engines([engine]);
+        }
+    }
+
+    #[test]
     fn axio_answers_nothing_by_itself_after_a_stop_that_failed() {
         for alone in [true, false] {
             // The user pressed Stop, or a stop got lost and could not be

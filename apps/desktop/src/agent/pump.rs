@@ -45,7 +45,7 @@ impl Agent {
                 Ok(run::Output::Line(line)) => {
                     f.read += line.len() as u64;
                     self.last_update = seconds;
-                    answer.see_answer(&f.run);
+                    f.see_answer(answer);
                     if answer.event(&line).is_err()
                         || answer.review.as_ref().is_some_and(|review| match f.mode {
                             Mode::ReadOnly => true,
@@ -95,7 +95,7 @@ impl Agent {
                     f.diagnostic = redact(&text, std::env::home_dir().as_deref());
                 }
                 Err(TryRecvError::Empty) => {
-                    changed |= answer.see_answer(&f.run);
+                    changed |= f.see_answer(answer);
                     // Nothing in the record says that another program asked
                     // for a stop while the question was open.
                     if answer.waits() {

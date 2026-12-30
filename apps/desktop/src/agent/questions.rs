@@ -308,7 +308,7 @@ impl Agent {
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                answer.see_answer(&flight.run);
+                flight.see_answer(answer);
                 Err(GONE)
             }
             Err(e) => {

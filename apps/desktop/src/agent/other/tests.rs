@@ -1463,6 +1463,30 @@ fn what_the_user_wrote_stays_if_it_cannot_be_sent() {
     agent.reply(run, 1, true).unwrap();
     let sent = &replied(&turn, 1).unwrap()["answers"];
     assert_eq!(sent[0]["text"], "the blue one");
+
+    // The same try fails, and then another window answers.
+    for tries in [false, true] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(wants(1, tables()));
+        let agent = &mut turn.chat.agent;
+        let (run, _) = agent.questions().unwrap();
+        let set = |mode| {
+            std::fs::set_permissions(&turn.dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set(0o500);
+        agent.reply(run, 1, false).unwrap_err();
+        assert!(agent.unheard().is_some());
+        set(0o700);
+        let no = "{\"request\":1,\"allow\":false}\n";
+        std::fs::write(turn.dir.join("answer-1"), no).unwrap();
+        if tries {
+            agent.reply(run, 1, false).unwrap_err();
+        } else {
+            agent.pump();
+        }
+        assert!(agent.questions().is_none());
+        assert_eq!(agent.unheard(), None, "tries: {tries}");
+    }
 }
 
 #[test]
