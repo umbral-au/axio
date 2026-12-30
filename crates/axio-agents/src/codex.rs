@@ -1,7 +1,10 @@
 //! Codex's `app-server` protocol: JSON-RPC over lines, with one thread for
 //! the conversation and one for each helper.
 
-use std::{cmp::Reverse, collections::HashMap};
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+};
 
 use serde_json::{Value, json};
 
@@ -17,6 +20,8 @@ use crate::{
     steps::Steps,
     text::{clean, exact, exact_file, exact_line, outside, paths, places, stays_inside},
 };
+
+mod notices;
 
 /// What a call was for, to know what its answer means.
 enum Call {
@@ -102,6 +107,7 @@ pub(crate) struct Codex {
     /// Tokens of the whole thread before this turn: input, cached, output.
     before: Option<[u64; 3]>,
     limits: Vec<Limit>,
+    warnings: HashSet<String>,
     /// The last failure it told of, in case the end of the turn has none.
     trouble: Option<String>,
     /// Nothing more can come of this agent.
@@ -164,6 +170,7 @@ impl Codex {
             usage: Usage::default(),
             before: None,
             limits: Vec::new(),
+            warnings: HashSet::new(),
             trouble: None,
             over: None,
         }
@@ -478,6 +485,9 @@ impl Codex {
     }
 
     fn notified(&mut self, method: &str, params: &Value, out: &mut Output) {
+        if method == "warning" {
+            return self.warned(params, out);
+        }
         let thread = text(&params["threadId"]);
         if !self.is_own(&thread) {
             return self.beneath(&thread, method, params, out);
@@ -531,7 +541,7 @@ impl Codex {
             }
             "thread/tokenUsage/updated" => self.used(&params["tokenUsage"], out),
             "account/rateLimits/updated" => {
-                self.limits = limits(&params["rateLimits"]);
+                self.limits = notices::limits(&params["rateLimits"]);
                 out.events
                     .extend(self.limits.iter().cloned().map(Event::Limit));
             }
@@ -1354,37 +1364,4 @@ fn inner_command(command: &str) -> &str {
 /// The version in how Codex names itself, such as `axio/0.180.0 (Linux)`.
 fn own_version(agent: &str) -> Option<String> {
     version(agent.split_once('/')?.1.split_whitespace().next()?)
-}
-
-/// The windows of an allowance.
-fn limits(told: &Value) -> Vec<Limit> {
-    let whose = some(&told["limitName"]);
-    [&told["primary"], &told["secondary"]]
-        .into_iter()
-        .filter(|window| window.is_object())
-        .map(|window| {
-            let stretch = match number(&window["windowDurationMins"]) {
-                Some(10_080) => "Week".into(),
-                Some(1_440) => "Day".into(),
-                Some(minutes) if minutes > 60 && minutes % 1_440 == 0 => {
-                    format!("{} days", minutes / 1_440)
-                }
-                Some(60) => "Hour".into(),
-                Some(minutes) if minutes > 60 && minutes % 60 == 0 => {
-                    format!("{} hours", minutes / 60)
-                }
-                Some(minutes) => format!("{minutes} minutes"),
-                None => "Usage".into(),
-            };
-            Limit {
-                name: Raw::line(&match &whose {
-                    Some(whose) => format!("{stretch}, {whose}"),
-                    None => stretch,
-                }),
-                used_percent: number(&window["usedPercent"]).and_then(|it| it.try_into().ok()),
-                resets_at: number(&window["resetsAt"]),
-                reached: false,
-            }
-        })
-        .collect()
 }
