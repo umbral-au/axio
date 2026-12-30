@@ -11,6 +11,8 @@ mod parts;
 mod picker;
 mod pictures;
 mod sidebar;
+#[path = "worktrees/steps.rs"]
+mod steps;
 use super::*;
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
