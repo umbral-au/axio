@@ -1,9 +1,10 @@
 //! Projects and their chats, also the saved ones.
 mod history;
-pub use history::SavedRead;
 pub(crate) mod names;
 pub(crate) mod sidebar;
+mod switch;
 use super::*;
+pub use history::SavedRead;
 use rules::{OnField, OnList, OnPage, Rules};
 
 #[derive(Clone)]
