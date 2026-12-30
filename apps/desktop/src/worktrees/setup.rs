@@ -238,7 +238,10 @@ fn carry(
         // some of it arrives.
         Step::Copy => {
             let copied = setup::copy(plan, &made.folder, run);
-            (copied, Arc::new(made.copied(plan)))
+            (
+                copied,
+                Arc::new(made.copied(|to, name| plan.arrived(to, name))),
+            )
         }
         Step::Run => {
             let folder = made.open().map_err(str::to_owned);
@@ -1043,8 +1046,8 @@ mod tests {
     }
 
     /// A project that ignores two of its files, and its main folder.
-    fn project() -> (task::Fixture, PathBuf) {
-        let repo = task::fixture();
+    fn project() -> (task::fixture::Fixture, PathBuf) {
+        let repo = task::fixture::fixture();
         let main = repo
             .0
             .join("two words")

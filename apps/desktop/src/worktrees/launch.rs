@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn the_review_states_the_place_the_permission_and_what_stays_behind() {
-        let repo = task::fixture();
+        let repo = task::fixture::fixture();
         let main = repo.0.join("two words").join("main");
         let facts = |changed, rules_stay, recovery| Facts {
             task: task::propose(&main, &name_for("Fix the tide")).unwrap(),

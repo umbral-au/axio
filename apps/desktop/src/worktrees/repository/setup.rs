@@ -3,7 +3,7 @@
 //! `prepare` only reads, for the review before the worktree is made. A copy
 //! never follows a link and never replaces a file. The command is the user's
 //! own and runs through their shell, in a group that ends as a whole.
-use super::{Listing, list, repository, same};
+use super::{Listing, list, same, top};
 use crate::changes::{LISTING, TIME, git};
 use crate::drafts::setup::{Setup, named};
 use sha2::{Digest, Sha256};
@@ -128,7 +128,7 @@ impl Plan {
     }
 
     /// What Axio copied to this place, unless something else is there.
-    pub(super) fn arrived(&self, to: &Path, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn arrived(&self, to: &Path, name: &str) -> Option<Vec<u8>> {
         let file = self.files.iter().find(|file| file.name == name)?;
         file.read(to).ok().map(|(content, _)| content)
     }
@@ -148,7 +148,7 @@ pub fn main_of(found: &Listing, root: &Path) -> Result<PathBuf, &'static str> {
     });
     // A bare repository has no files of its own.
     main.map_or_else(
-        || Ok(repository(root, Instant::now() + TIME)?.top),
+        || top(root),
         |main| {
             main.canonicalize()
                 .map_err(|_| "The main folder is not available.")

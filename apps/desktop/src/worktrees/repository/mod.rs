@@ -8,6 +8,8 @@ pub mod made;
 pub mod remove;
 pub mod setup;
 pub mod task;
+#[cfg(test)]
+mod together;
 pub mod trash;
 pub use axio_git::changes::link::{PATH, network};
 use axio_git::changes::link::{absent, backlink, drive, made_for};
@@ -66,6 +68,11 @@ pub fn verify(root: &Path, selected: &Worktree) -> Result<PathBuf, &'static str>
         );
     }
     registered(root, selected)
+}
+
+/// The top folder of a project, which can also be a bare repository.
+pub fn top(root: &Path) -> Result<PathBuf, &'static str> {
+    Ok(repository(root, Instant::now() + TIME)?.top)
 }
 
 fn registered(root: &Path, selected: &Worktree) -> Result<PathBuf, &'static str> {
