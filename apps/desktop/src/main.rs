@@ -1540,22 +1540,7 @@ impl Axio {
         if self.uncover(rules.page, window, cx) {
             return;
         }
-        if matches!(
-            cmd,
-            Command::Files(files::Command::LocationBack)
-                | Command::Files(files::Command::LocationForward)
-        ) && !self.project().navigation.can_go(matches!(
-            cmd,
-            Command::Files(files::Command::LocationForward)
-        )) {
-            self.tell(
-                if matches!(cmd, Command::Files(files::Command::LocationForward)) {
-                    "No later editor location."
-                } else {
-                    "No earlier editor location."
-                },
-            );
-            cx.notify();
+        if self.lacks_location(&cmd, cx) {
             return;
         }
         self.prepare(&cmd);

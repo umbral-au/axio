@@ -46,6 +46,15 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::InsertPath | Command::PlacePath(_) => ui::Icon::File,
+            Command::MoveDraft | Command::MoveDraftTo(_) | Command::Draft => ui::Icon::Chat,
+            Command::DraftRecovery => ui::Icon::History,
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         match self {
             Command::DropPaths(paths) => {

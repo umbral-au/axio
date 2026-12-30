@@ -74,7 +74,6 @@ pub struct Rows {
 pub struct Picker {
     pub rows: Rows,
     list: Option<Box<dyn List>>,
-    pub recent: bool,
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
     pub removal: bool,
@@ -783,32 +782,6 @@ impl Axio {
                 window,
                 cx,
             )
-        } else if matches!(kind, Command::Chats(chats::Command::RecentProjects)) {
-            let mut picker = Picker {
-                recent: true,
-                ..Default::default()
-            };
-            if self.recent.len() > 1 {
-                picker.entries.push(Entry::new(
-                    "Resume all remembered projects".into(),
-                    "Restore copies",
-                    Command::Chats(chats::Command::ResumeAll(self.recent.clone())),
-                ));
-            }
-            for entry in &self.recent {
-                let label = entry.path.display().to_string();
-                picker.entries.push(Entry::new(
-                    label,
-                    if entry.chat.is_some() {
-                        "With chat"
-                    } else {
-                        "Project"
-                    },
-                    Command::Chats(chats::Command::Resume(entry.clone())),
-                ));
-            }
-            picker.search("");
-            picker
         } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
             restore = Some(self.editor.view.focus_handle(cx));
             Picker::draft_targets(self.index, self.project(), self.editor.revision())
@@ -1144,11 +1117,7 @@ impl Axio {
                 (20, "New folder path")
             } else if naming.is_some() {
                 (21, "New path for this file")
-            } else if matches!(
-                kind,
-                Command::Settings(settings::Command::Open)
-                    | Command::Chats(chats::Command::RecentProjects)
-            ) {
+            } else if matches!(kind, Command::Settings(settings::Command::Open)) {
                 (15, "Search settings")
             } else if files_only {
                 (7, "File name or path, optional line and column")

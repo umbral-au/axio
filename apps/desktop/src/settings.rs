@@ -33,6 +33,13 @@ impl areas::Act for Command {
             ..Rules::default()
         }
     }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Open => ui::Icon::Settings,
+            _ => ui::Icon::Search,
+        }
+    }
 }
 
 pub struct Here;
