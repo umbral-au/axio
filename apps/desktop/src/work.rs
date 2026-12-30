@@ -17,6 +17,32 @@ use std::{collections::BTreeMap, time::Duration};
 #[cfg(test)]
 use turn::{access, consent_detail, searching};
 
+pub(crate) fn returned_notice(mut messages: impl Iterator<Item = String>) -> Option<String> {
+    let first = messages.next()?;
+    let count = 1 + messages.count();
+    Some(if count == 1 {
+        first
+    } else {
+        format!(
+            "{count} messages didn’t arrive. Each is in its conversation. Any newer drafts are unchanged."
+        )
+    })
+}
+
+#[test]
+fn one_update_reports_all_the_messages_that_came_back() {
+    let notice = |items: &[&str]| returned_notice(items.iter().map(|s| s.to_string()));
+    assert_eq!(notice(&[]), None);
+    let one = "Harbour didn’t get your message. It’s back in the message box.";
+    assert_eq!(notice(&[one]).as_deref(), Some(one));
+    assert_eq!(
+        notice(&[one, "Reef didn’t get your message."]).as_deref(),
+        Some(
+            "2 messages didn’t arrive. Each is in its conversation. Any newer drafts are unchanged."
+        )
+    );
+}
+
 pub struct Work {
     pub chats: Vec<Chat>,
     /// The latest look at the models of this project. It may end meanwhile.
@@ -254,8 +280,11 @@ impl Axio {
                     {
                         redraw = true;
                     }
-                    for &(i, n, _) in &replies {
-                        app.give_back(i, n, cx);
+                    let returned = replies
+                        .iter()
+                        .filter_map(|&(i, n, _)| app.return_message(i, n, cx));
+                    if let Some(said) = returned_notice(returned) {
+                        app.tell(said);
                     }
                     let waits = app.send_due(window, cx);
                     for (i, n, before) in replies {

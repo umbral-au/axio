@@ -427,13 +427,8 @@ impl Axio {
                     returned.extend(self.return_message(i, n, cx));
                 }
             }
-            match returned.as_slice() {
-                [] => {}
-                [one] => self.tell(one),
-                many => self.tell(format!(
-                    "{} messages didn’t arrive. Each is in its conversation. Any newer drafts are unchanged.",
-                    many.len()
-                )),
+            if let Some(said) = work::returned_notice(returned.into_iter()) {
+                self.tell(said);
             }
             return End::Open;
         }
