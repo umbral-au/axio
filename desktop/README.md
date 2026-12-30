@@ -1376,7 +1376,8 @@ If the selected commit leaves the recent list, reopen History.
    **Commit staged changes…** and enter a one-line message of up to
    200 characters. Review the branch, identity and list of files. Return
    cancels at the confirmation and keeps your message. Choose
-   **Commit locally** to proceed. Axio does not push.
+   **Commit locally** to proceed. A commit stays on this computer until
+   you [push it](#push-and-open-a-pull-request).
 3. These commands also appear in **Commands** in the same views.
    Refresh after external changes. Finish active agent turns and save
    edits to the files you want to review. Use a terminal for individual
@@ -1415,25 +1416,77 @@ its own tab lacks what `gh` needs there. Axio never reads or keeps the
 token. A sign-in that exists only as `GH_TOKEN` or `GITHUB_TOKEN` does not
 count, because Axio passes neither on.
 
-The first row of **Changes** names your branch. Choose **Show pull
-request**. Nothing in the project asks GitHub anything before this click.
-Axio then finds the remote and asks `gh` for the pull request of this
-branch, in a fork at the repository yours was forked from. If several
-remotes are possible, choose one.
+The first row of **Changes** names your branch. Choose **Open pull
+request…**. Nothing in the project asks GitHub anything before this click.
+Axio then finds the remote, asks `gh` who is signed in and reads what
+GitHub has. If several remotes are possible, choose one. A pull request
+that is already there shows in the row. If there is something to push or
+open, Axio [shows it to you first](#push-and-open-a-pull-request) and
+sends nothing yet.
 
-The row shows the pull request and its state, for example "#12 Fix the
-tide table · Open". An open one counts before a closed one, and the newest
-comes first. **Open in browser** opens the page of that pull request.
-Axio asks again only when you choose **Look again**. The same actions are
-in **Commands**. Closing the project or Axio ends a question to GitHub
-that is still open.
+The row shows the pull request, its state, its checks and what stands in
+the way, for example "#12 Fix the tide table · Open · 1 check failing on
+1a2b3c4d5e · Changes requested". The checks belong to the commit named
+there. The failed checks are named below it. **Open in browser** opens the
+page of that pull request, and the buttons for failed checks open pages of
+the same repository. A check with a page anywhere else is named without a
+button. If GitHub has commits that you lack, the row says so.
 
-Axio only reads. Opening, merging, closing and commenting stay on GitHub.
+The same actions are in **Commands**. **Read pull request again** asks at
+once, and so does Axio after a push that did not go to the end. On its own
+it reads the state at most once a minute for all your projects together,
+only while its window is in front, and less often when nothing changes or
+GitHub does not answer. If you switch to a branch that goes somewhere
+else, it asks nothing until you click again. Closing the project or Axio
+ends a question to GitHub that is still open.
 
 A host alias from your SSH settings is not recognised as GitHub. Axio
-leaves a remote alone if it has several addresses, reads from one
-repository and pushes to another, or has an address with unusual signs
+leaves a remote alone if it is a mirror, has several addresses, reads from
+one repository and pushes to another, or has an address with unusual signs
 before the server's name.
+
+### Push and open a pull request
+
+1. Choose **Open pull request…** in the first row of **Changes**, or
+   **Push 1 commit…** if the branch has a pull request already.
+2. Read what would leave this computer: from which folder and branch, to
+   which repository and whether it is public, the exact commit, the
+   commits that go out, the branch they should be merged into and the
+   changed files that stay behind. A commit counts as going out unless
+   your branch or the main branch on GitHub has it right now. If this
+   computer lacks the newest commit there, the number says "at least". In
+   a fork, the pull request opens in the repository yours was forked from.
+3. For a new pull request, edit the title and text, which come from your
+   commits. It opens as a draft unless you turn off **As a draft**. Then
+   choose **Push and open…**, or press ⌘↩ (Ctrl+Enter). Escape goes back
+   and keeps what you typed until you close the project.
+4. Answer the question. The keyboard starts on **Cancel** there, so Space
+   or Return alone sends nothing.
+
+Axio pushes your branch up to the commit you reviewed, never a later one,
+to a branch of the same name. Push options and signing from your Git
+settings stay out of it. It never forces, deletes or pushes tags, and it
+does not push the branch that pull requests go into. If GitHub has commits
+that you lack, it changes nothing and says so. Merging, closing and
+commenting stay on GitHub.
+
+If a `pre-push` hook would run, the review names it, because Git runs it
+with all your rights. That includes one in a folder set with
+`core.hooksPath` and one from your Git settings. If the hook, the branch
+or the remote changes after the review, Axio pushes nothing and asks you
+to look again.
+
+A push can take up to 10 minutes, and **Stop** ends it. After a stop or an
+error, Axio asks the remote whether the commits arrived, and GitHub
+whether the pull request was opened. If it cannot tell, it says so. **Look
+again** starts over with what GitHub has. If the commits arrived and only
+the pull request is missing, **Try again** looks for one first and then
+opens it, without a second question unless you changed the words. Commits
+and new agent turns in the project wait for a push, and so does closing
+the window.
+
+SSH and HTTPS remotes work if `git push` needs no question in a terminal.
+For HTTPS, `gh auth setup-git` sets that up.
 
 ## Ask about a project
 

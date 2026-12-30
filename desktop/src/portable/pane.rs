@@ -644,6 +644,8 @@ impl Render for Pane {
             22 => "Search choices for this chat",
             23 => "Search symbols in this file",
             27 => "New branch name",
+            33 => "Pull request text",
+            32 => "Pull request title",
             31 => "Dictation words",
             30 => "Commit title, date or ID",
             29 => "Terminal name",
