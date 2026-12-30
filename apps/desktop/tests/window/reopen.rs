@@ -1924,12 +1924,11 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         interaction::draw(handle, cx);
         unchanged(cx);
     }
-    // Two send shortcuts in quick succession cannot send the hidden draft.
-    #[cfg(not(feature = "voice-local"))]
+    // Two attempts in quick succession cannot send the hidden draft.
     for open in [toggle, crate::keys::hint("cmd-,", "ctrl-,")] {
         list_key(handle, cx, open);
         for _ in 0..2 {
-            list_key(handle, cx, crate::keys::hint("cmd-enter", "ctrl-enter"));
+            settings_page::send_key_or_menu(handle, cx);
             unchanged(cx);
         }
     }

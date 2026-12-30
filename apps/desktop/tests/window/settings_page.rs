@@ -321,3 +321,22 @@ pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
 }
+
+// With local voice the shortcut belongs to the composer. The menu can
+// still dispatch the same action while a page has the keyboard.
+pub(super) fn send_key_or_menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let menu = handle
+        .update(cx, |_, w, cx| {
+            let menu = w.bindings_for_action(&crate::AskAgent).is_empty();
+            if menu {
+                w.dispatch_action(Box::new(crate::AskAgent), cx);
+            }
+            menu
+        })
+        .unwrap();
+    if menu {
+        draw(handle, cx);
+    } else {
+        list_key(handle, cx, crate::keys::hint("cmd-enter", "ctrl-enter"));
+    }
+}
