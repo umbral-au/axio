@@ -4,27 +4,13 @@ use super::clicks::draw;
 use super::list_key;
 use crate::{
     AskAgent, Axio, CloseProject, CloseWindow, Command, Commands, NextReview, Quit, StartChat,
-    StopAgent, agent::Mode, decision, files, settings, turns,
+    StopAgent, agent::Mode, files, settings, turns,
 };
 use gpui::{
     AnyWindowHandle, AsyncApp, Context, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window,
     WindowHandle,
 };
 use std::time::{Duration, Instant};
-
-/// Does `act` as the app people use on macOS and Windows does, where the
-/// system shows most questions. The one that follows has to be Axio's own.
-#[cfg(feature = "window-trial")]
-pub fn shipped<R>(
-    handle: WindowHandle<Axio>,
-    cx: &mut AsyncApp,
-    act: impl FnOnce(&mut Axio, &mut Window, &mut Context<Axio>) -> R,
-) -> R {
-    cx.update(decision::as_shipped);
-    let done = handle.update(cx, act).unwrap();
-    cx.update(decision::everywhere);
-    done
-}
 
 fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput) {
     AnyWindowHandle::from(handle)
@@ -133,7 +119,10 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 async fn answered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let end = Instant::now() + Duration::from_secs(3);
-    while handle.read_with(cx, |app, _| app.confirming).unwrap() {
+    while handle
+        .read_with(cx, |app, _| app.confirming || app.closing)
+        .unwrap()
+    {
         assert!(Instant::now() < end, "the question stayed open");
         cx.background_executor()
             .timer(Duration::from_millis(5))
@@ -214,6 +203,23 @@ async fn deletes(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             path
         })
         .unwrap();
+    // Nor does one close the window over the edits.
+    for key in ["space", "enter", "escape"] {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!app.may_close(w, cx), "closed without asking");
+                assert!(app.closing && w.has_active_prompt());
+            })
+            .unwrap();
+        draw(handle, cx);
+        hold(handle, cx, key, 0);
+        answered(handle, cx).await;
+        handle
+            .update(cx, |app, w, _| {
+                assert!(!w.has_active_prompt() && app.document.text().contains("edit "));
+            })
+            .unwrap();
+    }
     // Whether the edits, then the file, are still there.
     let edits = |app: &Axio, _: &std::path::Path| app.document.text().contains("edit ");
     let file = |_: &Axio, path: &std::path::Path| path.exists();
@@ -246,7 +252,6 @@ async fn deletes(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    cx.update(decision::as_shipped);
     menu(handle, cx);
     list_key(handle, cx, "escape");
     assert!(chosen(handle, cx).await.is_none());
@@ -320,6 +325,5 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert!(chosen(handle, cx).await == Some(mode), "answer {n}");
     }
     deletes(handle, cx).await;
-    cx.update(decision::everywhere);
     eprintln!("Rights passed. A stray key gave and deleted nothing. Each answer gave its own.");
 }

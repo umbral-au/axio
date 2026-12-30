@@ -101,6 +101,8 @@ def engine():
             Path(sys.argv[0]).chmod(0o600)
         emit(key="reasoning", value=None)
         return
+    if args == ["sessions", "--json", "--limit", "51", "--offset", "0"]:
+        return  # No saved chats. The window asks at a moment of its own, so this has no place in the record.
     if "--desktop-run" not in args:
         record(data, "unexpected engine invocation")
         raise RuntimeError("unexpected engine invocation")

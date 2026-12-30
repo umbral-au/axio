@@ -574,7 +574,6 @@ impl Axio {
             // Before anything else can happen in a chat. The first look only
             // learns how all stands, and a covered window may not draw soon.
             self.watch_agents(window, cx);
-            self.refresh_settings();
             cx.notify();
         }
     }

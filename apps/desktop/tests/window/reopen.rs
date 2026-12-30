@@ -424,6 +424,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     settings_page::from_commands(handle, cx);
+    settings_page::second_presses(handle, cx).await;
+    settings_page::from_another_app(handle, cx);
     key(cx, actual);
     key(cx, crate::keys::hint("cmd-,", "ctrl-,"));
     key(cx, smaller);
@@ -1010,23 +1012,25 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
     let note = "Please show alternatives instead 🐚";
     for attempt in 0..3 {
-        crate::runner::shipped(handle, cx, |app, w, cx| {
-            if attempt != 1 {
-                app.field.set(note, (25, "Note for the agent"), 0, "", cx);
-            }
-            assert_eq!(app.field.text(), note);
-            app.choose(w, cx);
-            assert!(app.confirming && w.has_active_prompt());
-            if attempt == 1 {
-                app.field.set(
-                    "changed during confirmation",
-                    (25, "Note for the agent"),
-                    0,
-                    "",
-                    cx,
-                );
-            }
-        });
+        handle
+            .update(cx, |app, w, cx| {
+                if attempt != 1 {
+                    app.field.set(note, (25, "Note for the agent"), 0, "", cx);
+                }
+                assert_eq!(app.field.text(), note);
+                app.choose(w, cx);
+                assert!(app.confirming && w.has_active_prompt());
+                if attempt == 1 {
+                    app.field.set(
+                        "changed during confirmation",
+                        (25, "Note for the agent"),
+                        0,
+                        "",
+                        cx,
+                    );
+                }
+            })
+            .unwrap();
         interaction::draw(handle, cx);
         if attempt != 0 {
             list_key(handle, cx, "tab");
@@ -1922,12 +1926,11 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         interaction::draw(handle, cx);
         unchanged(cx);
     }
-    // Two send shortcuts in quick succession cannot send the hidden draft.
-    #[cfg(not(feature = "voice-local"))]
+    // Two attempts in quick succession cannot send the hidden draft.
     for open in [toggle, crate::keys::hint("cmd-,", "ctrl-,")] {
         list_key(handle, cx, open);
         for _ in 0..2 {
-            list_key(handle, cx, crate::keys::hint("cmd-enter", "ctrl-enter"));
+            settings_page::send_key_or_menu(handle, cx);
             unchanged(cx);
         }
     }

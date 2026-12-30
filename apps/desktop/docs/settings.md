@@ -16,6 +16,9 @@ to look across every section. Press ↓ or Return to focus the first match,
 then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
 back to search. In **Commands**, text size, sidebar visibility and sidebar
 width change immediately. Other settings take you to their row.
+Return changes nothing in the first 700 milliseconds after it took you to
+a row, so pressing it twice is safe. A click that only brings the window
+to the front changes nothing either.
 At 85% and 150%, the text size control at its limit stays in place
 and explains why the size cannot change further.
 

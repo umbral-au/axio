@@ -127,7 +127,7 @@ fn scope(context: &str) -> &str {
         "" | "Axio" => "Window",
         "!Terminal" | "!TerminalGrid" => "Outside terminal",
         "!Terminal && !Picker" => "Outside terminal or picker",
-        "!Terminal && !FileEditor && !Picker" => "Outside terminal, editor or picker",
+        "!Terminal && !FileEditor && !Picker && !Decision" => "Outside terminal, editor or picker",
         "!Picker" => "Outside picker",
         "Picker && !DraftPicker && !ProjectReplace" => "Openable picker results",
         "TerminalGrid" => "Terminal",

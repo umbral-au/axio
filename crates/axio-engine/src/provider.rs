@@ -39,7 +39,7 @@ use axio_providers::provider::anthropic::{self, Messages};
 use axio_providers::provider::chat::Chat;
 use axio_providers::provider::{
     Class, Failure, KEY_VARIABLE, Key, MAX_OUTPUT_TOKENS, PLAN_UNSUPPORTED, Responses, Retry,
-    SEARCHES, check_endpoint,
+    check_endpoint,
 };
 use axio_runtime::Runtime;
 use axio_runtime::models::{self, Catalogue, Model};
@@ -48,7 +48,9 @@ use axio_runtime::shell::Environment;
 use axio_runtime::usage::{Spent, Usage};
 use axio_settings::MODEL_VARIABLE;
 use axio_settings::settings::{self, Endpoint, Entry, Layer, MODEL_LIMIT, Settings};
+use explain::{explain, explain_plan};
 
+mod explain;
 mod retry;
 mod script;
 
@@ -1062,30 +1064,6 @@ fn about_search(failure: Failure, offered: bool, after: bool, plan: bool) -> &'s
     }
 }
 
-fn explain_plan(failure: Failure, attempts: u32) -> String {
-    match failure {
-        Failure::PlanResponse { .. } => {
-            format!("{failure}. Try another ChatGPT model with /model or try again later.")
-        }
-        Failure::ChatGpt(message) => crate::launcher::hint(message).into_owned(),
-        Failure::Searches => format!(
-            "{} after the {SEARCHES} that one message may use, so \
-             Axio stopped the reply. Ask again with a narrower question, or switch web search off \
-             for this chat.",
-            words::SEARCH_LIMIT
-        ),
-        Failure::Status { status: 401, .. } => crate::launcher::hint(words::REFUSED).into_owned(),
-        Failure::Status { status: 403, .. } => {
-            "ChatGPT plan access is unavailable for this account, workspace or policy.".into()
-        }
-        Failure::Status { status: 429, .. }
-        | Failure::Busy {
-            class: Class::RateLimit,
-        } => "Review your ChatGPT plan and app limits at https://chatgpt.com/settings/usage".into(),
-        _ => explain(failure, None, attempts),
-    }
-}
-
 /// The threshold for an endpoint's model with a `window` the user gave:
 /// nine tenths of the window less room for a reply. The endpoint's server
 /// decides how long a reply may be, so the room is a quarter of the
@@ -1094,49 +1072,6 @@ fn window_threshold(window: u64) -> Option<u64> {
     let reply = (window / 4).min(u64::from(MAX_OUTPUT_TOKENS));
     let threshold = (u128::from(window - reply) * 9 / 10) as u64;
     (threshold > 0).then_some(threshold)
-}
-
-/// One line for a failure. `variable` holds the provider's key, if any,
-/// and `attempts` how often the request was sent.
-fn explain(failure: Failure, variable: Option<&str>, attempts: u32) -> String {
-    let after = match attempts {
-        0 | 1 => String::new(),
-        attempts => format!(" after {attempts} attempts"),
-    };
-    let (code, class) = match failure {
-        Failure::Status { status, class } => (status, class),
-        // A limit the stream reported has no status to name.
-        Failure::Busy {
-            class: Class::RateLimit,
-        } => return format!("The provider's rate limit was reached{after}. Try again later."),
-        Failure::Busy { .. } => {
-            return format!("The provider is overloaded{after}. Try again later.");
-        }
-        Failure::ContextLength => {
-            return "The conversation is too long for the model.".into();
-        }
-        _ => return format!("The provider failed{after}: {failure}."),
-    };
-    let status = format!("(status {code}){after}");
-    match class {
-        Class::Authentication => match variable {
-            Some(variable) => format!("The provider refused the API key in {variable} {status}."),
-            None => {
-                format!("The provider refused the request, which carried no API key {status}.")
-            }
-        },
-        Class::RateLimit => {
-            format!("The provider's rate limit was reached {status}. Try again later.")
-        }
-        Class::Quota => format!("The provider account has no quota left {status}."),
-        Class::ContextLength => format!("The conversation is too long for the model {status}."),
-        Class::Invalid => {
-            format!("The provider rejected the request {status}. Check that the model id is right.")
-        }
-        Class::Overloaded => format!("The provider is overloaded {status}. Try again later."),
-        Class::Server => format!("The provider had a server error {status}. Try again later."),
-        _ => format!("The provider answered with status {code}{after}."),
-    }
 }
 
 #[cfg(test)]

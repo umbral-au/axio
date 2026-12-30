@@ -66,8 +66,7 @@ use axio_files::disk;
 use editor::Editor;
 use gpui::{
     App, Bounds, Context, Focusable, KeyBinding, Menu, MenuItem, OsAction, PathPromptOptions,
-    PromptButton, PromptLevel, QuitMode, Window, WindowBounds, WindowOptions, actions, point,
-    prelude::*, px, size,
+    QuitMode, Window, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
 use models::choice;
 use project::{Dock, Project};
@@ -538,18 +537,18 @@ impl Axio {
         Self::reserve(areas::Text::Other, &transcript.view);
         #[cfg(axio_appkit)]
         transcript.view.reserve_action::<ActivateLink>();
-        let links = transcript.links.clone();
+        let events = transcript.events.clone();
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let followed = links.next().await;
-                let alive = this.update_in(cx, |app, window, cx| {
+                let followed = events.next().await;
+                let Ok(()) = this.update_in(cx, |app, window, cx| {
                     for href in followed {
                         app.follow(&href, window, cx);
                     }
-                });
-                if alive.is_err() {
+                    cx.notify();
+                }) else {
                     break;
-                }
+                };
             }
         })
         .detach();
@@ -929,7 +928,6 @@ impl Axio {
                     self.text_size.step(matches!(cmd, Command::LargerText))
                 };
                 self.set_text_size(size);
-                self.refresh_settings();
                 self.capture_layout();
                 #[cfg(axio_appkit)]
                 transcript::announce(&format!("Text size {} percent", size.percent()));
@@ -975,9 +973,6 @@ impl Axio {
                     return;
                 }
             }
-        }
-        if keep_settings {
-            self.refresh_settings();
         }
         if previous_files != Some(self.index) && self.project().dock == Some(Dock::Files) {
             self.file_browser.clear_hover();
@@ -1050,7 +1045,6 @@ fn main() -> std::process::ExitCode {
             notify::launch(cx);
             cx.bind_keys(keys::bindings());
             question::follow_keys(cx);
-            ask::draw_questions(cx);
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),

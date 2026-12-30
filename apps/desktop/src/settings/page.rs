@@ -1,6 +1,7 @@
 //! A search field of its own survives a picker opened over the page.
 use super::*;
 use crate::page::{Open, Page};
+use std::time::Instant;
 
 pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
 
@@ -10,6 +11,9 @@ pub(crate) struct SettingsPage {
     pub file_row: Option<(String, bool)>,
     pub search: Editor,
     pub setup: String,
+    /// When Return or a click moved the keyboard to a row. The second of two
+    /// quick presses was not meant for that row.
+    came: Option<Instant>,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
 }
@@ -22,6 +26,7 @@ impl SettingsPage {
         {
             Axio::reserve(areas::Text::Other, &search.view);
             search.view.reserve_action::<FocusSettingsResults>();
+            search.view.reserve_action::<EnterSettingsResults>();
             search.set_scale(app.text_size.factor());
         }
         let changes = search.changes.clone();
@@ -81,6 +86,7 @@ impl SettingsPage {
             file_row: app.focused_row(window, cx),
             search,
             setup: "Checking…".into(),
+            came: None,
             _changes: watch,
             _read: read,
         }
@@ -118,8 +124,11 @@ impl Axio {
         self.picker.is_none() && self.settings_page().is_some()
     }
 
-    // Rows now read their values on each draw. No picker snapshot to rebuild.
-    pub fn refresh_settings(&mut self) {}
+    pub(super) fn just_came_to_a_setting(&self) -> bool {
+        self.settings_page()
+            .and_then(|state| state.came)
+            .is_some_and(|at| at.elapsed() < question::READ)
+    }
 
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.confirming {
@@ -186,30 +195,37 @@ impl Axio {
             return;
         };
         state.section = title;
+        state.came = Some(Instant::now());
         state.search.set("", SEARCH, 0, "", cx);
         list.scroll.set_offset(Default::default());
         window.focus(&list.focus, cx);
         cx.notify();
     }
 
-    pub(super) fn focus_settings_results(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_settings_results(
+        &mut self,
+        by_return: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.picker.is_some() {
+            return;
+        }
+        let sections = self.setting_sections();
         let Some(Open {
             page: Page::Settings(state),
             list,
             ..
-        }) = &self.page
+        }) = &mut self.page
         else {
             return;
         };
-        if self.picker.is_some() {
-            return;
-        }
         let query = state.search.text();
-        if let Some(id) = self
-            .setting_sections()
+        if let Some(id) = sections
             .iter()
             .find_map(|s| s.results(state.section, &query).first().map(|row| row.id()))
         {
+            state.came = by_return.then(Instant::now);
             list.focus_row(id);
             window.focus(&list.focus, cx);
             cx.notify();

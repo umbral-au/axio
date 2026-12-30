@@ -277,13 +277,141 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.settings_page().unwrap().section, "Look");
+            // The heading of the section is above the first row.
             assert_eq!(
                 app.page.as_ref().unwrap().list.focused_index(w, cx),
-                Some(0)
+                Some(1)
             );
             assert_eq!(app.unwrapped, before, "the same Return toggled wrapping");
         })
         .unwrap();
+    list_key(handle, cx, "escape");
+}
+
+// The second of two quick presses was meant for what the first one left: the
+// search, or whatever was there before a list opened in the same place.
+pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let pause = async |cx: &mut AsyncApp, time| cx.background_executor().timer(time).await;
+    let short = std::time::Duration::from_millis(125);
+    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let mut slips = Vec::new();
+    for from in ["the search", "Commands"] {
+        let commands = from == "Commands";
+        let open = if commands {
+            crate::keys::hint("cmd-shift-p", "ctrl-shift-p")
+        } else {
+            crate::keys::hint("cmd-,", "ctrl-,")
+        };
+        list_key(handle, cx, open);
+        handle
+            .update(cx, |app, w, cx| {
+                let query = "Wrap editor lines";
+                if commands {
+                    app.field
+                        .set(query, (8, "Search commands"), query.len(), "", cx);
+                    app.update_picker(0, w, cx);
+                } else {
+                    let search = &app.settings_page().unwrap().search;
+                    search.set(query, (15, "Search settings"), query.len(), "", cx);
+                }
+            })
+            .unwrap();
+        draw(handle, cx);
+        let before = wraps(cx);
+        list_key(handle, cx, "enter");
+        draw(handle, cx);
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        if wraps(cx) != before {
+            slips.push(format!("Return twice in {from} changed the setting"));
+        } else {
+            pause(cx, crate::question::READ).await;
+            list_key(handle, cx, "enter");
+            assert_ne!(wraps(cx), before, "a later Return did nothing");
+        }
+        pause(cx, short).await;
+        list_key(handle, cx, "enter");
+        assert_eq!(wraps(cx), before);
+        list_key(handle, cx, "escape");
+    }
+    list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    let (id, shown) = handle
+        .update(cx, |app, w, cx| {
+            let query = "Toggle sidebar";
+            app.field
+                .set(query, (8, "Search commands"), query.len(), "", cx);
+            app.update_picker(0, w, cx);
+            let picker = app.picker.as_ref().unwrap();
+            let id = gpui::ElementId::from(("pick", picker.matches[picker.selected]));
+            (id, app.layout.sidebar)
+        })
+        .unwrap();
+    super::other_agents::press_again(handle, cx, id.clone());
+    let sidebar = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.layout.sidebar).unwrap();
+    if sidebar(cx) != shown {
+        slips.push("The second click of a double click chose from the list under it".into());
+    } else {
+        crate::runner::press(handle, cx, id);
+        assert_ne!(sidebar(cx), shown, "a click of its own did nothing");
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.layout.sidebar = shown;
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    assert!(slips.is_empty(), "{slips:#?}");
+}
+
+// The click that brings the window to the front was meant for the window. Not
+// every system marks it, and a press can come in before the window is told.
+pub(super) fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::FRONT;
+    use gpui::{MouseDownEvent, MouseUpEvent, PlatformInput};
+    let id = "setting-Wrap editor lines";
+    let query = "Wrap editor";
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    search(handle, cx, query);
+    let shown = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| value(app, query)).unwrap();
+    let send = |cx: &mut AsyncApp, event| {
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+    };
+    let before = shown(cx);
+    let mut slips = Vec::new();
+    for marked in [true, false] {
+        let position = crate::runner::drawn(handle, cx, &id.into())
+            .unwrap()
+            .center();
+        FRONT.set(marked);
+        let down = MouseDownEvent {
+            position,
+            click_count: 1,
+            first_mouse: marked,
+            ..Default::default()
+        };
+        send(cx, PlatformInput::MouseDown(down));
+        FRONT.set(true);
+        draw(handle, cx);
+        let up = MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        send(cx, PlatformInput::MouseUp(up));
+        draw(handle, cx);
+        if shown(cx) != before {
+            slips.push(format!("The click to the front counted, marked {marked}"));
+            crate::runner::press(handle, cx, id);
+        }
+    }
+    assert!(slips.is_empty(), "{slips:#?}");
+    crate::runner::press(handle, cx, id);
+    assert_ne!(shown(cx), before, "the next click did nothing");
+    crate::runner::press(handle, cx, id);
+    assert_eq!(shown(cx), before);
     list_key(handle, cx, "escape");
 }
 
@@ -320,4 +448,23 @@ pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             (app.layout.sidebar, app.layout.sidebar_width) = initial;
         })
         .unwrap();
+}
+
+// With local voice the shortcut belongs to the composer. The menu can
+// still dispatch the same action while a page has the keyboard.
+pub(super) fn send_key_or_menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let menu = handle
+        .update(cx, |_, w, cx| {
+            let menu = w.bindings_for_action(&crate::AskAgent).is_empty();
+            if menu {
+                w.dispatch_action(Box::new(crate::AskAgent), cx);
+            }
+            menu
+        })
+        .unwrap();
+    if menu {
+        draw(handle, cx);
+    } else {
+        list_key(handle, cx, crate::keys::hint("cmd-enter", "ctrl-enter"));
+    }
 }

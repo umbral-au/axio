@@ -94,6 +94,16 @@ filtered() {
         return 1
     fi
 }
+# Local voice adds these tests, or changes what they expect or look at, such as
+# the keymap. The rest have run without it, so its check leaves them out. Cargo
+# runs each test with one of these in its name, and .github/ci/voice_tests.py
+# finds one that is missing.
+voice_tests=(
+    voice:: local:: tables:: keys::tests:: shortcuts::
+    chats::chat::tests::recall_and_search_only_use_questions_in_this_chat
+    settings::list::tests::saving_and_clearing_keep_their_own_commands
+    transcript::local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs
+)
 if [[ ${1:-} == --models ]]; then
     : "${AXIO_WHISPER_CLI:?Set the local recognition executable}"
     : "${AXIO_WHISPER_MODEL:?Set the local speech model file}"
@@ -195,7 +205,7 @@ if [[ $(uname -s) != Darwin ]]; then
     if plain; then test_workspace; fi
     if [[ ${1:-} == --voice-local ]] && plain; then lint --features voice-local; fi
     if [[ ${1:-} == --voice-local && $part != plain ]]; then
-        check cargo test --no-fail-fast --locked --offline --features voice-local -- --include-ignored
+        check filtered cargo test --no-fail-fast --locked --offline --features voice-local -- --include-ignored "${voice_tests[@]}"
         if plain; then ./build.sh --voice-local; fi
         if [[ ${AXIO_TEST_PORTABLE_AUDIO:-} == 1 ]]; then
             : "${AXIO_SPEEXDSP:?Set an absolute SpeexDSP library path}"
@@ -219,7 +229,8 @@ codesign --verify --strict "$AXIO_TEST_ENGINE"
 test_workspace
 
 # Exercise the same text services and local adapter used by the other hosts.
-# They test these themselves, so --shipped leaves this second round out.
+# They test these themselves, so --shipped leaves this second round out. It is
+# the only one that runs every test with local voice, so it leaves out none.
 if [[ ${1:-} != --shipped ]]; then
     lint --features portable-ui,voice-local
     check cargo test --no-fail-fast --locked --offline --features portable-ui,voice-local -- --include-ignored

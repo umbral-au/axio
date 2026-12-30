@@ -172,13 +172,12 @@ impl Axio {
                 "Close workspace"
             };
             // Whether to keep the work for the next window.
-            let mut offers = vec![(None, "Cancel"), (Some(false), accept)];
-            offers.extend(offer.map(|_| (Some(true), "Keep and quit")));
-            ask::choose(
-                PromptLevel::Warning,
+            let mut answers = vec![(accept, false)];
+            answers.extend(offer.map(|_| ("Keep and quit", true)));
+            decision::ask(
                 "Close this workspace?",
                 detail.trim_start(),
-                offers,
+                answers,
                 window,
                 cx,
             )

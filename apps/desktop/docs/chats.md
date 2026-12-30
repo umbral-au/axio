@@ -157,13 +157,14 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Settings. That sends nothing.
 
-A question that gives an agent rights, sends something, or deletes a chat,
-a file, edits or saved copies opens inside the window. The keyboard starts
+Every question that Axio asks opens inside the window. The keyboard starts
 on the button that does nothing, so Return, Space or a key you hold down
-gives, sends and deletes nothing. Tab moves to the other answers, and a
-short press of Space or Return chooses one. A click on one of them counts
-once the question has been on screen for a moment. A double click chooses
-none, so it cannot answer two questions in a row.
+gives, sends, closes and deletes nothing. Tab moves to the other answers,
+and a short press of Space or Return chooses one. A click on one of them
+counts once the question has been on screen for a moment, and coming back
+to the window starts that moment again. A double click chooses none, so it
+cannot answer two questions in a row. If a question opens while you type
+or paste, that doesn't answer it. Escape always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -194,8 +195,9 @@ With **Review actions**:
   or one with two spaces in a row. That includes `cargo test 2>&1` and a
   sign in quotes.
 - A click counts once the text has been on screen for a moment. Coming
-  back to the window starts that moment again. A double click, a key you
-  hold down or a press that began on the question before approves nothing.
+  back to the window or answering another question over it starts that
+  moment again. A double click, a key you hold down or a press that began
+  on the question before approves nothing.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.
@@ -261,8 +263,10 @@ Queued messages need their own recovery setting to survive closing.
 
 While Axio checks the model before sending, you can still stop or
 decline work in another chat. If the check finishes after you switch
-chats or edit the prompt, Axio keeps the draft and explains why it did
-not send. **Outcome unknown** means a tool result never arrived. Check
+chats, edit the prompt or change the model or what the chat may do, Axio
+keeps the draft and explains why it did not send. The same holds while Axio
+asks before a first message. Sending again ends the send that still waits.
+**Outcome unknown** means a tool result never arrived. Check
 the project before retrying an action that may have partly run.
 
 A failed turn says why in one line, such as a missing model, sign-in or
@@ -387,11 +391,19 @@ show:
 
 ### Keep your place
 
-Scroll up to read while a reply arrives. Switch chats or projects and
+Scroll up, press the mouse button or select words to pause following a
+reply, even in the paragraph being written. If you were at the end,
+following resumes when you release the button and clear the selection.
+Scroll up even a little to keep your place instead. Switch chats or projects and
 return to the same line and selected words. Desktop keeps your place
 in memory while the project stays open. If the text changes, Desktop
 checks the words again and drops a selection it can no longer identify.
-Choose **Jump to latest reply** to follow new replies again. An action
+
+Choose **Latest** or press ⇧⌘L (Ctrl+Shift+L on Windows and Linux) to
+clear the selection, follow the reply again and put the keyboard in the
+message box. **New below** means more words have arrived since you
+scrolled up. **Needs you** means a question is waiting. Find and open
+questions take priority. An action
 review opens at its beginning and keeps its selection separate from chat.
 If you open Find while a saved chat loads, the chat opens in the
 background and Find stays with the conversation you were reading.
@@ -461,14 +473,27 @@ is only archived. Names and pins of the other chats are never replaced. To
 delete all of them for a project, choose **Settings → Projects → Names and pins…** and
 **Delete**. Open chats keep theirs until you close the window.
 
-Pinned chats are listed as soon as you open their folder. Choose **Load
-saved chats** for the others. Search by a custom name or open **Archived
-chats** to find a hidden chat.
+When you open a project, the sidebar shows its open chats, pins, chats
+you left open and chats with recovered follow-ups waiting, then the five
+newest other saved chats. A project and its worktrees share those five
+places. You can keep typing while the list loads. Each project that
+[opens again](recovery.md#open-where-you-left-off) gets its own list.
+
+Choose **Show more** to see the full page until you close the project.
+Pressing Return moves the keyboard to the first chat that appears.
+Search and **Archived chats** show all matches on the page.
+A damaged chat is marked **Damaged**. You can still open the others.
+If it takes more than a second, the sidebar says **Reading saved chats…**.
+If the list fails to load, choose **Saved chats · Try again**.
+To include chats started in the terminal, choose **Refresh history** in
+Commands or on the full page.
+Search by a custom name or open **Archived chats** to find a hidden chat.
+
 Use **Older chats** and **Newer chats** to browse this folder's history
 or saved search results in pages of 50. Pins from other pages can add
 rows. Open and archived sessions count toward the page size and are
 hidden from the saved list. If chats
-move between pages, use **Refresh history** or repeat the search.
+move between pages, choose **Refresh history** or repeat the search.
 Choose a ready chat to read its redacted history and continue it. In a
 long chat, use **Show earlier messages** at the top or **Show newer
 messages** at the bottom. **Jump to latest** returns to the end when

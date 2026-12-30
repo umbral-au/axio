@@ -317,7 +317,7 @@ escape               Close
 
 [Axio > Page > SettingsSearch]
 down                 FocusSettingsResults
-enter                FocusSettingsResults
+enter                EnterSettingsResults
 escape               Close
 
 [Axio > Picker]
@@ -438,3 +438,5 @@ ctrl--               -
 ctrl-0               -
 ctrl-=               -
 ctrl-shift-=         -
+shift-tab            -
+tab                  -

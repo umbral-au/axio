@@ -24,6 +24,19 @@ pub struct Saved {
     pub agent: Option<String>,
 }
 
+impl Saved {
+    /// What its file says about it, for a row with nothing more important to say.
+    pub fn stands(&self) -> String {
+        match self.state {
+            "ready" if self.turns == 1 => "1 turn".into(),
+            "ready" => format!("{} turns", self.turns),
+            "in_use" => "In use".into(),
+            "damaged" => "Damaged".into(),
+            _ => "Newer format".into(),
+        }
+    }
+}
+
 const PAGE: usize = 50;
 
 #[derive(Clone, Copy, Debug)]
@@ -86,12 +99,13 @@ pub fn list(
 }
 
 pub fn selected(exe: &Path, root: &Path, keys: &[String]) -> Result<Vec<Saved>, &'static str> {
-    selection(&|| base(exe, root), keys)
+    selection(&|| base(exe, root), keys, None)
 }
 
-pub(super) fn selection(
+pub(crate) fn selection(
     make: &dyn Fn() -> Command,
     keys: &[String],
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<Saved>, &'static str> {
     let mut rows = Vec::new();
     // The engine takes up to 128 keys at a time.
@@ -101,9 +115,9 @@ pub(super) fn selection(
             &["sessions", "--json", "--select-stdin", "--limit", "128"],
             LIST_BYTES,
             Some(&keys.join("\n")),
-            None,
+            cancel,
         )
-        .map_err(|e| e.unwrap_or("Could not read organized chats. Refresh history."))?;
+        .map_err(|e| e.unwrap_or("Could not read organized chats. Try again."))?;
         rows.extend(selected_rows(&out, keys)?);
     }
     Ok(rows)

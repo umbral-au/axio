@@ -39,7 +39,7 @@ AXIO_DIR="$review" AXIO_DEV_SCRIPT="$review/script.json" "$app" path/to/project
   provider error. Any other step makes the turn fail to start.
 - `AXIO_DIR` must be an absolute path. The bundled engine keeps its
   settings, credentials and sessions there, so the review leaves yours
-  alone and **Load saved chats** lists only sessions from that folder.
+  alone and the sidebar lists only sessions from that folder.
 
 The composer shows **Offline fixture** in place of the model, and each
 first send in a folder asks **Run the offline fixture?**. **Read only** blocks shell
@@ -272,7 +272,8 @@ synthesis into memory. These need English speech recognition, and the
 follow-up also needs the on-device model. A trial that lacks one prints
 `Skipped`, the other checks still run, and the command fails at the end.
 On Linux and Windows `--part plain` and `--part voice` run its two halves
-one by one: the second has only the tests with local voice. The first and
+one by one: the second has only the tests that local voice adds or changes,
+which `voice_tests` in the script names. The first and
 `--shipped` build no app there, since no test starts it and GitHub builds
 and opens it beside them.
 
