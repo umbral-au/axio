@@ -292,8 +292,10 @@ impl Again {
     }
 
     /// If in doubt it is not. Then the next press is.
-    fn is_new(&self, repeats: bool, at: Instant) -> bool {
-        let rested = |pause| self.up.is_some_and(|up| at - up >= pause);
+    fn is_new(&mut self, repeats: bool, at: Instant) -> bool {
+        // It is down again now, whichever press this is.
+        let up = self.up.take();
+        let rested = |pause| up.is_some_and(|up| at - up >= pause);
         !repeats && self.pause.is_none_or(rested)
     }
 }
@@ -578,8 +580,8 @@ impl Render for Decision {
             }))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
-                let own = |_: &&Again| Again::is_shortcut(key, &cx.key_bindings().borrow());
-                if let Some(again) = view.again.as_ref().filter(own) {
+                let own = |_: &&mut Again| Again::is_shortcut(key, &cx.key_bindings().borrow());
+                if let Some(again) = view.again.as_mut().filter(own) {
                     if again.is_new(e.is_held, Instant::now()) {
                         cx.emit(PromptResponse(view.buttons.len() - 1));
                     } else {
@@ -740,7 +742,7 @@ mod tests {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let after = |pause| Again { pause, up: None };
-        let mac = after(None);
+        let mut mac = after(None);
         assert!(!mac.is_new(true, at(500)), "it is held");
         assert!(mac.is_new(false, at(600)), "a new press was lost");
 
@@ -751,8 +753,10 @@ mod tests {
             }
             again.up = Some(at(60_000));
             assert!(!again.is_new(true, at(61_000)), "a repeat with a mark");
+            again.up = Some(at(60_000));
             assert!(again.is_new(false, at(60_100)), "a new press was lost");
             // It has no end.
+            again.up = Some(at(60_000));
             assert!(again.is_new(false, at(900_000)));
         }
     }
@@ -766,12 +770,30 @@ mod tests {
             up: None,
         };
         for ms in (500..3000).step_by(30) {
-            again.up = Some(at(ms));
             for later in [0, 20, 99] {
+                again.up = Some(at(ms));
                 assert!(!again.is_new(false, at(ms + later)), "at {ms}");
             }
         }
+        again.up = Some(at(3000));
         assert!(again.is_new(false, at(3100)), "a new press was lost");
+    }
+
+    #[test]
+    fn a_release_before_a_repeat_says_nothing_about_the_next_one() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut again = Again {
+            pause: Some(Again::PAIR),
+            up: None,
+        };
+        // GPUI drops the release before a repeat, unless the two come apart.
+        again.up = Some(at(500));
+        for ms in (501..2000).step_by(30) {
+            assert!(!again.is_new(false, at(ms)), "it is held, {ms}");
+        }
+        again.up = Some(at(2000));
+        assert!(again.is_new(false, at(2150)), "a new press was lost");
     }
 
     #[test]
