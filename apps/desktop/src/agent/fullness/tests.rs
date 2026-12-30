@@ -117,12 +117,14 @@ fn the_default_counts_only_as_the_model_it_stands_for() {
 fn a_failed_look_at_the_models_forgets_the_default() {
     use crate::models::{choice::Catalogue, list::note_default};
     let mut chats = [None, Some(TIDE)].map(|model| {
-        let mut chat = crate::project::Chat::default();
-        chat.agent = choosing(model);
+        let mut agent = choosing(model);
         let mut answer = by(TIDE, begun());
         step(&mut answer, measured(), "turn");
-        chat.agent.history.push(answer);
-        chat
+        agent.history.push(answer);
+        crate::project::Chat {
+            agent,
+            ..Default::default()
+        }
     });
     let shown = |chats: &[crate::project::Chat; 2]| {
         let [default, chosen] = chats;
