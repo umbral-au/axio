@@ -464,10 +464,12 @@ see [target architecture](../target-architecture.md#distribution).
 - **Stage.** 12 · **Status.** Partially implemented. The manual
   [rehearsal](../alpha.md) packages and checks unsigned builds on three
   hosted runners, with Axio Desktop on the Mac one, and runs every
-  Desktop test and window trial on all three. The release workflow without a
-  tag does the same, also checks the complete set and cannot write, as
+  Desktop test and window trial on all three. It is the release workflow
+  without a tag, which also checks the complete set and cannot write, as
   `test_without_a_tag_the_release_is_a_rehearsal_that_only_reads` in
-  `.github/ci/test_workflows.py` checks. No hosted run has done so yet.
+  `.github/ci/test_workflows.py` checks. A
+  [hosted run](https://github.com/umbral-au/axio/actions/runs/52683955158)
+  did so on 30 December 2026.
   The renamed candidate must name its launcher in help.
   `the_alpha_launcher_keeps_help_and_setup_on_that_channel` and
   `setup_uses_the_alpha_launcher_in_the_terminal` cover command hints.

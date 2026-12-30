@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '37 2 * * *'
   workflow_dispatch:
+    inputs:
+      terminal_latency:
+        description: Also measure first frame, idle echo and streaming echo on Linux and macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,3 +39,10 @@ jobs:
       - name: Count allocations
         if: ${{ !cancelled() }}
         run: python -B .github/ci/allocations.py
+      # Only by hand. The sizes need a folder that nothing was built in, and leave
+      # the base's program there, so this builds in a folder of its own.
+      - name: Measure terminal latency offline
+        if: ${{ !cancelled() && inputs.terminal_latency && runner.os != 'Windows' }}
+        run: |
+          cargo build --locked --profile ship --bin axio --target-dir "$RUNNER_TEMP/latency"
+          python3 -B scripts/terminal_latency.py "$RUNNER_TEMP/latency/ship/axio"

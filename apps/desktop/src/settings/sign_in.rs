@@ -91,7 +91,6 @@ pub struct Account {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Answer {
-    Cancel,
     SignIn,
     Another,
     SignOut,
@@ -120,12 +119,12 @@ impl Account {
     }
 
     fn answers(&self) -> Vec<(&'static str, Answer)> {
-        let mut answers = vec![("Cancel", Answer::Cancel)];
-        if self.signed_in {
-            answers.push(("Sign in again", Answer::SignIn));
+        let first = if self.signed_in {
+            "Sign in again"
         } else {
-            answers.push(("Open browser", Answer::SignIn));
-        }
+            "Open browser"
+        };
+        let mut answers = vec![(first, Answer::SignIn)];
         if self.number.is_some() {
             answers.push(("Use another account", Answer::Another));
         }
@@ -179,37 +178,29 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let look = async { (Account::read(&api_key::list()), in_system_store()) };
             let (account, system) = cx.background_executor().spawn(look).await;
-            let answers = account.answers();
             let asked = this.update_in(cx, |app, window, cx| {
                 // Another question can have come first.
                 if app.decision_pending(window) || app.signing_in.is_some() {
                     return None;
                 }
                 app.confirming = true;
-                let buttons: Vec<_> = answers
-                    .iter()
-                    .map(|(label, answer)| match answer {
-                        Answer::Cancel => PromptButton::cancel(*label),
-                        _ => PromptButton::new(*label),
-                    })
-                    .collect();
-                Some(window.prompt(
-                    PromptLevel::Info,
+                Some(decision::ask(
                     "Sign in with ChatGPT",
-                    Some(&account.detail(why, system)),
-                    &buttons,
+                    &account.detail(why, system),
+                    account.answers(),
+                    window,
                     cx,
                 ))
             });
             let Ok(Some(asked)) = asked else { return };
-            let answer = asked.await.unwrap_or(0);
+            let answer = asked.await;
             let _ = this.update_in(cx, |app, window, cx| {
                 app.confirming = false;
-                match answers.get(answer).map(|(_, answer)| *answer) {
+                match answer {
                     Some(Answer::SignIn) => app.open_browser(account.number, window, cx),
                     Some(Answer::Another) => app.open_browser(Some("--new".into()), window, cx),
                     Some(Answer::SignOut) => app.sign_out(account.number, window, cx),
-                    Some(Answer::Cancel) | None => {}
+                    None => {}
                 }
                 cx.notify();
             });
@@ -304,18 +295,19 @@ impl Axio {
 
     fn ask_to_stop_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.confirming = true;
-        let asked = window.prompt(
-            PromptLevel::Info,
+        let asked = decision::ask_or(
+            "Keep waiting",
             "Waiting for your browser",
-            Some("Finish signing in to ChatGPT on the page that Axio opened. If you closed it, stop here and sign in again."),
-            &[PromptButton::cancel("Keep waiting"), PromptButton::new("Cancel sign-in")],
+            "Finish signing in to ChatGPT on the page that Axio opened. If you closed it, stop here and sign in again.",
+            vec![("Cancel sign-in", ())],
+            window,
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            let answer = asked.await.unwrap_or(0);
+            let cancel = asked.await.is_some();
             let _ = this.update_in(cx, |app, _, cx| {
                 app.confirming = false;
-                if answer == 1 {
+                if cancel {
                     app.stop_sign_in();
                 }
                 cx.notify();
@@ -365,7 +357,7 @@ mod tests {
         for none in ["", "chatgpt    unknown    could not read accounts"] {
             let none = read(none);
             assert_eq!(none, Account::default());
-            assert_eq!(labels(&none), ["Cancel", "Open browser"]);
+            assert_eq!(labels(&none), ["Open browser"]);
             assert!(
                 none.detail(None, false)
                     .starts_with("You are not signed in.")
@@ -375,14 +367,11 @@ mod tests {
         assert_eq!((two.number.as_deref(), two.signed_in), (Some("2"), true));
         assert_eq!(
             labels(&two),
-            ["Cancel", "Sign in again", "Use another account", "Sign out"]
+            ["Sign in again", "Use another account", "Sign out"]
         );
         let out = read("chatgpt    account 1  signed out\nchatgpt    account 2  signed out");
         assert_eq!((out.number.as_deref(), out.signed_in), (Some("1"), false));
-        assert_eq!(
-            labels(&out),
-            ["Cancel", "Open browser", "Use another account"]
-        );
+        assert_eq!(labels(&out), ["Open browser", "Use another account"]);
     }
 
     #[test]

@@ -286,11 +286,11 @@ impl Axio {
             ));
         }
         let detail = format!("Run this in a terminal, then check again:\n\n{typed}");
-        let copy = ask::choose(
-            PromptLevel::Info,
+        let copy = decision::ask_or(
+            "Close",
             &format!("Sign in to {name} in a terminal"),
             &detail,
-            vec![(None, "Close"), (Some(()), "Copy command")],
+            vec![("Copy command", ())],
             window,
             cx,
         );

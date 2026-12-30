@@ -2,6 +2,10 @@
 #import "../src/Transcript.m"
 
 static NSMutableArray<NSString *> *followed;
+static BOOL aboveEnd;
+void axio_transcript_position(void *context, bool above) {
+    aboveEnd = above;
+}
 void axio_transcript_link(void *context, const char *href) {
     [followed addObject:@(href)];
 }
@@ -129,14 +133,89 @@ int main(void) {
         [text scrollPoint:NSZeroPoint];
         [scroll reflectScrolledClipView:scroll.contentView];
         expect(top(view) == 0, "could not scroll to the start");
+        expect(aboveEnd, "scrolling up did not offer Latest");
         [many addObject:block(@"p", @[run(@"More arrives.", 0, nil)], nil)];
         show(view, "chat 1 1", many);
         expect(top(view) == 0, "the view jumped while earlier text was being read");
         [text scrollPoint:NSMakePoint(0, NSHeight(text.frame))];
         CGFloat end = top(view);
+        expect(!aboveEnd, "Latest stayed after scrolling to the end");
+        for (int i = 0; i < 3; ++i) {
+            [text scrollPoint:NSMakePoint(0, end-4)];
+            expect(aboveEnd && ![text following] && top(view)==end-4, "four pixels up");
+            [text scrollPoint:NSMakePoint(0, end)];
+            expect(!aboveEnd && [text following] && top(view)==end, "four pixels down");
+        }
+        text.pressed=YES;
+        [text scrollPoint:NSMakePoint(0, end-4)];
+        expect(!aboveEnd, "Latest appeared during a drag");
+        text.pressed=NO;
+        expect(aboveEnd, "Latest did not appear on release");
+        text.pressed=YES;
+        [text scrollPoint:NSMakePoint(0, end)];
+        expect(aboveEnd, "Latest went away during a drag");
+        text.pressed=NO;
+        expect(!aboveEnd, "Latest did not go away on release");
         [many addObject:block(@"p", @[run(@"And more.", 0, nil)], nil)];
         show(view, "chat 1 1", many);
         expect(top(view) > end, "the view did not follow new text at the end");
+
+        NSSize full=scroll.frame.size;
+        axio_transcript_scale(view,1.5);
+        expect([text following] && !aboveEnd, "zoom stopped following");
+        [scroll setFrameSize:NSMakeSize(full.width-200,full.height)];
+        expect([text following] && !aboveEnd, "a wider side panel stopped following");
+        [scroll setFrameSize:NSMakeSize(full.width-200,full.height-100)];
+        expect([text following] && !aboveEnd, "a longer prompt stopped following");
+        [scroll setFrameSize:full];
+        axio_transcript_scale(view,1);
+        expect([text following] && !aboveEnd, "returning to the original size stopped following");
+
+        // Resizing can change which edge is visible without scrolling a pixel.
+        NSArray *shortChat=[many subarrayWithRange:NSMakeRange(0,12)];
+        show(view,"short",shortChat);
+        [text scrollPoint:NSZeroPoint];
+        CGFloat needed=NSHeight(text.frame);
+        [scroll setFrameSize:NSMakeSize(full.width,needed-20)];
+        [text scrollPoint:NSZeroPoint];
+        expect(aboveEnd, "the last row should be just out of sight");
+        [scroll setFrameSize:NSMakeSize(full.width,needed+20)];
+        expect([text atEnd] && !aboveEnd, "Latest stayed after growing to fit the chat");
+        text.selectedRange=NSMakeRange(0,3);
+        [scroll setFrameSize:NSMakeSize(full.width,needed-20)];
+        expect(aboveEnd && ![text atEnd], "shrinking on selected words did not offer Latest");
+        [scroll setFrameSize:NSMakeSize(full.width,needed+20)];
+        for (int find=0;find<=1;find++) {
+            text.searching=find;
+            if (find) text.selectedRange=NSMakeRange(0,0);
+            axio_transcript_scale(view,1.5);
+            text.searching=NO;
+            expect(![text atEnd] && aboveEnd, "zoom while selecting or finding did not offer Latest");
+            axio_transcript_scale(view,1);
+            expect(!aboveEnd && [text atEnd], "Latest stayed after zooming back");
+        }
+        [scroll setFrameSize:full];
+
+        // A link reached with Tab or a search hit must clear the lower strip.
+        NSMutableArray *links=[NSMutableArray array];
+        for (int i=0;i<30;i++) [links addObject:block(@"p",@[run(@"Read",0,@"tide.rs")],nil)];
+        show(view,"links",links);
+        for (int find=0;find<=1;find++) {
+            axio_transcript_start(view);
+            for (int i=0;i<30;i++) {
+                if (find) {
+                    size_t index=0;
+                    expect(axio_find(view,"Read",4,1,&index,(AxioMatch){0})==30 && index==i+1,
+                        "Find missed a link");
+                } else expect(axio_transcript_step(view,true), "Tab missed a link");
+                NSRange glyphs=[text.layoutManager glyphRangeForCharacterRange:text.selectedRange
+                    actualCharacterRange:NULL];
+                NSRect hit=[text.layoutManager boundingRectForGlyphRange:glyphs inTextContainer:text.textContainer];
+                CGFloat bottom=NSMaxY(hit)+text.textContainerOrigin.y;
+                expect(!aboveEnd || bottom<=NSMaxY(scroll.contentView.bounds)-32,
+                    "a focused link or match is behind Latest");
+            }
+        }
 
         // Reading inside the block that is still growing holds the view too.
         NSMutableString *paragraph = [NSMutableString string];
@@ -160,6 +239,29 @@ int main(void) {
         show(view, "chat 1 3", growing);
         expect(top(view) == reading, "the view moved while the growing block was being read");
 
+        axio_transcript_latest(view);
+        CGFloat held = top(view);
+        NSRange words = [text.string rangeOfString:@"Sentence 119"];
+        text.pressed = YES;
+        [paragraph appendString:[@"" stringByPaddingToLength:200 withString:@" more" startingAtIndex:0]];
+        growing[2] = block(@"p", @[run(paragraph, 0, nil)], nil);
+        show(view, "chat 1 3", growing);
+        expect(top(view) == held && !axio_transcript_following(view), "followed before the drag began");
+        text.selectedRange = words;
+        text.pressed = NO;
+        [paragraph appendString:[@"" stringByPaddingToLength:1500 withString:@" more" startingAtIndex:0]];
+        growing[2] = block(@"p", @[run(paragraph, 0, nil)], nil);
+        show(view, "chat 1 3", growing);
+        expect(top(view) == held && NSEqualRanges(text.selectedRange, words),
+            "streaming moved the view or lost a selection in the growing paragraph");
+        text.selectedRange = NSMakeRange(words.location, 0);
+        [paragraph appendString:@" Following again."];
+        growing[2] = block(@"p", @[run(paragraph, 0, nil)], nil);
+        show(view, "chat 1 3", growing);
+        expect(top(view) > held && [text atEnd], "clearing the selection did not resume following");
+        [text scrollPoint:NSMakePoint(0, top(view)-4)];
+        expect(!axio_transcript_following(view), "even a short scroll up stops following");
+
         text.searching=YES;
         size_t current=0;
         expect(axio_find(view,"Sentence 119",12,0,&current,(AxioMatch){0})==1, "last sentence not found");
@@ -174,8 +276,8 @@ int main(void) {
             top(view)==anchored, "a passive recount must not jump to a new match");
         text.searching=NO;
         axio_transcript_latest(view);
-        expect([text atEnd] && NSEqualRanges(text.selectedRange,match),
-            "jump to latest must keep the selection and show the end");
+        expect([text atEnd] && !text.selectedRange.length && [text following] && !aboveEnd,
+            "jump to latest must clear the selection and resume following");
 
         axio_transcript_start(view);
         expect(top(view)==0 && text.selectedRange.location==0 && text.selectedRange.length==0,
