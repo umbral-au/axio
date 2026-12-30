@@ -57,6 +57,10 @@ pub trait List: Any {
     fn waits(&self, _: &Rows) -> bool {
         false
     }
+    /// The words beside the title once Return waits for them.
+    fn pending(&self) -> &'static str {
+        "Opening when ready…"
+    }
     /// What Return does. The usual is what the selected row runs.
     fn choice(&self, rows: &Rows) -> Option<Command> {
         rows.command()

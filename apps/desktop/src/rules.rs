@@ -83,7 +83,7 @@ impl Open {
     pub fn now(app: &Axio) -> Self {
         let project = app.project();
         Self {
-            settings: app.picker.as_ref().is_some_and(|p| p.settings),
+            settings: app.settings_open(),
             project: app.index,
             dock: project.dock,
             terminal: app.work().panel,

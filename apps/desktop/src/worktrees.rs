@@ -1,6 +1,7 @@
 //! Worktrees: switch to one, make one for a task, set new ones up, remove them.
 use super::*;
 use rules::{OnList, OnPage, Rules};
+use setup::{Act, Change};
 
 pub(crate) mod branches;
 pub(crate) mod group;
@@ -45,6 +46,30 @@ impl areas::Act for Command {
                 _ => OnPage::Closes,
             },
             ..Rules::default()
+        }
+    }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Switch
+            | Command::Visit(_)
+            | Command::ReviewRemoval(_)
+            | Command::Branches(_)
+            | Command::PickBase(_)
+            | Command::SetUp
+            | Command::ShowSetUp
+            | Command::ReviewTask(..) => ui::Icon::Branch,
+            Command::GetBack => ui::Icon::Folder,
+            Command::Remove
+            | Command::RemoveThis
+            | Command::ChangeSetUp(Change::Skip(_) | Change::RunNothing | Change::Forget)
+            | Command::SetUpAct(Act::Cancel) => ui::Icon::Close,
+            Command::ChangeSetUp(Change::Copy(_)) => ui::Icon::File,
+            Command::ChangeSetUp(Change::Run(_)) => ui::Icon::Terminal,
+            Command::SetUpAct(Act::Again) => ui::Icon::Reload,
+            Command::SetUpAct(Act::Start) => ui::Icon::Chat,
+            Command::SetUpAct(_) => ui::Icon::Check,
+            _ => ui::Icon::Search,
         }
     }
 

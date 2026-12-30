@@ -338,7 +338,7 @@ struct Axio {
     path_drop: Option<gpui::Task<()>>,
     git_check: Option<std::sync::Arc<()>>,
     // The newest model check. Unlike a prompt, it blocks nothing.
-    checking: Option<std::sync::Arc<picker::models::Check>>,
+    checking: Option<std::sync::Arc<models::list::Check>>,
     watching: bool,
     badge: attention::Badge,
     tell_me: notify::TellMe<notify::Os>,
@@ -1540,22 +1540,7 @@ impl Axio {
         if self.uncover(rules.page, window, cx) {
             return;
         }
-        if matches!(
-            cmd,
-            Command::Files(files::Command::LocationBack)
-                | Command::Files(files::Command::LocationForward)
-        ) && !self.project().navigation.can_go(matches!(
-            cmd,
-            Command::Files(files::Command::LocationForward)
-        )) {
-            self.tell(
-                if matches!(cmd, Command::Files(files::Command::LocationForward)) {
-                    "No later editor location."
-                } else {
-                    "No earlier editor location."
-                },
-            );
-            cx.notify();
+        if self.lacks_location(&cmd, cx) {
             return;
         }
         self.prepare(&cmd);

@@ -46,6 +46,15 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::InsertPath | Command::PlacePath(_) => ui::Icon::File,
+            Command::MoveDraft | Command::MoveDraftTo(_) | Command::Draft => ui::Icon::Chat,
+            Command::DraftRecovery => ui::Icon::History,
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         match self {
             Command::DropPaths(paths) => {
@@ -116,7 +125,8 @@ impl Axio {
             Command::AddPicture => self.choose_pictures(window, cx),
             Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
-            Command::MoveDraft | Command::InsertPath | Command::FollowUps => {
+            Command::FollowUps => self.open_follow_ups(window, cx),
+            Command::MoveDraft | Command::InsertPath => {
                 self.open_picker(crate::Command::Prompt(cmd), window, cx)
             }
             Command::AddSelection => self.add_selection(window, cx),

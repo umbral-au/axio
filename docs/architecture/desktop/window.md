@@ -13,14 +13,62 @@ as not seen, so replies there stay unread and no question can be answered.
 A command that needs the chat closes the page first. One that would act on
 something the user could not see, such as sending, does no more than that.
 
-The [window](../../../apps/desktop/src/main.rs) checks which commands can run.
-[Changes](../../../apps/desktop/src/changes/commands.rs) handles requests to open
-a patch. [Activity](../../../apps/desktop/src/activity.rs) handles requests to
-show the next unread chat.
-
 GPUI sends keys and menu commands along the path from the root to the
 focused element. If that element is no longer drawn, they stop at the
 root, above the app’s own handlers. `keep_keyboard` in
 [main.rs](../../../apps/desktop/src/main.rs) runs only when GPUI reports that loss.
 It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
+
+## How a command runs
+
+Keys, menus, buttons and the rows of a list send a `Command` to `act` in
+[main.rs](../../../apps/desktop/src/main.rs). An area has commands of its own
+inside it, such as `Command::Voice`. `act` always takes the same steps:
+
+1. An area can put another command in its place. While a page covers the chat,
+   Find opens the search of Activity instead.
+2. The area's `ready` checks whether the command can run. It also reads what is
+   lost once something closes, such as the selected row in Files. Nothing has
+   closed yet, and the command can end here.
+3. The command's [`rules`](../../../apps/desktop/src/rules.rs) say whether the open
+   list and then the page close. For some commands that is all they do.
+4. `prepare` ends dictation, closes Find, keeps what was typed and clears the
+   sidebar's text field, as far as the rules ask for it.
+5. The area does the work, for example in `run_voice`. `act` itself does it for
+   commands that belong to the window.
+6. `act` shows what changed and notes the place in the editor for Back.
+
+`Act` in [areas.rs](../../../apps/desktop/src/areas.rs) holds `rules`, `ready` and the
+icon of a command. `Area` holds what an area adds to the window, such as keys.
+Both have defaults, so an area only writes down what differs. A new area needs
+a line in `Command`, in `of` beside `Act` and in `act`. If it adds something
+to the window, it also needs one in `AREAS`.
+
+## Add a list
+
+Lists share one frame, with a text field above the rows. The
+[dictation words](../../../apps/desktop/src/voice/dictionary.rs) are a short example.
+
+1. In the area's folder, write a type for the list and implement `List` from
+   [picker/list.rs](../../../apps/desktop/src/picker/list.rs). `title`, `field` and
+   `nothing` have no default.
+2. `field` returns a number and the spoken name of the text field. Use a number
+   that no other field has. For a field with one line, add the number to
+   `field` in [portable/model.rs](../../../apps/desktop/src/portable/model.rs).
+3. If the rows depend on the text, return a function from `fill`. It runs after
+   each change of the text. Otherwise open the list with its rows through
+   `show_rows`, and the frame picks those that match.
+4. To open the list, call `leave_list` and then `show_list`. `leave_list` closes
+   the list that is open and returns where the keyboard was. It returns nothing
+   while a question waits for its answer, and then no list opens.
+5. Give the command that opens the list `OnList::Stays` in its rules. The same
+   goes for commands that work on the open list.
+6. Before a late result changes the rows, ask for the list again with
+   `shown_mut`. Another list may have taken its place. The same kind may also
+   have opened again, so compare the token in `loading` as well, as the
+   [list of commits](../../../apps/desktop/src/commits.rs) does.
+
+The files in [tests/tables](../../../apps/desktop/tests/tables/mod.rs) list the
+commands, rows, keys and lists that a person sees. They change only if a person
+should see something else.

@@ -1,15 +1,12 @@
 use super::*;
 use crate::activity::row::activity;
 use crate::picker::Place;
-use crate::worktrees::setup::{Act, Change};
 
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.keys()
-        } else if picker.queue {
-            "Picker FollowUps"
         } else if picker.inserting_path() || picker.moving_draft {
             "Picker DraftPicker"
         } else {
@@ -21,11 +18,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let title = if picker.go_to.is_some() {
-            "Go to line and column"
-        } else if picker.symbols.is_some() {
-            "Go to symbol in file"
-        } else if picker.creating.is_some() {
+        let title = if picker.creating.is_some() {
             "New file"
         } else if let Some(naming) = &picker.naming {
             match naming {
@@ -38,16 +31,8 @@ impl Axio {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
-        } else if picker.recent {
-            "Recent projects"
         } else if picker.moving_draft {
             "Move draft to another chat"
-        } else if picker.queue {
-            "Queued follow-ups"
-        } else if picker.shortcuts {
-            "Keyboard shortcuts"
-        } else if picker.settings {
-            "Settings"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -61,9 +46,7 @@ impl Axio {
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
         let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
-            _ if picker.creating.is_some() || picker.naming.is_some() || picker.go_to.is_some() => {
-                String::new()
-            }
+            _ if picker.creating.is_some() || picker.naming.is_some() => String::new(),
             _ if picker.pending_open.is_some() && picker.inserting_path() => {
                 "Inserting when ready…".to_owned()
             }
@@ -74,7 +57,10 @@ impl Axio {
             {
                 "Preview when ready…".to_owned()
             }
-            _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
+            _ if picker.pending_open.is_some() => {
+                let own = picker.list().map(|list| list.pending());
+                own.unwrap_or("Opening when ready…").to_owned()
+            }
             _ if let Some(own) = &own => own.to_string(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
@@ -95,20 +81,12 @@ impl Axio {
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.nothing(picker, self)
-        } else if picker.go_to.is_some() {
-            if crate::picker::line_column(&self.field.text()).is_some() {
-                "That line or column is outside this file."
-            } else {
-                "Enter a line or a line and column, such as 42 or 42:8."
-            }
         } else if picker.commit {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
             "No available worktrees for this repository."
-        } else if picker.symbols.is_some() && picker.entries.is_empty() {
-            "No declarations or headings found in this file."
         } else if picker.creating.is_some() {
             "Enter a file name or a project path in an existing folder."
         } else if let Some(naming) = &picker.naming {
@@ -122,8 +100,6 @@ impl Axio {
             }
         } else if picker.moving_draft && picker.entries.is_empty() {
             "Open another idle chat with an empty prompt in this project."
-        } else if picker.queue && picker.entries.is_empty() {
-            "No queued follow-ups in this chat."
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -140,16 +116,10 @@ impl Axio {
     fn picker_returns(picker: &crate::picker::Picker) -> Option<&'static str> {
         if let Some(list) = picker.list() {
             list.returns()
-        } else if picker.shortcuts {
-            None
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
-        } else if picker.go_to.is_some() || picker.symbols.is_some() {
-            Some("↵  Go")
         } else if picker.moving_draft {
             Some("↵  Move draft")
-        } else if picker.queue {
-            Some("↵  Load draft")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
                 files::Naming::Folder(_) => "↵  Create",
@@ -256,17 +226,6 @@ impl Axio {
             | Command::Worktrees(worktrees::Command::ReviewRemoval(at)) = &e.command
             {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
-            } else if let Command::Chats(chats::Command::Resume(entry)) = &e.command
-                && picker.recent
-            {
-                (
-                    entry.path.parent().and_then(|p| p.to_str()).unwrap_or(""),
-                    entry
-                        .path
-                        .file_name()
-                        .and_then(|p| p.to_str())
-                        .unwrap_or(&e.label),
-                )
             } else if picker.files {
                 e.label.rsplit_once('/').unwrap_or(("", e.label.as_str()))
             } else {
@@ -302,79 +261,8 @@ impl Axio {
                 _ => hint,
             };
             let glyph = match e.command {
-                Command::Files(files::Command::Create(..))
-                | Command::Files(files::Command::New)
-                | Command::Files(files::Command::Open(_))
-                | Command::Prompt(prompt::Command::InsertPath)
-                | Command::Prompt(prompt::Command::PlacePath(_))
-                | Command::Files(files::Command::Focus) => Icon::File,
-                Command::Worktrees(worktrees::Command::Switch)
-                | Command::Worktrees(worktrees::Command::Visit(_))
-                | Command::Worktrees(worktrees::Command::ReviewRemoval(_))
-                | Command::Worktrees(worktrees::Command::Branches(_))
-                | Command::Worktrees(worktrees::Command::PickBase(_))
-                | Command::Worktrees(worktrees::Command::SetUp)
-                | Command::Worktrees(worktrees::Command::ShowSetUp)
-                | Command::Worktrees(worktrees::Command::ReviewTask(..)) => Icon::Branch,
-                Command::Chats(chats::Command::RecentProjects)
-                | Command::Files(files::Command::NewFolder)
-                | Command::Files(files::Command::CreateFolder(..))
-                | Command::Files(files::Command::Toggle)
-                | Command::Chats(chats::Command::Pick)
-                | Command::Worktrees(worktrees::Command::GetBack)
-                | Command::Chats(chats::Command::Resume(_))
-                | Command::Chats(chats::Command::RememberProject(_)) => Icon::Folder,
-                Command::Chats(chats::Command::ForgetRecent(_))
-                | Command::Files(files::Command::Delete)
-                | Command::Worktrees(worktrees::Command::Remove)
-                | Command::Worktrees(worktrees::Command::RemoveThis)
-                | Command::Worktrees(worktrees::Command::ChangeSetUp(
-                    Change::Skip(_) | Change::RunNothing | Change::Forget,
-                ))
-                | Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel)) => Icon::Close,
-                Command::Worktrees(worktrees::Command::ChangeSetUp(Change::Copy(_))) => Icon::File,
-                Command::Worktrees(worktrees::Command::ChangeSetUp(Change::Run(_))) => {
-                    Icon::Terminal
-                }
-                Command::Worktrees(worktrees::Command::SetUpAct(Act::Again)) => Icon::Reload,
-                Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)) => Icon::Chat,
-                Command::Worktrees(worktrees::Command::SetUpAct(_)) => Icon::Check,
-                Command::Turns(turns::Command::WebSearch) => Icon::Search,
-                Command::Models(models::Command::Choose(_))
-                | Command::Turns(turns::Command::Access) => Icon::Chat,
-                Command::Chats(chats::Command::New) | Command::Chats(chats::Command::NewHere) => {
-                    Icon::Note
-                }
-                Command::Chats(chats::Command::Show(..))
-                | Command::Activity(crate::activity::Command::Returned(_))
-                | Command::Activity(crate::activity::Command::NextUnread)
-                | Command::Prompt(prompt::Command::MoveDraft)
-                | Command::Prompt(prompt::Command::MoveDraftTo(_)) => Icon::Chat,
-                Command::Activity(crate::activity::Command::List)
-                | Command::Activity(crate::activity::Command::Filter(_))
-                | Command::Prompt(prompt::Command::DraftRecovery) => Icon::History,
-                Command::Settings(settings::Command::Open) => Icon::Settings,
                 Command::ResetLayout => Icon::Reload,
-                Command::Narrower | Command::Wider => Icon::Sidebar,
-                Command::Activity(crate::activity::Command::NextReview)
-                | Command::Changes(changes::Command::CompareScope(_)) => Icon::Diff,
-                Command::Sidebar => Icon::Sidebar,
-                Command::Prompt(prompt::Command::Draft) => Icon::Chat,
-                Command::Chats(chats::Command::Latest) => Icon::Down,
-                Command::Files(files::Command::GoToLine)
-                | Command::Files(files::Command::JumpTo(..))
-                | Command::Files(files::Command::GoToSymbol)
-                | Command::Files(files::Command::JumpToSymbol(_)) => Icon::Location,
-                Command::Files(files::Command::LocationBack) => Icon::Back,
-                Command::Files(files::Command::LocationForward) => Icon::Forward,
-                Command::Chats(chats::Command::Rename)
-                | Command::Files(files::Command::Move)
-                | Command::Files(files::Command::MoveTo(..)) => Icon::Pen,
-                Command::Changes(changes::Command::Toggle)
-                | Command::Changes(changes::Command::Lines)
-                | Command::Changes(changes::Command::Open(..)) => Icon::Diff,
-                Command::Chats(chats::Command::Archived)
-                | Command::Chats(chats::Command::ChatOrganization) => Icon::Archive,
+                Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
                 _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();
@@ -468,23 +356,10 @@ impl Axio {
                             )
                             .child(muted(count))
                             .child(div().flex_1())
-                            .when_some(picker.selected_follow_up(), |s, item| {
-                                s.child(
-                                    button(
-                                        "remove-follow-up",
-                                        "Remove…",
-                                        None,
-                                        Command::Prompt(prompt::Command::RemoveFollowUp(item)),
-                                        cx,
-                                    )
-                                    .child(muted(keys::hint("⇧⌘⌫", "Ctrl+Shift+Del"))),
-                                )
-                            })
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
                                     && !picker.commit
-                                    && !picker.queue
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
                                 |s| {
@@ -526,13 +401,6 @@ impl Axio {
                                 .truncate(),
                         )
                     })
-                    .when(picker.queue, |s| {
-                        s.child(muted(if self.project().chat().note.is_empty() {
-                            "This chat only · Load a draft to edit it before sending."
-                        } else {
-                            "Finish or queue the current draft before loading another."
-                        }))
-                    })
                     .when_some(
                         picker
                             .commit_error
@@ -566,12 +434,6 @@ impl Axio {
                                     }))
                                     .child(div().flex_1())
                                     .map(|s| add(Place::Foot, s, cx))
-                                    .when_some(picker.prioritize(), |s, cmd| {
-                                        s.child(
-                                            button("make-next", "Make next", Icon::Up, cmd, cx)
-                                                .child(muted(keys::hint("⇧↵", "Shift+Enter"))),
-                                        )
-                                    })
                                     .when(picker.partial, |s| {
                                         s.child(muted("Partial list").text_color(STATUS_WARNING_FG))
                                     }),

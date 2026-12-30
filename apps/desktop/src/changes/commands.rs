@@ -22,6 +22,15 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::CompareScope(_) | Command::Toggle | Command::Lines | Command::Open(..) => {
+                ui::Icon::Diff
+            }
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         match self {
             Command::ReviewCommit(message) => {

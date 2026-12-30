@@ -2,6 +2,8 @@
 use super::*;
 use rules::{OnField, OnList, OnPage, Rules};
 
+pub(crate) mod queue;
+
 #[derive(Clone)]
 pub enum Command {
     Files(turn_files::Action, u64),
@@ -44,6 +46,13 @@ impl areas::Act for Command {
                     | Command::Stop
             ),
             ..Rules::default()
+        }
+    }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Access => ui::Icon::Chat,
+            _ => ui::Icon::Search,
         }
     }
 

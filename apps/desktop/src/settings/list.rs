@@ -1,14 +1,39 @@
-//! The rows of Settings.
+//! The list of settings.
 use super::*;
+use crate::Command;
+use picker::{Entry, List, Rows};
+use std::borrow::Cow;
+
+struct Settings;
+
+impl List for Settings {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Settings".into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (15, "Search settings")
+    }
+
+    fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
+        "Try a shorter search or clear the field."
+    }
+}
 
 impl Axio {
-    pub(super) fn settings(&self) -> Picker {
-        let mut picker = Picker {
-            settings: true,
-            ..Default::default()
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(back) = self.leave_list(window, cx) else {
+            return;
         };
-        let mut add =
-            |label: &str, hint: &str, cmd| picker.entries.push(Entry::new(label.into(), hint, cmd));
+        let mut rows = Rows::default();
+        rows.entries = self.setting_rows();
+        self.show_rows(Settings, rows, "", back, window, cx);
+    }
+
+    /// Commands offers these too.
+    pub fn setting_rows(&self) -> Vec<Entry> {
+        let mut rows = Vec::new();
+        let mut add = |label: &str, hint: &str, cmd| rows.push(Entry::new(label.into(), hint, cmd));
         add("Keyboard shortcuts…", "", Command::Shortcuts);
         add(
             if cfg!(feature = "voice-local") {
@@ -285,25 +310,36 @@ impl Axio {
                 Command::Chats(chats::Command::ForgetRecent(entry.clone())),
             );
         }
-        picker.search("");
-        picker
+        rows
     }
 
     pub fn refresh_settings(&mut self) {
-        if let Some(old) = self.picker.take_if(|p| p.settings) {
-            let mut settings = self.settings();
-            settings.restore = old.restore;
-            settings.search(&self.field.text());
-            if let Some(entry) = old.rows.matches.get(old.rows.selected)
-                && let Some(row) = settings
-                    .matches
-                    .iter()
-                    .position(|i| settings.entries[*i].label == old.rows.entries[*entry].label)
-            {
-                settings.selected = row;
-                settings.scroll.scroll_to_item(row);
-            }
-            self.picker = Some(settings);
+        if !self.settings_open() {
+            return;
         }
+        let entries = self.setting_rows();
+        let typed = self.field.text();
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        // A row of Files that had the keyboard isn't kept past a change.
+        picker.row = None;
+        let old = std::mem::take(&mut picker.rows);
+        picker.entries = entries;
+        picker.search(&typed);
+        if let Some(entry) = old.matches.get(old.selected)
+            && let Some(row) = picker
+                .matches
+                .iter()
+                .position(|i| picker.entries[*i].label == old.entries[*entry].label)
+        {
+            picker.selected = row;
+            picker.scroll.scroll_to_item(row);
+        }
+    }
+
+    pub fn settings_open(&self) -> bool {
+        let picker = self.picker.as_ref();
+        picker.is_some_and(|p| p.shown::<Settings>().is_some())
     }
 }

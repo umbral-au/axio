@@ -4,12 +4,6 @@
 use super::{Picker, ROW_LIMIT};
 
 impl Picker {
-    pub fn reject_position(&mut self) {
-        self.matches.clear();
-        self.entries.clear();
-        self.total = 0;
-    }
-
     pub(super) fn finish_files(&mut self, query: &str) {
         // The walk appends entries. Their indices stay stable even if a
         // better filename match sorts ahead of a manually selected tab.
