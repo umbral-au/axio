@@ -141,6 +141,30 @@ fn a_failed_change_of_file_leaves_the_previous_copy_whole() {
 }
 
 #[test]
+fn after_a_partial_save_the_last_sent_message_stays_gone() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = project(&root);
+    p.enable_queues(&data, false, now()).unwrap();
+    queue(&mut p, "own");
+    p.save_queues(now()).unwrap();
+    p.chat_mut().agent.choice.agent = Some(other());
+    queue(&mut p, "sent");
+    p.queues.as_mut().unwrap().store.fail_cleanup = true;
+    assert!(p.save_queues(now()).is_err());
+    let own = FILE.path(&data, &p.root);
+    let away = SECOND.path(&data, &p.root);
+    assert_eq!(copies(&own), [["own"]]);
+    assert_eq!(copies(&away), [["own", "sent"]]);
+    // Taking this message leaves exactly what the last complete save had.
+    p.take_queued(p.selected, 1).unwrap();
+    drop(p);
+    let mut reopened = project(&root);
+    assert_eq!(reopened.enable_queues(&data, true, now()).unwrap(), (1, 0));
+    assert_eq!(texts(reopened.chat()), ["own"]);
+    assert!(!away.exists());
+}
+
+#[test]
 fn an_unreadable_file_is_left_alone_when_the_other_is_recovered() {
     for (bad, count) in [(FILE, 3), (SECOND, 2)] {
         let (root, data) = (fixture(), fixture());

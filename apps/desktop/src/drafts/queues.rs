@@ -153,7 +153,8 @@ impl Queues {
             chats,
             now,
         );
-        if rows != self.saved {
+        // A failed move may have written the new file and left the old one.
+        if self.failed || rows != self.saved {
             write(&mut self.store, &rows)?;
             self.saved = rows;
         }

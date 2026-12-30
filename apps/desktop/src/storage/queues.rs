@@ -79,6 +79,8 @@ pub(crate) struct Copies {
     // message where it was. Its immutable text survives a clock correction.
     original: Vec<Weak<str>>,
     pub(crate) unreadable: bool,
+    #[cfg(test)]
+    pub(crate) fail_cleanup: bool,
 }
 
 impl Copies {
@@ -88,6 +90,8 @@ impl Copies {
             other: None,
             original: Vec::new(),
             unreadable: false,
+            #[cfg(test)]
+            fail_cleanup: false,
         })
     }
 
@@ -194,6 +198,10 @@ pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
     }
     put(&mut copies.file, rows)?;
     if !copies.unreadable && copies.other.is_some() {
+        #[cfg(test)]
+        if std::mem::take(&mut copies.fail_cleanup) {
+            return Err(reject());
+        }
         copies.flip();
         let saved = put(&mut copies.file, &[]);
         copies.flip();
