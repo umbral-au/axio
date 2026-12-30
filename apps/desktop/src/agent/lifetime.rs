@@ -286,7 +286,7 @@ impl Agent {
     }
 
     /// As if this window could not tell any more who holds the lock.
-    #[cfg(feature = "window-trial")]
+    #[cfg(all(unix, feature = "window-trial"))]
     pub fn lose_lock(&mut self) {
         if let Some(f) = &mut self.flight {
             f.lock = run::Lock::of(f.run.dir(), None);

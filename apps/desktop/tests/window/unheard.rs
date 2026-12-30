@@ -254,8 +254,9 @@ async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, dir: &Path) {
 async fn goes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, dirs: &[&Path]) {
     passes_once_closed(cx);
     choose(handle, cx, 1);
-    // Nobody waits for an agent that does not know that it should stop.
-    let end = Instant::now() + Duration::from_secs(2);
+    // Nobody waits for an agent that does not know that it should stop, which
+    // would take at least 3.5 seconds.
+    let end = Instant::now() + Duration::from_secs(3);
     while handle.read_with(cx, |_, _| ()).is_ok() {
         assert!(Instant::now() < end, "the window stayed open");
         cx.background_executor()
