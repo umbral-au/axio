@@ -46,6 +46,22 @@ fn start_agent(task: &mut Turn, data: &Path) {
     task.dialogue = Some(dialogue);
 }
 
+/// A data folder with one run that no agent has begun.
+fn run_folder(name: &str) -> PathBuf {
+    let data = std::env::temp_dir().join(format!("axio-{name}-{}", std::process::id()));
+    let dir = data.join("runs/one");
+    let mut folders = fs::DirBuilder::new();
+    folders.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+    folders.create(&dir).unwrap();
+    let about = serde_json::json!({"format":2, "mode":"review", "prompt":"go",
+        "message":uuid(), "agent":{"id":"codex", "kind":"codex", "name":"Example",
+        "program":data.join("unused")}});
+    fs::write(dir.join("about"), about.to_string()).unwrap();
+    data
+}
+
 fn slow_result(mut child: std::process::Command, running: bool) {
     const CHILD: &str = "AXIO_TEST_SLOW_RESULT";
     if let Some(data) = std::env::var_os(CHILD) {
@@ -93,18 +109,8 @@ fn slow_result(mut child: std::process::Command, running: bool) {
         std::process::exit(code.into());
     }
 
-    let data = std::env::temp_dir().join(format!("axio-result-{running}-{}", std::process::id()));
-    let dir = data.join("runs/one");
-    let mut folders = fs::DirBuilder::new();
-    folders.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
-    folders.create(&dir).unwrap();
-    let about = serde_json::json!({"format":2, "mode":"review", "prompt":"go",
-        "message":uuid(), "agent":{"id":"codex", "kind":"codex", "name":"Example",
-        "program":data.join("unused")}});
-    fs::write(dir.join("about"), about.to_string()).unwrap();
-    fs::write(dir.join("stop"), "").unwrap();
+    let data = run_folder(&format!("result-{running}"));
+    fs::write(data.join("runs/one/stop"), "").unwrap();
     let child = child.env(CHILD, &data).env("AXIO_DIR", &data).output();
     let record = fs::read_to_string(data.join("record"));
     fs::remove_dir_all(data).unwrap();
@@ -121,6 +127,51 @@ fn slow_result(mut child: std::process::Command, running: bool) {
         );
         assert_eq!(last["cleanup"], "complete");
     }
+}
+
+/// The system ends a turn without the file that a person's Stop leaves.
+#[test]
+fn an_answer_counts_for_nothing_once_the_system_ends_the_turn() {
+    const CHILD: &str = "AXIO_TEST_INTERRUPTED";
+    let Some(data) = std::env::var_os(CHILD).map(PathBuf::from) else {
+        let data = run_folder("interrupted");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "agent::turn::tests::an_answer_counts_for_nothing_once_the_system_ends_the_turn",
+        ]);
+        let child = child.env(CHILD, &data).env("AXIO_DIR", &data).output();
+        fs::remove_dir_all(data).unwrap();
+        let child = child.unwrap();
+        assert!(child.status.success(), "{child:?}");
+        return;
+    };
+    let (folder, agent) = Folder::open_for_agent(&data, "one").unwrap();
+    let folder = Arc::new(folder);
+    let log = Log::open(&folder, &agent, &data).unwrap();
+    let record = Record::new(Box::new(io::sink()));
+    let (turn, cancel) = axio_core::turn();
+    let mut task = Turn::new(folder, agent, &data, &data, turn.stop_token(), log, record);
+    // Nobody follows this run, which would end the turn as well.
+    task.unasked = false;
+    let until = Instant::now() + Duration::from_secs(10);
+    // Whether the program saw before and after the end that the turn is over.
+    let mut ask = |cancel: Option<axio_core::Cancel>| {
+        let (tell, seen) = mpsc::channel();
+        let answer = task.query(until, move |_, over| {
+            let before = over();
+            if let Some(cancel) = cancel {
+                cancel.request();
+            }
+            tell.send((before, over())).unwrap();
+            ((), process::Cleanup::Done)
+        });
+        (answer.map_err(|over| over.cause), seen.try_recv().ok())
+    };
+    assert_eq!(ask(None), (Ok(()), Some((false, false))));
+    let ended = Err(Cause::Interrupted);
+    assert_eq!(ask(Some(cancel)), (ended, Some((false, true))));
+    assert_eq!(ask(None), (ended, None), "it was asked after the end");
 }
 
 #[test]

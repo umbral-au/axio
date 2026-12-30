@@ -1,5 +1,5 @@
 {"experimental":true,"session":"SESSION","type":"turn.started","version":1}
-{"name":"Claude Code","type":"agent.starting"}
+{"name":"Claude Code","program":"PROGRAM","started":["PROGRAM"],"type":"agent.starting"}
 {"can":{"effort":true,"pictures":true,"plan":true,"read_only":false,"reasons":true,"resume":true,"steer":false,"usage":true},"effort":null,"model":"default","models":[{"efforts":["low","high"],"id":"default","name":"Default"},{"efforts":[],"id":"large","name":"Large"}],"name":"Claude Code","type":"agent.ready","version":"9.8.7"}
 {"message":"0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11","state":"arrived","type":"agent.delivery"}
 {"id":1,"item":{"text":"","type":"reasoning"},"type":"item.started"}
