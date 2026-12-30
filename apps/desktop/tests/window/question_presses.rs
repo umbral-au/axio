@@ -619,7 +619,8 @@ mod dialog {
         let mut answer = it.ask(cx);
         let before = it.discard(cx);
         read();
-        let after = it.text(cx, 150);
+        it.text(cx, 150);
+        let after = it.discard(cx);
         assert_ne!(before, after, "larger text moved nothing");
         interaction::click(handle, cx, after, 1);
         if !it.expect("moved right before a click", &mut answer, None) {
@@ -633,6 +634,7 @@ mod dialog {
         read();
         list_key(handle, cx, "tab");
         it.text(cx, 150);
+        it.discard(cx);
         tap(handle, cx, "enter");
         if !it.expect("moved right before a key", &mut answer, None) {
             read();
@@ -709,6 +711,7 @@ mod dialog {
             answer
         }
 
+        // Draws once, and says where that put the button.
         fn discard(&self, cx: &mut AsyncApp) -> Point<Pixels> {
             AnyWindowHandle::from(self.handle)
                 .update(cx, |_, w, _| w.refresh())
@@ -717,14 +720,12 @@ mod dialog {
             BUTTONS.take()[1].center()
         }
 
-        // Drawn once, and where that put the button.
-        fn text(&self, cx: &mut AsyncApp, percent: u64) -> Point<Pixels> {
+        fn text(&self, cx: &mut AsyncApp, percent: u64) {
             self.handle
                 .update(cx, |app, _, _| {
                     app.set_text_size(TextSize::read(percent).unwrap());
                 })
                 .unwrap();
-            self.discard(cx)
         }
 
         fn away(&self, cx: &mut AsyncApp) {
