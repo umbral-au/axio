@@ -8,6 +8,7 @@ mod agent;
 mod claude_code;
 mod codex;
 mod shared;
+mod warnings;
 
 const FRESH: &str = "5b0c9a51-3f0e-4c55-9d0e-0a1b2c3d4e5f";
 
