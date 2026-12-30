@@ -9,6 +9,9 @@ use std::{ffi::OsString, sync::Arc};
 mod list;
 
 const ARGS: [&str; 2] = ["agents", "--json"];
+// Two launcher questions may take ten seconds each. Version and
+// sign-in then run together for up to ten more. Allow for startup too.
+const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
 const LIST_BYTES: usize = 256 * 1024;
 const MOST: usize = 32;
 /// The longest name, in bytes, that a turn's folder can hold.
@@ -222,10 +225,7 @@ fn look(exe: &Path, root: &Path, path: Option<OsString>) -> Result<Vec<Found>, &
     if let Some(path) = path {
         cmd.env("PATH", path);
     }
-    // Two launcher questions may take ten seconds each. Version and
-    // sign-in then run together for up to ten more. Allow for startup too.
-    let timeout = std::time::Duration::from_secs(45);
-    let text = saved::run_for(cmd, &ARGS, LIST_BYTES, None, None, timeout)
+    let text = saved::run_for(cmd, &ARGS, LIST_BYTES, None, None, LIST_TIMEOUT)
         .map_err(|e| e.unwrap_or("Axio could not look for other agents."))?;
     parse(&text)
 }

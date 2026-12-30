@@ -221,9 +221,29 @@ mod programs {
 
     #[test]
     fn a_slow_launcher_can_finish_before_the_list_gives_up() {
+        use std::time::Duration;
+        assert!(LIST_TIMEOUT > Duration::from_secs(2 * 10 + 10));
+
+        let dir = fixture();
+        let run = |says: &str| {
+            let mut cmd = saved::base(Path::new("/bin/sh"), &dir);
+            cmd.env_clear().arg("-c").arg(says).arg("made-up-axio");
+            saved::run_for(
+                cmd,
+                &ARGS,
+                LIST_BYTES,
+                None,
+                None,
+                Duration::from_millis(500),
+            )
+        };
         let row = line("reef", "Reef", "ready");
-        let says = format!("sleep 21; echo '{row}'");
-        assert_eq!(asked(&says).unwrap(), [found("reef", "Reef", "ready")]);
+        let text = run(&format!("/bin/sleep 0.01; echo '{row}'")).unwrap();
+        assert_eq!(parse(&text).unwrap(), [found("reef", "Reef", "ready")]);
+        assert_eq!(
+            run("exec /bin/sleep 2"),
+            Err(Some("Axio took too long to answer."))
+        );
     }
 
     #[test]
