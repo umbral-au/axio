@@ -1,27 +1,36 @@
 //! Keyboard navigation in the current window. A picker owns its directory
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
+pub(crate) use crate::files::quick::{files, line_column};
 use std::sync::Arc;
 #[path = "activity/list.rs"]
 mod activity_list;
+#[path = "worktrees/branches.rs"]
 pub mod branches;
+#[path = "changes/lines.rs"]
+mod changed_lines;
 mod decline;
 #[path = "voice/dictionary.rs"]
 mod dictionary;
+#[path = "worktrees/launch.rs"]
 mod launch;
 pub mod list;
 pub mod models;
 mod outline;
 mod paths;
 mod quick;
+#[path = "worktrees/removal.rs"]
 mod removal;
 pub mod search;
+mod setting_rows;
+#[path = "worktrees/setup.rs"]
 pub mod setup;
 mod shortcuts;
 pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
 mod transfer;
+#[path = "worktrees/switch.rs"]
 pub mod worktrees;
 pub use transfer::DraftTarget;
 
@@ -132,57 +141,9 @@ impl Picker {
     }
 }
 
-pub fn line_column(input: &str) -> Option<(usize, usize)> {
-    if input.len() > 48 || input.chars().any(char::is_control) {
-        return None;
-    }
-    let input = input.trim();
-    let target = format!(":{}", input.strip_prefix(':').unwrap_or(input));
-    let (path, line, column) = project::position_suffix(&target)?;
-    path.is_empty().then_some((line, column))
-}
-
 impl Picker {
     pub fn is_dictionary(&self) -> bool {
         self.dictionary.is_some()
-    }
-
-    pub fn reject_position(&mut self) {
-        self.matches.clear();
-        self.entries.clear();
-        self.total = 0;
-    }
-    fn changes(owner: usize, snapshot: &changes::Snapshot) -> Self {
-        let mut picker = Self {
-            changed_lines: true,
-            rows: Rows {
-                partial: snapshot.truncated,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        'files: for file in &snapshot.files {
-            picker.partial |= file.pages.held();
-            for row in file.readable() {
-                let (Some(content), Some(line)) = (row.text.strip_prefix('+'), row.new) else {
-                    continue;
-                };
-                if picker.entries.len() == 1000 {
-                    picker.partial = true;
-                    break 'files;
-                }
-                if let Some(at) = file.location(line) {
-                    let preview = content.trim().chars().take(160).collect::<String>();
-                    picker.entries.push(Entry::new(
-                        format!("{}:{line}  {preview}", file.path),
-                        "",
-                        Command::Changes(changes::Command::Open(owner, at)),
-                    ));
-                }
-            }
-        }
-        picker.search("");
-        picker
     }
 
     /// Adds what a person looks for by name: open projects and their chats,
@@ -616,7 +577,7 @@ impl Picker {
         }
         if let Some(id) = self.terminal_name {
             self.entries.clear();
-            if let Some(name) = work::terminal_label(query) {
+            if let Some(name) = terminal::terminal_label(query) {
                 let title = if name.is_empty() {
                     "Restore terminal number"
                 } else {
@@ -832,36 +793,6 @@ impl Picker {
         self.show(query, matches, total);
     }
 
-    fn finish_files(&mut self, query: &str) {
-        // The walk appends entries. Their indices stay stable even if a
-        // better filename match sorts ahead of a manually selected tab.
-        let anchor = self
-            .matches
-            .get(self.selected)
-            .copied()
-            .filter(|_| self.moved);
-        self.query = None;
-        let previous = self.file_query.take();
-        let had_position = self.position.is_some();
-        self.loading = None;
-        self.search(query);
-        if let Some(index) = anchor
-            && self.file_query == previous
-            && (had_position == self.position.is_some()
-                || previous.as_ref().is_some_and(|path| !path.is_empty()))
-        {
-            // Keep the chosen tab visible even if it fell past the row limit.
-            if self.matches.len() == ROW_LIMIT && !self.matches.contains(&index) {
-                self.matches[ROW_LIMIT - 1] = index;
-            }
-            if let Some(row) = self.matches.iter().position(|i| *i == index) {
-                self.selected = row;
-                self.moved = true;
-                self.scroll.scroll_to_item(row);
-            }
-        }
-    }
-
     fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
         self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
@@ -939,351 +870,7 @@ fn rank(path: &str, query: &str) -> Option<u8> {
     }
 }
 
-// Breadth first so a deep tree cannot hide all top-level files. Inspect
-// metadata only. Project::select rechecks the path before opening any bytes.
-pub(crate) fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, bool) {
-    use std::collections::VecDeque;
-    let mut dirs = VecDeque::from([PathBuf::new()]);
-    let mut partial = false;
-    let mut names = vec![];
-    let mut remaining = 20_000;
-    'scan: while let Some(folder) = dirs.pop_front() {
-        if cancelled() {
-            break;
-        }
-        let path = root.join(&folder);
-        if !path.canonicalize().is_ok_and(|real| real == path) {
-            partial = true;
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(path) else {
-            partial = true;
-            continue;
-        };
-        for item in entries {
-            if cancelled() {
-                break 'scan;
-            }
-            if remaining == 0 {
-                partial = true;
-                break 'scan;
-            }
-            remaining -= 1;
-            let Ok(item) = item else {
-                partial = true;
-                continue;
-            };
-            let relative = folder.join(item.file_name());
-            if !project::visible(&relative) {
-                continue;
-            }
-            match item.file_type() {
-                Ok(t) if t.is_file() => names.push(project::relative_name(&relative)),
-                Ok(t) if t.is_dir() => {
-                    if !matches!(
-                        item.file_name().to_str(),
-                        Some("node_modules" | "target" | "dist" | "build")
-                    ) {
-                        dirs.push_back(relative);
-                    }
-                }
-                Err(_) => partial = true,
-                _ => {}
-            }
-        }
-    }
-    names.sort_unstable();
-    (names, partial)
-}
-
 impl Axio {
-    fn settings(&self) -> Picker {
-        let mut picker = Picker {
-            settings: true,
-            ..Default::default()
-        };
-        let mut add =
-            |label: &str, hint: &str, cmd| picker.entries.push(Entry::new(label.into(), hint, cmd));
-        add("Keyboard shortcuts…", "", Command::Shortcuts);
-        add(
-            if cfg!(feature = "voice-local") {
-                "Save window, editor and voice preferences"
-            } else {
-                "Save window, editor and dictation preferences"
-            },
-            "New windows",
-            Command::Settings(settings::Command::SavePreferences),
-        );
-        add(
-            "Clear saved preferences",
-            "New windows",
-            Command::Settings(settings::Command::ClearPreferences),
-        );
-        add(
-            "Open where I left off…",
-            if self.place.is_some() {
-                "On"
-            } else if self.place_unavailable {
-                "Unavailable"
-            } else {
-                "Off"
-            },
-            Command::Settings(settings::Command::KeepPlace),
-        );
-        add(
-            "Signal background reviews and replies",
-            if self.quiet { "Off" } else { "On" },
-            Command::Activity(activity::Command::ToggleAttention),
-        );
-        for kind in notify::KINDS {
-            add(
-                kind.row(),
-                self.tell_me.hint(kind),
-                Command::Activity(activity::Command::Notify(kind)),
-            );
-        }
-        #[cfg(unix)]
-        add(
-            "Load shell startup files in the terminal",
-            if self.bare_shell { "Off" } else { "On" },
-            Command::Terminal(terminal::Command::ToggleStartup),
-        );
-        add(
-            "Wrap editor lines",
-            if self.unwrapped { "Off" } else { "On" },
-            Command::Files(files::Command::ToggleWrap),
-        );
-        if self.index != 0 {
-            let p = self.project();
-            let state = if p.panes.is_some() {
-                "Drafts + layout"
-            } else if p.drafts.is_some() {
-                "Drafts only"
-            } else if p.recoverable {
-                "Copies found"
-            } else {
-                "Off"
-            };
-            add(
-                "Project recovery…",
-                state,
-                Command::Prompt(prompt::Command::DraftRecovery),
-            );
-            add(
-                if self.recent.iter().any(|e| e.path == p.root) {
-                    "Update recent project…"
-                } else {
-                    "Remember this project…"
-                },
-                "7 days",
-                Command::Chats(chats::Command::RememberProject(self.index)),
-            );
-            let kept = match p.organized_keys().len() {
-                _ if p.organization_unavailable => "Unavailable".into(),
-                0 => "None saved".into(),
-                1 => "1 chat".into(),
-                n => format!("{n} chats"),
-            };
-            add(
-                "Names and pins…",
-                &kept,
-                Command::Chats(chats::Command::ChatOrganization),
-            );
-            add(
-                "Follow-up recovery…",
-                &p.queue_summary(),
-                Command::Prompt(prompt::Command::FollowUpRecovery),
-            );
-            if !p.chat().agent.running() {
-                let access = p.chat().agent.access;
-                add(
-                    "What this chat may do…",
-                    access.map_or("Asks when you send", agent::Mode::label),
-                    Command::Turns(turns::Command::Access),
-                );
-                if p.chat().agent.offers_web_search() {
-                    let on = p.chat().agent.web_search();
-                    add(
-                        "Search the web in this chat…",
-                        if on { "On" } else { "Off" },
-                        Command::Turns(turns::Command::WebSearch),
-                    );
-                }
-            }
-            if !work::scripted() && !p.chat().agent.running() {
-                let choice = &p.chat().agent.choice;
-                let model = choice.model.as_deref().unwrap_or("Default");
-                add(
-                    &format!("Chat model: {model}…"),
-                    "",
-                    Command::Models(crate::models::Command::Open),
-                );
-                add(
-                    "Chat reasoning…",
-                    choice.reasoning.unwrap_or("Default"),
-                    Command::Models(crate::models::Command::Choose(choice::Pick::Levels)),
-                );
-            }
-        }
-        #[cfg(feature = "voice-local")]
-        if cfg!(feature = "voice-integrated") {
-            add(
-                "Local voice controls",
-                if self.voice_controls { "On" } else { "Off" },
-                Command::Voice(voice::Command::Toggle),
-            );
-        }
-        self.add_dictation_key(&mut add);
-        add(
-            "Dictation style",
-            if self.writing.style == writing::Style::Symbols {
-                "Commands and code"
-            } else {
-                "Sentences"
-            },
-            Command::Voice(voice::Command::ToggleStyle),
-        );
-        add(
-            "Dictation spelling",
-            writing::spelling_name(self.writing.spelling),
-            Command::Voice(voice::Command::NextSpelling),
-        );
-        add(
-            "Dictation words…",
-            &self.words_hint(),
-            Command::Voice(voice::Command::Words),
-        );
-        add(
-            "Speech model…",
-            &self.model_hint(),
-            Command::Voice(voice::Command::Model),
-        );
-        add(
-            "ChatGPT sign-in…",
-            if self.signing_in.is_some() {
-                "Waiting for your browser"
-            } else {
-                ""
-            },
-            Command::Settings(settings::Command::SignIn),
-        );
-        for provider in crate::api_key::PROVIDERS {
-            add(
-                &format!("{} key…", provider.name),
-                "",
-                Command::Settings(settings::Command::ApiKey(provider)),
-            );
-        }
-        #[cfg(feature = "voice-local")]
-        add(
-            "Voice setup…",
-            if speech::microphone() {
-                "Mic"
-            } else {
-                "Sample"
-            },
-            Command::Voice(voice::Command::Setup),
-        );
-        #[cfg(feature = "voice-local")]
-        add(
-            "Spoken replies",
-            if self.replies.muted { "Muted" } else { "On" },
-            Command::Voice(voice::Command::ToggleReplies),
-        );
-        #[cfg(feature = "voice-local")]
-        {
-            add(
-                "Spoken reply length",
-                if self.replies.short {
-                    "Short"
-                } else {
-                    "Standard"
-                },
-                Command::Voice(voice::Command::ToggleShortReplies),
-            );
-            if speech::interruption_available() {
-                add(
-                    "Speak to interrupt replies",
-                    if self.voice.wait_for_playback {
-                        "Off"
-                    } else {
-                        "On"
-                    },
-                    Command::Voice(voice::Command::ToggleInterruption),
-                );
-            }
-        }
-        add(
-            if self.sidebar {
-                "Hide sidebar"
-            } else {
-                "Show sidebar"
-            },
-            keys::hint("⌘B", "Ctrl+B"),
-            Command::Sidebar,
-        );
-        add("Widen sidebar", "", Command::Wider);
-        add("Narrow sidebar", "", Command::Narrower);
-        if self.work().panel {
-            add(
-                "Increase terminal height",
-                "",
-                Command::Terminal(terminal::Command::Taller),
-            );
-            add(
-                "Decrease terminal height",
-                "",
-                Command::Terminal(terminal::Command::Shorter),
-            );
-        }
-        let mut zoom = |name: &str, shortcut, command| {
-            add(
-                &format!("{name} · {}%", self.text_size.percent()),
-                shortcut,
-                command,
-            )
-        };
-        if self.text_size.percent() < 150 {
-            zoom(
-                "Larger text",
-                keys::hint("⌘+", "Ctrl++"),
-                Command::LargerText,
-            );
-        }
-        if self.text_size.percent() > 85 {
-            zoom(
-                "Smaller text",
-                keys::hint("⌘−", "Ctrl+−"),
-                Command::SmallerText,
-            );
-        }
-        add(
-            "Actual size (100%)",
-            keys::hint("⌘0", "Ctrl+0"),
-            Command::DefaultText,
-        );
-        add("Reset window layout", "", Command::ResetLayout);
-        for entry in &self.recent {
-            let path = entry.path.display();
-            add(
-                &format!("Resume {path}"),
-                if entry.chat.is_some() {
-                    "With chat"
-                } else {
-                    "Project"
-                },
-                Command::Chats(chats::Command::Resume(entry.clone())),
-            );
-            add(
-                &format!("Forget {path}"),
-                "Recent projects",
-                Command::Chats(chats::Command::ForgetRecent(entry.clone())),
-            );
-        }
-        picker.search("");
-        picker
-    }
-
     pub fn open_picker(&mut self, kind: Command, window: &mut Window, cx: &mut Context<Self>) {
         if let Command::Activity(activity::Command::Filter(filter)) = kind
             && !self.confirming
@@ -2074,24 +1661,6 @@ impl Axio {
         }
         window.focus(&self.field.view.focus_handle(cx), cx);
         self.field.focus_text();
-    }
-
-    pub fn refresh_settings(&mut self) {
-        if let Some(old) = self.picker.take_if(|p| p.settings) {
-            let mut settings = self.settings();
-            settings.restore = old.restore;
-            settings.search(&self.field.text());
-            if let Some(entry) = old.rows.matches.get(old.rows.selected)
-                && let Some(row) = settings
-                    .matches
-                    .iter()
-                    .position(|i| settings.entries[*i].label == old.rows.entries[*entry].label)
-            {
-                settings.selected = row;
-                settings.scroll.scroll_to_item(row);
-            }
-            self.picker = Some(settings);
-        }
     }
 
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {

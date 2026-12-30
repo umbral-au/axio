@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXCEPTIONS = {
     "crates/axio-engine/src/environment/mod.rs":
         "It only asks Git what changed. How that process starts and ends is in process/.",
-    "apps/desktop/src/notify/system.rs":
+    "apps/desktop/src/activity/notify/system.rs":
         "It sends signal 0, which ends nothing and only asks whether a process is there.",
 }
 # A Mac does these the way Linux and Windows do, so it checks them after the
@@ -24,9 +24,6 @@ SAME_ON_A_MAC = {
     "apps/desktop/src/agent/run/folder.rs",
     "apps/desktop/src/agent/run/left.rs",
     "apps/desktop/src/changes/pull_request/run.rs",
-    "apps/desktop/src/changes/worktrees/aside.rs",
-    "apps/desktop/src/changes/worktrees/setup.rs",
-    "apps/desktop/src/changes/worktrees/task.rs",
     "apps/desktop/src/project.rs",
     "apps/desktop/src/project/manage.rs",
     "apps/desktop/src/recovery.rs",
@@ -35,6 +32,9 @@ SAME_ON_A_MAC = {
     "apps/desktop/src/storage/store.rs",
     "apps/desktop/src/turn_files.rs",
     "apps/desktop/src/voice/speech_model.rs",
+    "apps/desktop/src/worktrees/repository/aside.rs",
+    "apps/desktop/src/worktrees/repository/setup.rs",
+    "apps/desktop/src/worktrees/repository/task.rs",
     "crates/axio-files/src/disk.rs",
     "crates/axio-git/src/changes/write.rs",
     "crates/axio-git/src/run.rs",

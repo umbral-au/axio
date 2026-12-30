@@ -14,6 +14,7 @@ mod row;
 pub mod speech;
 pub mod speech_model;
 pub mod writing;
+pub use commands::Here;
 
 use dictation::Ended;
 use std::time::{Duration, Instant};

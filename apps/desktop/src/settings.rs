@@ -1,5 +1,9 @@
 //! Preferences, keys of providers and the ChatGPT sign-in.
 use super::*;
+pub mod api_key;
+pub mod sign_in;
+
+use rules::{OnList, OnPage, Rules};
 
 #[derive(Clone)]
 pub enum Command {
@@ -12,6 +16,28 @@ pub enum Command {
     SignIn,
     StopSignIn,
 }
+
+impl areas::Act for Command {
+    fn rules(&self, _: &rules::Open) -> Rules {
+        Rules {
+            list: match self {
+                Command::Open => OnList::Stays,
+                _ => OnList::Closes,
+            },
+            page: match self {
+                Command::Open | Command::SavePreferences | Command::ClearPreferences => {
+                    OnPage::Stays
+                }
+                _ => OnPage::Closes,
+            },
+            ..Rules::default()
+        }
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {}
 
 impl Axio {
     pub fn run_settings(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {

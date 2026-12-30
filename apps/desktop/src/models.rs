@@ -1,11 +1,19 @@
 //! Which model answers in a chat and how hard it thinks.
 use super::*;
+pub mod choice;
+mod view;
 
 #[derive(Clone)]
 pub enum Command {
     Open,
     Choose(choice::Pick),
 }
+
+impl areas::Act for Command {}
+
+pub struct Here;
+
+impl areas::Area for Here {}
 
 impl Axio {
     pub fn run_models(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,5 +1,6 @@
 //! Projects and their chats, also the saved ones.
 use super::*;
+use rules::{OnField, OnList, OnPage, Rules};
 
 #[derive(Clone)]
 pub enum Command {
@@ -37,6 +38,80 @@ pub enum Command {
     RemoveProject,
     Reveal,
 }
+
+impl areas::Act for Command {
+    fn rules(&self, open: &rules::Open) -> Rules {
+        Rules {
+            list: match self {
+                Command::RecentProjects => OnList::Stays,
+                _ => OnList::Closes,
+            },
+            page: match self {
+                // Folds the project whose chat is under the page.
+                Command::Project(i) if *i == open.project && *i != 0 => OnPage::Stays,
+                Command::RecentProjects
+                | Command::Pick
+                | Command::Search
+                | Command::SearchSaved
+                | Command::SearchMessages
+                | Command::SavedPage(..)
+                | Command::LoadSaved
+                | Command::Archived
+                | Command::Reveal => OnPage::Stays,
+                _ => OnPage::Closes,
+            },
+            #[cfg(any(test, feature = "voice-local"))]
+            stops_reply: matches!(
+                self,
+                Command::Show(..)
+                    | Command::New
+                    | Command::NewHere
+                    | Command::Archive
+                    | Command::Delete
+                    | Command::Project(_)
+                    | Command::CloseProject
+                    | Command::RemoveProject
+                    | Command::ChatOrganization
+                    | Command::Pick
+                    | Command::Restore(..)
+            ),
+            field: match self {
+                Command::Show(..) | Command::Restore(..) => OnField::KeepsSearch,
+                // These use what the text field in the sidebar holds.
+                Command::Search
+                | Command::SearchSaved
+                | Command::SearchMessages
+                | Command::SavedPage(..)
+                | Command::Rename
+                | Command::ApplyTitle => OnField::Stays,
+                _ => OnField::Clears,
+            },
+            keeps_manage: matches!(self, Command::Manage | Command::Pin),
+            ..Rules::default()
+        }
+    }
+
+    fn ready(&self, app: &mut Axio, _: &mut Window, _: &mut Context<Axio>) -> Option<Held> {
+        let search = (matches!(
+            self,
+            Command::Show(..)
+                | Command::Restore(..)
+                | Command::SearchSaved
+                | Command::SearchMessages
+                | Command::SavedPage(..)
+        ) && app.input == Some(Field::Search))
+        .then(|| app.field.text().trim().to_owned())
+        .filter(|s| !s.is_empty());
+        Some(Held {
+            search,
+            ..Held::default()
+        })
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {}
 
 impl Axio {
     /// Whether the file has to be shown again.

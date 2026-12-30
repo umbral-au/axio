@@ -748,10 +748,7 @@ async fn terminal_sessions(
             mark.borrow_mut().text.clear();
             app.act(Command::Terminal(terminal::Command::Close(first)), w, cx);
             assert!(!app.confirming);
-            assert!(!app.terminal_action_current(
-                &Command::Terminal(terminal::Command::Interrupt(first)),
-                w
-            ));
+            assert!(!app.terminal_action_current(&terminal::Command::Interrupt(first), w));
             let draft = app.editor.text();
             let shell = app.work_mut().shell_mut().unwrap();
             shell.parser.process(b"\x1b[2J\x1b[Hother tab");
@@ -1059,14 +1056,8 @@ async fn exercise_pair(
             assert_eq!(app.work().terminals.current(), Some(second));
             assert!(app.grid_origin.get().x < panes[0].right());
             assert!(app.terminal_focus.is_focused(w));
-            assert!(!app.terminal_action_current(
-                &Command::Terminal(terminal::Command::Interrupt(first)),
-                w
-            ));
-            assert!(app.terminal_action_current(
-                &Command::Terminal(terminal::Command::Interrupt(second)),
-                w
-            ));
+            assert!(!app.terminal_action_current(&terminal::Command::Interrupt(first), w));
+            assert!(app.terminal_action_current(&terminal::Command::Interrupt(second), w));
             app.act(
                 Command::Terminal(terminal::Command::Single(first, second)),
                 w,

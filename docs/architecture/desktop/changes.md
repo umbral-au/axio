@@ -11,13 +11,13 @@ sizes index objects before fetching them and leaves Git filters disabled.
 Changed hidden files are compared last, so they never use up a limit that
 a listed file needs, and are only counted.
 
-The [workspace](../../../apps/desktop/src/workspace.rs) lets one worker per project
-read Git for Changes. Opening the pane, a finished tool step that may have
+One [worker per project](../../../apps/desktop/src/changes/compare.rs)
+reads Git for Changes. Opening the pane, a finished tool step that may have
 written and the end of a turn mark the snapshot out of date and ask for
 a refresh. No timer does. A request made during a read starts when it
 ends, and a view chosen meanwhile replaces that read's result. A refresh
-swaps the snapshot behind the list and moves the scroll offset with the
-file being read. If that file's patch changed, the old snapshot stays,
+swaps the snapshot behind the list. The [Changes view](../../../apps/desktop/src/ui/changes_view.rs)
+keeps the file being read in place. If that file's patch changed, the old snapshot stays,
 marked out of date, and nothing in it can be staged or quoted.
 
 [Commit history](../../../crates/axio-git/src/changes/history.rs) lists up to 100

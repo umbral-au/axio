@@ -1,12 +1,9 @@
 mod activity;
 mod agent;
-mod api_key;
 mod areas;
 mod ask;
-mod attention;
 mod changes;
 mod chats;
-mod choice;
 mod closing;
 mod commits;
 mod decision;
@@ -27,12 +24,10 @@ mod window_trial;
 use portable as editor;
 mod find;
 mod first_window;
-mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
 mod models;
-mod notify;
 mod page;
 mod picker;
 mod pictures;
@@ -47,8 +42,6 @@ mod search;
 mod settings;
 #[cfg(unix)]
 mod shell;
-mod sign_in;
-mod state;
 mod storage;
 mod symbols;
 mod syntax;
@@ -66,6 +59,7 @@ mod work;
 mod workspace;
 mod worktrees;
 
+use activity::{attention, notify, state};
 use areas::Held;
 use axio_files::disk;
 use dictation::Ended;
@@ -75,11 +69,14 @@ use gpui::{
     PromptButton, PromptLevel, QuitMode, Window, WindowBounds, WindowOptions, actions, point,
     prelude::*, px, size,
 };
+use models::choice;
 use project::{Dock, Project};
+use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
 #[cfg(feature = "voice-local")]
 use voice::{conversation, speech};
 use voice::{dictate, dictation_key, speech_model, writing};
+use worktrees::group;
 
 actions!(
     axio,
@@ -1494,17 +1491,6 @@ impl Axio {
         }
     }
 
-    fn end_composition(&mut self) {
-        self.grid_press = None;
-        self.grid_link = false;
-        // Focus belongs to the window. A project switch can precede its blur event.
-        for project in &mut self.projects {
-            if let Some(shell) = project.work.shell_mut() {
-                shell.selected.release();
-                shell.mark = Default::default();
-            }
-        }
-    }
     fn line_target(&self) -> Option<project::lines::Target> {
         let p = self.project();
         if !p.editing() || p.review || self.work().expanded {
@@ -1523,67 +1509,11 @@ impl Axio {
             cx.notify();
             return;
         }
-        let cmd = self.pull_key(cmd, window, cx);
-        let cmd = cmd.of().and_then(|own| own.stands_for(self)).unwrap_or(cmd);
+        let cmd = areas::turn(cmd, self, window, cx);
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         self.file_offer.take();
         self.path_drop = None;
-        if let Command::Prompt(prompt::Command::DropPaths(paths)) = cmd {
-            self.drop_paths(paths, window, cx);
-            return;
-        }
-        if let Command::Changes(changes::Command::ReviewCommit(message)) = cmd {
-            self.review_commit(message, window, cx);
-            return;
-        }
-        if let Command::Turns(turns::Command::SendDecline(run, request)) = cmd {
-            self.confirm_decline(run, request, window, cx);
-            return;
-        }
-        if let Command::Turns(turns::Command::DeclineNote(run, request)) = cmd {
-            if self.decision_pending(window) {
-                return;
-            }
-            if self.decline_target(run, request).is_none() {
-                self.tell("This request is no longer waiting.");
-                cx.notify();
-                return;
-            }
-        }
-        if !self.terminal_action_current(&cmd, window) {
-            return;
-        }
-        if let Command::Worktrees(worktrees::Command::Visit(row)) = cmd {
-            self.visit_worktree(row, window, cx);
-            return;
-        }
-        if let Command::Worktrees(worktrees::Command::ReviewRemoval(row)) = cmd {
-            self.review_removal(row, window, cx);
-            return;
-        }
-        if let Command::Worktrees(worktrees::Command::PickBase(at)) = cmd {
-            self.pick_base(at, window, cx);
-            return;
-        }
-        if let Command::Worktrees(worktrees::Command::ReviewTask(at, name)) = cmd {
-            self.review_task(at, name, window, cx);
-            return;
-        }
-        if matches!(
-            cmd,
-            Command::Worktrees(worktrees::Command::Switch)
-                | Command::Worktrees(worktrees::Command::Remove)
-                | Command::Worktrees(worktrees::Command::SetUp)
-                | Command::Worktrees(worktrees::Command::Branches(_))
-        ) && (self.index == 0 || self.decision_pending(window))
-        {
-            if self.index == 0 {
-                self.tell("Open a Git project to use branches and worktrees.");
-                cx.notify();
-            }
-            return;
-        }
         if matches!(cmd, Command::CancelField)
             && self
                 .picker
@@ -1594,179 +1524,10 @@ impl Axio {
             self.cancel_project_review(window, cx);
             return;
         }
-        // Check before prepare can cancel a hold, clear the input or silence a reply.
-        if let Command::Files(files::Command::JumpToSymbol(jump)) = &cmd
-            && !self.check_symbol(jump, window, cx)
-        {
+        let own = cmd.of().map(|own| own.ready(self, window, cx));
+        let Some(held) = own.unwrap_or_else(|| Some(Held::default())) else {
             return;
-        }
-        if matches!(cmd, Command::Files(files::Command::GoToSymbol)) {
-            if self.decision_pending(window) {
-                return;
-            }
-            if self.line_target().is_none() {
-                self.tell("Open a file and finish composing text to go to a symbol.");
-                cx.notify();
-                return;
-            }
-        }
-        if let Command::Files(files::Command::EditLines(_, target)) = &cmd
-            && (self.decision_pending(window) || self.line_target().as_ref() != Some(target))
-        {
-            return;
-        }
-        if let Command::Prompt(prompt::Command::MoveDraftTo(target)) = &cmd
-            && !self.current_transfer(target)
-        {
-            return;
-        }
-        if matches!(
-            cmd,
-            Command::Prompt(prompt::Command::MoveDraft)
-                | Command::Prompt(prompt::Command::MoveDraftTo(_))
-                | Command::Worktrees(worktrees::Command::Send)
-        ) {
-            if self.decision_pending(window)
-                || !self.project_composer()
-                || self.checking.is_some()
-                || self.editor.prompt_range().is_none()
-            {
-                return;
-            }
-            if self.voice.active.is_some() {
-                return;
-            }
-            #[cfg(feature = "voice-local")]
-            if self.recording || self.voice.hands_free.is_some() {
-                return;
-            }
-        }
-        if matches!(cmd, Command::Changes(changes::Command::CommentLine(_))) {
-            if self.index == 0 || self.work().expanded || self.decision_pending(window) {
-                return;
-            }
-            if self.voice.active.is_some() {
-                self.tell("Finish the voice input before commenting on a line.");
-                cx.notify();
-                return;
-            }
-            #[cfg(feature = "voice-local")]
-            if self.recording || self.voice.hands_free.is_some() {
-                self.tell("Finish the voice input before commenting on a line.");
-                cx.notify();
-                return;
-            }
-        }
-        if matches!(cmd, Command::Prompt(prompt::Command::InsertPath))
-            && (!self.project_composer()
-                || self.decision_pending(window)
-                || self.editor.prompt_range().is_none())
-        {
-            self.tell("Finish editing and focus a project prompt to insert a path.");
-            cx.notify();
-            return;
-        }
-        #[cfg(feature = "voice-local")]
-        if matches!(cmd, Command::Turns(turns::Command::Ask))
-            && self.voice_controls
-            && self.input.is_none()
-            && !work::scripted()
-            && !self.agent_draft_ready()
-        {
-            self.tell("Agent sends need an enabled, idle draft.");
-            return;
-        }
-        if let Command::Terminal(terminal::Command::AddOutput(target))
-        | Command::Terminal(terminal::Command::OpenOutput(target))
-        | Command::Terminal(terminal::Command::OpenOutputAt(target, _)) = &cmd
-        {
-            if *target != self.output_target(cx)
-                || self.index == 0
-                || !self.work().panel
-                || self.covered()
-                || self.input.is_some()
-                || self.decision_pending(window)
-                || self
-                    .work()
-                    .shell()
-                    .is_none_or(|shell| !shell.mark.borrow().text.is_empty())
-            {
-                return;
-            }
-            if self.voice.active.is_some() {
-                return;
-            }
-            #[cfg(feature = "voice-local")]
-            if self.recording || self.voice.hands_free.is_some() {
-                return;
-            }
-            if self.find.waits_for_output() {
-                self.tell("Find a match or clear the search before using the terminal selection.");
-                cx.notify();
-                return;
-            }
-        }
-        if let Command::Prompt(prompt::Command::LoadFollowUp(item))
-        | Command::Prompt(prompt::Command::MakeNext(item))
-        | Command::Prompt(prompt::Command::RemoveFollowUp(item)) = &cmd
-            && (self.index == 0
-                || !self.project().chat().contains_queued(item)
-                || !self
-                    .picker
-                    .as_ref()
-                    .is_some_and(|p| p.shows_queued(item.index, &self.field.text())))
-        {
-            return;
-        }
-        if let Command::Files(files::Command::Create(owner, path)) = &cmd
-            && (self.index != *owner
-                || !self
-                    .picker
-                    .as_ref()
-                    .is_some_and(|p| p.creating == Some(*owner))
-                || self.field.text() != *path)
-        {
-            return;
-        }
-        if !self.naming_current(&cmd) {
-            return;
-        }
-        let row = matches!(
-            cmd,
-            Command::Files(files::Command::Move) | Command::Files(files::Command::Delete)
-        )
-        .then(|| self.focused_row(window, cx))
-        .flatten();
-        if let Command::Files(files::Command::JumpTo(owner, path, line, column)) = &cmd
-            && (*owner != self.index
-                || !self.project().editing()
-                || self.project().review
-                || self.project().active.as_ref() != Some(path)
-                || !self.picker.as_ref().is_some_and(|p| p.go_to.is_some())
-                || picker::line_column(&self.field.text()) != Some((*line, *column)))
-        {
-            return;
-        }
-        if cmd.of().is_some_and(|own| !own.ready(self, window, cx)) {
-            return;
-        }
-        let position = match &cmd {
-            Command::Files(files::Command::OpenAt(_, line, column)) => Some((*line, *column)),
-            Command::Files(files::Command::Open(_)) => {
-                self.picker.as_ref().and_then(|p| p.position)
-            }
-            _ => None,
         };
-        let search = (matches!(
-            cmd,
-            Command::Chats(chats::Command::Show(..))
-                | Command::Chats(chats::Command::Restore(..))
-                | Command::Chats(chats::Command::SearchSaved)
-                | Command::Chats(chats::Command::SearchMessages)
-                | Command::Chats(chats::Command::SavedPage(..))
-        ) && self.input == Some(Field::Search))
-        .then(|| self.field.text().trim().to_owned())
-        .filter(|s| !s.is_empty());
         let rules = cmd.rules(&rules::Open::now(self));
         let ends = rules.list == rules::OnList::Ends;
         if self.picker.is_some() && (ends || rules.list == rules::OnList::Closes) {
@@ -1809,11 +1570,6 @@ impl Axio {
         let previous_files = (self.project().dock == Some(Dock::Files)).then_some(self.index);
         let reveal =
             self.project().editing() && matches!(cmd, Command::Files(files::Command::Toggle));
-        let held = Held {
-            position,
-            row,
-            search,
-        };
         let mut reload = false;
         match cmd {
             Command::Files(cmd) => match self.run_files(cmd, held, window, cx) {
