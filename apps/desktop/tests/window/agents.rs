@@ -202,6 +202,31 @@ fn failed_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 assert_eq!(runs(), first);
                 app.notice = Default::default();
             }
+            // Two messages have just failed at once, in chats off screen.
+            let start = app.work().chats.len();
+            let prompts = ["How high?", "How low?"];
+            for prompt in prompts {
+                let mut chat = crate::project::Chat::default();
+                let mut answer = crate::agent::Answer::default();
+                answer.prompt = prompt.into();
+                chat.agent.history.push(answer);
+                chat.agent.undelivered = true;
+                app.work_mut().chats.push(chat);
+            }
+            let asked = app.chats().filter_map(|c| c.agent.target()).collect();
+            std::fs::create_dir(&keep).unwrap();
+            assert!(!app.finish_closing(&Default::default(), &asked, true, w, cx));
+            assert!(app.notice.problem.is_some());
+            for (chat, prompt) in app.work().chats[start..].iter().zip(prompts) {
+                assert_eq!(chat.note, prompt);
+                assert!(!chat.agent.undelivered);
+            }
+            assert_eq!(
+                app.notice.text,
+                "2 messages didn’t arrive. Each is in its conversation. Any newer drafts are unchanged."
+            );
+            app.work_mut().chats.truncate(start);
+            app.notice = Default::default();
             *app.project_mut().chat_mut() = empty;
             app.display_chat(w, cx);
         })

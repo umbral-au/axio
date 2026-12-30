@@ -298,11 +298,20 @@ impl Axio {
             } else {
                 "Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder."
             });
-            // A turn may have ended during the last read in keep_agents.
+            // Several turns can end during the last read in keep_agents.
+            let mut returned = Vec::new();
             for i in 0..self.projects.len() {
                 for n in 0..self.projects[i].work.chats.len() {
-                    self.give_back(i, n, cx);
+                    returned.extend(self.return_message(i, n, cx));
                 }
+            }
+            match returned.as_slice() {
+                [] => {}
+                [one] => self.tell(one),
+                many => self.tell(format!(
+                    "{} messages didn’t arrive. Each is in its conversation. Any newer drafts are unchanged.",
+                    many.len()
+                )),
             }
             return false;
         }

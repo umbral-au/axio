@@ -213,7 +213,8 @@ only in the window that took it from the draft. It needs proof that the
 agent never started or a matching delivery report saying the message
 did not arrive. This also applies when the report comes during closing
 and the window stays open because Desktop could not save the choice to
-keep working. A newer draft stays in place.
+keep working. A newer draft stays in place. If several messages
+come back at once, one notice says how many did not arrive.
 
 A missing or conflicting report after the turn began leaves delivery
 uncertain unless the agent already confirmed receipt. A later unreadable

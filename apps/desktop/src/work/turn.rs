@@ -226,6 +226,17 @@ impl Axio {
 
     // Gives back a message whose agent never got it. Only the user sends it.
     pub(crate) fn give_back(&mut self, i: usize, n: usize, cx: &mut Context<Self>) {
+        if let Some(said) = self.return_message(i, n, cx) {
+            self.tell(said);
+        }
+    }
+
+    pub(crate) fn return_message(
+        &mut self,
+        i: usize,
+        n: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let agent = &self.projects[i].work.chats[n].agent;
         if !agent.undelivered
             || self
@@ -233,16 +244,14 @@ impl Axio {
                 .as_ref()
                 .is_some_and(|s| s.awaits(agent.latest_id))
         {
-            return;
+            return None;
         }
         let here = (i, n) == (self.index, self.project().selected);
         if here {
             self.capture_prompt();
         }
         let chat = &mut self.projects[i].work.chats[n];
-        let Some(back) = chat.take_back() else {
-            return;
-        };
+        let back = chat.take_back()?;
         let name = chat.agent.history.last().map_or("The agent", |a| a.who());
         let place = match here {
             true => String::new(),
@@ -256,8 +265,8 @@ impl Axio {
         if here && back {
             self.fill_chat(cx);
         }
-        self.tell(said);
         cx.notify();
+        Some(said)
     }
 
     // Leaves the draft and the view alone, since the chat can be off screen.

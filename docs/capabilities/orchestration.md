@@ -619,7 +619,8 @@ ORC-029 is about coding agents that are not Axio's own.
   each agent may do when the window closes. In
   `apps/desktop/tests/window/agents.rs`, `failed_close` checks that a
   message comes back once if saving the choice fails, a newer draft
-  stays in place and the queue stays paused. The regular window still
-  offers no new turn of another agent, so statement 9 remains open
+  stays in place and the queue stays paused. One notice covers two
+  messages returned together. The regular window still offers no
+  new turn of another agent, so statement 9 remains open
   along with statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)
