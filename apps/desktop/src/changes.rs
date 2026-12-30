@@ -9,6 +9,7 @@ pub mod history;
 mod made;
 mod navigation;
 mod pages;
+mod place;
 pub mod pull_request;
 pub mod review;
 mod rows;
@@ -22,9 +23,10 @@ mod write;
 use axio_git::lines::diff;
 pub(crate) use axio_git::lines::line_edits;
 pub use navigation::{CommentTarget, PatchTarget};
+pub use pages::Pages;
 #[cfg(test)]
-pub(crate) use pages::long_snapshot;
-pub use pages::{PageTarget, Pages, Place};
+pub(crate) use place::long_snapshot;
+pub use place::{PageTarget, Place};
 #[cfg(test)]
 use rows::numbered;
 pub use rows::{Location, PREVIEW_LINES, PREVIEW_WIDTH};
