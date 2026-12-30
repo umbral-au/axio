@@ -306,7 +306,8 @@ pub async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 // Once a project is forgotten, the row that forgets the next one is under the
 // keyboard and the pointer. The second of two quick presses was not meant for it.
 async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    for mouse in [false, true] {
+    for way in ["the keyboard", "the mouse", "the search"] {
+        let (mouse, search) = (way == "the mouse", way == "the search");
         remember(handle, cx).await;
         assert_eq!(recent(handle, cx), 2);
         let first = handle
@@ -325,13 +326,33 @@ async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             }
             draw(handle, cx);
         };
+        if search {
+            act(handle, cx, Command::Settings(settings::Command::Open));
+            handle
+                .update(cx, |app, _, cx| {
+                    let query = "forget";
+                    let search = &app.settings_page().unwrap().search;
+                    search.set(query, settings::SEARCH, query.len(), "", cx);
+                })
+                .unwrap();
+            draw(handle, cx);
+            list_key(handle, cx, "down");
+            pause(cx, READ).await;
+        }
         press(cx);
         assert_eq!(recent(handle, cx), 1);
-        let (next, _) = row(handle, cx);
-        assert!(next.starts_with("Forget ") && next != first, "{next}");
-        pause(cx, Duration::from_millis(125)).await;
+        if search {
+            // The way over the search makes the next row no better known.
+            list_key(handle, cx, crate::keys::hint("cmd-f", "ctrl-f"));
+            in_search(handle, cx);
+            list_key(handle, cx, "down");
+        } else {
+            let (next, _) = row(handle, cx);
+            assert!(next.starts_with("Forget ") && next != first, "{next}");
+            pause(cx, Duration::from_millis(125)).await;
+        }
         press(cx);
-        assert_eq!(recent(handle, cx), 1, "the second press forgot another one");
+        assert_eq!(recent(handle, cx), 1, "{way} forgot another one");
         pause(cx, READ).await;
         press(cx);
         assert_eq!(recent(handle, cx), 0, "a later press did nothing");

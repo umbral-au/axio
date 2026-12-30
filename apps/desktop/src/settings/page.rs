@@ -175,7 +175,7 @@ impl Axio {
     /// the keyboard.
     pub(super) fn chose_a_setting(&self, cx: &App) -> bool {
         self.settings_page()
-            .is_some_and(|state| state.came.chosen(cx))
+            .is_some_and(|state| state.came.chosen(cx) && state.moved.chosen(cx))
     }
 
     /// Runs the command of a row, which leads back to it.

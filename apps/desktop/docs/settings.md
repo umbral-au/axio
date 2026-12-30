@@ -41,8 +41,8 @@ A row can open a list or a question above Settings. Once you choose or
 cancel, you are back on that row and see its value. Only **Resume** leaves
 Settings, as it shows the project. After **Forget**, the row for the next
 project moves up to the same place. For 700 milliseconds no key and no
-click counts there, so a second quick press forgets nothing else. The list
-of models takes a moment to open. It doesn't open any more if you leave
+click counts there, so a second quick press forgets nothing else, also if
+you go through the search field. The list of models takes a moment to open. It doesn't open any more if you leave
 Settings, press ⌘F or Ctrl+F or go to another chat meanwhile. Opening
 Settings again doesn't bring it back.
 

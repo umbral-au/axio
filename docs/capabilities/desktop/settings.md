@@ -23,7 +23,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       cancelling lead back to that row with its new value, and only resuming
       a project leaves the page. Open the list of models only over the
       same opening of the page and the same chat. Once a project is forgotten, count no quick
-      second key or click on the row that takes its place.
+      second key or click on the row that takes its place, whichever way led
+      there.
       Show a searchable, read-only list of this build’s keyboard shortcuts.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
   check chat values, provider dialogs, permissions, zoom limits and the
@@ -45,7 +46,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   back to it. The [sign-in trial](../../../apps/desktop/tests/window/stay.rs)
   opens the lists of models and levels after a real look at them, answers and
   cancels questions, changes the layout and forgets projects with two quick
-  keys and two clicks. The [set-up trial](../../../apps/desktop/tests/window/worktree_setup.rs)
+  keys, two clicks and a way over the search. The [set-up trial](../../../apps/desktop/tests/window/worktree_setup.rs)
   and the [dictation trial](../../../apps/desktop/tests/window/dictation.rs)
   check that their rows show what was just chosen.
 
