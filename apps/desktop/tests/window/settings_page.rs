@@ -259,6 +259,34 @@ pub(super) fn selected_file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
+// The buttons of the sections are not in the frame while a list is over them.
+pub(super) fn from_a_section(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    handle
+        .update(cx, |app, w, cx| {
+            let sections = &app.settings_page().unwrap().sections;
+            w.focus(&sections.focus, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    list_key(handle, cx, "down");
+    let here = |cx: &mut AsyncApp| {
+        let state = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            let state = app.settings_page().unwrap();
+            (state.section, state.sections.focused_index(w, cx))
+        };
+        handle.update(cx, state).unwrap()
+    };
+    let before = here(cx);
+    assert!(before.1.is_some_and(|at| at > 0), "{before:?}");
+    list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    list_key(handle, cx, "escape");
+    assert_eq!(here(cx), before, "Commands lost the section's button");
+    list_key(handle, cx, "enter");
+    assert_ne!(here(cx).0, before.0, "Return chose no section");
+    list_key(handle, cx, "escape");
+}
+
 pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
     let before = handle

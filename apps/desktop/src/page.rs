@@ -26,6 +26,17 @@ pub struct Open {
     restore: Option<gpui::FocusHandle>,
 }
 
+impl Open {
+    /// What to focus again once a list over the page has closed.
+    pub fn keyboard(&self, window: &Window, cx: &App) -> Option<gpui::FocusHandle> {
+        let sections = match &self.page {
+            Page::Settings(state) => state.sections.keyboard(window, cx),
+            Page::Activity => None,
+        };
+        self.list.keyboard(window, cx).or(sections)
+    }
+}
+
 impl Axio {
     /// Whether something else is on screen in place of the chat.
     pub fn covered(&self) -> bool {
