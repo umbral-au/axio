@@ -68,15 +68,23 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+const UNKNOWN_ACCOUNT: &str = "Axio can’t tell what kind of account you use.";
+
 fn account(doc: &Value) -> Option<String> {
+    let plan = visible(&doc["plan"]);
     let kind = match doc["account"].as_str()? {
         "subscription" => "a subscription",
         "api_key" => "an API key",
-        _ => "another kind of account",
+        _ => {
+            return Some(match plan {
+                Some(plan) => format!("{UNKNOWN_ACCOUNT} The reported plan is {plan}."),
+                None => UNKNOWN_ACCOUNT.into(),
+            });
+        }
     };
-    Some(match visible(&doc["plan"]) {
-        Some(plan) => format!("{kind}, {plan}"),
-        None => kind.into(),
+    Some(match plan {
+        Some(plan) => format!("It signs in with {kind}, {plan}."),
+        None => format!("It signs in with {kind}."),
     })
 }
 

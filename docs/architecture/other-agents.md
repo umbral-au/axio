@@ -188,8 +188,9 @@ only the Axio model and offers no other agents.
 In that trial the first message needs an answer for this chat. The
 [question](../../apps/desktop/src/models/agents/plan.rs) names the program
 and the folder, lists only the modes that program offers and explains
-which rules it follows. Desktop checks again after the answer and before
-each later message. A change in the path to the program, the target
+which rules it follows. It says when the account type is unknown and
+that the agent uses its own default model. Desktop checks again after the
+answer and before each later message. A change in the path to the program, the target
 of a link, the available permissions, the kind of account or its plan
 ends that consent. An update in place leaves the path unchanged. Two
 accounts on the same plan can look the same to Axio. A new worktree

@@ -610,3 +610,27 @@ fn the_question_tells_when_axio_asks_again_about_the_program() {
     assert!(REMEMBERED.contains("kind of account or plan"));
     assert!(REMEMBERED.contains("two accounts on the same plan"));
 }
+
+#[test]
+fn the_question_names_the_default_model_and_says_when_the_account_kind_is_unknown() {
+    for (kind, unknown) in [
+        (json!(null), true),
+        (json!("unfamiliar"), true),
+        (json!("api_key"), false),
+    ] {
+        let plan = Plan::new(&reef(), &looked(&[("/account", kind)])).unwrap();
+        let text = plan.detail();
+        assert!(text.contains("Reef uses its own default model."), "{text}");
+        assert!(plan.who().model.is_none());
+        assert_eq!(
+            text.contains("Axio can’t tell what kind of account you use."),
+            unknown,
+            "{text}"
+        );
+        assert_eq!(
+            text.contains("It signs in with an API key."),
+            !unknown,
+            "{text}"
+        );
+    }
+}

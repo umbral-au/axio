@@ -134,10 +134,9 @@ impl Plan {
 
     fn describe(&self, rules: bool) -> String {
         let name = self.name();
-        let account = self.found.account.as_ref();
-        let account = account.map_or(String::new(), |by| format!(" It signs in with {by}."));
+        let account = self.found.account.as_deref().unwrap_or(UNKNOWN_ACCOUNT);
         let mut words = format!(
-            "Its program\n{}\n\nYour message and what the agent reads go to the provider you use in {name}, under your account there.{account}\n\nLike a program you start in a terminal, {name} gets the environment variables that Axio has. They can hold keys.\n\n{}",
+            "Its program\n{}\n\nYour message and what the agent reads go to the provider you use in {name}, under your account there. {account} {name} uses its own default model.\n\nLike a program you start in a terminal, {name} gets the environment variables that Axio has. They can hold keys.\n\n{}",
             self.program,
             self.found.promise()
         );
