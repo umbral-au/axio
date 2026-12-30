@@ -42,17 +42,22 @@ An older window can remove its recovery file even when it cannot read
 it. [Queue storage](../../../apps/desktop/src/storage/queues.rs) keeps a
 queue containing other agents’ messages in `agent-queues.json` under
 the same lease as `queues.json`. It writes the new copy before removing
-the previous one. If both exist, recovery joins rows with the same
-saved chat ID, counting each matching message once across the two
-copies by its text, time and agent. For an unsaved chat, all the messages
+the previous one. After a failure the next save writes again, even
+if the queue matches the last complete save. If both files exist,
+recovery joins rows with the same saved chat ID, counting each
+matching message once across the two copies by its text, time and
+agent. For an unsaved chat, all the messages
 in one row of `queues.json` must occur in a single unsaved row of
 `agent-queues.json`, including repeats. Each row can match only once.
 Otherwise both queues stay paused and separate.
 
-If more than eight messages belong to one saved chat, the rest open
-in a separate paused chat. While the
-copies together exceed a file’s count or size limit, each file keeps
-its own messages. If deleting a chat makes them fit in one file, Axio
+Deleting a saved chat before recovery removes all its follow-ups.
+If more than eight belong to that chat, each file keeps its own
+messages under that chat’s ID. On recovery the first eight return
+to the chat and the rest open in a separate paused chat. The two
+files also stay separate while their combined count or size exceeds
+one file’s limit.
+If deleting a chat makes them fit in one file, Axio
 keeps the original split in memory until deletion succeeds. That way
 it can restore the copies if the chat stays. New copies wait for room.
 

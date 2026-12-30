@@ -214,7 +214,9 @@ pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
 
 pub(crate) fn too_many(rows: &[Row]) -> bool {
     let items = rows.iter().flat_map(|r| &r.items);
-    items.clone().count() > MAX_COUNT || items.map(|i| i.text.len()).sum::<usize>() > MAX_BYTES
+    rows.iter().any(|r| r.items.len() > MAX_FOLLOW_UPS)
+        || items.clone().count() > MAX_COUNT
+        || items.map(|i| i.text.len()).sum::<usize>() > MAX_BYTES
 }
 
 fn put(store: &mut Store, rows: &[Row]) -> io::Result<()> {
@@ -338,17 +340,6 @@ pub(crate) fn open(data: &Path, root: &Path, now: u64) -> io::Result<(Copies, Ve
         row.items.retain(|i| !i.private && !expired(i, now));
     }
     rows.retain(|row| !row.items.is_empty());
-    // Two individually valid queues for a chat can fill two chats.
-    let mut extra = Vec::new();
-    for row in &mut rows {
-        if row.items.len() > MAX_FOLLOW_UPS {
-            extra.push(Row {
-                chat: None,
-                items: row.items.split_off(MAX_FOLLOW_UPS),
-            });
-        }
-    }
-    rows.extend(extra);
     if both && !too_many(&rows) || rows != all || rows.is_empty() && copies.file.version.is_some() {
         write(&mut copies, &rows)?;
     }

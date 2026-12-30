@@ -251,6 +251,74 @@ fn surplus_from_both_files_stays_held_in_a_separate_chat() {
 }
 
 #[test]
+fn the_whole_unopened_queue_belongs_to_the_chat_until_recovery() {
+    let key = fingerprint(b"chat");
+    for count in [5, 8] {
+        for undo in [false, true] {
+            let (root, data) = (fixture(), fixture());
+            let mut p = project(&root);
+            let at = now();
+            for (file, start) in [(FILE, 0), (SECOND, count)] {
+                let items: Vec<_> = (start..start + count)
+                    .map(|i| {
+                        let mut item = json!({"text":i.to_string(),"queued":at-20+i as u64});
+                        if i >= count {
+                            item["agent"] = json!("claude");
+                        }
+                        item
+                    })
+                    .collect();
+                // Pruning forces open to write both files.
+                put_rows(
+                    &data,
+                    &p.root,
+                    file,
+                    vec![
+                        json!({"chat":key,"items":items}),
+                        json!({"chat":null,"items":[{"text":"old","queued":at-TTL}]}),
+                    ],
+                );
+            }
+            p.check_queues(&data, at);
+            assert_eq!(p.unrecovered(&data, &key, at).unwrap(), count * 2);
+            let folder = p.root.clone();
+            let check_files = || {
+                for file in [FILE, SECOND] {
+                    let mut store = Store::lock_at(&data, &folder, file).unwrap();
+                    let doc = store.document(MAX_DISK).unwrap().unwrap();
+                    // The older reader requires one short row per key.
+                    let rows = doc["queues"].as_array().unwrap();
+                    assert_eq!(rows.len(), 1);
+                    assert_eq!(rows[0]["chat"], key);
+                    let items = rows[0]["items"].as_array().unwrap();
+                    assert_eq!(items.len(), count);
+                    assert!(items.len() <= MAX_FOLLOW_UPS);
+                    assert!(
+                        items
+                            .iter()
+                            .all(|i| i.get("agent").is_some() == (file.1 == SECOND.1))
+                    );
+                }
+            };
+            check_files();
+            let n = p.selected;
+            let taken = p.take_chat(&data, n, at).unwrap();
+            assert!(!available(&data, &folder));
+            if undo {
+                p.put_back(&data, n, taken, at).unwrap();
+                check_files();
+                assert_eq!(p.unrecovered(&data, &key, at).unwrap(), count * 2);
+                assert_eq!(p.enable_queues(&data, true, at).unwrap(), (count * 2, 0));
+                assert!(p.work.chats.iter().all(Chat::queue_paused));
+                let recovered: Vec<_> = p.work.chats.iter().flat_map(texts).collect();
+                let all: Vec<_> = (0..count * 2).map(|i| i.to_string()).collect();
+                assert_eq!(recovered, all);
+            }
+        }
+    }
+}
+
+#[test]
 fn two_full_files_keep_their_copies_until_they_fit_together() {
     for (count, text) in [
         (MAX_COUNT, "small".to_owned()),

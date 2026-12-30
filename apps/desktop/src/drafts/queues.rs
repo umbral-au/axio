@@ -199,12 +199,26 @@ impl Project {
         if self.queues.is_some() {
             return Err(reject());
         }
-        let (store, rows) = open(data, &self.root, now)?;
+        let (store, mut rows) = open(data, &self.root, now)?;
         if !recover && !rows.is_empty() {
             // Another window can save copies after this folder was opened.
             self.queues_found = true;
             return Err(reject());
         }
+        // Until recovery the whole queue belongs to one chat, including
+        // the surplus that only fits in a second file. Keep that key for
+        // deletion and for restoring the copies if deletion fails.
+        let saved = rows.clone();
+        let mut extra = Vec::new();
+        for row in &mut rows {
+            if row.items.len() > MAX_FOLLOW_UPS {
+                extra.push(Row {
+                    chat: None,
+                    items: row.items.split_off(MAX_FOLLOW_UPS),
+                });
+            }
+        }
+        rows.extend(extra);
         let owner = |row: &Row| {
             let key = row.chat.as_ref()?;
             self.work.chats.iter().position(|c| owns(c, key))
@@ -218,7 +232,6 @@ impl Project {
         }) {
             return Err(reject());
         }
-        let saved = rows.clone();
         let mut waiting = Vec::new();
         let mut restored = 0;
         for (row, owner) in rows.into_iter().zip(owners) {
