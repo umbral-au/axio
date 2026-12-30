@@ -263,3 +263,71 @@ fn two_full_files_keep_their_copies_until_they_fit_together() {
         assert!(!SECOND.path(&data, &p.root).exists());
     }
 }
+
+#[test]
+fn a_crash_while_moving_an_unsaved_queue_recovers_it_once() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    let at = now();
+    p.enable_queues(&data, false, at).unwrap();
+    queue(&mut p, "yes");
+    queue(&mut p, "yes");
+    p.save_queues(at).unwrap();
+    let path = FILE.path(&data, &p.root);
+    let before: Value = serde_json::from_str(&stored(&path)).unwrap();
+    p.chat_mut().agent.choice.agent = Some(other());
+    queue(&mut p, "yes");
+    p.save_queues(at).unwrap();
+    drop(p);
+    let mut p = Project::open(&root).unwrap();
+    // The new file landed, but the previous one had not yet been removed.
+    put_rows(
+        &data,
+        &p.root,
+        FILE,
+        before["queues"].as_array().unwrap().clone(),
+    );
+    assert_eq!(p.enable_queues(&data, true, at).unwrap(), (3, 0));
+    assert_eq!(p.work.chats.len(), 2);
+    let recovered = p.work.chats.last().unwrap();
+    assert!(recovered.queue_paused());
+    assert_eq!(texts(recovered), ["yes", "yes", "yes"]);
+    assert_eq!(
+        recovered.follow_ups.back().unwrap().agent.as_deref(),
+        Some("claude")
+    );
+    assert!(!path.exists());
+}
+
+#[test]
+fn only_a_whole_unsaved_queue_in_the_other_file_counts_as_a_copy() {
+    let yes = json!({"text":"yes","queued":10});
+    let later = json!({"text":"yes","queued":11});
+    let other = json!({"text":"yes","queued":10,"agent":"claude"});
+    let row = |items: Vec<&Value>| json!({"chat":null,"items":items});
+    for (old, new, total) in [
+        (vec![row(vec![&yes])], vec![row(vec![&later, &other])], 3),
+        (
+            vec![row(vec![&yes, &yes])],
+            vec![row(vec![&yes, &other])],
+            4,
+        ),
+        (vec![row(vec![&yes])], vec![row(vec![&other])], 2),
+        (vec![], vec![row(vec![&yes]), row(vec![&yes, &other])], 3),
+        (
+            vec![row(vec![&yes]), row(vec![&yes])],
+            vec![row(vec![&yes, &other])],
+            3,
+        ),
+    ] {
+        let (root, data) = (fixture(), fixture());
+        let mut p = Project::open(&root).unwrap();
+        if !old.is_empty() {
+            put_rows(&data, &p.root, FILE, old);
+        }
+        put_rows(&data, &p.root, SECOND, new);
+        assert_eq!(p.enable_queues(&data, true, 11).unwrap(), (total, 0));
+        assert_eq!(p.work.chats.len(), 3);
+        assert!(p.work.chats[1..].iter().all(Chat::queue_paused));
+    }
+}

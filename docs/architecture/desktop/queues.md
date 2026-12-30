@@ -42,9 +42,13 @@ An older window can remove its recovery file even when it cannot read
 it. [Queue storage](../../../apps/desktop/src/storage/queues.rs) keeps a
 queue containing other agents’ messages in `agent-queues.json` under
 the same lease as `queues.json`. It writes the new copy before removing
-the previous one. If both exist, recovery joins only rows with the
-same saved chat ID, counting each matching message once across the two
-copies by its text, time and agent. If more than eight messages belong
+the previous one. If both exist, recovery joins rows with the same
+saved chat ID, counting each matching message once across the two
+copies by its text, time and agent. For an unsaved chat, all the messages
+in one row of `queues.json` must occur in a single unsaved row of
+`agent-queues.json`, including repeats. Each row can match only once.
+Otherwise both queues stay paused and separate.
+If more than eight messages belong
 to one saved chat, the rest open in a separate paused chat. While the
 copies together exceed a file’s count or size limit, each file keeps
 its own messages. New copies wait for room. Unreadable copies stay

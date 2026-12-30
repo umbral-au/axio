@@ -244,6 +244,30 @@ fn put(store: &mut Store, rows: &[Row]) -> io::Result<()> {
 // The older window may have saved a queue after the newer window closed,
 // or a crash may have left both copies. Never match chats by their position.
 fn merge(mut old: Vec<Row>, current: Vec<Row>) -> Vec<Row> {
+    fn includes(copy: &Row, original: &Row) -> bool {
+        let mut left: Vec<_> = copy.items.iter().collect();
+        for item in &original.items {
+            let Some(at) = left.iter().position(|&other| other == item) else {
+                return false;
+            };
+            left.swap_remove(at);
+        }
+        true
+    }
+
+    // A crash can leave an unsaved chat in both files. Count only a
+    // whole row in the newer file, once, including repeated messages.
+    let mut unsaved: Vec<_> = current.iter().filter(|row| row.chat.is_none()).collect();
+    old.retain(|row| {
+        if row.chat.is_some() {
+            return true;
+        }
+        let Some(at) = unsaved.iter().position(|copy| includes(copy, row)) else {
+            return true;
+        };
+        unsaved.remove(at);
+        false
+    });
     for row in current {
         let Some(same) = old
             .iter_mut()
