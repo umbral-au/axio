@@ -734,6 +734,10 @@ required, a skipped one counts as passed, and `gate` has been required with them
   each attempt. A person can start a few tests by name on Windows or Linux
   and repeat them. No other workflow starts or reads that run, and its job
   shares no name with a check, so it can never stand in for one.
+- **No workflow for the rehearsal alone.** Changed 30 December 2026. It had
+  the same steps as the release workflow, which without a tag is a rehearsal
+  and also checks the complete set. Its only step of its own, the measurement
+  of terminal latency, moved to the performance reports.
 - **Dependencies built once.** On Linux and Windows the run after a merge
   saves the outside packages that it built for Desktop, and pull requests
   start from them. Axio's own packages are taken out before saving and

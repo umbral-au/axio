@@ -1,7 +1,7 @@
 name: Desktop
 
-# The one definition of the Desktop checks. Pull requests, main, the daily run,
-# the rehearsal and the release call it and say which systems they need.
+# The one definition of the Desktop checks. Pull requests, main, the daily run
+# and the release, also as a rehearsal, call it and say which systems they need.
 on:
   workflow_call:
     inputs:

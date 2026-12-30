@@ -457,8 +457,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   1. With the switch off, launch records nothing.
   2. With it on, each phase reports its duration once.
 - **Verification.** Unit test; pseudo-terminal script.
-- **Stage.** 13 · **Status.** Partially implemented. The opt-in
-  rehearsal harness measures process creation, time to terminal setup
+- **Stage.** 13 · **Status.** Partially implemented. An opt-in
+  harness measures process creation, time to terminal setup
   and time left to the editable frame. The p95 breakdown uses one
   launch. See `test_p95_breakdown_uses_one_launch_even_when_phase_peaks_differ`
   and `test_spawn_excludes_preparing_the_fixture_environment` in
@@ -482,8 +482,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   2. With nothing animating, the process wakes at most once per second.
   3. Results report median and p95 per platform.
 - **Verification.** Hosted benchmark; pseudo-terminal script.
-- **Stage.** 05 · **Status.** Partially implemented. The opt-in
-  pseudo-terminal rehearsal measures first frame and key echo when idle
+- **Stage.** 05 · **Status.** Partially implemented. An opt-in
+  pseudo-terminal measurement covers first frame and key echo when idle
   and while a scripted reply streams on Linux and macOS. See the
   [hosted first-frame and idle results](../performance.md#ledger) and
   `scripts/test_terminal_latency.py`, including
@@ -496,7 +496,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 
 - **Need.** Budgets mean nothing without repeatable measurements.
 - **Behaviour.** Scheduled and manual runs measure size, allocation
-  counts and resume time. Rehearsals can measure interactive startup
+  counts and resume time. Manual runs can also measure interactive startup
   and key echo. Extend hosted measurements to linked libraries, local
   launch, cancellation, idle wakeups, long turns and teardown. Releases
   record the full set.
@@ -515,7 +515,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `apps/cli/src/interrupt/performance.rs` takes the samples of statement 1 except
   executable size, but no workflow runs it. Scheduled and manual runs in
   `.github/workflows/resume.yml` measure size, allocations and resume time.
-  `.github/workflows/rehearse.yml` can run `scripts/terminal_latency.py`
+  By hand it can also run `scripts/terminal_latency.py`
   on Unix. Linked libraries and the full workload set remain open. · **Docs.** [How these are measured](../performance.md#how-these-are-measured)
 
 ## OPS-020 · Paired base and head comparison

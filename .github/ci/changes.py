@@ -94,7 +94,7 @@ RISKY = {
     ),
     "moving to the Trash": ("apps/desktop/src/worktrees/repository/trash.rs",),
     "the release": (
-        ".github/workflows/rehearse.yml", ".github/workflows/release.yml", "apps/desktop/build.rs",
+        ".github/workflows/release.yml", "apps/desktop/build.rs",
         "apps/desktop/build.sh", "apps/desktop/check.sh", "apps/desktop/fetch.sh", "apps/desktop/package",
         "scripts/mac_app.py", "scripts/notices.py", "scripts/rehearse.py", "scripts/release.py",
         "scripts/sign.py",
