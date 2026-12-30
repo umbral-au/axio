@@ -301,7 +301,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     click_add(handle, cx);
     draw(cx);
     check(cx, "fresh");
+    super::step("Terminal location");
     locations(handle, cx, draw).await;
+    super::step("Terminal tabs");
     terminal_sessions(handle, cx, draw).await;
     handle
         .update(cx, |app, w, cx| {
@@ -489,6 +491,7 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
         })
         .unwrap();
     eprintln!("Terminal location passed. Reached a line in the editor and retraced the jump.");
+    super::step("Diagnostic clicks");
     diagnostic_clicks(handle, cx, draw);
 }
 
@@ -766,6 +769,7 @@ async fn terminal_sessions(
         })
         .unwrap();
     draw(cx);
+    super::step("Terminal panes");
     exercise_pair(handle, cx, &draw, first, second).await;
     draw(cx);
     let buttons = TABS.take();

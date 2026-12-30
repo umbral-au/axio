@@ -1,6 +1,6 @@
 import subprocess
 import sys
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 7
 
@@ -13,8 +13,8 @@ def run(ctx):
     (place / "shore/wave.txt").write_bytes(b"high\n")
     (place / "shore/tide.txt").write_bytes(b"low\n")
     def place_trial(option, start="-"):
-        run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", start, "--test-place", option],
-                             cwd=ctx.root, env=found, timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = run_trial([ctx.bin_dir / app.name, "--window-trial", start, "--test-place", option],
+                        cwd=ctx.root, env=found, timeout=45)
         verify(run)
         if b"Place passed." not in run.stdout:
             sys.exit("Opening where the last window stopped did not finish.")
