@@ -5,6 +5,7 @@ mod history;
 pub(crate) mod move_draft;
 pub(crate) mod names;
 mod recent;
+mod showing;
 pub(crate) mod sidebar;
 mod switch;
 use super::*;
