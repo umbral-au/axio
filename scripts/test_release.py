@@ -1,4 +1,5 @@
 """Synthetic changelogs and a fake gh. Nothing here reaches GitHub."""
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -89,6 +90,67 @@ class Notes(unittest.TestCase):
         for reason, changelog in cases.items():
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 release.notes(changelog, VERSION, BASE)
+
+
+class Waiting(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.folder = Path(scratch.name) / "changelog.d"
+
+    def write(self, name, text="- An entry.\n"):
+        self.folder.mkdir(exist_ok=True)
+        path = self.folder / name
+        path.write_bytes(text if isinstance(text, bytes) else text.encode())
+        return path
+
+    def refused(self, name, reason):
+        with self.assertRaisesRegex(ValueError, reason) as caught:
+            release.waiting(self.folder)
+        self.assertIn(f"changelog.d/{name}", str(caught.exception))
+
+    def test_no_folder_means_no_entries(self):
+        self.assertEqual(release.waiting(self.folder), {})
+
+    def test_the_name_says_the_part_and_the_content_is_the_entry(self):
+        for part in release.PARTS:
+            text = f"- [Find it](README.md#find) with `#5`.\n  - More of {part}.\n\n  The end."
+            path = self.write(f"{part.lower()}-find-it-2.md", text + "\n")
+            self.assertEqual(release.waiting(self.folder)[path], (part, text))
+
+    def test_a_wrong_name_or_place_is_refused(self):
+        for name in ("find-it.md", "Added-find-it.md", "added.md", "added-.md", "added-find it.md",
+                     "security-find-it.md", "added-find-it.txt", "added-find-it", "README.md",
+                     "added-find-it.MD", ".added-find-it.md"):
+            with self.subTest(name=name):
+                path = self.write(name)
+                self.refused(name, "breaking, added, changed, removed or fixed")
+                path.unlink()
+        (self.folder / "added-folder.md").mkdir()
+        self.refused("added-folder.md", "a file")
+
+    def test_content_that_is_not_one_entry_is_refused(self):
+        name = "added-find-it.md"
+        for text in ("", "\n \n", "-", "Find it.\n", b"- \xff\xfe\n", "- One.\n- Two.\n",
+                     "- One.\nNot indented.\n", "### Added\n\n- One.\n", "- One.\n\n## 0.0.1\n",
+                     "- # One\n", "- One.\n\n  ### More\n", "- One\n  ===\n", "- One\n  ---\n"):
+            with self.subTest(text=text):
+                self.write(name, text)
+                self.refused(name, "one entry")
+
+    def test_a_link_to_a_pull_request_is_left_to_the_release(self):
+        self.write("added-find-it.md", f"- One ([#9](https://github.com/{release.REPOSITORY}/pull/9)).")
+        self.refused("added-find-it.md", "adds the link")
+
+    def test_every_wrong_file_is_named_at_once(self):
+        self.write("one.md")
+        self.write("added-two.md", "")
+        self.write("added-three.md")
+        with self.assertRaises(ValueError) as caught:
+            release.waiting(self.folder)
+        self.assertIn("one.md", str(caught.exception))
+        self.assertIn("added-two.md", str(caught.exception))
+        self.assertNotIn("added-three.md", str(caught.exception))
 
 
 class Tag(unittest.TestCase):
