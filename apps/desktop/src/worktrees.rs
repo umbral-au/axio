@@ -2,6 +2,7 @@
 use super::*;
 use rules::{OnList, OnPage, Rules};
 
+pub(crate) mod branches;
 pub(crate) mod group;
 
 #[derive(Clone)]
@@ -130,7 +131,8 @@ impl Axio {
             | Command::PickBase(_)
             | Command::ReviewTask(..) => unreachable!(),
             Command::SetUp => self.setup_picker(window, cx),
-            Command::Switch | Command::Remove | Command::Branches(_) => {
+            Command::Branches(purpose) => self.open_branches(purpose, window, cx),
+            Command::Switch | Command::Remove => {
                 self.open_picker(crate::Command::Worktrees(cmd), window, cx)
             }
         }

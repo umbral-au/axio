@@ -2,11 +2,10 @@
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
 pub(crate) use crate::files::quick::{files, line_column};
+pub(crate) use crate::worktrees::branches;
 use std::sync::Arc;
 #[path = "activity/list.rs"]
 mod activity_list;
-#[path = "worktrees/branches.rs"]
-pub mod branches;
 mod decline;
 #[path = "worktrees/launch.rs"]
 mod launch;
@@ -25,6 +24,8 @@ mod shortcuts;
 pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
+#[path = "worktrees/task.rs"]
+mod task;
 mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
@@ -81,7 +82,6 @@ pub struct Picker {
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
     pub removal: bool,
-    pub branches: Option<branches::Purpose>,
     pub task: Option<Arc<branches::Choice>>,
     // The prompt that waits for this task's name.
     launch: Option<Arc<launch::Launch>>,
@@ -593,7 +593,7 @@ impl Picker {
             self.matches = (0..self.total).collect();
             return;
         }
-        let query = if self.symbols.is_some() || self.worktrees || self.branches.is_some() {
+        let query = if self.symbols.is_some() || self.worktrees {
             outline::folded(query)
         } else {
             query.trim().to_lowercase()
@@ -666,13 +666,6 @@ impl Picker {
                 // and source text, can assemble an unrelated match.
                 let score = if exact {
                     exact_title(e).then_some(quick::Score::default())
-                } else if self.branches.is_some() {
-                    e.searchable.contains(search).then_some((
-                        u8::from(!search.is_empty() && search != e.searchable),
-                        0,
-                        false,
-                        0,
-                    ))
                 } else if let Command::Worktrees(crate::worktrees::Command::Visit(at))
                 | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at)) =
                     &e.command
@@ -759,11 +752,8 @@ impl Picker {
         if let Some(list) = self.list() {
             return list.choice(self);
         }
-        // Held Return from Commands must not move a draft or pick a branch.
-        if self.shortcuts
-            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
-                && self.untouched())
-        {
+        // Held Return from Commands must not move a draft.
+        if self.shortcuts || (self.moving_draft && self.untouched()) {
             return None;
         }
         self.command()
@@ -863,8 +853,6 @@ impl Axio {
                 naming: naming.clone(),
                 ..Default::default()
             }
-        } else if let Command::Worktrees(crate::worktrees::Command::Branches(purpose)) = kind {
-            self.branch_picker(purpose, window, cx)
         } else if matches!(
             kind,
             Command::Worktrees(crate::worktrees::Command::Switch)
@@ -1234,11 +1222,6 @@ impl Axio {
                 (25, "Note for the agent")
             } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
                 (28, "Commit message")
-            } else if matches!(
-                kind,
-                Command::Worktrees(crate::worktrees::Command::Branches(_))
-            ) {
-                (26, "Local branch")
             } else if matches!(
                 kind,
                 Command::Worktrees(crate::worktrees::Command::Switch)
@@ -2271,7 +2254,7 @@ mod tests {
     #[test]
     fn held_return_cannot_choose_an_arbitrary_comparison() {
         let mut p = Picker {
-            branches: Some(branches::Purpose::Compare),
+            list: Some(Box::new(branches::Purpose::Compare)),
             rows: Rows {
                 entries: vec![Entry::new(
                     "main".into(),
@@ -2282,11 +2265,11 @@ mod tests {
             },
             ..Picker::default()
         };
-        p.search("");
+        branches::sift(&mut p.rows, "");
         assert!(p.choice().is_none());
         p.step(true);
         assert!(p.choice().is_some());
-        p.search("main");
+        branches::sift(&mut p.rows, "main");
         assert!(p.choice().is_some());
     }
 

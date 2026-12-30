@@ -37,8 +37,6 @@ impl Axio {
                 files::Naming::Folder(_) => "New folder",
                 files::Naming::Move(..) => "Rename or move file",
             }
-        } else if let Some(purpose) = picker.branches {
-            purpose.title()
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
@@ -87,9 +85,6 @@ impl Axio {
             }
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.branches.is_some() && picker.loading.is_some() => {
-                "Reading branches…".into()
-            }
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
             } else if self.git_check.is_some() {
@@ -129,8 +124,6 @@ impl Axio {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
             "Name the new branch. Git will use the same name for a folder beside this project."
-        } else if picker.branches.is_some() && picker.entries.is_empty() {
-            "No local branches yet. Make a commit first."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
@@ -530,7 +523,6 @@ impl Axio {
                                 self.index != 0
                                     && !picker.commit
                                     && picker.task.is_none()
-                                    && picker.branches.is_none()
                                     && !picker.queue
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),

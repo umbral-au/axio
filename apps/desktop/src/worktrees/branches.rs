@@ -1,12 +1,10 @@
-//! Choosing a comparison reads the repository. Creating a checkout needs
-//! a second field and a separate confirmation of the resolved destination.
-use super::setup::SetUp;
-use super::*;
-use branches::Branch;
-use changes::worktrees::{setup, task};
-use changes::{Reference, branches};
+//! Choose a local branch to compare or to start a worktree from.
+use crate::*;
+use changes::branches::{self, Branch};
+use picker::{Entry, List, ROW_LIMIT, Rows, folded, list::Fill};
+use std::{borrow::Cow, sync::Arc};
 
-pub(super) const CHECKOUT: &str = "Only committed files are checked out. Submodule folders stay empty. System and global Git settings are ignored, so line endings may differ.\n\nOnly proceed if you trust this repository. If Git stops, the branch and folder may remain.";
+pub(crate) const CHECKOUT: &str = "Only committed files are checked out. Submodule folders stay empty. System and global Git settings are ignored, so line endings may differ.\n\nOnly proceed if you trust this repository. If Git stops, the branch and folder may remain.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
@@ -14,19 +12,72 @@ pub enum Purpose {
     Compare,
 }
 
-impl Purpose {
-    pub fn title(self) -> &'static str {
+impl List for Purpose {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
         match self {
             Self::NewTask => "Start worktree from",
             Self::Compare => "Compare with local branch",
         }
+        .into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (26, "Local branch")
+    }
+
+    fn count(&self, rows: &Rows, _: &Axio) -> Option<Cow<'static, str>> {
+        rows.loading.is_some().then_some("Reading branches…".into())
+    }
+
+    fn nothing(&self, rows: &Rows, _: &Axio) -> &'static str {
+        if rows.entries.is_empty() {
+            "No local branches yet. Make a commit first."
+        } else {
+            "Try a shorter search or clear the field."
+        }
+    }
+
+    fn fill(&self) -> Option<Fill> {
+        Some(|app, _, _| {
+            if let Some((_, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
+                sift(rows, &app.field.text());
+            }
+        })
+    }
+
+    fn choice(&self, rows: &Rows) -> Option<Command> {
+        // Held Return from Commands must not pick a comparison.
+        if *self == Self::Compare && rows.untouched() {
+            return None;
+        }
+        rows.command()
+    }
+
+    fn leads_on(&self) -> bool {
+        false
     }
 }
 
+pub(crate) fn sift(rows: &mut Rows, typed: &str) {
+    let query = folded(typed);
+    if rows.query.as_ref() == Some(&query) {
+        return;
+    }
+    let mut matches: Vec<_> = (0..rows.entries.len())
+        .filter(|&i| rows.entries[i].searchable.contains(&query))
+        .collect();
+    if !query.is_empty() {
+        matches.sort_by_key(|&i| rows.entries[i].searchable != query);
+    }
+    let total = matches.len();
+    matches.truncate(ROW_LIMIT);
+    rows.show(query, matches, total);
+}
+
 pub struct Choice {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// Without one it is the current commit.
-    branch: Option<Branch>,
+    pub(crate) branch: Option<Branch>,
 }
 
 #[cfg(test)]
@@ -40,7 +91,7 @@ impl Choice {
 }
 
 impl Choice {
-    pub(super) fn current(root: &Path) -> Arc<Self> {
+    pub(crate) fn current(root: &Path) -> Arc<Self> {
         Arc::new(Self {
             root: root.to_owned(),
             branch: None,
@@ -63,18 +114,21 @@ impl Choice {
             hint,
             Command::Worktrees(crate::worktrees::Command::PickBase(at.clone())),
         );
-        entry.searchable = outline::folded(at.label());
+        entry.searchable = folded(at.label());
         entry
     }
 }
 
 impl Axio {
-    pub(super) fn branch_picker(
-        &self,
+    pub(super) fn open_branches(
+        &mut self,
         purpose: Purpose,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Picker {
+    ) {
+        let Some(back) = self.leave_list(window, cx) else {
+            return;
+        };
         let root = self.project().root.clone();
         let folder = root.clone();
         let token = Arc::new(());
@@ -82,13 +136,18 @@ impl Axio {
         let read = cx
             .background_executor()
             .spawn(async move { branches::list(&folder) });
+        self.show_list(purpose, "", back, window, cx);
+        if let Some((_, rows)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Purpose>()) {
+            rows.loading = Some(token);
+        }
         cx.spawn_in(window, async move |this, cx| {
             let result = read.await;
             let _ = this.update_in(cx, |app, w, cx| {
                 if owner.upgrade().is_none() || app.project().root != root {
                     return;
                 }
-                let Some(picker) = app.picker.as_mut() else {
+                let Some((_, picker)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Purpose>())
+                else {
                     return;
                 };
                 match result {
@@ -101,267 +160,11 @@ impl Axio {
                             .entries
                             .extend(rows.into_iter().map(|b| Choice::entry(&root, Some(b))));
                         picker.query = None;
-                        picker.search(&app.field.text());
+                        sift(picker, &app.field.text());
                     }
                     Err(message) => {
                         app.dismiss_picker(w, cx);
                         app.fail(message);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        Picker {
-            branches: Some(purpose),
-            rows: Rows {
-                loading: Some(token),
-                ..Default::default()
-            },
-            ..Picker::default()
-        }
-    }
-
-    pub fn pick_base(&mut self, at: Arc<Choice>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.decision_pending(window) || self.project().root != at.root {
-            return;
-        }
-        let Some(p) = &mut self.picker else { return };
-        if p.loading.is_some()
-            || p.query.as_ref() != Some(&outline::folded(&self.field.text()))
-            || !p.matches.iter().any(
-                |&i| matches!(&p.entries[i].command, Command::Worktrees(crate::worktrees::Command::PickBase(b)) if Arc::ptr_eq(b, &at)),
-            )
-        {
-            return;
-        }
-        match p.branches {
-            Some(Purpose::NewTask) => {
-                p.branches = None;
-                p.task = Some(at);
-                p.search("");
-                self.field.set("", (27, "New branch name"), 0, "", cx);
-                self.field.focus_text();
-            }
-            Some(Purpose::Compare) => {
-                let Some(branch) = &at.branch else {
-                    return;
-                };
-                return self.compare_with(Reference::Branch(branch.clone()), window, cx);
-            }
-            None => return,
-        }
-        cx.notify();
-    }
-
-    /// Closes the list and shows what changed since this branch or in this commit.
-    pub fn compare_with(
-        &mut self,
-        reference: Reference,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.dismiss_picker(window, cx);
-        if self.project().comparing {
-            self.tell("Finish the current comparison first.");
-        } else {
-            self.prepare(&Command::Changes(changes::Command::Compare));
-            let project = self.project_mut();
-            project.work.expanded = false;
-            project.dock = Some(Dock::Changes);
-            project.change_scope = changes::Scope::All;
-            project.reference = Some(Arc::new(reference));
-            self.compare(window, cx);
-            self.focus_editor(window, cx);
-        }
-        cx.notify();
-    }
-
-    fn still_naming(&self, at: &Arc<Choice>, name: &str) -> bool {
-        self.project().root == at.root
-            && self.field.text() == name
-            && self
-                .picker
-                .as_ref()
-                .and_then(|p| p.task.as_ref())
-                .is_some_and(|b| Arc::ptr_eq(b, at))
-    }
-
-    pub fn review_task(
-        &mut self,
-        at: Arc<Choice>,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.decision_pending(window) || !self.still_naming(&at, &name) {
-            return;
-        }
-        let busy = self.worktree_busy();
-        let Some(p) = &mut self.picker else { return };
-        if p.loading.is_some() {
-            return;
-        }
-        if let Some(launch) = p.launch.clone() {
-            self.dismiss_picker(window, cx);
-            self.review_launch(launch, Some(name), window, cx);
-            return;
-        }
-        if let Some(why) = busy {
-            p.task_error = Some((name, why));
-            cx.notify();
-            return;
-        }
-        let token = Arc::new(());
-        let owner = Arc::downgrade(&token);
-        p.loading = Some(token);
-        p.task_error = None;
-        p.search(&name);
-        let revision = self.field.revision();
-        let chosen = at.clone();
-        let input = name.clone();
-        let check = cx.background_executor().spawn(async move {
-            let branch = chosen.branch.as_ref();
-            let base = branch.map_or("", |b| b.name.as_str());
-            let plan = task::prepare(&chosen.root, &input, base)?;
-            if branch.is_some_and(|b| b.head != plan.head) {
-                return Err("The starting branch moved. Choose it again.");
-            }
-            Ok((plan, super::setup::plan(&chosen.root)?))
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = check.await;
-            let _ = this.update_in(cx, move |app, w, cx| {
-                if owner.upgrade().is_none() {
-                    return;
-                }
-                let Some(p) = &mut app.picker else { return };
-                p.loading = None;
-                p.search(&app.field.text());
-                cx.notify();
-                if app.field.revision() != revision
-                    || app.decision_pending(w)
-                    || !app.still_naming(&at, &name)
-                {
-                    return;
-                }
-                match result {
-                    Ok((plan, setup)) => {
-                        match super::setup::undecided(app.setting_up.as_ref(), &setup) {
-                            None => app.confirm_task(at, plan, setup, w, cx),
-                            Some(why) => {
-                                if let Some(p) = &mut app.picker {
-                                    p.task_error = Some((name, why));
-                                }
-                            }
-                        }
-                    }
-                    Err(message) => {
-                        if let Some(p) = &mut app.picker {
-                            p.task_error = Some((name, message));
-                        }
-                    }
-                }
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn confirm_task(
-        &mut self,
-        at: Arc<Choice>,
-        plan: task::Plan,
-        setup: setup::Plan,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut detail = format!(
-            "New branch   {}\nStart from   {} · {}\nFolder   {}\n\n",
-            plan.branch,
-            at.label(),
-            plan.head,
-            plan.path.display()
-        );
-        if let Some(review) = setup.review() {
-            detail.push_str(&format!("{review}\n\n"));
-        }
-        detail.push_str(CHECKOUT);
-        // A yes also runs the command that sets it up.
-        let answer = decision::ask(
-            "Create and open this worktree?",
-            &self.note_limit(detail),
-            vec![("Create worktree", ())],
-            window,
-            cx,
-        );
-        self.confirming = true;
-        let revision = self.field.revision();
-        cx.spawn_in(window, async move |this, cx| {
-            let allowed = answer.await.is_some();
-            let name = plan.branch.clone();
-            let start = this.update_in(cx, |app, w, cx| {
-                app.confirming = false;
-                cx.notify();
-                if !allowed
-                    || app.decision_pending(w)
-                    || app.field.revision() != revision
-                    || !app.still_naming(&at, &name)
-                {
-                    return false;
-                }
-                // Hold off quitting during Git's write. Moving to another project
-                // must not pull the user back when the checkout completes.
-                app.creating_worktree = true;
-                if let Some(p) = &mut app.picker {
-                    p.loading = Some(Arc::new(()));
-                    p.search(&name);
-                }
-                true
-            });
-            if !matches!(start, Ok(true)) {
-                return;
-            }
-            let task = plan.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { task::create(&task) })
-                .await;
-            let _ = this.update_in(cx, move |app, w, cx| {
-                app.creating_worktree = false;
-                let current = app.still_naming(&at, &name) && app.field.revision() == revision;
-                if let Some(p) = &mut app.picker
-                    && p.task.as_ref().is_some_and(|b| Arc::ptr_eq(b, &at))
-                {
-                    p.loading = None;
-                    p.search(&app.field.text());
-                }
-                match result {
-                    Ok(made) if current && !app.decision_pending(w) => {
-                        app.dismiss_picker(w, cx);
-                        app.prepare(&Command::Chats(chats::Command::Pick));
-                        app.end_composition();
-                        let open = app.open(&made.folder, w, cx);
-                        if open {
-                            app.display(w, cx);
-                        }
-                        if !setup.is_empty() {
-                            let set_up = SetUp::new(made, setup, None);
-                            app.begin_set_up(set_up, true, w, cx);
-                        } else if open {
-                            app.tell(format!("Created worktree on {name}."));
-                        }
-                    }
-                    Ok(made) if !setup.is_empty() => {
-                        app.begin_set_up(SetUp::new(made, setup, None), false, w, cx)
-                    }
-                    Ok(_) => app.tell(format!("Created {name}. Use Switch worktree to open it.")),
-                    Err(message) => {
-                        if current && let Some(p) = &mut app.picker {
-                            p.task_error = Some((name, message));
-                        } else {
-                            app.fail(message);
-                        }
                     }
                 }
                 cx.notify();
