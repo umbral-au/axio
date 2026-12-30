@@ -1,8 +1,9 @@
 //! A tab owns the PTY, its input and the refresh timer for submitted commands.
 //! Slot numbers are for display. Commands target the lifetime of one shell.
 use super::*;
+use crate::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 struct Tab {
     id: u64,
@@ -19,7 +20,7 @@ pub struct Terminals {
 }
 
 #[derive(Default)]
-pub(super) struct Update {
+pub(crate) struct Update {
     pub active: bool,
     pub redraw: bool,
     pub partner_changed: bool,
@@ -167,14 +168,14 @@ impl Terminals {
         self.install(0, shell);
     }
 
-    pub(super) fn submitted(&mut self) {
+    pub(crate) fn submitted(&mut self) {
         if let Some(t) = &mut self.slots[self.active] {
             t.submitted = Some(Instant::now());
         }
     }
 
     // Keep reading hidden shells as well, so a full pipe cannot stall a job.
-    pub(super) fn pump(&mut self) -> Update {
+    pub(crate) fn pump(&mut self) -> Update {
         let mut update = Update::default();
         for (i, slot) in self.slots.iter_mut().enumerate() {
             let Some(t) = slot else { continue };

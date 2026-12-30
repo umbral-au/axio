@@ -89,7 +89,7 @@ RISKY = {
         "crates/axio-io/src/process/", "crates/axio-runtime/src/shell/",
         "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",
         "apps/desktop/src/shell", "apps/desktop/src/terminal",
-        "apps/desktop/src/work/terminals.rs", "apps/tui/src/external.rs", "apps/cli/src/interrupt",
+        "apps/tui/src/external.rs", "apps/cli/src/interrupt",
     ),
     "moving to the Trash": ("apps/desktop/src/changes/worktrees/trash.rs",),
     "the release": (

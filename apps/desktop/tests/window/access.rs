@@ -594,7 +594,7 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     shows(handle, cx, "reef> ").await;
     let engine = crate::work::executable().unwrap();
-    let typed = crate::work::doctor(&engine, crate::work::own_data().as_deref()).unwrap();
+    let typed = crate::terminal::doctor(&engine, crate::work::own_data().as_deref()).unwrap();
     shows(handle, cx, std::str::from_utf8(&typed).unwrap()).await;
     handle
         .update(cx, |app, w, cx| {

@@ -78,7 +78,7 @@ fn setup_check_is_typed_at_an_idle_prompt_and_left_for_the_user_to_run() {
     t.send(b"sleep 1\r").unwrap();
     until_idle(&mut t, false);
     until_idle(&mut t, true);
-    let typed = crate::work::doctor(Path::new("/opt/axio"), None).unwrap();
+    let typed = crate::terminal::doctor(Path::new("/opt/axio"), None).unwrap();
     t.send(&typed).unwrap();
     until(&mut t, "❯ /opt/axio doctor");
     // Long enough for anything that ran to print or end the prompt.
@@ -213,7 +213,7 @@ fn the_setup_check_runs_the_bundled_engine_whatever_startup_files_put_first() {
     for file in [".zshrc", ".bash_profile"] {
         std::fs::write(home.join(file), startup).unwrap();
     }
-    let typed = crate::work::doctor(&bundled, None).unwrap();
+    let typed = crate::terminal::doctor(&bundled, None).unwrap();
     assert!(!typed.iter().any(|b| b.is_ascii_control()), "it would run");
     for shell in ["/bin/zsh", "/bin/bash"] {
         if !Path::new(shell).exists() {
@@ -1020,7 +1020,7 @@ fn console_is_independent_of_redirected_host_streams() {
 
     // Reproduce a host with EOF on stdin and separate output pipes even
     // when the developer runs the test from an interactive console.
-    let test = "terminal::tests::console_starts_in_disposable_project_resizes_and_exits";
+    let test = "terminal::session::tests::console_starts_in_disposable_project_resizes_and_exits";
     let host = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test, "--format=pretty"])
         .stdin(Stdio::piped())
