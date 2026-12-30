@@ -920,7 +920,8 @@ permission modes keep working names until the first terminal release.
       and keep paste and dictation separate in the undo history.
   13. For an explicitly reviewed turn, show the exact command or full
       hunk, confirm each action separately, reject stale answers and
-      report individual tool outcomes. Respect existing denials. Refuse
+      report individual tool outcomes. Respect existing denials. Once the
+      turn was asked to stop, run nothing on a yes, whoever gave it. Refuse
       a hunk over 1 MiB or with characters that do not show, and give the
       model and the user each a reason they can act on. In a turn that
       works without asking, never refuse a hunk for its length. If it has
@@ -1543,7 +1544,10 @@ permission modes keep working names until the first terminal release.
   The engine tests also check a hunk of exactly 1 MiB, a longer one and
   the reason for each refusal. [Turn tests](../../tests/cli/runs.rs) check
   a longer change in a turn that works without asking, alone and while it
-  waits. [Record tests](../../desktop/src/agent/run/tests.rs) read the
+  waits, and that a stop wins over a yes
+  (`a_stop_wins_over_a_yes_that_comes_with_it` and
+  `a_turn_that_decides_alone_allows_nothing_once_it_is_stopped`).
+  [Record tests](../../desktop/src/agent/run/tests.rs) read the
   longest hunk with every byte escaped, refuse part of one in a reviewed
   turn and end a turn whose event is too long. The
   [window trial](../../desktop/tests/window/agents.rs) reads a shortened

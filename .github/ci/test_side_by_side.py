@@ -62,6 +62,8 @@ class SideBySide(unittest.TestCase):
         self.assertIn("line 0\n", said)
         self.assertIn("line 4999\n", said)
         self.assertIn("AssertionError: why", said)
+        # What it printed comes before why it failed, as it happened.
+        self.assertLess(said.index("line 4999\n"), said.index("FAIL: test_it"))
         self.assertIn("Red: test_broken.Broken", said)
         self.assertNotIn("Red: test_green", said)
 

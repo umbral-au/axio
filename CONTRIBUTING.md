@@ -148,7 +148,10 @@ each system. An ordinary pull request tests the variant that ships, on
 Linux. [Voice code](#verification) and every run after a merge add local
 voice and the voice window trial there. Changes that need Windows or a
 Mac and every run after a merge add that system, the Mac with its AppKit
-text views.
+text views. On a Mac an ordinary pull request runs
+`./desktop/check.sh --shipped`, which leaves out a second round of the
+tests with the interface of Linux and Windows. Without the option the
+command runs both rounds.
 Each system runs the editor in a real window and opens a development
 package. Linux uses Xvfb. Packages stay on the runner and are never
 attached to the release.
@@ -264,7 +267,7 @@ Linux checks repository privacy and the CI scripts on every PR.
 | Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile | The same on Windows and a Mac too |
 | A file with code for Windows or for one kind of system, a test with code for Windows, a workflow or a CI script | The same on Windows too |
 | A file with code for the Mac | The same on a Mac too |
-| Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial |
+| Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial. If it needs a Mac, that runs its second round too |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
 The engine's checks are formatting on Linux, Clippy, workspace tests and
@@ -308,6 +311,11 @@ Desktop on Linux, Windows and macOS. A run that has started finishes. A
 newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.
+
+After several merges in a row, wait until the newest commit has one
+complete run on Linux, Windows and the Mac, and merge nothing meanwhile.
+Until that run is green, `main` does not count as good, and no alpha is
+cut from it.
 
 On Linux and Windows a Desktop pull request starts from the outside
 packages that such a run built, if the machine's compilers and system

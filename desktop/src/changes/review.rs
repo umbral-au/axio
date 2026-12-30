@@ -488,6 +488,8 @@ mod tests {
 
     #[test]
     fn a_change_of_several_pages_can_be_staged_and_committed() {
+        #[cfg(windows)]
+        let _kept = crate::changes::starter::keep();
         let repo = long_edit();
         let p = reviewing(&repo, Scope::Unstaged, "long.txt");
         assert!(p.open_patch().unwrap().pages.count() > 1);

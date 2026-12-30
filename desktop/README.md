@@ -1711,6 +1711,8 @@ to itself until the engine exits. You can type a follow-up while waiting.
 **View run** returns to the only running chat. With two turns running,
 use **Activity** to choose one.
 Choose **Stop** and confirm to interrupt that turn and keep the partial reply visible.
+An action that you or Axio allowed at the same moment then does not run and
+shows **Skipped**. One that was already running is ended.
 The prompt grows to fit up to eight lines, including wrapped text. It
 scrolls sooner if space is tight. **Use prompt again** fills an empty
 composer without sending. Undo removes the inserted prompt in one step.
@@ -2463,7 +2465,9 @@ Run `./desktop/check.sh` from the repository root after fetching dependencies.
 It runs formatting, Clippy, builds
 and tests, also with the voice controls. macOS also verifies the
 development signature and the licences of the app's dependencies, and
-runs the portable text and voice tests. The tests use real local shells
+runs the portable text and voice tests in a second round. Linux and
+Windows test that interface themselves, so `--shipped` leaves the round
+out. The tests use real local shells
 and a scripted provider with isolated settings.
 They need no sign-in or live call.
 

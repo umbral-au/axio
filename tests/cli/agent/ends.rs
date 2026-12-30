@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::super::super::runs::{UNNOTICED, keep};
 use super::*;
 
 /// All that a stop may take, with the time to notice it.
@@ -164,6 +165,23 @@ fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
     }
 }
 
+/// Whether the agent was told that it may run what it asked for.
+fn allowed(w: &Workspace) -> bool {
+    told(w, "q").iter().any(|it| it["behavior"] == "allow")
+}
+
+/// Checks that a turn that was stopped gave the agent no yes until all of it
+/// had ended. A no can come too late for the agent to hear it.
+fn passed_on_nothing(w: &Workspace, turn: &mut Turn) {
+    wait_for("the stop or a yes", || {
+        (w.0.join("agent/stopped").exists() || allowed(w)).then_some(())
+    });
+    assert!(!allowed(w));
+    let events = stop(w, turn);
+    assert!(!allowed(w));
+    assert_eq!(last_step(&events)["status"], "not_run");
+}
+
 #[test]
 fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
     let w = Workspace::new();
@@ -175,10 +193,54 @@ fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
     turn.stop();
     marked(&w, "stopped");
     yes(&turn.dir, 1);
-    stop(&w, &mut turn);
-    let answers = told(&w, "q");
-    assert_eq!(answers.len(), 1, "{answers:?}");
-    assert_eq!(answers[0]["behavior"], "deny");
+    passed_on_nothing(&w, &mut turn);
+}
+
+#[test]
+fn a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on() {
+    let w = Workspace::new();
+    let mut script = asking();
+    script.extend(interrupted());
+    install(&w, "claude", &script);
+    let about = about(&w, "claude", "review");
+    let mut turn = begin(&w, "turn-1", &about, &[UNNOTICED]);
+    turn.asked(1);
+    turn.stop();
+    yes(&turn.dir, 1);
+    passed_on_nothing(&w, &mut turn);
+}
+
+/// The agent ends its turn when it is told to.
+fn interrupted() -> [Value; 3] {
+    [
+        claude::interrupt(),
+        json!({"mark": "stopped"}),
+        claude::broke("interrupted"),
+    ]
+}
+
+#[test]
+fn a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped() {
+    let w = Workspace::new();
+    let mut script = claude::open("default");
+    let run = json!({"command": "make tidy"});
+    script.extend([
+        json!({"mark": "up"}),
+        json!({"await": "stop"}),
+        claude::tool("t", "Bash", run.clone()),
+        claude::ask("q", "t", "Bash", run),
+    ]);
+    script.extend(interrupted());
+    install(&w, "claude", &script);
+    let dir = prepare(&w, "turn-1", &about(&w, "claude", "alone"));
+    keep(&dir, 0);
+    let mut turn = follow(&w, "turn-1", dir, &[UNNOTICED]);
+    marked(&w, "up");
+    turn.stop();
+    go(&w, "stop");
+    passed_on_nothing(&w, &mut turn);
+    // Nothing says that it was allowed.
+    assert!(!turn.dir.join("answer-1").exists());
 }
 
 #[test]

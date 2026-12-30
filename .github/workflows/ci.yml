@@ -128,7 +128,7 @@ jobs:
       linux: false
       windows: false
       mac: true
-      variants: true
+      variants: ${{ needs.classify.result != 'success' || needs.classify.outputs.variants != 'false' }}
 
   # The check that every pull request needs. `always()` runs it even if other
   # jobs failed, were skipped or were cancelled. After a merge a newer commit

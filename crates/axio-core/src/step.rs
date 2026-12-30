@@ -137,6 +137,20 @@ impl Batch<'_> {
         self.answer(index, Status::NotRun(Reason::Refused), message)
     }
 
+    /// Ends the turn before the call at `index` has done anything, which its
+    /// result then says. Returns why the turn ends, which is an earlier
+    /// reason than `stop` if there was one.
+    pub fn abandon(&mut self, index: usize, stop: Stop) -> Stop {
+        let stop = self.state.fail(stop);
+        let id = self.ids.get(index);
+        let open = self.open.iter_mut().find(|(open, _)| Some(open) == id);
+        if let Some((_, Item::ToolResult { status, output, .. })) = open {
+            *status = Status::NotRun(Reason::Stopped(stop));
+            *output = not_run(stop).into();
+        }
+        stop
+    }
+
     fn answer(&mut self, index: usize, done: Status, text: String) -> Result<(), Stop> {
         self.state.check()?;
         let position = self

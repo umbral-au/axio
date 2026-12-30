@@ -14,6 +14,10 @@ mod web_search;
 /// Longer than the engine takes to look for an answer several times.
 pub(super) const A_WHILE: Duration = Duration::from_millis(600);
 
+/// Keeps the thread that waits for a stop from finding one, so only what the
+/// turn itself sees in its folder counts.
+pub(super) const UNNOTICED: (&str, &str) = ("AXIO_DEV_WATCH_LATE_MS", "60000");
+
 pub(super) struct Turn {
     pub(super) dir: PathBuf,
     pub(super) child: Child,
@@ -726,6 +730,84 @@ fn a_stop_file_ends_a_reply_a_question_or_a_command_with_a_result() {
         }
         assert!(!w.work().join("task.txt").exists());
     }
+}
+
+/// How the only action of a turn was told.
+fn told(events: &[Value]) -> &Value {
+    let results: Vec<_> = events
+        .iter()
+        .filter(|e| e["type"] == "item.completed" && e["item"]["type"] == "tool_result")
+        .collect();
+    assert_eq!(results.len(), 1, "{results:?}");
+    &results[0]["item"]
+}
+
+/// Checks that the turn ended as stopped and its action never ran.
+fn stopped_before_it_ran(w: &Workspace, turn: &mut Turn) {
+    let events = turn.end();
+    assert!(!w.work().join("task.txt").exists());
+    let result = result(&events);
+    assert_eq!(result["turn_outcome"], "interrupted", "{result}");
+    assert_eq!(result["exit_code"], 130);
+    let told = told(&events);
+    assert_eq!(
+        (&told["status"], &told["reason"]),
+        (&json!("not_run"), &json!("stopped"))
+    );
+}
+
+#[test]
+fn a_stop_wins_over_a_yes_that_comes_with_it() {
+    // Without a yes it is told the same way.
+    for yes in [true, false] {
+        let w = Workspace::new();
+        let replies = json!([[write()], [{"text":"finished"}]]);
+        let mut turn = begin_with(&w, "review", replies, |command| {
+            command.env(UNNOTICED.0, UNNOTICED.1);
+        });
+        turn.asked(1);
+        turn.stop();
+        if yes {
+            allow(&turn.dir, 1);
+        }
+        stopped_before_it_ran(&w, &mut turn);
+    }
+}
+
+#[test]
+fn a_turn_that_decides_alone_allows_nothing_once_it_is_stopped() {
+    let w = Workspace::new();
+    w.put(
+        "script.json",
+        &json!({"replies":[[write()], [{"text":"finished"}]]}).to_string(),
+    );
+    let dir = prepare_alone(&w);
+    keep(&dir, 0);
+    fs::write(dir.join("stop"), "").unwrap();
+    let mut turn = Turn {
+        child: start(engine(&w, "one", &dir).env(UNNOTICED.0, UNNOTICED.1)),
+        dir,
+    };
+    stopped_before_it_ran(&w, &mut turn);
+    // Nothing says that it was allowed.
+    assert!(!turn.dir.join("answer-1").exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_yes_from_before_the_stop_counts_and_the_stop_ends_what_it_started() {
+    let w = Workspace::new();
+    let mut turn = begin(&w, "review", json!([shell("long", LONG)]), &[]);
+    turn.asked(1);
+    allow(&turn.dir, 1);
+    let pid = busy(&w);
+    turn.stop();
+    let events = turn.end();
+    assert_eq!(result(&events)["turn_outcome"], "interrupted");
+    // It ran, and nobody knows how far.
+    assert_eq!(told(&events)["status"], "interrupted");
+    assert!(gone(pid), "a command outlived its turn");
+    assert!(!w.work().join("late").exists());
 }
 
 // Nobody could answer or stop it any more, so it must not wait for that.

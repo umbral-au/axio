@@ -349,11 +349,12 @@ class WorkflowTests(unittest.TestCase):
     def test_a_pull_request_runs_what_it_can_break_and_any_doubt_runs_everything(self):
         ci = jobs(workflow("ci.yml"))
         switches = uses(ci["desktop"], "desktop.yml")
-        asks = {name: re.fullmatch(r"\$\{\{ (.+) \}\}", switches.pop(name))[1]
-                for name in ("variants", "windows")}
+        mac = uses(ci["desktop-mac"], "desktop.yml")
+        asks = {name: re.fullmatch(r"\$\{\{ (.+) \}\}", call.pop(name.split()[1]))[1]
+                for name, call in (("desktop variants", switches), ("desktop windows", switches),
+                                   ("desktop-mac variants", mac))}
         self.assertEqual(switches, dict(linux="true", mac="false"))
-        self.assertEqual(uses(ci["desktop-mac"], "desktop.yml"),
-                         dict(linux="false", windows="false", mac="true", variants="true"))
+        self.assertEqual(mac, dict(linux="false", windows="false", mac="true"))
 
         every_job = {*gate.JOBS, "macos", "desktop-mac"}
 
@@ -361,11 +362,10 @@ class WorkflowTests(unittest.TestCase):
             known = dict(needs_classify_result=result)
             known |= {f"needs_classify_outputs_{name}": answer for name, answer in answers.items()}
             found = {name for name in every_job if condition(ci[name], **known)}
-            if "desktop" in found:
-                found |= {f"desktop {name}" for name, ask in asks.items() if evaluate(ask, **known)}
-            return found
+            return found | {name for name, ask in asks.items()
+                            if name.split()[0] in found and evaluate(ask, **known)}
 
-        everything = {*every_job, "desktop variants", "desktop windows"}
+        everything = {*every_job, *asks}
         for asked, ran in (
             ("", {"linux"}),
             ("windows", {"linux"}),
@@ -376,6 +376,8 @@ class WorkflowTests(unittest.TestCase):
             ("desktop windows", {"linux", "desktop", "desktop windows"}),
             ("desktop variants", {"linux", "desktop", "desktop variants"}),
             ("desktop mac", {"linux", "desktop", "desktop-mac"}),
+            ("desktop variants mac", {"linux", "desktop", "desktop variants", "desktop-mac",
+                                      "desktop-mac variants"}),
             ("engine desktop", {"linux", "desktop"}),
             ("engine desktop windows", {"linux", "windows", "desktop", "desktop windows"}),
             ("engine desktop variants mac windows", everything),
@@ -674,10 +676,35 @@ class WorkflowTests(unittest.TestCase):
                            tests)
         self.assertEqual(choice.groups(),
                          ("./desktop/check.sh", "./desktop/check.sh --voice-local"))
+        # The Mac's own option leaves its second round out.
+        mac = step(jobs(workflow("desktop.yml"))["mac-tests"], "Build and test the macOS app")
+        self.assertIn("          VARIANTS: ${{ inputs.variants }}\n", mac)
+        choice = re.search(r"run: \|\n +if \[\[ \$VARIANTS == false \]\]; then\n +(.+)\n +else\n +(.+)\n +fi\n",
+                           mac)
+        self.assertEqual(choice.groups(), ("./desktop/check.sh --shipped", "./desktop/check.sh"))
         # What ships is built without a feature.
         package = step(jobs(workflow("desktop.yml"))["window"],
                        "Package the development app and open it")
         self.assertNotIn("--with-voice", package)
+
+    def test_the_macs_second_round_runs_everywhere_but_in_ordinary_pull_requests(self):
+        ask = uses(jobs(workflow("ci.yml"))["desktop-mac"], "desktop.yml")["variants"]
+
+        def asked(value, result="skipped", **answers):
+            # A merge and the daily run classify nothing.
+            if value.startswith("${{"):
+                known = {f"needs_classify_outputs_{name}": text for name, text in answers.items()}
+                return evaluate(value[4:-3], needs_classify_result=result, **known)
+            return value == "true"
+
+        for case, value in (("the run after a merge and the daily run", ask),
+                            *((file, uses(jobs(workflow(file))["desktop"], "desktop.yml")["variants"])
+                              for file in ("full.yml", "rehearse.yml", "release.yml"))):
+            with self.subTest(case):
+                self.assertTrue(asked(value))
+        ordinary = dict.fromkeys(changes.ANSWERS, "true") | dict(variants="false")
+        self.assertFalse(asked(ask, "success", **ordinary))
+        self.assertTrue(asked(ask, "success", **ordinary | dict(variants="true")))
 
     def test_desktop_builds_with_four_jobs_on_hosted_machines_only(self):
         self.assertIn("\nenv:\n  # ", workflow("desktop.yml"))
@@ -727,7 +754,7 @@ class WorkflowTests(unittest.TestCase):
         for tests, window in (("tests", "window"), ("windows-tests", "windows-window"),
                               ("mac-tests", "mac-window")):
             self.assertNotRegex(parts[tests], r"check\.sh --(voice-)?window|package\.sh")
-            self.assertNotRegex(parts[window], r"check\.sh( --voice-local)?\n")
+            self.assertNotRegex(parts[window], r"check\.sh( --voice-local| --shipped)?\n")
             # The tests also lint what only the window trials build.
             self.assertEqual(*(re.search(r"(?m)^    if: .+$", parts[name])[0]
                                for name in (tests, window)))
@@ -805,7 +832,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_desktop_is_verified_on_macos_without_changing_cli_builds(self):
         job = jobs(workflow("desktop.yml"))["mac-tests"]
-        self.assertIn("run: ./desktop/check.sh\n", job)
+        self.assertIn("            ./desktop/check.sh\n", job)
         self.assertLess(job.index("./desktop/fetch.sh"), job.index("./desktop/check.sh"))
         for name, other in jobs(workflow("ci.yml")).items():
             self.assertNotIn("desktop/check.sh", other, name)
