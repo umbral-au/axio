@@ -298,7 +298,7 @@ mod sample {
     pub(super) use crate::picker::worktrees::Destination;
     pub(super) use crate::picker::{DraftTarget, SymbolJump, setup};
     pub(super) use crate::search::Location;
-    pub(super) use crate::work::OutputTarget;
+    pub(super) use crate::terminal::OutputTarget;
     pub(super) use crate::{choice, dictate, project, saved};
     pub(super) use std::sync::Arc;
 

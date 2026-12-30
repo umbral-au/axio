@@ -42,7 +42,7 @@ impl Axio {
         self.work_mut().shell_mut().unwrap().selected.clear();
     }
 
-    pub fn open_output(
+    pub(super) fn open_output(
         &mut self,
         location: Option<String>,
         window: &mut Window,
@@ -85,7 +85,7 @@ impl Axio {
         }
     }
 
-    pub fn add_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn add_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = self.project().chat().note.len();
         let block = if let Some(reader) = &self.find.output {
             reader

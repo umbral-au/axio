@@ -227,21 +227,6 @@ impl Pull {
     }
 }
 
-#[cfg(test)]
-pub fn sample() -> Pull {
-    Pull {
-        number: 12,
-        title: "feat: follow the tide".into(),
-        address: None,
-        state: State::Open,
-        base: "main".into(),
-        head: "a".repeat(40),
-        merges: None,
-        review: None,
-        checks: Checks::default(),
-    }
-}
-
 /// The part of an address below this very repository. Nothing else that
 /// GitHub sends may open in the browser.
 pub(super) fn page<'a>(address: &'a str, of: &Repository) -> Option<&'a str> {

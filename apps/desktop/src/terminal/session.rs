@@ -305,7 +305,7 @@ impl Selection {
 const SELECT: &str = "Select text in the terminal first.";
 const CHANGED: &str = "Terminal text changed. Select it again.";
 
-pub fn snapshot_draft(
+pub(super) fn snapshot_draft(
     output: &str,
     range: std::ops::Range<usize>,
     draft: usize,
@@ -686,7 +686,12 @@ impl Terminal {
         Self::start(cmd, SHELL.into(), rows, cols)
     }
     /// The user's own shell, started as a normal interactive login shell.
-    pub fn launch_login(root: &Path, shell: &Shell, rows: u16, cols: u16) -> io::Result<Self> {
+    pub(super) fn launch_login(
+        root: &Path,
+        shell: &Shell,
+        rows: u16,
+        cols: u16,
+    ) -> io::Result<Self> {
         // Startup files add to these folders and may reorder them.
         let system = crate::shell::SYSTEM.iter().map(PathBuf::from);
         let path =
@@ -934,13 +939,13 @@ impl Drop for Terminal {
 }
 
 impl Terminal {
-    pub fn key_bytes(&self, k: &Keystroke) -> Option<Vec<u8>> {
+    pub(super) fn key_bytes(&self, k: &Keystroke) -> Option<Vec<u8>> {
         input::key_bytes(k, self.parser.screen(), self.reader())
     }
 }
 
 /// The bytes that paste `text`, or what to tell the user when it is refused.
-pub fn paste_bytes(
+pub(super) fn paste_bytes(
     text: &str,
     composing: bool,
     screen: &vt100::Screen,
@@ -975,7 +980,7 @@ pub fn paste_bytes(
 }
 // Read each retained row once, even when the user is partway up the grid.
 // Moving the live screen's viewport would disrupt scrolling as new data arrives.
-pub fn output(screen: &vt100::Screen) -> String {
+pub fn retained_text(screen: &vt100::Screen) -> String {
     let mut copy = screen.clone();
     let (rows, cols) = copy.size();
     let mut offset = copy.scrollback_len();
@@ -1003,7 +1008,7 @@ pub fn output(screen: &vt100::Screen) -> String {
 }
 
 impl Terminal {
-    pub fn scroll_key(&mut self, key: &Keystroke) -> bool {
+    pub(super) fn scroll_key(&mut self, key: &Keystroke) -> bool {
         if !scroll_key(key, self.parser.screen_mut()) {
             return false;
         }
@@ -1013,7 +1018,7 @@ impl Terminal {
 
     // Trackpad deltas can be smaller than one row. Don't carry motion
     // through a reversal or past either end of the scrollback.
-    pub fn scroll_pixels(&mut self, dy: f32, height: f32) -> bool {
+    pub(super) fn scroll_pixels(&mut self, dy: f32, height: f32) -> bool {
         if dy == 0. || !dy.is_finite() || height <= 0. {
             return false;
         }
