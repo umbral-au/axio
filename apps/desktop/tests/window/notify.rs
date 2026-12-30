@@ -334,7 +334,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().chat().agent.pending_review().is_some());
         })
         .unwrap();
-    assert_eq!(log(handle, cx), ["forward"; 6]);
+    // Once for each click: three before these, and one in each of them.
+    assert_eq!(log(handle, cx), ["forward"; 3 + BUSY.len()]);
     assert!(!dir.join("answer-1").exists(), "a click answered");
 
     engine.unlock().unwrap();
