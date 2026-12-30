@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use axio_core::Turn;
 
+mod agent;
 mod ask;
 mod auth;
 mod compaction;
@@ -106,6 +107,7 @@ fn main() -> ExitCode {
         Some("--desktop-speech-model") if args.len() == 0 => return speech_model::main().into(),
         Some("ask") => return ask::main(args, false).into(),
         Some("-p" | "--print") => return ask::main(args, true).into(),
+        Some("agent") => return agent::main(args).into(),
         Some("auth") => {
             let args: Vec<OsString> = args.collect();
             let words: Vec<_> = args.iter().map(|arg| arg.to_str()).collect();

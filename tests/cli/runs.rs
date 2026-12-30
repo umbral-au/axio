@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 #[path = "runs/listing.rs"]
 mod listing;
 #[path = "runs/pictures.rs"]
-mod pictures;
+pub(super) mod pictures;
 #[path = "runs/web_search.rs"]
 mod web_search;
 
 /// Longer than the engine takes to look for an answer several times.
-const A_WHILE: Duration = Duration::from_millis(600);
+pub(super) const A_WHILE: Duration = Duration::from_millis(600);
 
 pub(super) struct Turn {
     pub(super) dir: PathBuf,
@@ -69,7 +69,7 @@ fn begin_with(
     Turn { dir, child }
 }
 
-fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+pub(super) fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     let end = Instant::now() + Duration::from_secs(20);
     loop {
         if let Some(found) = ready() {
@@ -81,7 +81,7 @@ fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
 }
 
 /// Whether an engine holds the turn's lock.
-fn working(dir: &Path) -> bool {
+pub(super) fn working(dir: &Path) -> bool {
     match File::open(dir.join("lock")).map(|lock| lock.try_lock_shared()) {
         Ok(Ok(())) => false,
         Ok(Err(TryLockError::WouldBlock)) => true,
@@ -102,7 +102,7 @@ pub(super) fn answer(dir: &Path, request: u64, text: &str) {
     fs::rename(draft, dir.join(format!("answer-{request}"))).unwrap();
 }
 
-fn allow(dir: &Path, request: u64) {
+pub(super) fn allow(dir: &Path, request: u64) {
     answer(
         dir,
         request,
@@ -112,11 +112,11 @@ fn allow(dir: &Path, request: u64) {
 
 /// The user's choice to let the turn work on without an app, which had shown
 /// them the questions up to `seen`.
-fn keep(dir: &Path, seen: u64) {
+pub(super) fn keep(dir: &Path, seen: u64) {
     put_private(&dir.join("keep"), &format!("{{\"seen\":{seen}}}\n"));
 }
 
-fn put_private(path: &Path, text: &str) {
+pub(super) fn put_private(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
     #[cfg(unix)]
     {
@@ -134,7 +134,7 @@ impl Turn {
             .collect()
     }
 
-    fn asked(&self, request: u64) -> Value {
+    pub(super) fn asked(&self, request: u64) -> Value {
         wait_for("a question", || {
             self.events()
                 .into_iter()
@@ -146,7 +146,7 @@ impl Turn {
         fs::write(self.dir.join("stop"), "").unwrap();
     }
 
-    fn end(&mut self) -> Vec<Value> {
+    pub(super) fn end(&mut self) -> Vec<Value> {
         wait_for("the engine to end", || self.child.try_wait().unwrap());
         assert!(!working(&self.dir), "a finished turn still looks alive");
         self.events()

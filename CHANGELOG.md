@@ -96,9 +96,13 @@ adds its entry under Unreleased.
   ([#244](https://github.com/umbral-au/axio/pull/244)).
 - Axio keeps a chat that another coding agent answers apart from its
   own. It lists, searches, exports and deletes one like any other, but
-  never goes on with it under its own model. Nothing makes such a chat
-  yet
+  never goes on with it under its own model
   ([#256](https://github.com/umbral-au/axio/pull/256)).
+- Axio can run a turn of Claude Code or Codex that you installed and
+  signed in to. Desktop doesn't offer this yet. If Axio closes
+  unexpectedly, a turn that works without asking is stopped, and what it
+  changed stays
+  ([#271](https://github.com/umbral-au/axio/pull/271)).
 - [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because

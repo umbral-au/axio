@@ -8,6 +8,16 @@ use serde_json::{Value, json};
 use super::sessions::{chat, here, message, ok, prompt, refused, run, session};
 use super::{Workspace, ask, fixture};
 
+#[cfg(unix)]
+#[path = "agent/program.rs"]
+mod program;
+#[cfg(unix)]
+#[path = "agent/scripts.rs"]
+mod scripts;
+#[cfg(unix)]
+#[path = "agent/turn.rs"]
+mod turn;
+
 const BELONGS: &str = "This chat belongs to Example agent. Go on with it in Axio Desktop.";
 
 /// A finished chat of another agent, written `age` seconds ago.
