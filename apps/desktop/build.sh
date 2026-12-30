@@ -42,8 +42,8 @@ if [[ ${1:-} == --release ]]; then
     mkdir -p "$app/Contents/"{MacOS,Resources,Helpers}
     install -m 755 "$CARGO_TARGET_DIR/ship/axio-desktop" "$app/Contents/MacOS/Axio"
     install -m 755 "$AXIO_ENGINE" "$app/Contents/Helpers/axio"
-    install -m 644 "$scratch/Axio.icns" ../LICENSE "$app/Contents/Resources/"
-    python3 -B ../scripts/notices.py axio-desktop axio \
+    install -m 644 "$scratch/Axio.icns" ../../LICENSE "$app/Contents/Resources/"
+    python3 -B ../../scripts/notices.py axio-desktop axio \
         >"$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
     install -m 644 dictation/licences.txt "$app/Contents/Resources/Speech licences.txt"
     install -m 644 dictation/src/text/spelling.txt "$app/Contents/Resources/Spelling list.txt"
@@ -65,7 +65,7 @@ fi
 # checkout being tested, including local engine changes.
 engine_target="$CARGO_TARGET_DIR/engine"
 (
-    cd ..
+    cd ../..
     unset AXIO_REVISION
     if git diff --quiet HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml apps/cli/Cargo.toml apps/cli/src crates; then
         export AXIO_REVISION="$(git rev-parse HEAD)"

@@ -222,7 +222,7 @@ class Rehearsal(unittest.TestCase):
         run = subprocess.run
 
         def built(argv, **options):
-            return None if argv[0] == "./desktop/build.sh" else run(argv, **options)
+            return None if argv[0] == "./apps/desktop/build.sh" else run(argv, **options)
 
         with patch.dict(rehearse.os.environ, CARGO_TARGET_DIR=str(self.root)), \
                 patch.object(rehearse.subprocess, "run", built), patch.object(mac_app, "check"), \
@@ -466,7 +466,7 @@ class Rehearsal(unittest.TestCase):
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=rehearse.ROOT, check=True,
                               capture_output=True, text=True).stdout.strip()
         copy = self.root / "copy"
-        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "desktop/package.py"):
+        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "apps/desktop/package.py"):
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(rehearse.ROOT / name, copy / name)
         cargo = (rehearse.ROOT / "apps/cli/Cargo.toml").read_text(encoding="utf-8")
@@ -500,7 +500,7 @@ class Rehearsal(unittest.TestCase):
             with self.subTest(member=member):
                 source = member.read_text(encoding="utf-8")
                 self.assertEqual(rehearse.tomllib.loads(source)["package"]["version"], rehearse.VERSION)
-        desktop = (rehearse.ROOT / "desktop/Cargo.toml").read_text(encoding="utf-8")
+        desktop = (rehearse.ROOT / "apps/desktop/Cargo.toml").read_text(encoding="utf-8")
         self.assertEqual(rehearse.tomllib.loads(desktop)["package"]["version"], rehearse.VERSION)
 
     def test_hosted_rehearsal_keeps_executables_on_the_build_host(self):

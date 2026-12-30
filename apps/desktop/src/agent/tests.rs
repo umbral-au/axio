@@ -1910,7 +1910,7 @@ fn a_turn_without_a_sign_in_offers_one_and_names_no_command() {
         let mut runs = blocks.into_iter().flat_map(|b| b.runs);
         runs.any(|r| r.href.as_deref() == Some("axio:chatgpt"))
     };
-    let engine = include_str!("../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
+    let engine = include_str!("../../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
     for said in [
         "Sign in with axio auth login chatgpt before using a chatgpt: model.",
         "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
@@ -2061,7 +2061,7 @@ fn each_setup_problem_names_its_own_fix() {
     }
     assert_eq!(hint("Provider failed."), None);
     // The engine's own words, whatever else the message says.
-    let provider = include_str!("../../../apps/cli/src/provider.rs");
+    let provider = include_str!("../../../cli/src/provider.rs");
     for (said, shown) in [
         (
             "It had searched the web, so Axio did not send the request again.",

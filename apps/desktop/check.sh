@@ -18,7 +18,7 @@ if [[ ${GITHUB_ACTIONS:-} != true ]]; then
     cargo metadata --locked --offline --no-deps --format-version 1 | python3 -c '
 import json, sys
 from pathlib import Path
-root = Path("..").resolve()
+root = Path("../..").resolve()
 folders = json.load(sys.stdin)
 for name in ("target_directory", "build_directory"):
     folder = Path(folders[name]).resolve()
@@ -26,7 +26,7 @@ for name in ("target_directory", "build_directory"):
         sys.exit(f"""Cargo would build in {folder}, outside this checkout ({root}).
 A folder shared with another checkout can make these checks test its code.
 Unset CARGO_TARGET_DIR and CARGO_BUILD_BUILD_DIR, and remove build.build-dir
-from Cargo configuration files, to build in desktop/target.""")
+from Cargo configuration files, to build in apps/desktop/target.""")
 '
 fi
 # With AXIO_KEEP_GOING=1, as on GitHub, one run shows every fault: a failed
@@ -67,7 +67,7 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
         (
             export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
             engine_target="$(cd "$CARGO_TARGET_DIR" && pwd -P)/engine"
-            cd ..
+            cd ../..
             cargo build --locked --offline --target-dir "$engine_target" -p axio
         )
         python3 -B tests/window/trials.py "$scratch" "$@" </dev/null
@@ -172,7 +172,7 @@ check quit
 check appkit TextViewReview
 check appkit TranscriptView
 # Only the Mac app is released, so only its dependencies need licences.
-check python3 -B ../scripts/notices.py axio-desktop axio >/dev/null
+check python3 -B ../../scripts/notices.py axio-desktop axio >/dev/null
 ./build.sh
 export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"

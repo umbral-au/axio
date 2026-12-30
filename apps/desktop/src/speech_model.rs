@@ -416,10 +416,10 @@ mod tests {
     // The two workspaces can't share a constant.
     #[test]
     fn the_bundled_tool_fetches_the_model_that_desktop_expects() {
-        let tool = include_str!("../../apps/cli/src/speech_model.rs");
+        let tool = include_str!("../../cli/src/speech_model.rs");
         let address = dictation::model::ENGLISH.address;
         assert!(tool.contains(&format!("\"{address}\"")));
-        let main = include_str!("../../apps/cli/src/main.rs");
+        let main = include_str!("../../cli/src/main.rs");
         assert!(main.contains("\"--desktop-speech-model\""));
     }
 }

@@ -60,8 +60,8 @@ class CheckTests(unittest.TestCase):
             home = Path(home).resolve()
             tools = home / "tools"
             tools.mkdir()
-            desktop = home / "desktop"
-            desktop.mkdir()
+            desktop = home / "apps/desktop"
+            desktop.mkdir(parents=True)
             shutil.copy2(DESKTOP / "check.sh", desktop)
             window = desktop / "tests/window"
             window.mkdir(parents=True)
@@ -96,8 +96,8 @@ class CheckTests(unittest.TestCase):
             for option in ((), ("--voice-local",), ("--voice-window",)):
                 with self.subTest(system=system, option=option):
                     self.check(*option, system=system)
-                    self.assertEqual(self.folders, {"desktop/target"})
-                    self.assertEqual(self.kept, ["desktop/target"])
+                    self.assertEqual(self.folders, {"apps/desktop/target"})
+                    self.assertEqual(self.kept, ["apps/desktop/target"])
 
     def test_a_chosen_folder_in_the_checkout_is_used(self):
         run, _ = self.check(CARGO_TARGET_DIR="HOME/target/desktop")
@@ -110,7 +110,7 @@ class CheckTests(unittest.TestCase):
             ((), dict(CARGO_TARGET_DIR=outside)), (("--window",), dict(CARGO_TARGET_DIR=outside)),
             (("--voice-window",), dict(CARGO_TARGET_DIR=outside)),
             ((), dict(CARGO_TARGET_DIR="HOME/../shared")), ((), dict(CARGO_TARGET_DIR="HOME")),
-            ((), dict(CARGO_TARGET_DIR="HOME/desktop/linked/shared")), ((), dict(ELSEWHERE=outside)),
+            ((), dict(CARGO_TARGET_DIR="HOME/apps/desktop/linked/shared")), ((), dict(ELSEWHERE=outside)),
         ):
             with self.subTest(setting=setting, option=option):
                 run, calls = self.check(*option, **setting)

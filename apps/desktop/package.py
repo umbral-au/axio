@@ -114,7 +114,7 @@ def contents(build, system, commit, voice=False, modified=False):
     for path in sorted((DESKTOP / "Nocturne").iterdir()):
         if not path.name.startswith("."):
             add(f"{beside}Nocturne/{path.name}", path, 0o644)
-    add("LICENSE", DESKTOP.parent / "LICENSE", 0o644)
+    add("LICENSE", DESKTOP.parents[1] / "LICENSE", 0o644)
     # The app contains this list, and its licence asks for the notice beside it.
     add("Spelling list.txt", DESKTOP / "dictation/src/text/spelling.txt", 0o644)
     add("Speech licences.txt", DESKTOP / "dictation/licences.txt", 0o644)

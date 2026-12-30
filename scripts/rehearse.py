@@ -137,9 +137,9 @@ def command(built, out, target, sha, run_id):
 def desktop(engine, out, sha, run_id, launch=False):
     """Build the Mac app around the axio already packaged, then test the packed copy."""
     check_revision(sha)
-    subprocess.run(["./desktop/build.sh", "--release"], cwd=ROOT, check=True,
+    subprocess.run(["./apps/desktop/build.sh", "--release"], cwd=ROOT, check=True,
                    env=dict(os.environ, AXIO_ENGINE=str(engine)))
-    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "desktop/target"))
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "apps/desktop/target"))
     archive = out / filename(DESKTOP)
     mac_app.pack(target / "ship" / mac_app.APP, archive, VERSION, sha)
     keep_record(archive, DESKTOP, sha, run_id)
