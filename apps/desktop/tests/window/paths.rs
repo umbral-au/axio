@@ -477,14 +477,18 @@ async fn file_drops(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         use crate::{Command, files};
         let sidebar = handle
             .update(cx, |app, w, cx| {
+                let sidebar = (app.layout.sidebar, app.layout.sidebar_width);
+                // A window of 1,024 pixels has no room for the sidebar, the
+                // prompt and an open file, so the file would hide the prompt.
+                app.layout.sidebar = false;
                 app.act(
                     Command::Files(files::Command::Open("domain.rs".into())),
                     w,
                     cx,
                 );
+                assert!(!app.compact(w) && app.project().editing());
                 app.drop_paths(vec![first], w, cx);
                 assert!(app.path_drop.is_some());
-                let sidebar = (app.layout.sidebar, app.layout.sidebar_width);
                 (app.layout.sidebar, app.layout.sidebar_width) = (true, gpui::px(420.));
                 assert!(app.compact(w) && app.project().editing());
                 app.document.raw.borrow_mut().insert("pending");
