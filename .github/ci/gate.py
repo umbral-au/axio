@@ -39,7 +39,8 @@ def faults(needs, event):
             found = [f"classify: {classify.get('result') or 'missing'}"]
     expected = [job for job, asks in JOBS.items()
                 if all(answers.get(answer) != "false" for answer in asks)]
-    jobs = {name: job for name, job in needs.items() if name != "classify"}
+    # `tested` only asks whether the daily run has anything to do.
+    jobs = {name: job for name, job in needs.items() if name not in ("classify", "tested")}
     found += verdict.faults(jobs, expected)
     # It calls desktop.yml, which hands out a verdict of its own.
     desktop = jobs.get("desktop", {})
@@ -57,6 +58,8 @@ def main(env):
               f"merge, read {checks}, or the same checks run on another Mac at the same commit.")
     verdict.stop_if(faults(needs, env["GITHUB_EVENT_NAME"]))
     for name, job in needs.items():
+        if name == "tested":
+            continue
         print(f"{name}: {'after the merge' if job['result'] == 'skipped' else 'passed'}")
 
 

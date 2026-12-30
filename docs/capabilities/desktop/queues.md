@@ -10,12 +10,19 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **33.** Keep drafts while retrying, confirm removal of a selected follow-up
       and refresh a saved transcript without replacing live turns. Keep
       reviews usable during model checks and identify missing tool results.
+      Send nothing if the model or what the chat may do changes during a
+      check or the question before a first message, and end a send that
+      waits when the user sends again.
       Protect open copies of missing files. Rank abbreviated filenames
       and handle CRLF in bracketed paste.
 - **Verification for 33.** [Window trials](../../../apps/desktop/tests/window/reopen.rs)
   check stale queue removal and retry while keeping a draft. The
   [history trial](../../../apps/desktop/tests/window/history.rs) checks refresh,
-  switching chats and declining an action during a local model check.
+  switching chats, declining an action, changing what the chat may do and
+  sending again during a local model check. The
+  [access trial](../../../apps/desktop/tests/window/access.rs) changes it
+  behind the question, and [model tests](../../../apps/desktop/src/models/list.rs)
+  cover each such change.
   [Agent tests](../../../apps/desktop/src/agent/tests.rs) cover lost results after
   the visible step limit. [Recovery tests](../../../apps/desktop/src/drafts/tests.rs),
   [filename tests](../../../apps/desktop/src/files/rank.rs) and

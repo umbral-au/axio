@@ -272,7 +272,8 @@ synthesis into memory. These need English speech recognition, and the
 follow-up also needs the on-device model. A trial that lacks one prints
 `Skipped`, the other checks still run, and the command fails at the end.
 On Linux and Windows `--part plain` and `--part voice` run its two halves
-one by one: the second has only the tests with local voice. The first and
+one by one: the second has only the tests that local voice adds or changes,
+which `voice_tests` in the script names. The first and
 `--shipped` build no app there, since no test starts it and GitHub builds
 and opens it beside them.
 

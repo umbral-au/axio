@@ -76,9 +76,8 @@ impl Axio {
         let Ok(message) = self.project().chat().message() else {
             return;
         };
-        let choice = self.project().chat().agent.choice.clone();
-        let index = self.index;
-        let selected = self.project().selected;
+        let sent = models::list::Purpose::Send(message.clone());
+        let check = models::list::Check::new(self.project().chat(), sent);
         let session = self.project().chat().agent.session.clone();
         let provider = plan.as_ref().map_or("", choice::Plan::provider).to_owned();
         let agreed = self.project().chat().agent.agreed(&provider);
@@ -117,18 +116,19 @@ impl Axio {
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
-                if app.index != index
-                    || app.project().selected != selected
-                    || app.project().chat().agent.session != session
-                    || !app.project().allows_turn(mode)
-                {
-                    return;
-                }
                 app.capture();
-                if !app.project().chat().still_says(&message)
-                    || app.project().chat().agent.choice != choice
+                if let Some(what) = check.left(app.project().chat()) {
+                    app.tell(format!("Nothing sent. {what} while Axio asked."));
+                    return cx.notify();
+                }
+                if !app.project().chat().still_says(&message) {
+                    app.tell("Draft kept. It changed while Axio asked, so send it again.");
+                    return cx.notify();
+                }
+                if app.project().chat().agent.session != session || !app.project().allows_turn(mode)
                 {
-                    return;
+                    app.tell("Draft kept. Wait for the active turn or open Activity.");
+                    return cx.notify();
                 }
                 // Read only was the one choice while another chat runs, so it
                 // says nothing about the turns after this one.
