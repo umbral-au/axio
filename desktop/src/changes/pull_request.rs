@@ -41,8 +41,7 @@ const UNBORN: &str = "Make a first commit before you push.";
 const NAMED: &str =
     "Axio can’t pass on this branch name safely. Rename the branch, then try again.";
 const COMMITS: &str = "Git could not list the commits of this branch.";
-const CHANGED: &str =
-    "The branch, its remote or its hook changed, so nothing was pushed or opened. Look again.";
+const CHANGED: &str = "The branch, its remote, its hook, the account of gh or the repository on GitHub changed, so nothing was pushed or opened. Look again.";
 const UNKNOWN: &str =
     "Axio can’t tell whether the push arrived. Look again before you push once more.";
 const STOPPED: &str =
@@ -296,6 +295,32 @@ impl Place {
     }
 }
 
+/// Asks `gh` who it speaks for and GitHub about the repository. Also says
+/// whether the branch is a default one.
+fn place(tools: &Tools, here: &Local, to: &Remote, stop: &Stop) -> Result<(Place, bool), Trouble> {
+    let host = &to.repository.host;
+    let signed = gh::check(tools, &here.root, host, stop)?;
+    let ask = Gh {
+        tools,
+        root: &here.root,
+        host,
+        program: &signed.program,
+        stop,
+    };
+    let home = ask.home(&to.repository)?;
+    let is_main = here.branch == home.head_main || here.branch == home.base_main;
+    let place = Place {
+        remote: to.name.clone(),
+        print: to.print.clone(),
+        head: home.head,
+        base: home.base,
+        main: home.base_main,
+        public: home.public,
+        signed,
+    };
+    Ok((place, is_main))
+}
+
 /// What would leave this computer, for the person to agree to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -372,34 +397,16 @@ pub fn look(
     let here = current(root)?;
     let root = &here.root;
     let to = remote::choose(tools, root, &here.branch, here.remote(chosen))?;
-    let host = to.repository.host.clone();
-    let signed = gh::check(tools, root, &host, stop)?;
-    let ask = Gh {
-        tools,
-        root,
-        host: &host,
-        program: &signed.program,
-        stop,
-    };
-    let home = ask.home(&to.repository)?;
-    let is_main = here.branch == home.head_main || here.branch == home.base_main;
+    let (place, is_main) = place(tools, &here, &to, stop)?;
+    let ask = place.gh(tools, root, stop);
     let found = if is_main {
         None
     } else {
-        ask.find(&home.base, &home.head, &here.branch)?
+        ask.find(&place.base, &place.head, &here.branch)?
     };
     let pull = match found {
-        Some(pull) => Some(ask.view(&home.base, pull.number)?),
+        Some(pull) => Some(ask.view(&place.base, pull.number)?),
         None => None,
-    };
-    let place = Place {
-        remote: to.name.clone(),
-        print: to.print.clone(),
-        head: home.head,
-        base: home.base,
-        main: home.base_main,
-        public: home.public,
-        signed,
     };
     let glance = glance(root, pull.as_ref().map(|p| p.head.as_str())).ok_or(COMMITS)?;
     let plan = if is_main {
@@ -690,6 +697,19 @@ impl Plan {
             && to.print == self.place.print
             && hook(tools, &self.root)? == self.hook)
     }
+
+    // The same for what gh and GitHub said. They take their time to answer, so
+    // this computer is checked after them.
+    fn stands(&self, tools: &Tools, stop: &Stop) -> Result<bool, Trouble> {
+        let here = current(&self.root)?;
+        let to = remote::choose(tools, &here.root, &here.branch, Some(&self.place.remote))?;
+        // A server that the person never saw is not asked.
+        if to.print != self.place.print {
+            return Ok(false);
+        }
+        let (now, is_main) = place(tools, &here, &to, stop)?;
+        Ok(!is_main && now == self.place && self.holds(tools)?)
+    }
 }
 
 /// What was done, in words. Pushing and opening are two results.
@@ -753,9 +773,7 @@ pub fn carry_out(
         }
         _ => {}
     }
-    // GitHub took its time to answer, and the answer counts only for this
-    // commit and this address.
-    if !plan.holds(tools)? {
+    if !plan.stands(tools, stop)? {
         return Err(CHANGED.into());
     }
     if plan.pushes {

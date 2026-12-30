@@ -1472,9 +1472,16 @@ commenting stay on GitHub.
 
 If a `pre-push` hook would run, the review names it, because Git runs it
 with all your rights. That includes one in a folder set with
-`core.hooksPath` and one from your Git settings. If the hook, the branch
-or the remote changes after the review, Axio pushes nothing and asks you
-to look again.
+`core.hooksPath` and one from your Git settings. Git's own sign-in and SSH
+programs, such as those in `credential.helper` and `core.sshCommand`, run
+with your rights too, already when Axio reads the remote, as with any
+`git push`. The review doesn't name them.
+
+Right before the push, Axio looks once more. If the hook, the branch or
+the remote changed after the review, it pushes nothing and asks you to look
+again. The same goes if `gh` uses another account by then, or if GitHub
+says something else about the repository: whether it is public, its default
+branch or the one it was forked from.
 
 A push can take up to 10 minutes, and **Stop** ends it. After a stop or an
 error, Axio asks the remote whether the commits arrived, and GitHub
