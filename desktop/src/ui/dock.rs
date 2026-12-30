@@ -155,6 +155,10 @@ impl Axio {
         }
         column()
             .track_focus(&self.dock_focus)
+            .when(
+                dock == Dock::Changes && self.pulls.form(&p.root).is_some(),
+                |s| s.key_context("PullRequest"),
+            )
             .border_2()
             .border_color(CLEAR)
             .focus_visible(|s| s.border_color(FOCUS_RING))
@@ -352,6 +356,9 @@ impl Axio {
             .into_any_element()
     }
     fn changes(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(form) = self.pull_form(cx) {
+            return form;
+        }
         let p = self.project();
         let scroll = |list: Div| {
             list.id(format!("changes-{}", self.index))

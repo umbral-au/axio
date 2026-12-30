@@ -317,6 +317,16 @@ pub(super) fn uses(
     reasons
 }
 
+/// The open projects in a folder. A repository there can have open worktrees
+/// elsewhere, and those are not among them.
+fn inside(projects: &[Project], folder: &Path) -> Vec<usize> {
+    let open = |i: &usize| {
+        let root = &projects[*i].root;
+        !root.as_os_str().is_empty() && within(root, folder)
+    };
+    (0..projects.len()).filter(open).collect()
+}
+
 impl Axio {
     pub fn review_removal(
         &mut self,
@@ -554,31 +564,23 @@ impl Axio {
         cx: &mut Context<Self>,
     ) -> Option<bool> {
         let open = |p: &Project| !p.root.as_os_str().is_empty();
-        let here = self.index;
-        let (mut closed, mut stuck) = (false, false);
-        while !stuck
-            && let Some(i) = self
-                .projects
-                .iter()
-                .position(|p| open(p) && within(&p.root, folder))
-        {
-            self.index = i;
-            self.leave_project(None, &BTreeSet::new(), window, cx);
-            stuck = open(&self.projects[i]);
-            closed |= !stuck;
-        }
+        let which = inside(&self.projects, folder);
+        let Some(&first) = which.first() else {
+            return Some(false);
+        };
+        let here = std::mem::replace(&mut self.index, first);
+        self.leave_project(&which, None, &BTreeSet::new(), window, cx);
+        let stuck = open(&self.projects[first]);
         // Closing works on the selected project. The one on screen has to be
         // the selected one again, or its text would be kept for another.
-        if closed || stuck {
-            let main = self.projects.iter().position(|p| same(&p.root, main));
-            if open(&self.projects[here]) {
-                self.index = here;
-            } else if let Some(main) = main {
-                self.index = main;
-            }
-            self.display(window, cx);
+        let main = self.projects.iter().position(|p| same(&p.root, main));
+        if open(&self.projects[here]) {
+            self.index = here;
+        } else if let Some(main) = main {
+            self.index = main;
         }
-        (!stuck).then_some(closed)
+        self.display(window, cx);
+        (!stuck).then_some(true)
     }
 }
 
@@ -876,5 +878,27 @@ mod tests {
         projects[1].work.chats[0] = turn.chat;
         assert_eq!(kinds(&projects, &[], &root), [(Kind::Turn, 1)]);
         engine.unlock().unwrap();
+    }
+
+    #[test]
+    fn only_what_is_in_the_folder_closes_with_it() {
+        let tide = Path::new("/work/tide");
+        let project = |root: PathBuf, linked| Project {
+            root,
+            linked,
+            ..Project::default()
+        };
+        // A repository in the worktree has worktrees of its own, one of them
+        // elsewhere.
+        let linked = || Some(group::tests::linked("/work/tide/tarn", "ebb"));
+        let projects = [
+            Project::default(),
+            project(tide.into(), None),
+            project(tide.join("tarn"), None),
+            project(tide.join("reef"), linked()),
+            project("/work/shoal".into(), linked()),
+        ];
+        assert_eq!(inside(&projects, tide), [1, 2, 3]);
+        assert_eq!(inside(&projects, &tide.join("reef")), [3]);
     }
 }

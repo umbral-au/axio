@@ -382,7 +382,7 @@ impl Axio {
                 if close && owner == app.index {
                     app.capture();
                     if group::members(&app.projects, owner) == which {
-                        app.leave_project(None, &unavailable, window, cx);
+                        app.leave_project(&which, None, &unavailable, window, cx);
                     } else {
                         app.fail(
                             "The project’s open worktrees changed. Nothing was closed. Try again.",
@@ -501,7 +501,7 @@ impl Axio {
                     return;
                 };
                 match choice {
-                    Manage::Remove => app.leave_project(Some(&data), &unavailable, window, cx),
+                    Manage::Remove => app.leave_project(&[i], Some(&data), &unavailable, window, cx),
                     Manage::SwitchLayout => {
                         let panes = (!layout).then(|| app.current_panes());
                         match app.project_mut().set_layout(panes) {
@@ -527,18 +527,16 @@ impl Axio {
         }).detach();
     }
 
+    /// Closes `which`. The selected project has to be one of them.
     pub(crate) fn leave_project(
         &mut self,
+        which: &[usize],
         remove_from: Option<&Path>,
         unavailable: &BTreeSet<std::path::PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let i = self.index;
-        let which = match remove_from {
-            Some(_) => vec![i],
-            None => group::members(&self.projects, i),
-        };
         if which
             .iter()
             .flat_map(|&i| self.projects[i].unavailable_files())
@@ -550,7 +548,7 @@ impl Axio {
         let home = group::home(&self.projects, i);
         // The editors keep undo steps by these names.
         let mut kept = Vec::new();
-        for &i in &which {
+        for &i in which {
             let p = &self.projects[i];
             let files = p.buffers.keys().chain(p.closed.iter().map(|tab| &tab.path));
             let files: Vec<_> = files.map(|path| format!("file {i} {path}")).collect();
@@ -558,10 +556,10 @@ impl Axio {
         }
         let failed = match remove_from {
             Some(data) => self.project_mut().remove(data).map_err(|_| i),
-            None => close_together(&mut self.projects, &which),
+            None => close_together(&mut self.projects, which),
         };
         if let Err(at) = failed {
-            if self.can_close(&which) {
+            if self.can_close(which) {
                 self.fail(format!(
                     "{} kept. Check the recovery folder.",
                     ui::project_label(&self.projects, at)

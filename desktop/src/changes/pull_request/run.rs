@@ -1,9 +1,9 @@
-//! Runs `gh`, and Git with the person’s own settings. Each has a time limit,
-//! can be stopped, keeps a bounded part of its output and has no terminal, so
-//! that nothing can wait for an answer nobody sees.
+//! Runs `gh` and the few Git commands that reach the network. Each has a time
+//! limit, can be stopped, keeps a bounded part of its output and has no
+//! terminal, so that nothing can wait for an answer nobody sees.
 use crate::changes::{git_command, write};
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,6 +71,8 @@ pub struct Tools {
     path: OsString,
     home: PathBuf,
     env: Vec<(&'static str, OsString)>,
+    // Where the person's SSH agent listens. Only Git gets it, for a push.
+    agent: Option<OsString>,
 }
 
 impl Tools {
@@ -94,6 +96,7 @@ impl Tools {
                 .into_iter()
                 .filter_map(|name| Some((name, std::env::var_os(name)?)))
                 .collect(),
+            agent: std::env::var_os("SSH_AUTH_SOCK"),
         }
     }
 
@@ -103,6 +106,7 @@ impl Tools {
             path: path.into(),
             env: vec![("HOME", home.clone().into())],
             home,
+            agent: None,
         }
     }
 
@@ -145,8 +149,8 @@ impl Tools {
         cmd
     }
 
-    /// Git with the person's own settings, which decide where a remote leads.
-    /// The reader in `changes` leaves them out.
+    /// Git with the person's own settings, which decide where a remote leads
+    /// and how to sign in. The reader in `changes` leaves them out.
     pub(super) fn git(&self, root: &Path) -> Command {
         let mut cmd = git_command();
         #[cfg(not(any(test, feature = "navigation-trial")))]
@@ -154,7 +158,18 @@ impl Tools {
         #[cfg(any(test, feature = "navigation-trial"))]
         cmd.env("GIT_CONFIG_NOSYSTEM", "1");
         self.settle(&mut cmd, root);
+        if let Some(agent) = &self.agent {
+            cmd.env("SSH_AUTH_SOCK", agent);
+        }
         cmd.current_dir(root)
+            // English results, without taking UTF-8 from a hook.
+            .env("LC_MESSAGES", "C")
+            .env("GIT_ALLOW_PROTOCOL", "https:ssh")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_ASKPASS", "")
+            .env("SSH_ASKPASS_REQUIRE", "never")
+            .env("GCM_INTERACTIVE", "never")
             .args(["--no-pager", "--no-replace-objects"])
             .args(["-c", "core.fsmonitor=false"]);
         cmd
@@ -173,7 +188,7 @@ pub(super) fn executable(path: &Path) -> bool {
 }
 
 /// Which part of a program's output is of use. More than the first part ends
-/// the program.
+/// the program. A hook may say as much as it likes before Git's own result.
 #[derive(Clone, Copy)]
 pub(super) enum Keep {
     First(usize),
@@ -232,6 +247,7 @@ fn collect(mut pipe: impl Read + Send + 'static, keep: Keep) -> Shared {
 
 pub(super) fn run(
     mut cmd: Command,
+    input: Option<Vec<u8>>,
     keep: Keep,
     limit: Duration,
     stop: &Stop,
@@ -240,9 +256,13 @@ pub(super) fn run(
     if stop.asked() {
         return Err(Halt::Stopped);
     }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
     crate::work::default_interrupt(&mut cmd);
     #[cfg(unix)]
     {
@@ -265,6 +285,9 @@ pub(super) fn run(
         let _ = child.wait();
         return Err(Halt::Absent);
     };
+    if let Some((mut pipe, text)) = child.stdin.take().zip(input) {
+        thread::spawn(move || pipe.write_all(&text));
+    }
     let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else {
         unreachable!("both were piped above");
     };

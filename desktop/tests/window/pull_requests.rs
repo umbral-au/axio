@@ -1,19 +1,57 @@
-// Shows the pull request of a branch through the real buttons.
-// A made-up gh stands in for GitHub, so nothing leaves the device.
+// Pushes a branch and opens its pull request through the real buttons. A
+// made-up gh stands in for GitHub, and a made-up ssh leads to a bare
+// repository beside the project, so nothing leaves the device.
 use super::access::{answer, until};
 use super::interaction::draw;
 use super::pictures::{act, told};
-use super::{AsyncApp, Axio, Command, WindowHandle};
-use crate::changes::pull_request::{Action, Pull, State};
-use crate::runner::press;
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::changes::pull_request::Action;
+use crate::runner::{press, shipped};
+use gpui::Focusable;
 use std::path::{Path, PathBuf};
 
 const BRANCH: &str = "tide-fix";
 
+fn git(root: &Path, args: &[&str]) -> String {
+    let run = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "git {args:?}");
+    String::from_utf8(run.stdout).unwrap().trim().to_owned()
+}
+
+/// Waits for the review of what leaves this computer.
+async fn form(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
+    until(handle, cx, "the review", |app| {
+        assert_eq!(app.notice.problem, None);
+        app.pulls.form(&app.project().root).is_some()
+    })
+    .await;
+    draw(handle, cx);
+    // The first field takes the keyboard on the next frame.
+    draw(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            let form = app.pulls.form(&app.project().root).unwrap();
+            form.plan.says(50).join("\n")
+        })
+        .unwrap()
+}
+
+/// Waits for the question before anything leaves, and agrees or not.
+async fn question(handle: WindowHandle<Axio>, cx: &mut AsyncApp, agree: bool) {
+    until(handle, cx, "the question", |app| app.confirming).await;
+    draw(handle, cx);
+    answer(handle, cx, agree.into()).await;
+    draw(handle, cx);
+}
+
 /// Signed out, a new tab gets the command. Nobody presses Return for you.
 async fn sign_in(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path) {
     std::fs::write(bin.join("signed-out"), "").unwrap();
-    press(handle, cx, "show-pull");
+    press(handle, cx, "open-pull");
     until(handle, cx, "the way to sign in", |app| {
         let row = app.pulls.row(&app.project().root);
         row.and_then(|row| row.note.as_ref())
@@ -53,10 +91,36 @@ async fn sign_in(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path) {
     press(handle, cx, "read-pull");
 }
 
+async fn closed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    until(handle, cx, "the review to close", |app| {
+        let root = &app.project().root;
+        if let Some(form) = app.pulls.form(root) {
+            let said = form.problem.as_ref().map(|note| note.text.as_str());
+            assert!(said.is_none() || app.pulls.work(root).is_some(), "{said:?}");
+        }
+        app.pulls.form(root).is_none() && app.pulls.work(root).is_none()
+    })
+    .await;
+    draw(handle, cx);
+}
+
 /// Waits until Changes has read the project. Before that it can't close.
 async fn compared(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the changes", |app| {
         !app.project().comparing && !app.project().inspecting
+    })
+    .await;
+    draw(handle, cx);
+}
+
+fn title(app: &Axio) -> String {
+    app.pulls.editors().next().unwrap().text()
+}
+
+async fn offers(handle: WindowHandle<Axio>, cx: &mut AsyncApp, expected: Option<&str>) {
+    until(handle, cx, "the next offer", |app| {
+        let row = app.pulls.row(&app.project().root).unwrap();
+        row.offer(BRANCH).as_deref() == expected
     })
     .await;
     draw(handle, cx);
@@ -100,27 +164,15 @@ async fn closes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path, root:
         .read_with(cx, |app, _| {
             assert!(app.projects.iter().all(|p| p.root != root));
             assert!(!works(app) && app.pulls.row(root).is_none());
+            assert!(app.pulls.form(root).is_none());
         })
         .unwrap();
 }
 
-async fn shows(
-    handle: WindowHandle<Axio>,
-    cx: &mut AsyncApp,
-    what: &str,
-    is: impl Fn(&Pull) -> bool,
-) {
-    until(handle, cx, what, |app| {
-        assert_eq!(app.notice.problem, None);
-        let row = app.pulls.row(&app.project().root).unwrap();
-        row.pull(BRANCH).is_some_and(&is)
-    })
-    .await;
-    draw(handle, cx);
-}
-
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let bin = PathBuf::from(std::env::var_os("AXIO_TRIAL_GH").unwrap());
+    let bare = bin.with_file_name("remote.git");
+    let there = || git(&bare, &["rev-parse", BRANCH]);
     let root = handle
         .read_with(cx, |app, _| app.project().root.clone())
         .unwrap();
@@ -129,23 +181,157 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(!bin.join("asked").exists(), "gh was asked before a click");
 
     sign_in(handle, cx, &bin).await;
-    shows(handle, cx, "the pull request", |pull| {
-        pull.number == 12 && pull.state == State::Draft
+
+    // The review names what leaves. Escape keeps the words for the next one.
+    let says = form(handle, cx).await;
+    assert!(says.contains("1 commit goes out:"), "{says}");
+    assert!(says.contains("example/project on github.example, which is public."));
+    handle
+        .update(cx, |app, w, cx| {
+            let fields: Vec<_> = app.pulls.editors().collect();
+            assert!(fields[0].focused(w, cx), "the title has no keyboard");
+            assert_eq!(fields[0].text(), "feat: follow the tide");
+            fields[0].raw.borrow_mut().insert(" twice");
+        })
+        .unwrap();
+    list_key(handle, cx, "tab");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.pulls.editors().nth(1).unwrap().focused(w, cx));
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    closed(handle, cx).await;
+    // Typing on in the prompt while GitHub answers keeps the keyboard there.
+    press(handle, cx, "open-pull");
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("still typing");
+        })
+        .unwrap();
+    form(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx), "the review took the keyboard");
+            let title = app.pulls.editors().next().unwrap().view.clone();
+            w.focus(&title.focus_handle(cx), cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    let kept = handle.read_with(cx, |app, _| title(app)).unwrap();
+    assert_eq!(kept, "feat: follow the tide twice");
+    press(handle, cx, "pull-draft");
+
+    // The keyboard sends it, and the agent's prompt stays where it is.
+    // Without the person's yes, nothing leaves.
+    let send = crate::keys::hint("cmd-enter", "ctrl-enter");
+    list_key(handle, cx, send);
+    question(handle, cx, false).await;
+    assert_eq!(git(&bare, &["branch", "--list", BRANCH]), "");
+    // A yes given in front of another project is no yes for this one.
+    list_key(handle, cx, send);
+    until(handle, cx, "the question", |app| app.confirming).await;
+    act(handle, cx, Command::Project(0));
+    answer(handle, cx, 1).await;
+    act(handle, cx, Command::Project(1));
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.pulls.form(&root).is_some() && app.pulls.work(&root).is_none());
+        })
+        .unwrap();
+    assert_eq!(git(&bare, &["branch", "--list", BRANCH]), "");
+    handle
+        .update(cx, |app, w, cx| {
+            let title = app.pulls.editors().next().unwrap().view.clone();
+            w.focus(&title.focus_handle(cx), cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+
+    // In the released app the question is Axio's own too, and the keyboard is
+    // on the button that does nothing.
+    for key in ["space", "enter"] {
+        shipped(handle, cx, |app, w, cx| {
+            app.act(Command::PullRequest(Action::Send), w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+        });
+        draw(handle, cx);
+        list_key(handle, cx, key);
+        until(handle, cx, "no to be taken", |app| !app.confirming).await;
+        draw(handle, cx);
+        assert_eq!(
+            git(&bare, &["branch", "--list", BRANCH]),
+            "",
+            "{key} pushed"
+        );
+    }
+
+    // Pushing works and opening doesn't, so only that is tried again.
+    std::fs::write(bin.join("refuse"), "").unwrap();
+    list_key(handle, cx, send);
+    question(handle, cx, true).await;
+    until(handle, cx, "the first result", |app| {
+        let form = app.pulls.form(&app.project().root).unwrap();
+        let said = form.problem.as_ref().map(|note| note.text.as_str());
+        said.is_some_and(|said| said.starts_with("Pushed. The pull request couldn’t be opened:"))
     })
     .await;
+    draw(handle, cx);
+    assert_eq!(there(), git(&root, &["rev-parse", "HEAD"]));
+    std::fs::remove_file(bin.join("refuse")).unwrap();
+    press(handle, cx, "send-pull");
+    let asks = handle.read_with(cx, |app, _| app.confirming).unwrap();
+    assert!(!asks, "the same thing was asked twice");
+    closed(handle, cx).await;
+    told(handle, cx, "Opened pull request #12 in example/project").await;
+    assert_eq!(there(), git(&root, &["rev-parse", "HEAD"]));
+    let sent = std::fs::read(bin.join("sent")).unwrap();
+    let sent: serde_json::Value = serde_json::from_slice(&sent).unwrap();
+    assert_eq!(sent["title"], "feat: follow the tide twice");
+    assert_eq!(sent["draft"], false);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(!app.project().git_writing && !app.work().running());
+            assert_eq!(app.editor.text(), "still typing");
+        })
+        .unwrap();
 
     // GitHub's own page opens only after a click, here in words alone.
     press(handle, cx, "browse-pull");
     told(handle, cx, "Trial address: https://github.example/example").await;
 
-    // Another look shows what has changed.
-    let list = std::fs::read_to_string(bin.join("list.json")).unwrap();
-    std::fs::write(bin.join("list.json"), list.replace("true", "false")).unwrap();
-    press(handle, cx, "show-pull");
-    shows(handle, cx, "the new state", |pull| {
-        pull.state == State::Open
+    // Another commit is offered, reviewed and joins the same pull request.
+    let commit = ["commit", "-q", "--allow-empty", "-m", "fix: mind the ebb"];
+    git(&root, &commit);
+    let view = std::fs::read_to_string(bin.join("view.json")).unwrap();
+    let head = git(&root, &["rev-parse", "HEAD~1"]);
+    std::fs::write(bin.join("view.json"), view.replace(&"a".repeat(40), &head)).unwrap();
+    act(handle, cx, Command::PullRequest(Action::Read));
+    act(handle, cx, Command::Compare);
+    offers(handle, cx, Some("Push 1 commit…")).await;
+    press(handle, cx, "open-pull");
+    let says = form(handle, cx).await;
+    assert!(says.contains("They join pull request #12 into main."));
+    question(handle, cx, true).await;
+    closed(handle, cx).await;
+    told(handle, cx, "Pushed 1 commit to example/project").await;
+    assert_eq!(there(), git(&root, &["rev-parse", "HEAD"]));
+
+    // A failed check is named, and its page opens after a click.
+    let view = std::fs::read_to_string(bin.join("view.json")).unwrap();
+    let now = git(&root, &["rev-parse", "HEAD"]);
+    let view = view.replace(&head, &now).replace("SUCCESS", "FAILURE");
+    std::fs::write(bin.join("view.json"), view).unwrap();
+    act(handle, cx, Command::PullRequest(Action::Read));
+    until(handle, cx, "the failed check", |app| {
+        let row = app.pulls.row(&app.project().root).unwrap();
+        row.pull(BRANCH).is_some_and(|p| p.checks.failed == 1)
     })
     .await;
+    offers(handle, cx, None).await;
+    press(handle, cx, ("failed-check", 0usize));
+    told(handle, cx, "/example/project/runs/1").await;
     closes(handle, cx, &bin, &root).await;
     eprintln!("Pull requests passed.");
 }

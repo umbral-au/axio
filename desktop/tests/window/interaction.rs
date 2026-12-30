@@ -960,6 +960,14 @@ fn long_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "home");
     assert_eq!(SCROLL.get(), (px(0.), total));
     assert_eq!(DECISION.take().len(), 3);
-    click(handle, cx, BUTTONS.take()[2].center(), 1);
+    // The second click of a double one was meant for what was there before.
+    std::thread::sleep(crate::question::READ);
+    let review = BUTTONS.take()[2].center();
+    click(handle, cx, review, 2);
+    assert!(
+        answer.try_recv().unwrap().is_none(),
+        "a double click answered"
+    );
+    click(handle, cx, review, 1);
     assert_eq!(answer.try_recv().unwrap(), Some(2));
 }

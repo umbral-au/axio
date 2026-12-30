@@ -1207,20 +1207,32 @@ permission modes keep working names until the first terminal release.
   the names. The [window trial](../../desktop/tests/window/worktrees.rs)
   walks and folds the list, starts chats in both folders, checks that no
   permission comes back with an unused one and closes them.
-  74. Show the pull request of a project's branch and its state through the
-      person's own signed-in `gh`. Refuse a remote whose addresses for
-      reading and pushing name different repositories. Open only the page
-      of that pull request. Ask GitHub only after a click, and end open
-      questions with their project. Never read the token.
+  74. Push the branch of a project and open its pull request through the
+      person's own signed-in `gh`, after a review of what leaves the
+      computer and where it goes. Refuse a remote whose addresses for
+      reading and pushing name different repositories. Check commit,
+      addresses and hook again and push the branch up to that commit.
+      Count as new what neither the branch nor the main branch has there
+      now. Report pushing and opening as two results. Never force, delete
+      or push tags. Never open two for one branch. Show the state, the
+      checks with their commit and what stands in the way. Open only the
+      page of that pull request and pages of its repository. Ask GitHub
+      nothing before the first click in a project, and unasked at most
+      once a minute after it. End open questions with their project. Never
+      read the token.
 - **Verification for 74.** [Pull request tests](../../desktop/src/changes/pull_request/tests.rs)
-  use a made-up `gh`. They cover signing out, strange and endless answers,
-  a fork and different addresses for reading and pushing. They run on
-  macOS and Linux. The tests of
-  [addresses](../../desktop/src/changes/pull_request/remote.rs) and
+  use a made-up `gh` and a bare repository. They cover signing out half
+  way, strange and endless answers, different addresses for reading and
+  pushing, a remote that moved, a stop before and after a push arrived,
+  and a pull request that was opened although `gh` failed. They run on
+  macOS and Linux. The tests of [addresses](../../desktop/src/changes/pull_request/remote.rs),
+  [hooks](../../desktop/src/changes/pull_request/hook.rs) and
   [late answers](../../desktop/src/changes/pull_request/control.rs) run on
-  Windows as well. The [window trial](../../desktop/tests/window/pull_requests.rs)
-  signs in, shows one, looks again and closes the project during a look.
-  Nothing has been tried against GitHub itself yet.
+  Windows as well. [Pace tests](../../desktop/src/changes/pull_request/pace.rs)
+  use a made-up clock. The [window trial](../../desktop/tests/window/pull_requests.rs)
+  opens one, pushes another commit, reads a failed check and closes the
+  project during a look. Nothing has been tried against GitHub itself yet,
+  and no push has been tried on Windows.
   75. Remove a worktree without losing work. First account for every file
       and commit in it, and say whether all of it is saved elsewhere, what
       is only there, or that Axio cannot tell. Remove a saved one after one

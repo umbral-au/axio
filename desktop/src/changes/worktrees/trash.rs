@@ -2,6 +2,8 @@
 //! is copied or deleted, and what a program still writes into a file that it
 //! holds open arrives there too. Where that is not possible the folder stays.
 use super::task::identity;
+#[cfg(target_os = "macos")]
+use super::task::number;
 use std::path::{Path, PathBuf};
 
 /// The disk of a folder and its number there. A move keeps both.
@@ -43,8 +45,7 @@ impl Trash {
         // where a folder is that is open here.
         #[cfg(target_os = "macos")]
         if there.symlink_metadata().is_err()
-            && let Some(open) = &open
-            && crate::disk::place(open).is_some_and(|now| now != folder && same_end(&now, &there))
+            && open.is_some_and(|open| went(&open, which, folder, &there))
         {
             return Ok(());
         }
@@ -85,6 +86,14 @@ impl Trash {
         }
         Ok(())
     }
+}
+
+/// Whether an open folder is the one that `which` stands for and has gone from
+/// `folder` to `there`.
+#[cfg(target_os = "macos")]
+fn went(open: &std::fs::File, which: Identity, folder: &Path, there: &Path) -> bool {
+    number(open) == Some(which)
+        && crate::disk::place(open).is_some_and(|now| now != folder && same_end(&now, there))
 }
 
 /// Whether two paths have the same folder and name at their end.
@@ -467,6 +476,22 @@ mod tests {
         let now = crate::disk::place(&open).unwrap();
         assert!(same_end(&now, Path::new("/elsewhere/Trash/fix 2")));
         assert!(!same_end(&now, &folder));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_open_folder_that_took_the_place_is_not_the_reviewed_one() {
+        let f = Fixture::new("swap");
+        let folder = f.folder("fix");
+        let reviewed = identity(&folder).unwrap();
+        fs::rename(&folder, f.0.join("aside")).unwrap();
+        let other = identity(&f.folder("fix")).unwrap();
+        let open = crate::disk::read(&folder).unwrap();
+        let there = f.0.join("Trash/fix");
+        fs::create_dir(f.0.join("Trash")).unwrap();
+        fs::rename(&folder, &there).unwrap();
+        assert!(went(&open, other, &folder, &there));
+        assert!(!went(&open, reviewed, &folder, &there));
     }
 
     /// The only test of the system's own Trash. It never runs on a computer

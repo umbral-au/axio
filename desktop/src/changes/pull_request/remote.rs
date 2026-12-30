@@ -4,9 +4,13 @@ use super::run::{Keep, Stop, Tools, run};
 use super::{Trouble, visible_name};
 use crate::changes::TIME;
 use std::path::Path;
+use std::process::Command;
 
-const MANY: &str = "This remote has several addresses, so Axio can’t tell which repository to ask.";
-pub(super) const SPLIT: &str = "This remote reads from one repository and pushes to another, so Axio can’t tell which one to ask. Give it one address with git remote set-url.";
+const MANY: &str =
+    "This remote has several addresses. Push in a terminal, so you see each place it goes to.";
+pub(super) const SPLIT: &str = "This remote reads from one repository and pushes to another. Push in a terminal, or give it one address with git remote set-url.";
+pub(super) const MIRROR: &str =
+    "This remote is a mirror, so a push would replace all of it. Axio leaves it.";
 const UNREAD: &str = "Git could not read this repository’s remotes.";
 const NONE: &str = "This repository has no remote. Add its GitHub address with git remote add.";
 pub(super) const ODD: &str = "Git is set to push this branch to something that is no remote of this repository, or has a name Axio can’t pass on safely. Check it with git remote and git config.";
@@ -111,13 +115,41 @@ impl Repository {
     }
 }
 
+pub(super) struct Remote {
+    pub name: String,
+    /// Stands for both addresses, so that a change of either shows.
+    pub print: String,
+    pub repository: Repository,
+    // Where a push goes. It can hold a password.
+    address: String,
+}
+
+impl Remote {
+    /// Lists what the place that gets a push has, by the names in `args`.
+    /// Other programs can read a command line, so the address isn’t on it. A
+    /// made-up one stands there, which Git turns into the real one just once.
+    pub fn list(&self, tools: &Tools, root: &Path, args: &[String]) -> Command {
+        const STANDS: &str = "axio-push::there";
+        let mut cmd = tools.git(root);
+        cmd.env("GIT_CONFIG_COUNT", "1")
+            .env(
+                "GIT_CONFIG_KEY_0",
+                format!("url.{}.insteadOf", self.address),
+            )
+            .env("GIT_CONFIG_VALUE_0", STANDS)
+            .args(["ls-remote", "--refs", "--", STANDS])
+            .args(args);
+        cmd
+    }
+}
+
 /// The remote a push of `branch` goes to, as Git itself would choose it.
 pub(super) fn choose(
     tools: &Tools,
     root: &Path,
     branch: &str,
     wanted: Option<&str>,
-) -> Result<Repository, Trouble> {
+) -> Result<Remote, Trouble> {
     let ask = |args: &[&str]| local(tools, root, args);
     let names = ask(&["remote"])?.unwrap_or_default();
     let names: Vec<&str> = names.lines().filter(|n| !n.is_empty()).collect();
@@ -147,20 +179,31 @@ pub(super) fn choose(
     if !names.contains(&name.as_str()) || !safe(&name) {
         return Err(ODD.into());
     }
-    // The branch goes to one address and Git reads the other.
+    let mirror = format!("remote.{name}.mirror");
+    if ask(&["config", "--type=bool", "--get", &mirror])?.as_deref() == Some("true") {
+        return Err(MIRROR.into());
+    }
+    // Git asks one address what is there and pushes to the other.
     let address = |which: &[&str]| {
         let args = [&["remote", "get-url", "--all"], which, &["--", &name]].concat();
         let address = ask(&args)?.ok_or(UNREAD)?;
         if address.lines().count() != 1 {
             return Err(Trouble::from(MANY));
         }
-        Repository::parse(&address).ok_or(Trouble::from(FOREIGN))
+        let repository = Repository::parse(&address).ok_or(FOREIGN)?;
+        Ok((address, repository))
     };
-    let repository = address(&["--push"])?;
-    if address(&[])? != repository {
+    let (from, source) = address(&[])?;
+    let (to, repository) = address(&["--push"])?;
+    if source != repository {
         return Err(SPLIT.into());
     }
-    Ok(repository)
+    Ok(Remote {
+        print: crate::drafts::fingerprint(format!("{from}\n{to}").as_bytes()),
+        name,
+        repository,
+        address: to,
+    })
 }
 
 // It stands in commands, and Git would expand a pattern.
@@ -169,10 +212,10 @@ fn safe(name: &str) -> bool {
 }
 
 /// A question to the local repository. None when Git has no such setting.
-fn local(tools: &Tools, root: &Path, args: &[&str]) -> Result<Option<String>, Trouble> {
+pub(super) fn local(tools: &Tools, root: &Path, args: &[&str]) -> Result<Option<String>, Trouble> {
     let mut cmd = tools.git(root);
     cmd.args(args);
-    let done = run(cmd, Keep::First(64 * 1024), TIME, &Stop::default())
+    let done = run(cmd, None, Keep::First(64 * 1024), TIME, &Stop::default())
         .map_err(|_| Trouble::from(UNREAD))?;
     match done.code {
         Some(0) => {

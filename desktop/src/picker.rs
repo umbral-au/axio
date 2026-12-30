@@ -1730,7 +1730,7 @@ impl Axio {
             } else if words {
                 31
             } else if matches!(kind, Command::SetUpWorktrees) {
-                32
+                34
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
                 15
             } else if in_project {

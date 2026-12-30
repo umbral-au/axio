@@ -198,6 +198,9 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("1"), ShowFiles, None),
         bind(shortcut!("2"), ShowChanges, None),
         bind("escape", CancelField, Some("ChatField")),
+        bind("escape", CancelField, Some("PullRequest")),
+        #[cfg(feature = "voice-local")]
+        bind(shortcut!("enter"), AskAgent, Some("PullRequest")),
         bind(shortcut!("j"), ShowTerminal, None),
         bind(shortcut!("alt-up"), TallerTerminal, None),
         bind(shortcut!("alt-down"), ShorterTerminal, None),
@@ -796,6 +799,15 @@ mod tests {
             assert_eq!(bound("tab", place), None);
             assert_eq!(bound("shift-tab", place), None);
         }
+    }
+
+    #[test]
+    fn a_pull_request_is_sent_and_put_away_from_the_keyboard() {
+        let form = &["Axio", "PullRequest"];
+        assert_eq!(bound("cmd-enter", form), action("AskAgent"));
+        assert_eq!(bound("escape", form), action("CancelField"));
+        assert_eq!(bound("tab", form), action("FocusNext"));
+        assert_eq!(bound("enter", form), None);
     }
 
     #[test]
