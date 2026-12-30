@@ -116,6 +116,17 @@ fn pump_until(a: &mut super::agent::Agent, done: impl Fn(&super::agent::Agent) -
     }
 }
 
+/// Asks for the tree that a screen reader gets. Without this there is none, and
+/// [`accessible`] has nothing to read.
+#[cfg(target_os = "macos")]
+fn request_tree() {
+    unsafe extern "C" {
+        fn axio_trial_request_tree();
+    }
+    // The trial runs on the main thread after the window opens.
+    unsafe { axio_trial_request_tree() };
+}
+
 #[cfg(target_os = "macos")]
 fn accessible(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) -> serde_json::Value {
     let json = AnyWindowHandle::from(handle)

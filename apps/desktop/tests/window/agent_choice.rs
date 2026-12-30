@@ -108,6 +108,8 @@ fn fits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let programs = PathBuf::from(std::env::var_os("AXIO_TRIAL_AGENTS").unwrap());
     let asked = programs.with_file_name("asked");
+    #[cfg(target_os = "macos")]
+    super::request_tree();
     handle
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
