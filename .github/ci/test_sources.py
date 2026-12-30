@@ -8,7 +8,7 @@ import sources
 ROOT = Path(__file__).resolve().parents[2]
 # Files with such a call that are not risky.
 EXCEPTIONS = {
-    "crates/axio-runtime/src/environment/mod.rs":
+    "crates/axio-engine/src/environment/mod.rs":
         "It only asks Git what changed. How that process starts and ends is in process/.",
     "apps/desktop/src/notify/system.rs":
         "It sends signal 0, which ends nothing and only asks whether a process is there.",

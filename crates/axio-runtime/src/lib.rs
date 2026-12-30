@@ -5,7 +5,6 @@
 //! private files.
 
 pub mod background;
-pub mod environment;
 pub mod files;
 pub mod outputs;
 pub mod pictures;

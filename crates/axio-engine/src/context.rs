@@ -5,10 +5,10 @@
 use std::path::Path;
 use std::time::Duration;
 
+use crate::environment::{self, Git, Head, Snapshot, Status, Unread};
 use axio_core::Picture;
 use axio_providers::provider::SEARCHES;
 use axio_runtime::Runtime;
-use axio_runtime::environment::{self, Git, Head, Snapshot, Status, Unread};
 use axio_runtime::files::Seen;
 use axio_runtime::session::{self, Branch, Listed, Writer};
 use axio_settings::instructions::{self, Instructions, Limits, Places, Skip, Source};
@@ -535,7 +535,7 @@ impl Context {
 mod tests {
     use std::path::PathBuf;
 
-    use axio_runtime::environment::{Changes, Date, LISTED, Repository};
+    use crate::environment::{Changes, Date, LISTED, Repository};
     use axio_settings::instructions::{File, Skipped};
 
     use super::*;
