@@ -10,9 +10,9 @@ use gpui::{
 
 /// What a question was answered with, once it was. Nothing is the button that
 /// does nothing.
-type Answer = std::pin::Pin<Box<dyn Future<Output = Option<usize>>>>;
+pub(super) type Answer = std::pin::Pin<Box<dyn Future<Output = Option<usize>>>>;
 
-fn question(
+pub(super) fn question(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     keep: &'static str,
@@ -27,7 +27,7 @@ fn question(
     handle.update(cx, ask).unwrap()
 }
 
-fn answered(answer: &mut Answer) -> Option<Option<usize>> {
+pub(super) fn answered(answer: &mut Answer) -> Option<Option<usize>> {
     use std::task::{Context, Poll, Waker};
     match answer
         .as_mut()
@@ -744,7 +744,7 @@ pub async fn close_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 type Rects = Vec<Bounds<Pixels>>;
 thread_local! {
-    static BUTTONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    pub(super) static BUTTONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static SCROLL: std::cell::Cell<(Pixels,Pixels)> = const { std::cell::Cell::new((px(0.),px(0.))) };
     static DECISION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
@@ -937,7 +937,7 @@ pub fn press_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool, 
     mouse(handle, cx, position, down, count);
 }
 
-fn mouse(
+pub(super) fn mouse(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     position: gpui::Point<Pixels>,

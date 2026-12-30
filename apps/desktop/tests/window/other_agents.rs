@@ -11,14 +11,14 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-struct Turn {
+pub(super) struct Turn {
     dir: PathBuf,
     record: File,
     engine: File,
 }
 
 impl Turn {
-    fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
+    pub(super) fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
         let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
         let mut folders = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -55,24 +55,35 @@ impl Turn {
         }
     }
 
-    fn says(&mut self, event: Value) {
+    pub(super) fn says(&mut self, event: Value) {
         writeln!(self.record, "{event}").unwrap();
     }
 
-    fn answer(&self, request: u64) -> Option<Value> {
+    pub(super) fn answer(&self, request: u64) -> Option<Value> {
         let bytes = std::fs::read(self.dir.join(format!("answer-{request}"))).ok()?;
         Some(serde_json::from_slice(&bytes).unwrap())
     }
+
+    pub(super) fn end(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+        handle
+            .update(cx, |app, _, _| {
+                app.project_mut().chat_mut().agent = Default::default();
+            })
+            .unwrap();
+        self.engine.unlock().unwrap();
+        std::fs::remove_dir_all(&self.dir).unwrap();
+        draw(handle, cx);
+    }
 }
 
-fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
+pub(super) fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
     handle
         .update(cx, |app, w, cx| app.act(command, w, cx))
         .unwrap();
     draw(handle, cx);
 }
 
-async fn until(
+pub(super) async fn until(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     what: &str,
@@ -99,7 +110,11 @@ fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
 
 // The trials before leave a small window with everything open, in which no
 // question has room beside its buttons.
-async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+pub(super) async fn room(
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<gpui::Pixels>,
+    cx: &mut AsyncApp,
+) {
     prepare_viewport(handle.into(), target, cx).await;
     handle
         .update(cx, |app, _, cx| {
@@ -246,14 +261,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     keyboard(handle, cx, &mut turn).await;
     stopping(handle, cx, &mut turn).await;
 
-    handle
-        .update(cx, |app, _, _| {
-            app.project_mut().chat_mut().agent = Default::default();
-        })
-        .unwrap();
-    turn.engine.unlock().unwrap();
-    std::fs::remove_dir_all(&turn.dir).unwrap();
-    draw(handle, cx);
+    turn.end(handle, cx);
     eprintln!("Another agent passed.");
 }
 

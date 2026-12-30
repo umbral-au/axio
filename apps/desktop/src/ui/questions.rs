@@ -66,9 +66,12 @@ impl Axio {
                 (true, true) => "☑",
             };
             // A press that began on another question chooses nothing here.
-            let id = format!("choice-{run}-{request}-{at}-{n}");
-            row()
-                .id(gpui::ElementId::Name(id.into()))
+            let id = gpui::ElementId::Name(format!("choice-{run}-{request}-{at}-{n}").into());
+            let choice_row = row();
+            #[cfg(feature = "navigation-trial")]
+            let choice_row = choice_row.on_children_prepainted(runner::watch(id.clone()));
+            choice_row
+                .id(id)
                 .role(if asked.many {
                     Role::CheckBox
                 } else {
