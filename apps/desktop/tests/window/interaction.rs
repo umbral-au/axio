@@ -1,5 +1,6 @@
 // These trials dispatch only to the disposable workspace.
 use super::list_key;
+pub use crate::runner::front::{FRONT, LOOKED};
 use crate::theme::TextSize;
 use crate::{Axio, Command, changes, chats, decision, files, find, prompt, terminal};
 use gpui::{
@@ -753,9 +754,6 @@ thread_local! {
     static ACTIONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
-    /// Whether a key finds a question that somebody has read already.
-    pub static LOOKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-    pub static FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     static QUESTION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
 }
