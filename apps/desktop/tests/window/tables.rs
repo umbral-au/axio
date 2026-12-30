@@ -626,7 +626,7 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::Chats(chats::Command::ApplyTitle);
         Command::Chats(chats::Command::Search), FindChat;
         Command::CancelField, CancelField;
-        Command::Chats(chats::Command::LoadSaved);
+        Command::Chats(chats::Command::LoadSaved(1));
         Command::Chats(chats::Command::SearchSaved);
         Command::Chats(chats::Command::SearchMessages);
         Command::Chats(chats::Command::SavedPage(1, crate::saved::Direction::Newer));

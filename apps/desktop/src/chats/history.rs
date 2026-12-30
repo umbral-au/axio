@@ -117,7 +117,7 @@ impl Axio {
         self.request_saved(index, id, search, page, window, cx);
     }
 
-    // Only an explicit request asks the CLI to read and redact local sessions.
+    // An explicit search, page change, retry or request for a transcript.
     fn request_saved(
         &mut self,
         index: usize,
@@ -166,9 +166,11 @@ impl Axio {
             0
         };
         if requested.as_ref().is_some_and(|s| s.state != "ready") {
-            self.fail("This chat is unavailable. Refresh the list after it becomes ready.");
+            self.projects[index].history.retry = true;
+            self.fail("This chat is unavailable. Try again once it is ready.");
             return;
         }
+        let catalog = requested.is_none() && search.is_none();
         let keys = p.wanted_chats();
         let archived = self.archived;
         // A chat listed for its name alone may hold no match to show.
@@ -184,6 +186,9 @@ impl Axio {
                 .history
                 .saved_matches
                 .take_if(|(old, _)| Some(&*old) != search.as_ref());
+        }
+        if catalog {
+            self.projects[index].history.listing = None;
         }
         self.projects[index].history.loading = true;
         let page_focus = window.focused(cx).filter(|_| {
@@ -238,6 +243,7 @@ impl Axio {
                 p.history.loading = false;
                 match result {
                     Err(e) => {
+                        p.history.retry |= catalog;
                         if on_screen {
                             app.fail(e);
                         }
@@ -258,8 +264,9 @@ impl Axio {
                         if page.is_some()
                             && !p.saved_page(key).is_some_and(|old| old.adjacent(&rows))
                         {
+                            p.history.retry |= catalog;
                             if current {
-                                app.fail("Saved history changed. Refresh history or search again.");
+                                app.fail("Saved history changed. Try again or repeat the search.");
                             }
                             cx.notify();
                             return;
@@ -271,7 +278,7 @@ impl Axio {
                         if let Some(search) = search {
                             p.history.saved_matches = Some((search, rows));
                         } else {
-                            p.history.catalog = Some(rows);
+                            p.history.listed(rows);
                         }
                         let visible = p.visible_saved(key, archived);
                         let known = visible.is_empty();

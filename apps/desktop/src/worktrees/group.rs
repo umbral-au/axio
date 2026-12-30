@@ -294,8 +294,8 @@ pub fn short(name: &str, limit: usize) -> String {
         .collect()
 }
 
-/// The saved chats under one heading that are not open. Only for the project
-/// on screen are they more than the pinned ones and those left open.
+/// Every expanded project shows its saved chats. Search and archive
+/// results still belong to the project on screen.
 pub fn saved<'a>(
     projects: &'a [Project],
     home: usize,
@@ -307,14 +307,13 @@ pub fn saved<'a>(
     let mut rows = Vec::new();
     for &i in &members {
         let p = &projects[i];
-        let found = if members.contains(&index) {
-            p.visible_saved(query, archived)
-        } else if query.is_empty() && !archived {
-            p.kept_chats()
-        } else {
-            Vec::new()
-        };
-        rows.extend(found.into_iter().map(|row| (i, row)));
+        if members.contains(&index) || query.is_empty() && !archived && !projects[home].collapsed {
+            rows.extend(
+                p.visible_saved(query, archived)
+                    .into_iter()
+                    .map(|row| (i, row)),
+            );
+        }
     }
     if members.len() > 1 {
         rows.sort_by_key(|&(i, row)| {
@@ -670,8 +669,10 @@ pub(crate) mod tests {
             assert_eq!(ids(2, "", index), ["new", "tide", "lamp", "old"]);
         }
         assert_eq!(ids(2, "tid", 2), ["tide"]);
-        // A project that isn't on screen lists what was kept, here nothing.
-        assert!(ids(2, "", 3).is_empty() && ids(3, "", 3).is_empty());
+        // Each expanded project lists its own chats, even after switching away.
+        assert_eq!(ids(2, "", 3), ["new", "tide", "lamp", "old"]);
+        assert!(ids(3, "", 3).is_empty());
+        assert!(ids(2, "tid", 3).is_empty());
         assert_eq!(homes(&projects).collect::<Vec<_>>(), [2, 3]);
         projects[2] = Project::default();
         assert_eq!(homes(&projects).collect::<Vec<_>>(), [1, 3, 4]);

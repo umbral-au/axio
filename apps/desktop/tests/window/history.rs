@@ -21,7 +21,10 @@ pub(super) async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let deadline = Instant::now() + Duration::from_secs(25);
     while handle
         .read_with(cx, |app, _| {
-            app.projects.iter().any(|p| p.history.loading) || app.find.pages.busy()
+            app.projects
+                .iter()
+                .any(|p| p.history.loading || p.history.listing())
+                || app.find.pages.busy()
         })
         .unwrap()
     {
@@ -57,6 +60,11 @@ pub async fn resume_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.index, 2);
+            assert!(
+                app.projects[1..=2]
+                    .iter()
+                    .all(|p| p.history.catalog.is_some())
+            );
             assert_eq!(app.editor.text(), "still typing");
             assert!(app.project().chat().agent.session.is_none());
             assert!(
@@ -91,22 +99,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     let index = handle
         .update(cx, |app, _, _| {
-            assert!(app.project().history.catalog.is_none());
+            assert!(app.project().history.listing() || app.project().history.catalog.is_some());
             assert!(app.editor.insert(app.editor.draft_stamp(), "unsent text"));
             app.index
         })
         .unwrap();
-    wait_loaded(handle, cx).await;
-    handle
+    let focus = handle
         .update(cx, |app, w, cx| {
             w.focus(&app.chat_browser.focus, cx);
             w.focus_next(cx);
+            w.focused(cx).unwrap()
         })
         .unwrap();
     let key = |cx: &mut AsyncApp, name| super::list_key(handle, cx, name);
-    wait_loaded(handle, cx).await;
-    key(cx, "down"); // Load saved chats
-    key(cx, "enter");
     wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
@@ -115,22 +120,26 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(rows.len(), 50);
             assert_eq!(rows[0].id, "day-52");
             assert_eq!(rows[49].id, "day-03");
-            assert_eq!(p.chat().note, "unsent text");
+            assert_eq!(app.editor.text(), "unsent text");
+            assert_eq!(p.selected, 0);
+            assert!(p.chat().agent.session.is_none());
         })
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
+            assert!(focus.is_focused(w));
             assert!(
                 app.chat_browser.focus.contains_focused(w, cx),
                 "loading the first page lost keyboard focus"
             );
         })
         .unwrap();
-    key(cx, "up"); // First result to Older chats
+    key(cx, "down"); // Selected chat to Older chats
     key(cx, "enter");
     wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().note, "unsent text");
             let page = app.project().history.catalog.as_ref().unwrap();
             assert_eq!(page.offset, 50);
             assert_eq!(page.rows.len(), 3);
@@ -618,19 +627,18 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    wait_loaded(handle, cx).await;
     let index = handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            assert!(p.history.catalog.is_none());
+            assert!(p.history.catalog.is_some());
             assert!(p.chat().note.is_empty() && p.drafts.is_none());
             let keys = p.organized_keys();
             assert_eq!(keys.len(), 2);
-            // By itself it looks only for these, and may have found them already.
             assert!(p.organized.iter().all(|row| keys.contains(&row.key)));
             app.index
         })
         .unwrap();
-    load(handle, cx, Command::Chats(chats::Command::LoadSaved)).await;
     handle
         .update(cx, |app, w, cx| {
             let p = app.project();

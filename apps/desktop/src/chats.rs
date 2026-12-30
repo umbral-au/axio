@@ -1,4 +1,5 @@
 //! Projects and their chats, also the saved ones.
+mod automatic;
 mod chat;
 mod choose;
 mod history;
@@ -36,7 +37,7 @@ pub enum Command {
     Rename,
     ApplyTitle,
     Search,
-    LoadSaved,
+    LoadSaved(usize),
     SearchSaved,
     SearchMessages,
     SavedPage(usize, saved::Direction),
@@ -67,7 +68,7 @@ impl areas::Act for Command {
                 | Command::SearchSaved
                 | Command::SearchMessages
                 | Command::SavedPage(..)
-                | Command::LoadSaved
+                | Command::LoadSaved(_)
                 | Command::Archived
                 | Command::Reveal => OnPage::Stays,
                 _ => OnPage::Closes,
@@ -144,6 +145,9 @@ impl areas::Area for Here {}
 /// The saved chats of one project that this window has read.
 #[derive(Default)]
 pub struct History {
+    // Independent of a transcript or a search the person asked for.
+    listing: Option<automatic::Reading>,
+    retry: bool,
     pub catalog: Option<crate::saved::Page>,
     pub saved_matches: Option<(crate::saved::Search, crate::saved::Page)>,
     // Set while a search for replies is open. A late answer to one that ended
@@ -235,8 +239,8 @@ impl Axio {
                 }
                 self.switch_to_chat(window, cx);
             }
-            Command::LoadSaved => {
-                for i in self.folders_here() {
+            Command::LoadSaved(i) => {
+                if !self.projects[i].root.as_os_str().is_empty() {
                     self.load_saved(i, None, None, None, window, cx);
                 }
             }
@@ -288,6 +292,7 @@ impl Axio {
                     self.index = i;
                     reload = true
                 }
+                self.list_chats(i, cx);
             }
             Command::ChatOrganization => self.manage_organization(window, cx),
             Command::CloseProject => self.close_project(window, cx),

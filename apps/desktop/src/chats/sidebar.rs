@@ -411,27 +411,28 @@ impl Axio {
                 items.push(r, selected);
             }
             if !self.archived || load_archives || !saved.is_empty() {
-                if here && query.is_empty() {
-                    let label = if member().any(|p| p.history.loading) {
-                        "Reading saved chats…"
-                    } else if member().all(|p| p.history.catalog.is_none()) {
-                        "Load saved chats"
-                    } else {
-                        "Refresh history"
-                    };
-                    items.push(
-                        button(
-                            "history",
-                            label,
-                            Icon::History,
-                            Command::Chats(chats::Command::LoadSaved),
-                            cx,
-                        )
-                        .ml(px(10.))
-                        .text_color(TEXT_SECONDARY)
-                        .text_size(type_size(12.)),
-                        false,
-                    );
+                if query.is_empty() {
+                    for &i in &members {
+                        if self.projects[i].history.offer_retry() {
+                            let label = in_branch(
+                                "Saved chats · Try again",
+                                group::branch(&self.projects, i),
+                            );
+                            items.push(
+                                button(
+                                    format!("history-{i}"),
+                                    label,
+                                    Icon::History,
+                                    Command::Chats(chats::Command::LoadSaved(i)),
+                                    cx,
+                                )
+                                .ml(px(10.))
+                                .text_color(TEXT_SECONDARY)
+                                .text_size(type_size(12.)),
+                                false,
+                            );
+                        }
+                    }
                 }
                 for (i, page) in pages {
                     use saved::Direction::*;
