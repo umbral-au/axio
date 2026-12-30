@@ -33,7 +33,7 @@ fn search(cmd: &mut Command, root: &Path, path: &OsStr) {
     }
 }
 
-pub fn external(root: &Path, p: &Path) -> bool {
+pub(super) fn external(root: &Path, p: &Path) -> bool {
     p.is_absolute()
         && !p.starts_with(root)
         && p.canonicalize().is_ok_and(|path| {
@@ -82,7 +82,7 @@ fn command(root: &Path, own: &dyn Fn(&Path) -> Own) -> Command {
 
 // An unreadable branch must not turn Unstage into removal. Only a
 // genuinely absent ref is an empty starting point for a new branch.
-pub fn head(root: &Path, deadline: Instant) -> Result<(String, String), &'static str> {
+pub(super) fn head(root: &Path, deadline: Instant) -> Result<(String, String), &'static str> {
     const BAD: &str = "Git could not verify the current branch and commit.";
     let name = super::git(root, &["symbolic-ref", "-q", "HEAD"], None, 4096, deadline)?;
     let branch = match name.code {
@@ -143,7 +143,7 @@ pub(super) fn identity(root: &Path, own: &dyn Fn(&Path) -> Own) -> Result<String
     }
 }
 
-pub fn run(
+pub(super) fn run(
     root: &Path,
     args: &[&str],
     input: Option<&[u8]>,
@@ -232,7 +232,7 @@ fn execute(
 }
 
 #[cfg(windows)]
-pub mod job {
+pub(super) mod job {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,

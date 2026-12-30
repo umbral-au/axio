@@ -1,14 +1,12 @@
 """Who may call the part of `axio-git` that writes.
 
-Staging and committing need a person's answer, and only Desktop asks for it.
-So no other program or package names that part. Four names in it are public
-only until the pull requests stand in `axio-git` too. Until then every file
-that calls one is on the list here.
+Staging, committing, pushing and opening a pull request need a person's answer,
+and only Desktop asks for it. So no other program or package names that part.
 
 This reads text, not types. So a file has to name what it uses by its path:
 one that brings in the whole package or all of `changes` hides what it calls.
-It finds a new caller in the tracked files. It doesn't look inside `axio-git`
-or count the calls of a listed file, and it can't show that a person agreed.
+It finds a new caller in the tracked files. It doesn't look inside `axio-git`,
+and it can't show that a person agreed.
 """
 import re
 import subprocess
@@ -20,14 +18,9 @@ from sources import IGNORED
 
 ROOT = Path(__file__).resolve().parents[2]
 GIT, DESKTOP = "crates/axio-git/", "apps/desktop/"
-WRITING = ("commit", "stage", "write")
-MAY_CALL = {
-    "apps/desktop/src/changes/pull_request.rs": {"head", "run"},
-    "apps/desktop/src/changes/pull_request/run.rs": {"external", "job"},
-}
+WRITING = ("commit", "pull_request", "stage", "write")
 GROUP = re.compile(r"((?:\w+::)+)\{([^{}]*)\}")
 NAMED = re.compile(r"\baxio_git\b(?:::([\w*]+))?(?:::([\w*]+))?")
-CALLED = re.compile(r"(?<!fs::)\bwrite::(external|head|job|run|\*)(?!\w)|\bwrite(?:::self)?( as )")
 PASSED_ON = re.compile(rf"\bpub(?:\([^)]*\))? use [^;]*(?:\*|\b(?:changes|{'|'.join(WRITING)})\b)")
 
 
@@ -48,11 +41,6 @@ def names_writing(text):
     """Whether a file names the part that writes, or could without showing it."""
     return any(first in (None, "*", "self", *WRITING) or first == "changes" and second in (None, "*", "self", *WRITING)
                for first, second in ((found[1], found[2]) for found in NAMED.finditer(flat(text))))
-
-
-def held(text):
-    """Which of the four names a file calls. A star or another name for the module counts too."""
-    return {found[1] or found[2].strip() for found in CALLED.finditer(flat(text))}
 
 
 def renames(manifest):
@@ -91,12 +79,6 @@ class GitWritingTests(unittest.TestCase):
                      if path.startswith(GIT) and passes_on(text)]
         self.assertEqual(passed_on, [], "Under another path nobody would find who uses it.")
 
-    def test_only_the_listed_files_call_what_is_public_for_a_while(self):
-        found = {path: names for path, text in tracked("*.rs").items()
-                 if not path.startswith(GIT) and (names := held(text))}
-        self.assertEqual(found, MAY_CALL, "These run Git without a plan. A file that no longer calls one "
-                         "leaves the list, and a new one needs a review of its own.")
-
     def test_every_way_to_name_the_part_that_writes_is_found(self):
         for text in (
             "use axio_git::changes::write;", "use axio_git::changes::{link, stage};",
@@ -114,21 +96,6 @@ class GitWritingTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertFalse(names_writing(text))
-
-    def test_every_way_to_call_them_is_found(self):
-        for text, names in (
-            ("write::run(root)", {"run"}), ("use super::write::{self, head, job};", {"head", "job"}),
-            ("axio_git::changes::write::external(a, b)", {"external"}), ("use super::write::*;", {"*"}),
-            ("use super::write as other;", {"as"}), ("use super::{TIME, write::{run as go}};", {"run"}),
-            ("use super::write::{self as other};", {"as"}), ("use axio_git::changes::write::{self as a};", {"as"}),
-            ("use super::{write::{Own, self as other}};", {"as"}),
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(held(text), names)
-        for text in ("use super::write::Own;", "fs::write(path, text)", "// write::run", "write::running()",
-                     "use super::write::{self, Own};"):
-            with self.subTest(text=text):
-                self.assertEqual(held(text), set())
 
     def test_every_other_name_for_the_package_is_found(self):
         for text in (
