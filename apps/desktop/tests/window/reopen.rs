@@ -6,7 +6,14 @@ use super::{
 };
 use gpui::{Bounds, ClipboardItem, Keystroke, MouseDownEvent, MouseUpEvent, PlatformInput};
 
-pub(super) async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
+    workspace(handle, cx).await;
+    if option == "--test-reopen" {
+        refresh_files(handle, cx).await;
+    }
+}
+
+async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap())
         .canonicalize()
         .unwrap();
@@ -1365,7 +1372,7 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
 }
 
-pub(super) async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use std::{
         fs,
         time::{Duration, Instant},
