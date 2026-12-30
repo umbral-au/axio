@@ -100,13 +100,9 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
 /// Whether a decline can carry `note`: one visible line of at most 1024 bytes,
 /// with no space around it, that does not look like it holds a credential.
 pub fn valid_decline_note(note: &str) -> bool {
-    review_text::note(note) && !secret(note)
-}
-
-// Whether words for an agent look like they hold a credential.
-fn secret(words: &str) -> bool {
-    crate::drafts::sensitive("prompt", words)
-        || words
+    review_text::note(note)
+        && !crate::drafts::sensitive("prompt", note)
+        && !note
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
             .any(redact::token::secret)
 }

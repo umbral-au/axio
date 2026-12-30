@@ -311,7 +311,7 @@ impl Axio {
             if let Some(questions) = chat.agent.questions_mut(run, request)
                 && let Some(asked) = questions.all.get_mut(at)
             {
-                asked.words = words;
+                asked.write(words);
                 return;
             }
         }
@@ -328,7 +328,7 @@ impl Axio {
         self.keep_answer();
         self.answer_for = now;
         let words = self.project().chat().agent.questions();
-        let words = words.map_or(String::new(), |(_, it)| it.now().words.clone());
+        let words = words.map_or(String::new(), |(_, it)| it.now().words().to_owned());
         let end = words.encode_utf16().count();
         self.answer.set(&words, (36, "Your own words"), end, "", cx);
     }

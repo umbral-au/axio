@@ -1400,7 +1400,7 @@ fn questions_wait_for_the_user_in_every_kind_of_turn_and_go_out_together() {
         let asked = agent.questions_mut(run, 1).unwrap();
         assert!(asked.go(true).is_err() && asked.at == 0);
         asked.choose(1);
-        asked.all[0].words = " the blue one\n".into();
+        asked.all[0].write(" the blue one\n".into());
         asked.go(true).unwrap();
         assert!(asked.last());
         asked.choose(0);
@@ -1589,7 +1589,7 @@ fn an_answer_to_a_question_stays_in_the_conversation() {
     let (run, _) = turn.chat.agent.questions().unwrap();
     let asked = turn.chat.agent.questions_mut(run, 1).unwrap();
     asked.choose(1);
-    asked.all[0].words = "the blue\none".into();
+    asked.all[0].write("the blue\none".into());
     asked.go(true).unwrap();
     asked.choose(0);
     asked.choose(1);

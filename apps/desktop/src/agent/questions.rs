@@ -11,7 +11,6 @@ pub const CHOICES: usize = 8;
 const LONG: usize = 16 * 1024 + "…".len();
 const SHORT: usize = 500;
 
-#[derive(Debug, Hash)]
 pub struct Questions {
     pub request: u64,
     /// Who wants to know, at the start of a sentence.
@@ -21,7 +20,6 @@ pub struct Questions {
     pub at: usize,
 }
 
-#[derive(Clone, Debug, Hash)]
 pub struct Asked {
     pub text: String,
     pub options: Vec<Choice>,
@@ -29,11 +27,10 @@ pub struct Asked {
     pub many: bool,
     /// Words of the user's own can be given.
     pub free: bool,
-    /// Those words, as far as they are written.
-    pub words: String,
+    // Keep a draft that needs editing, but never put a key back in the field.
+    words: Option<String>,
 }
 
-#[derive(Clone, Debug, Hash)]
 pub struct Choice {
     pub label: String,
     pub detail: String,
@@ -78,7 +75,7 @@ impl Asked {
             options: options.collect::<Result<_, ()>>()?,
             many: v["many"] == true,
             free: v["free"] == true,
-            words: String::new(),
+            words: Some(String::new()),
         })
     }
 
@@ -98,27 +95,23 @@ impl Asked {
         None
     }
 
-    fn said(&self) -> &str {
-        self.words.trim()
+    pub fn write(&mut self, words: String) {
+        self.words = (!Self::secret(&words)).then_some(words);
+    }
+
+    pub fn words(&self) -> &str {
+        self.words.as_deref().unwrap_or_default()
     }
 
     /// Why this cannot be sent yet, or nothing if it can.
     pub fn problem(&self) -> Option<&'static str> {
-        let said = self.said();
-        if !said.is_empty() {
-            if said.len() > WORDS {
-                return Some("Your answer is over 4,096 bytes. Shorten it.");
-            }
-            if !review_text::visible(said, true) {
-                return Some("Your answer has a character that does not show. Remove it.");
-            }
-            if secret(said) {
-                return Some(
-                    "Your answer looks like it holds a key or a password. Axio sends none.",
-                );
-            }
+        let Some(words) = &self.words else {
+            return Some("Your answer looks like it holds a key. Axio sends none.");
+        };
+        if !words.trim().is_empty() {
+            return Self::invalid(words.trim());
         }
-        (said.is_empty() && !self.options.iter().any(|option| option.chosen)).then_some(
+        (!self.options.iter().any(|option| option.chosen)).then_some(
             match (self.options.is_empty(), self.free) {
                 (true, true) => "Write an answer first.",
                 (false, true) => "Choose or write an answer first.",
@@ -183,8 +176,8 @@ impl Asked {
         let options = self.options.iter().enumerate();
         let chosen = options.filter_map(|(at, option)| option.chosen.then_some(at));
         let mut reply = serde_json::json!({ "options": chosen.collect::<Vec<_>>() });
-        if !self.said().is_empty() {
-            reply["text"] = self.said().into();
+        if !self.words().trim().is_empty() {
+            reply["text"] = self.words().trim().into();
         }
         reply
     }
@@ -358,6 +351,23 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_can_name_a_path_a_branch_or_a_commit() {
+        let mut questions = Questions::sample(0, true);
+        let question = &mut questions.all[0];
+        for words in [
+            "apps/desktop/src/agent/questions.rs",
+            "keep-the-long-table-and-remove-the-short-one",
+            "0123456789abcdef0123456789abcdef01234567",
+        ] {
+            question.write(words.into());
+            assert_eq!(question.problem(), None, "{words}");
+            assert_eq!(question.reply()["text"], words);
+            let shown = question.told(&question.reply()).unwrap();
+            assert_eq!(shown, words);
+        }
+    }
+
+    #[test]
     fn another_windows_answer_takes_the_same_text_as_the_process() {
         let question = Questions::sample(1, true);
         for text in [Value::Null, json!(""), json!(" two words ")] {
@@ -379,6 +389,37 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_that_needs_an_edit_survives_a_trip_back() {
+        let mut form =
+            read(json!([{"text":"First?","free":true},{"text":"Next?","free":true}])).unwrap();
+        form.all[0].write("yes".into());
+        for text in ["need\u{200b}s work".to_owned(), "a ".repeat(WORDS)] {
+            form.go(true).unwrap();
+            form.all[1].write(text.clone());
+            form.go(false).unwrap();
+            form.go(true).unwrap();
+            assert!(form.now().problem().is_some());
+            assert!(form.now().words() == text);
+            form.go(false).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_secret_never_comes_back_with_a_question() {
+        let mut form = Questions::sample(1, true);
+        form.choose(0);
+        let asked = &mut form.all[0];
+        asked.write("the blue one".into());
+        asked.write(format!("sk-{}", "a0".repeat(12)));
+        assert!(asked.problem().is_some());
+        assert!(asked.words().is_empty());
+        assert!(asked.reply().get("text").is_none());
+        asked.write("the long one".into());
+        assert!(asked.problem().is_none());
+        assert_eq!(asked.reply()["text"], "the long one");
+    }
+
+    #[test]
     fn an_answer_that_could_not_arrive_is_not_sent() {
         let mut free = read(json!([{"text":"Why?","options":[],"free":true}])).unwrap();
         for (words, fits) in [
@@ -389,12 +430,12 @@ mod tests {
             ("hid\u{200b}den", false),
             ("sk-ant-api03-0123456789abcdefghijklmnopqrstuvwxyz", false),
         ] {
-            free.all[0].words = words.into();
+            free.all[0].write(words.into());
             assert_eq!(free.now().problem().is_none(), fits, "{words:?}");
         }
-        free.all[0].words = "x".repeat(WORDS + 1);
+        free.all[0].write("x".repeat(WORDS + 1));
         assert!(free.now().problem().is_some());
-        free.all[0].words = "x ".repeat(WORDS / 2);
+        free.all[0].write("x ".repeat(WORDS / 2));
         assert!(free.now().problem().is_none());
     }
 
