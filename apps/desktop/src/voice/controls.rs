@@ -1,5 +1,4 @@
 //! Controls of the trial build that can converse on this device.
-use crate::theme::*;
 use crate::ui::*;
 use crate::voice::{Input, Mode};
 use crate::*;

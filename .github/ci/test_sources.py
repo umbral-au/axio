@@ -31,7 +31,6 @@ SAME_ON_A_MAC = {
     "apps/desktop/src/storage/drafts.rs",
     "apps/desktop/src/storage/store.rs",
     "apps/desktop/src/turn_files.rs",
-    "apps/desktop/src/voice/speech_model.rs",
     "apps/desktop/src/worktrees/repository/aside.rs",
     "apps/desktop/src/worktrees/repository/setup.rs",
     "apps/desktop/src/worktrees/repository/task.rs",

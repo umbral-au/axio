@@ -1,5 +1,4 @@
 //! The row under the prompt while dictation has something to say.
-use crate::theme::*;
 use crate::ui::*;
 use crate::voice::Input;
 use crate::*;

@@ -30,7 +30,7 @@ use gpui::{
 };
 
 use page::Page;
-use theme::*;
+pub(crate) use theme::*;
 
 // Window padding, the page border and the header above the workspace.
 const CHROME: f32 = 68.;
