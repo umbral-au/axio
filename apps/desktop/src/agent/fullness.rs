@@ -9,11 +9,10 @@ pub(crate) struct Fullness {
     used: u64,
     window: u64,
     pub(super) percent: u64,
-    estimated: bool,
 }
 
 impl Fullness {
-    pub(super) fn read(used: &Value, window: &Value, estimated: bool) -> Option<Self> {
+    pub(super) fn read(used: &Value, window: &Value) -> Option<Self> {
         let (used, window) = (used.as_u64()?, window.as_u64()?);
         // Rounded down like the engine's, also for counts a float can't hold.
         let percent = (u128::from(used) * 100).checked_div(u128::from(window))? as u64;
@@ -21,13 +20,14 @@ impl Fullness {
             used,
             window,
             percent,
-            estimated,
         })
     }
 
+    /// The engine also sends counts that it worked out itself, such as for a
+    /// request that got no reply. Those are left out.
     pub(super) fn reported(v: &Value) -> Option<Self> {
-        let value = Self::read(&v["tokens"], &v["window"], v["estimated"].as_bool()?)?;
-        (v["percent"].as_u64()? == value.percent).then_some(value)
+        let value = Self::read(&v["tokens"], &v["window"])?;
+        (v["estimated"] == false && v["percent"].as_u64()? == value.percent).then_some(value)
     }
 
     pub fn high(self) -> bool {
@@ -35,16 +35,14 @@ impl Fullness {
     }
 
     pub fn label(self) -> String {
-        let about = if self.estimated { "~" } else { "" };
         let warning = if self.high() { " · High" } else { "" };
-        format!("Context {about}{}%{warning}", self.percent)
+        format!("Context {}%{warning}", self.percent)
     }
 
     pub fn description(self) -> String {
-        let about = if self.estimated { ", estimated" } else { "" };
         let warning = if self.high() { ", high" } else { "" };
         format!(
-            "Context {}%{about}{warning}, {} of {} tokens",
+            "Context {}%{warning}, {} of {} tokens",
             self.percent,
             grouped(self.used),
             grouped(self.window)

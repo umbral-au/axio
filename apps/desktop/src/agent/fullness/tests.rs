@@ -57,10 +57,10 @@ fn only_the_latest_report_for_this_chat_and_model_is_shown() {
     one.choice.model = Some("local:tide".into());
     assert!(one.fullness().is_none(), "the old model's window leaked");
     one.choice.model = None;
-    let context = json!({"tokens":160000,"window":200000,"percent":80,"estimated":true});
+    let context = json!({"tokens":160000,"window":200000,"percent":80,"estimated":false});
     let events = ended("completed", Value::Null, json!({"context":context}));
     feed(one.history.last_mut().unwrap(), &events);
-    assert_eq!(one.fullness().unwrap().label(), "Context ~80% · High");
+    assert_eq!(one.fullness().unwrap().label(), "Context 80% · High");
     one.history.push(begun());
     assert!(one.fullness().is_none(), "a turn ended without a report");
 }
@@ -96,9 +96,11 @@ fn the_number_stays_while_the_next_turn_has_only_begun() {
 }
 
 #[test]
-fn unknown_or_inconsistent_counts_never_turn_into_a_percentage() {
+fn unknown_estimated_or_inconsistent_counts_never_turn_into_a_percentage() {
     for context in [
         Value::Null,
+        // What Axio works out itself when the provider has counted nothing.
+        json!({"tokens":1,"window":2,"percent":50,"estimated":true}),
         json!({"tokens":1,"window":null,"percent":null,"estimated":true}),
         json!({"tokens":1,"window":0,"percent":0,"estimated":false}),
         json!({"tokens":0,"window":10,"percent":0,"estimated":false}),
@@ -126,16 +128,13 @@ fn unknown_or_inconsistent_counts_never_turn_into_a_percentage() {
 #[test]
 fn context_table() {
     let mut rows = String::new();
-    for (tokens, window, percent, estimated) in [
-        (68400, 200000, 34, false),
-        (68400, 200000, 34, true),
-        (799, 1000, 79, false),
-        (800, 1000, 80, false),
-        (1000, 1000, 100, true),
-        (u64::MAX, u64::MAX, 100, false),
+    for (tokens, window, percent) in [
+        (68400, 200000, 34),
+        (799, 1000, 79),
+        (800, 1000, 80),
+        (u64::MAX, u64::MAX, 100),
     ] {
-        let context =
-            json!({"tokens":tokens,"window":window,"percent":percent,"estimated":estimated});
+        let context = json!({"tokens":tokens,"window":window,"percent":percent,"estimated":false});
         let value = Fullness::reported(&context).unwrap();
         assert_eq!(value.high(), percent >= 80);
         rows.push_str(&format!("{} | {}\n", value.label(), value.description()));

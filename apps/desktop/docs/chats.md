@@ -45,14 +45,15 @@ output are not attached automatically.
 ### How full is this chat?
 
 **Context 34%** under the message box means the latest request used
-about a third of the space the model can work with at once. A tilde
-as in **Context ~34%** marks an estimate. At 80% the label adds **High**.
-A screen reader gives both counts, for example “68,400 of 200,000 tokens”.
+about a third of the space the model can work with at once. At 80% the
+label adds **High**. A screen reader gives both counts, for example
+“68,400 of 200,000 tokens”.
 
 The label makes way for the controls in a narrow chat. It keeps the last
 number until the next turn reports its own. A new chat or a different
-model starts without one, and so does a chat you reopen. If the size of
-the model’s window is unknown, Axio leaves the percentage out.
+model starts without one, and so does a chat you reopen. Axio only shows
+what the provider or the agent reported. Without a count or the size of
+the model’s window, it leaves the label out.
 
 ### Add unsaved text to your question
 

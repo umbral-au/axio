@@ -1,6 +1,4 @@
 Context 34% | Context 34%, 68,400 of 200,000 tokens
-Context ~34% | Context 34%, estimated, 68,400 of 200,000 tokens
 Context 79% | Context 79%, 799 of 1,000 tokens
 Context 80% · High | Context 80%, high, 800 of 1,000 tokens
-Context ~100% · High | Context 100%, estimated, high, 1,000 of 1,000 tokens
 Context 100% · High | Context 100%, high, 18,446,744,073,709,551,615 of 18,446,744,073,709,551,615 tokens

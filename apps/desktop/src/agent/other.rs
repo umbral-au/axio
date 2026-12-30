@@ -498,7 +498,7 @@ impl Answer {
                     .collect();
             }
             EventName::AgentUsage => {
-                let context = Fullness::read(&v["context"]["used"], &v["context"]["window"], false);
+                let context = Fullness::read(&v["context"]["used"], &v["context"]["window"]);
                 self.report(context);
                 self.usage = self.other_mut().usage(v, context);
             }
