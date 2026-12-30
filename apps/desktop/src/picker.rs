@@ -3,19 +3,19 @@
 use super::*;
 pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
-pub(crate) use crate::worktrees::{branches, setup};
+pub(crate) use crate::worktrees::branches;
+#[cfg(any(test, feature = "window-trial"))]
+pub(crate) use crate::worktrees::setup;
 use std::sync::Arc;
 pub mod list;
 mod outline;
-#[path = "worktrees/removal.rs"]
-pub(crate) mod removal;
 mod shortcuts;
 pub use crate::files::SymbolJump;
+#[cfg(test)]
+pub(crate) use crate::worktrees::switch as worktrees;
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
 use shortcuts::Shortcuts;
-#[path = "worktrees/switch.rs"]
-pub mod worktrees;
 
 pub(crate) const ROW_LIMIT: usize = 80;
 
@@ -62,9 +62,6 @@ pub struct Rows {
 pub struct Picker {
     pub rows: Rows,
     list: Option<Box<dyn List>>,
-    pub worktrees: bool,
-    /// The worktrees are listed to remove one.
-    pub removal: bool,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -441,45 +438,15 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        let query = if self.worktrees {
-            outline::folded(query)
-        } else {
-            query.trim().to_lowercase()
-        };
+        let query = query.trim().to_lowercase();
         if self.query.as_ref() == Some(&query) {
             return;
-        }
-        let normalized;
-        let mut search = query.as_str();
-        if self.worktrees {
-            normalized = search.replace('\\', "/");
-            search = &normalized;
         }
         let mut hits: Vec<_> = self
             .entries
             .iter()
             .enumerate()
-            .filter_map(|(i, e)| {
-                // Fuzzy matching across a project and a title, or a path
-                // and source text, can assemble an unrelated match.
-                let score = if let Command::Worktrees(crate::worktrees::Command::Visit(at))
-                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(
-                    at,
-                )) = &e.command
-                {
-                    let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
-                    search
-                        .split_whitespace()
-                        .all(|word| {
-                            e.searchable.contains(word)
-                                || (word.len() >= 4 && at.row.head.starts_with(word))
-                        })
-                        .then_some(u8::from(!exact))
-                } else {
-                    rank(&e.searchable, search)
-                };
-                score.map(|score| (score, i))
-            })
+            .filter_map(|(i, e)| Some((rank(&e.searchable, &query)?, i)))
             .collect();
         hits.sort_unstable();
         let total = hits.len();
@@ -547,228 +514,200 @@ impl Axio {
             return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
         }
         let Back { row, restore } = back;
-        let mut picker = if matches!(
-            kind,
-            Command::Worktrees(crate::worktrees::Command::Switch)
-                | Command::Worktrees(crate::worktrees::Command::Remove)
-        ) {
-            self.worktree_picker(
-                matches!(kind, Command::Worktrees(crate::worktrees::Command::Remove)),
-                window,
-                cx,
-            )
-        } else {
-            let mut picker = Picker::commands(self.index != 0);
-            // New chat starts in the project's main folder.
-            if group::branch(&self.projects, self.index).is_some() {
-                picker.entries.push(Entry::new(
-                    "New chat in this worktree".into(),
-                    "",
-                    Command::Chats(chats::Command::NewHere),
-                ));
-            }
-            if self.kept_words.is_some() {
-                picker.entries.push(Entry::new(
-                    "Copy the last dictated words".into(),
-                    "Not inserted",
-                    Command::Voice(voice::Command::KeptWords(true)),
-                ));
-            }
-            if let Some(set_up) = &self.setting_up {
-                picker.entries.push(set_up.command());
-            }
-            // Git keeps a file here in a worktree and a folder in the main one.
-            if self.index != 0 && self.project().root.join(".git").is_file() {
-                let lost = changes::worktrees::lost::lost(&self.project().root);
-                let (label, command) = match lost {
-                    true => (
-                        "Get this worktree back…",
-                        Command::Worktrees(crate::worktrees::Command::GetBack),
-                    ),
-                    false => (
-                        "Remove this worktree…",
-                        Command::Worktrees(crate::worktrees::Command::RemoveThis),
-                    ),
-                };
-                picker.entries.push(Entry::new(label.into(), "", command));
-            }
-            let chat = self.project().chat();
-            if self.index != 0
-                && !chat.archived
-                && let Some(target) = chat.agent.turn_files()
+        let mut picker = Picker::commands(self.index != 0);
+        // New chat starts in the project's main folder.
+        if group::branch(&self.projects, self.index).is_some() {
+            picker.entries.push(Entry::new(
+                "New chat in this worktree".into(),
+                "",
+                Command::Chats(chats::Command::NewHere),
+            ));
+        }
+        if self.kept_words.is_some() {
+            picker.entries.push(Entry::new(
+                "Copy the last dictated words".into(),
+                "Not inserted",
+                Command::Voice(voice::Command::KeptWords(true)),
+            ));
+        }
+        if let Some(set_up) = &self.setting_up {
+            picker.entries.push(set_up.command());
+        }
+        // Git keeps a file here in a worktree and a folder in the main one.
+        if self.index != 0 && self.project().root.join(".git").is_file() {
+            let lost = changes::worktrees::lost::lost(&self.project().root);
+            let (label, command) = match lost {
+                true => (
+                    "Get this worktree back…",
+                    Command::Worktrees(crate::worktrees::Command::GetBack),
+                ),
+                false => (
+                    "Remove this worktree…",
+                    Command::Worktrees(crate::worktrees::Command::RemoveThis),
+                ),
+            };
+            picker.entries.push(Entry::new(label.into(), "", command));
+        }
+        let chat = self.project().chat();
+        if self.index != 0
+            && !chat.archived
+            && let Some(target) = chat.agent.turn_files()
+        {
+            use crate::turn_files::Action;
+            picker.entries.push(Entry::new(
+                "Review this turn".into(),
+                "File edits",
+                Command::Turns(turns::Command::Files(Action::Review, target.run)),
+            ));
+            if chat
+                .agent
+                .turn_review
+                .as_ref()
+                .is_some_and(|r| r.can_undo())
             {
-                use crate::turn_files::Action;
                 picker.entries.push(Entry::new(
-                    "Review this turn".into(),
-                    "File edits",
-                    Command::Turns(turns::Command::Files(Action::Review, target.run)),
-                ));
-                if chat
-                    .agent
-                    .turn_review
-                    .as_ref()
-                    .is_some_and(|r| r.can_undo())
-                {
-                    picker.entries.push(Entry::new(
-                        "Undo file edits…".into(),
-                        "Latest turn",
-                        Command::Turns(turns::Command::Files(Action::Undo, target.run)),
-                    ));
-                }
-            }
-            if let Some((run, r)) = self.project().chat().agent.pending_review() {
-                picker.entries.push(Entry::new(
-                    "Decline with note…".into(),
-                    "Needs you",
-                    Command::Turns(turns::Command::DeclineNote(run, r.request)),
+                    "Undo file edits…".into(),
+                    "Latest turn",
+                    Command::Turns(turns::Command::Files(Action::Undo, target.run)),
                 ));
             }
-            if let Some(allowed) = self.project().chat().agent.allowed() {
+        }
+        if let Some((run, r)) = self.project().chat().agent.pending_review() {
+            picker.entries.push(Entry::new(
+                "Decline with note…".into(),
+                "Needs you",
+                Command::Turns(turns::Command::DeclineNote(run, r.request)),
+            ));
+        }
+        if let Some(allowed) = self.project().chat().agent.allowed() {
+            picker.entries.push(Entry::new(
+                "Ask before every command again".into(),
+                &allowed,
+                Command::Turns(turns::Command::ForgetAllowed),
+            ));
+        }
+        picker.entries.extend(self.terminal_rows());
+        picker.entries.extend(self.undo_replace_row());
+        if let Some(target) = self.line_target() {
+            if symbols::supported(&target.path) {
                 picker.entries.push(Entry::new(
-                    "Ask before every command again".into(),
-                    &allowed,
-                    Command::Turns(turns::Command::ForgetAllowed),
+                    "Go to symbol…".into(),
+                    keys::hint("⌘R", "Ctrl+R"),
+                    Command::Files(files::Command::GoToSymbol),
                 ));
             }
-            picker.entries.extend(self.terminal_rows());
-            picker.entries.extend(self.undo_replace_row());
-            if let Some(target) = self.line_target() {
-                if symbols::supported(&target.path) {
-                    picker.entries.push(Entry::new(
-                        "Go to symbol…".into(),
-                        keys::hint("⌘R", "Ctrl+R"),
-                        Command::Files(files::Command::GoToSymbol),
-                    ));
-                }
-                use project::lines::Action::*;
-                for (name, hint, action) in [
-                    ("Move lines up", keys::hint("⌃⌘↑", "Alt+↑"), Up),
-                    ("Move lines down", keys::hint("⌃⌘↓", "Alt+↓"), Down),
-                    ("Duplicate lines", keys::hint("⌘D", "Ctrl+D"), Duplicate),
-                    ("Toggle line comment", keys::hint("⌘/", "Ctrl+/"), Comment),
-                ] {
-                    if action != Comment || project::lines::marker(&target.path).is_some() {
-                        picker.entries.push(Entry::new(
-                            name.into(),
-                            hint,
-                            Command::Files(files::Command::EditLines(action, target.clone())),
-                        ));
-                    }
-                }
-            }
-            if self.project_composer() {
-                picker.entries.push(Entry::new(
-                    "Insert file path into prompt".into(),
-                    keys::hint("⇧⌘M", "Ctrl+Shift+M"),
-                    Command::Prompt(prompt::Command::InsertPath),
-                ));
-                picker.entries.push(Entry::new(
-                    "Add picture to prompt…".into(),
-                    "",
-                    Command::Prompt(prompt::Command::AddPicture),
-                ));
-            }
-            if self.can_move_draft() {
-                picker.entries.push(Entry::new(
-                    "Move draft to another chat…".into(),
-                    "",
-                    Command::Prompt(prompt::Command::MoveDraft),
-                ));
-                picker.entries.push(Entry::new(
-                    "Send in a new worktree…".into(),
-                    "Review first",
-                    Command::Worktrees(crate::worktrees::Command::Send),
-                ));
-            }
-            if self.project().chat().can_refresh() && !self.project().loading {
-                picker.entries.push(Entry::new(
-                    "Refresh saved chat".into(),
-                    "Latest messages",
-                    Command::Chats(chats::Command::Refresh),
-                ));
-            }
-            if !self.recent.is_empty() {
-                picker.entries.push(Entry::new(
-                    "Resume recent project…".into(),
-                    "",
-                    Command::Chats(chats::Command::RecentProjects),
-                ));
-            }
-            // Choosing it says why, if these files cannot be committed.
-            if self.project().can_commit() || self.project().commit_refusal().is_some() {
-                picker.entries.push(Entry::new(
-                    "Commit staged changes…".into(),
-                    "Local",
-                    Command::Changes(changes::Command::CommitStaged),
-                ));
-            }
-            for (label, hint, command) in self.pull_commands() {
-                picker.entries.push(Entry::new(label, hint, command));
-            }
-            if let Some(target) = self.project().index_target(self.index) {
-                picker.entries.push(Entry::new(
-                    target.label().into(),
-                    "Whole file",
-                    Command::Changes(changes::Command::IndexFile(Arc::new(target))),
-                ));
-            }
-            if let Some(target) = self.project().patch_target(self.index) {
-                picker.entries.push(Entry::new(
-                    "Add patch to draft".into(),
-                    "",
-                    Command::Changes(changes::Command::AddPatch(target)),
-                ));
-            }
-            let page = self.project().patch_page();
-            for (label, page) in [
-                ("Next patch lines", Some(page + 1)),
-                ("Previous patch lines", page.checked_sub(1)),
+            use project::lines::Action::*;
+            for (name, hint, action) in [
+                ("Move lines up", keys::hint("⌃⌘↑", "Alt+↑"), Up),
+                ("Move lines down", keys::hint("⌃⌘↓", "Alt+↓"), Down),
+                ("Duplicate lines", keys::hint("⌘D", "Ctrl+D"), Duplicate),
+                ("Toggle line comment", keys::hint("⌘/", "Ctrl+/"), Comment),
             ] {
-                if let Some(target) =
-                    page.and_then(|page| self.project().page_target(self.index, page))
-                {
+                if action != Comment || project::lines::marker(&target.path).is_some() {
                     picker.entries.push(Entry::new(
-                        label.into(),
-                        "",
-                        Command::Changes(changes::Command::PatchPage(target)),
+                        name.into(),
+                        hint,
+                        Command::Files(files::Command::EditLines(action, target.clone())),
                     ));
                 }
             }
-            if self.project().has_changed_lines() {
+        }
+        if self.project_composer() {
+            picker.entries.push(Entry::new(
+                "Insert file path into prompt".into(),
+                keys::hint("⇧⌘M", "Ctrl+Shift+M"),
+                Command::Prompt(prompt::Command::InsertPath),
+            ));
+            picker.entries.push(Entry::new(
+                "Add picture to prompt…".into(),
+                "",
+                Command::Prompt(prompt::Command::AddPicture),
+            ));
+        }
+        if self.can_move_draft() {
+            picker.entries.push(Entry::new(
+                "Move draft to another chat…".into(),
+                "",
+                Command::Prompt(prompt::Command::MoveDraft),
+            ));
+            picker.entries.push(Entry::new(
+                "Send in a new worktree…".into(),
+                "Review first",
+                Command::Worktrees(crate::worktrees::Command::Send),
+            ));
+        }
+        if self.project().chat().can_refresh() && !self.project().loading {
+            picker.entries.push(Entry::new(
+                "Refresh saved chat".into(),
+                "Latest messages",
+                Command::Chats(chats::Command::Refresh),
+            ));
+        }
+        if !self.recent.is_empty() {
+            picker.entries.push(Entry::new(
+                "Resume recent project…".into(),
+                "",
+                Command::Chats(chats::Command::RecentProjects),
+            ));
+        }
+        // Choosing it says why, if these files cannot be committed.
+        if self.project().can_commit() || self.project().commit_refusal().is_some() {
+            picker.entries.push(Entry::new(
+                "Commit staged changes…".into(),
+                "Local",
+                Command::Changes(changes::Command::CommitStaged),
+            ));
+        }
+        for (label, hint, command) in self.pull_commands() {
+            picker.entries.push(Entry::new(label, hint, command));
+        }
+        if let Some(target) = self.project().index_target(self.index) {
+            picker.entries.push(Entry::new(
+                target.label().into(),
+                "Whole file",
+                Command::Changes(changes::Command::IndexFile(Arc::new(target))),
+            ));
+        }
+        if let Some(target) = self.project().patch_target(self.index) {
+            picker.entries.push(Entry::new(
+                "Add patch to draft".into(),
+                "",
+                Command::Changes(changes::Command::AddPatch(target)),
+            ));
+        }
+        let page = self.project().patch_page();
+        for (label, page) in [
+            ("Next patch lines", Some(page + 1)),
+            ("Previous patch lines", page.checked_sub(1)),
+        ] {
+            if let Some(target) = page.and_then(|page| self.project().page_target(self.index, page))
+            {
                 picker.entries.push(Entry::new(
-                    "Jump to changed line".into(),
+                    label.into(),
                     "",
-                    Command::Changes(changes::Command::Lines),
+                    Command::Changes(changes::Command::PatchPage(target)),
                 ));
             }
-            picker.query = None;
-            for entry in self.setting_rows() {
-                if !picker.entries.iter().any(|e| e.label == entry.label) {
-                    picker.entries.push(entry);
-                }
+        }
+        if self.project().has_changed_lines() {
+            picker.entries.push(Entry::new(
+                "Jump to changed line".into(),
+                "",
+                Command::Changes(changes::Command::Lines),
+            ));
+        }
+        picker.query = None;
+        for entry in self.setting_rows() {
+            if !picker.entries.iter().any(|e| e.label == entry.label) {
+                picker.entries.push(entry);
             }
-            picker.add_places(&self.projects, &self.recent);
-            picker.search("");
-            picker
-        };
+        }
+        picker.add_places(&self.projects, &self.recent);
+        picker.search("");
         picker.restore = restore;
         picker.row = row;
         self.picker = Some(picker);
-        self.field.set(
-            "",
-            if matches!(
-                kind,
-                Command::Worktrees(crate::worktrees::Command::Switch)
-                    | Command::Worktrees(crate::worktrees::Command::Remove)
-            ) {
-                (24, "Branch, folder or commit")
-            } else {
-                (8, "Search commands")
-            },
-            0,
-            "",
-            cx,
-        );
+        self.field.set("", (8, "Search commands"), 0, "", cx);
         self.type_in_list(window, cx);
     }
 

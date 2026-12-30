@@ -16,14 +16,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let title = if picker.removal {
-            "Remove Git worktree"
-        } else if picker.worktrees {
-            "Switch Git worktree"
-        } else {
-            "Commands"
-        };
-        title.to_owned()
+        "Commands".to_owned()
     }
 
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
@@ -41,7 +34,6 @@ impl Axio {
                 own.unwrap_or("Opening when ready…").to_owned()
             }
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
@@ -52,10 +44,6 @@ impl Axio {
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.nothing(picker, self)
-        } else if picker.removal && picker.entries.is_empty() {
-            "No worktree to remove. Axio never removes the main folder."
-        } else if picker.worktrees && picker.entries.is_empty() {
-            "No available worktrees for this repository."
         } else {
             "Try a shorter search or clear the field."
         }
@@ -99,10 +87,6 @@ impl Axio {
             let own = picker.list().map(|list| list.look(e));
             let (dir, title) = if let Some(own) = &own {
                 (own.folder, own.title)
-            } else if let Command::Worktrees(worktrees::Command::Visit(at))
-            | Command::Worktrees(worktrees::Command::ReviewRemoval(at)) = &e.command
-            {
-                (at.row.path.to_str().unwrap_or(""), at.title.as_str())
             } else {
                 ("", e.label.as_str())
             };
@@ -168,7 +152,16 @@ impl Axio {
                                 .min_w_0()
                                 .max_w(px(210.))
                                 .truncate()
-                                .when(picker.worktrees, |s| s.text_ellipsis_start()),
+                                .when(
+                                    matches!(
+                                        &e.command,
+                                        Command::Worktrees(
+                                            worktrees::Command::Visit(_)
+                                                | worktrees::Command::ReviewRemoval(_)
+                                        )
+                                    ),
+                                    |s| s.text_ellipsis_start(),
+                                ),
                         )
                     })
                     .child(div().flex_1())

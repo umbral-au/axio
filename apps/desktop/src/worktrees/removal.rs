@@ -1,13 +1,14 @@
 //! Removing a worktree asks once if all work in it is saved elsewhere, and
 //! twice if some is not. While something still uses the folder, or Axio can't
 //! tell, there is nothing to agree to.
-use super::worktrees::Destination;
-use super::*;
+use super::switch::{self as worktrees, Destination};
+use crate::*;
 use changes::worktrees::lost::{self, Way};
 use changes::worktrees::remove::{self, Kind, MISSING, Plan, Reason, Verdict};
 use changes::worktrees::trash::Trash;
 use changes::worktrees::{Worktree, list, same, within};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 const CHATS: &str = "Its saved chats stay in Axio’s data folder, but a chat opens only in the folder it belongs to.";
 const CLOSES: &str = "The project closes in this window first.";
@@ -268,7 +269,7 @@ fn removed(plan: &Plan) -> String {
 }
 
 /// What this window still does with the folder.
-pub(crate) fn uses(
+pub(super) fn uses(
     projects: &[Project],
     away: &[meanwhile::Returned],
     folder: &Path,
