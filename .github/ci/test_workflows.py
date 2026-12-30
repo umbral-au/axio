@@ -847,8 +847,9 @@ fi
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], CALLS=str(calls))
             subprocess.run(["./apps/desktop/fetch.sh"], cwd=root, check=True, env=env)
             lines = calls.read_text().splitlines()
-            for folder in (root, root / "apps/desktop"):
-                self.assertIn(f"{folder}: cargo fetch --locked --target aarch64-apple-darwin", lines)
+            self.assertIn(f"{root}: cargo fetch --locked --target aarch64-apple-darwin", lines)
+            # What the app ships with is checked for every system, and offline.
+            self.assertIn(f"{root}/apps/desktop: cargo fetch --locked", lines)
             self.assertEqual(lines[-1], f"{root}/apps/desktop: cargo metadata --locked --format-version 1 "
                                         "--manifest-path /test crate/Cargo.toml")
 

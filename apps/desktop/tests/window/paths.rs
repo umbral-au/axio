@@ -34,12 +34,13 @@ fn undo(app: &Axio) {
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let draft = "Explain 🪸 @mai:2 next";
     let caret = "Explain 🪸 @mai:2".encode_utf16().count();
-    handle
+    let original = handle
         .update(cx, |app, w, cx| {
             app.project_mut().chat_mut().note = draft.into();
             app.project_mut().chat_mut().cursor = caret;
             app.display_chat(w, cx);
             assert_eq!(app.editor.cursor(), caret);
+            app.editor.revision()
         })
         .unwrap();
     let draw = |cx: &mut AsyncApp| {
@@ -72,6 +73,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             undo(app);
             assert_eq!(app.editor.text(), draft);
             assert_eq!(app.editor.cursor(), caret, "undo lost the insertion point");
+            assert!(
+                !app.editor.complete_path(original, "Explain 🪸 ", "late.rs"),
+                "undo revived an old path completion"
+            );
+            assert_eq!(app.editor.text(), draft);
             #[cfg(axio_appkit)]
             // SAFETY: the hidden window owns this text view on the main thread.
             unsafe {
@@ -88,7 +94,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 axio_trial_select_all(app.editor.raw.as_ptr())
             };
             #[cfg(not(axio_appkit))]
-            app.editor.select_all();
+            {
+                let stamp = app.editor.draft_stamp();
+                let revision = app.editor.revision();
+                assert_ne!(stamp, 0);
+                app.editor.select_all();
+                assert_eq!(app.editor.revision(), revision);
+                assert_ne!(app.editor.draft_stamp(), 0);
+                assert!(
+                    !app.editor.insert(stamp, "late speech"),
+                    "speech replaced a newer selection"
+                );
+                assert_eq!(app.editor.text(), draft);
+            }
             assert_eq!(app.editor.selection(), Some(0..draft.len()));
         })
         .unwrap();

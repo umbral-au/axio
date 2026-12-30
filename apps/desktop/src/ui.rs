@@ -9,6 +9,7 @@ mod dock;
 mod parts;
 mod picker;
 mod pictures;
+#[path = "ui/changes_view/pull_request.rs"]
 mod pull_request;
 mod sidebar;
 mod terminal_click;
