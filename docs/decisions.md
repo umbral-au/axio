@@ -729,10 +729,14 @@ required, a skipped one counts as passed, and `gate` has been required with them
   saves the outside packages that it built for Desktop, and pull requests
   start from them. Axio's own packages are taken out before saving and
   again before use. The tests and the window trials have entries of their
-  own. The key names the system, its compilers and libraries, the
-  lockfiles, the profiles, features and flags, and only an exact match
-  counts. The number of the machine image is not in it, so a new image
-  with the same compilers and libraries keeps the entry. A fault in the
+  own. The name of an entry holds the system, its compilers and libraries,
+  the Rust version and the build settings, then the lockfiles, then the
+  manifests. Everything up to the lockfiles must match, because Cargo does
+  not notice another compiler. A pull request that changed only lockfiles
+  or manifests starts from the newest entry that matches so far, since
+  Cargo builds a package again when its version, features or profile
+  changed. The number of the machine image is not in the name, so a new
+  image with the same compilers and libraries keeps the entry. A fault in the
   cache makes a job slower, never red. A pull request saves nothing. The
   run after a merge, the daily run, the rehearsal and the release build
   everything new.
