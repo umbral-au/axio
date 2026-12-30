@@ -3,6 +3,8 @@
 use crate::places::reject;
 pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
+use crate::storage::{Location, TTL, apart, safe_file, session_key};
+pub(crate) use crate::storage::{now, private};
 pub(crate) use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
@@ -16,7 +18,7 @@ mod windows;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 mod chats;
 pub use chats::Organization;
@@ -44,17 +46,9 @@ mod sealed;
 #[cfg(test)]
 mod tests;
 
-const TTL: u64 = 7 * 24 * 3600;
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DISK: u64 = 26 * 1024 * 1024;
 pub(crate) const MAX_COUNT: usize = 128;
-
-pub(super) fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
 
 /// What a file in Axio's folder says once it is opened again, or the bytes
 /// themselves if nothing sealed them.
@@ -63,54 +57,8 @@ pub fn unsealed(raw: Vec<u8>) -> Vec<u8> {
     windows::protect(raw.clone(), false).unwrap_or(raw)
 }
 
-fn session_key(key: &str) -> bool {
-    key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit())
-}
-
-#[cfg(windows)]
-pub(super) fn private(meta: &fs::Metadata, _mask: u32) -> bool {
-    crate::disk::plain(meta)
-}
-#[cfg(unix)]
-pub(super) fn private(meta: &fs::Metadata, mask: u32) -> bool {
-    meta.uid() == unsafe { libc::geteuid() } && meta.mode() & mask == 0
-}
-
-// Copies never go inside the project they describe.
-fn apart(data: &Path, root: &Path) -> io::Result<()> {
-    let nearest = data
-        .ancestors()
-        .find(|p| p.symlink_metadata().is_ok())
-        .ok_or_else(reject)?;
-    let resolved = nearest
-        .canonicalize()?
-        .join(data.strip_prefix(nearest).map_err(|_| reject())?);
-    if resolved.starts_with(root) || root.starts_with(resolved.join("desktop")) {
-        return Err(reject());
-    }
-    Ok(())
-}
-
-fn safe_file(path: &Path, meta: &fs::Metadata) -> bool {
-    crate::disk::single(path, meta) && private(meta, 0o077)
-}
-
-#[derive(Clone, Copy)]
-struct Location(&'static str, &'static str);
 const DRAFT_FILE: Location = Location("desktop/drafts", "drafts.json");
 const CHAT_FILE: Location = Location("desktop/chats", "chats.json");
-
-impl Location {
-    fn path(self, data: &Path, root: &Path) -> PathBuf {
-        data.join(self.0)
-            .join(fingerprint(root.as_os_str().as_encoded_bytes()))
-            .join(self.1)
-    }
-    fn available(self, data: &Path, root: &Path) -> bool {
-        let path = self.path(data, root);
-        path.symlink_metadata().is_ok() || path.with_file_name("pending").symlink_metadata().is_ok()
-    }
-}
 
 #[derive(Clone, PartialEq)]
 struct Draft {

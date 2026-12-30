@@ -48,6 +48,7 @@ mod sign_in;
 mod speech;
 mod speech_model;
 mod state;
+mod storage;
 mod symbols;
 mod syntax;
 #[cfg(any(test, feature = "window-trial"))]
