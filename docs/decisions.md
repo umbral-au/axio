@@ -266,6 +266,7 @@ in [CONTRIBUTING](../CONTRIBUTING.md#merging).
 - **Ruleset on `main`:** changes arrive through a pull request with all
   three platform checks passing, and merge by squash. Force-pushes and
   deletion are refused, and nobody bypasses the ruleset.
+- **Ruleset on tags:** `v*` tags can be created, but not moved or deleted.
 - **Outside contributors:** workflow runs for their pull requests wait
   for a maintainer's approval.
 - **Security:** private vulnerability reporting is on, and so is secret

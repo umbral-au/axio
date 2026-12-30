@@ -11,6 +11,9 @@ adds its entry under Unreleased.
 - Pull requests check only what they can break: the command, Axio Desktop
   or both. The check `gate` sums up the result. Everything runs after the
   merge ([#269](https://github.com/umbral-au/axio/pull/269)).
+- If one job of a release fails, only that job and those that wait for it
+  run again. Before the draft, every file must come from the same run and
+  commit ([#289](https://github.com/umbral-au/axio/pull/289)).
 
 ## 0.1.0-alpha.3 (unreleased candidate)
 
