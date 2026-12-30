@@ -1,7 +1,7 @@
 // Read a long patch one page at a time and keep the reader's place when the
 // comparison is refreshed. A file whose pages can all be read in full can be
 // staged and committed. A draft takes only a patch that fits on one page.
-use super::navigation::{Numbers, Row, resumed};
+use super::rows::{Numbers, Row, resumed};
 use super::{Change, PREVIEW_LINES, PREVIEW_WIDTH, Reference, Scope, Snapshot};
 use crate::Project;
 use std::sync::Arc;

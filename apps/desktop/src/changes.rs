@@ -11,6 +11,7 @@ mod navigation;
 mod pages;
 pub mod pull_request;
 pub mod review;
+mod rows;
 #[cfg(test)]
 mod samples;
 pub mod stage;
@@ -20,12 +21,13 @@ pub mod worktrees;
 mod write;
 use axio_git::lines::diff;
 pub(crate) use axio_git::lines::line_edits;
-#[cfg(test)]
-use navigation::numbered;
-pub use navigation::{CommentTarget, Location, PREVIEW_LINES, PREVIEW_WIDTH, PatchTarget};
+pub use navigation::{CommentTarget, PatchTarget};
 #[cfg(test)]
 pub(crate) use pages::long_snapshot;
 pub use pages::{PageTarget, Pages, Place};
+#[cfg(test)]
+use rows::numbered;
+pub use rows::{Location, PREVIEW_LINES, PREVIEW_WIDTH};
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs;
@@ -1959,31 +1961,6 @@ mod navigation_tests {
         let target = comments(&p, 1).pop().unwrap();
         p.chat_mut().note = "x".repeat(65500);
         assert!(p.comment_context(1, &target).is_err());
-    }
-
-    #[test]
-    fn patch_rows_count_insertions_deletions_and_hunk_boundaries() {
-        let original = (1..=22).map(|line| format!("{line}\n")).collect::<String>();
-        let edited = original
-            .replacen("2\n", "new\n@@ +not a header\n", 1)
-            .replace("21\n22\n", "last");
-        let (_, _, patch) = diff(&original, &edited);
-        let rows = numbered(&patch)
-            .map(|r| (r.old, r.new, r.text))
-            .collect::<Vec<_>>();
-        assert_eq!(rows.iter().filter(|r| r.2.starts_with("@@")).count(), 2);
-        assert!(rows.contains(&(Some(2), None, "-2")));
-        assert!(rows.contains(&(None, Some(2), "+new")));
-        assert!(rows.contains(&(None, Some(3), "+@@ +not a header")));
-        assert!(rows.contains(&(Some(3), Some(4), " 3")));
-        assert!(rows.contains(&(Some(20), Some(21), " 20")));
-        assert!(rows.contains(&(None, Some(22), "+last")));
-        assert_eq!(
-            rows.last(),
-            Some(&(None, None, "\\ No newline at end of file"))
-        );
-        let (_, _, removed) = diff("first\nsecond\n", "");
-        assert!(numbered(&removed).all(|r| r.new.is_none()));
     }
 
     #[test]
