@@ -185,8 +185,9 @@ edit and which instruction files it follows. Desktop
 said and shows only the difference, so a chat that was opened again says
 it once more. It compares instruction files by name and by what is missing
 of them, not by their text. A file that the turn wrote counts as unchanged
-again. These lines come before the turn's first words, and what a summary
-did stands after the last item before it, so none of them moves text.
+again. Only the newest turn holds what the next one compares with. These
+lines come before the turn's first words, and what a summary did stands
+after the last item before it, so none of them moves text.
 
 Every question that Axio asks goes through `ask` in
 [decision.rs](../../../apps/desktop/src/decision.rs), and a test there finds one

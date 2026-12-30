@@ -80,7 +80,7 @@ impl Answer {
                     return Err(());
                 }
                 self.session = Some(session(&v).ok_or(())?);
-                self.news.begin();
+                self.known.begin();
                 self.status = "Thinking";
             }
             EventName::ItemDelta if v["kind"] == item::MESSAGE => {

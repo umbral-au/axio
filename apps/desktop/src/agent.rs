@@ -213,6 +213,7 @@ pub struct Answer {
     pub usage: String,
     /// What the engine said beside the work.
     pub news: News,
+    known: news::Known,
     // How full the last report says that the model's window is.
     context: Option<Fullness>,
     // Whether this turn has sent a report, also one that says nothing.

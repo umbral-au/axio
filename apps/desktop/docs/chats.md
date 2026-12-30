@@ -459,12 +459,12 @@ show:
 
 A turn can begin with a quiet line about:
 
-- files that changed since Axio’s last edit, by your hand or another
-  program. Each change is named once. Click a name to open the file.
-  Axio leaves out files that the agent’s own commands changed.
+- files that changed since Axio’s last edit. Each change is named once.
+  If a command of the agent changed the file before, the line says that it
+  may have been the command. Click a name to open the file.
 - the `AGENTS.md` files that Axio follows, in the first turn and when they
   are no longer the same files. If one is too long or cannot be used, a
-  warning says what is missing.
+  warning says what is missing. It comes again when that changes.
 
 When Axio summarizes earlier messages to make room, a line between the
 steps says how many tokens they took before and after, or why it did not

@@ -23,19 +23,26 @@ pub struct Note {
 }
 
 // What the engine said last. It says all of it again in every turn.
-#[derive(Clone, Default, PartialEq, Hash)]
-struct Known {
+#[derive(Clone, Default)]
+struct Facts {
     // Each file, and whether it is gone.
     changed: BTreeSet<(String, bool)>,
-    // Each instruction file, and whether it was cut or why it was left out.
+    // Each instruction file, and how much of it was used or why it was left out.
     instructions: Vec<(String, String)>,
 }
 
+/// What the next turn compares with. Only the newest turn holds it, and nothing
+/// of it shows.
+#[derive(Clone, Default)]
+pub(super) struct Known {
+    now: Facts,
+    // What the turn before knew, until this one begins its first step.
+    before: Option<Facts>,
+}
+
+/// What shows of it.
 #[derive(Default, Hash)]
 pub struct News {
-    known: Known,
-    // What the turn before knew, until this one begins its first step.
-    before: Option<Known>,
     /// The files that no longer are as Axio left them.
     pub changed: Vec<Named>,
     /// How many more there are.
@@ -52,62 +59,71 @@ fn names(v: &Value) -> impl Iterator<Item = &str> {
 }
 
 fn named(root: &Path, name: &str, gone: bool) -> Named {
+    // A link is cut at `#` and `?` and loses the spaces at its ends, so it could
+    // open another file.
+    let whole = |name: &str| name == name.trim() && !name.contains(['#', '?']);
     let file = match markdown::target(root, name) {
-        markdown::Target::File(file) if !gone => Some(file),
+        markdown::Target::File(file) if !gone && whole(name) && whole(&file) => Some(file),
         _ => None,
     };
-    let gone = if gone { " (removed)" } else { "" };
-    let name = one_line(name, 200) + gone;
-    Named { name, file }
+    Named {
+        name: one_line(name, 200),
+        file,
+    }
 }
 
 impl Answer {
-    /// What the next turn takes as known. A file that this turn wrote can
+    /// Hands what is known to the next turn. A file that this turn wrote can
     /// change once more.
-    pub(super) fn known(&self) -> News {
-        let mut known = self.news.known.clone();
+    pub(super) fn hand_on(&mut self) -> Known {
+        let Known { mut now, before } = std::mem::take(&mut self.known);
         // It ended before the engine had said all of it.
-        if let Some(before) = &self.news.before {
-            if known.changed.is_empty() {
-                known.changed.clone_from(&before.changed);
+        if let Some(before) = before {
+            if now.changed.is_empty() {
+                now.changed = before.changed;
             }
-            if known.instructions.is_empty() {
-                known.instructions.clone_from(&before.instructions);
+            if now.instructions.is_empty() {
+                now.instructions = before.instructions;
             }
         }
-        for step in self.tools.iter().filter(|s| s.name == "File change") {
-            known.changed.retain(|(name, _)| {
+        let wrote = |step: &&Step| step.name == "File change" && step.result == "Done";
+        for step in self.tools.iter().filter(wrote) {
+            now.changed.retain(|(name, _)| {
                 let written = step.target.trim_start_matches("./");
                 name != written && step.file.as_ref() != Some(name)
             });
         }
-        News {
-            known,
-            ..News::default()
-        }
+        Known { now, before: None }
     }
 
     /// Reads an event that does not change what the turn is doing.
     pub(super) fn news(&mut self, v: &Value, kind: EventName) {
         match kind {
             EventName::ResumeFiles => {
-                // A command of the agent changed these itself.
+                // A command changed these once. The engine does not say whether
+                // somebody else did after that.
                 let own: BTreeSet<_> = names(&v["command_paths"]).collect();
                 let changed = names(&v["changed_outside"]).map(|name| (name, false));
                 let removed = names(&v["removed_outside"]).map(|name| (name, true));
-                let before = self.news.before.as_ref();
+                let before = self.known.before.as_ref();
                 let mut new = Vec::new();
                 for (name, gone) in changed.chain(removed) {
-                    if own.contains(name) {
-                        continue;
-                    }
                     let key = (name.to_owned(), gone);
                     if !before.is_some_and(|known| known.changed.contains(&key)) {
                         new.push((name, gone));
                     }
-                    self.news.known.changed.insert(key);
+                    self.known.now.changed.insert(key);
                 }
-                let named = |&(name, gone): &(&str, bool)| named(&self.root, name, gone);
+                let named = |&(name, gone): &(&str, bool)| {
+                    let mut file = named(&self.root, name, gone);
+                    file.name += match (gone, own.contains(name)) {
+                        (false, false) => "",
+                        (true, false) => " (removed)",
+                        (false, true) => " (perhaps by one of its commands)",
+                        (true, true) => " (removed, perhaps by one of its commands)",
+                    };
+                    file
+                };
                 self.news.changed = new.iter().take(NAMED).map(named).collect();
                 self.news.more = new.len().saturating_sub(NAMED);
             }
@@ -117,30 +133,31 @@ impl Answer {
                 let mut missing = Vec::new();
                 let mut known = Vec::new();
                 for file in list("files") {
-                    let cut = file["truncated"] == true;
-                    if cut {
+                    let mut used = String::new();
+                    if file["truncated"] == true {
                         missing.push(cut_short(file));
+                        used = format!("{} of {}", file["bytes"], file["size"]);
                     }
-                    known.push((name(file), if cut { "cut".into() } else { String::new() }));
+                    known.push((name(file), used));
                 }
                 for file in list("skipped") {
                     missing.push(skipped(file));
                     let why = file["reason"].as_str().unwrap_or("unreadable");
                     known.push((name(file), why.into()));
                 }
-                let before = self.news.before.as_ref();
+                let before = self.known.before.as_ref();
                 if before.is_none_or(|before| before.instructions != known) {
                     let files = list("files").iter();
                     let files = files.map(|file| named(&self.root, &name(file), false));
                     self.news.follows = Some(files.collect());
                     self.news.missing = missing;
                 }
-                self.news.known.instructions = known;
+                self.known.now.instructions = known;
             }
             EventName::StepStarted => {
                 // Nothing comes when there are none.
-                let before = self.news.before.take().unwrap_or_default();
-                if !before.instructions.is_empty() && self.news.known.instructions.is_empty() {
+                let before = self.known.before.take().unwrap_or_default();
+                if !before.instructions.is_empty() && self.known.now.instructions.is_empty() {
                     self.news.follows = Some(Vec::new());
                 }
             }
@@ -159,10 +176,10 @@ impl Answer {
     }
 }
 
-impl News {
+impl Known {
     /// The turn begins, and so far the engine has said nothing in it.
     pub(super) fn begin(&mut self) {
-        self.before = Some(std::mem::take(&mut self.known));
+        self.before = Some(std::mem::take(&mut self.now));
     }
 }
 
@@ -180,9 +197,11 @@ fn cut_short(file: &Value) -> String {
 fn skipped(file: &Value) -> String {
     let name = one_line(file["name"].as_str().unwrap_or_default(), 200);
     let why = match file["reason"].as_str() {
-        Some("link") if file["source"] == "personal" => "it links outside your home folder",
-        Some("link") => "it links outside its folder",
-        Some("total") => "the files closer to the work already fill the room for instructions",
+        Some("link") if file["source"] == "personal" => {
+            "its link leads to no file that Axio can reach in your home folder"
+        }
+        Some("link") => "its link leads to no file that Axio can reach in its folder",
+        Some("total") => "it would exceed the limit for all instruction files",
         Some("text") => "it is not UTF-8 text",
         _ => "it could not be read",
     };
@@ -193,7 +212,7 @@ fn skipped(file: &Value) -> String {
 fn summary(v: &Value) -> Option<(String, bool)> {
     let count = |key: &str| v[key].as_u64().map(grouped);
     let overflow = v["trigger"] == "overflow";
-    let full = "The chat is still nearly full, and Axio won’t summarize again in this turn.";
+    let full = "The chat is still above the size at which Axio summarizes.";
     let ends = "The request is too long for the model, so the turn ends.";
     let mut parts: Vec<String> = Vec::new();
     let mut failed = false;
