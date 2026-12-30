@@ -50,24 +50,24 @@ INSTRUCTIONS = "agents.md"
 # What classify answers, each with true or false.
 ANSWERS = ("engine", "desktop", "variants", "mac", "windows")
 # These build, run or judge the Desktop checks.
-DESKTOP = ("desktop/", ".github/workflows/desktop.yml", ".github/ci/dependencies.py",
+DESKTOP = ("apps/desktop/", ".github/workflows/desktop.yml", ".github/ci/dependencies.py",
            ".github/ci/linux_packages.sh", ".github/ci/verdict.py")
 # Desktop has a second variant with local voice, and a voice trial. Ordinary
 # changes wait for the merge to see them. Voice code and what builds or runs
-# the variant do not, and neither do unknown paths such as desktop/check.sh.
+# the variant do not, and neither do unknown paths such as apps/desktop/check.sh.
 # test_changes.py finds voice code that is missing. On a Mac the variant is a
 # second round of the tests with the interface of the other systems. The voice
 # trial runs there whenever a Mac does.
 VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             ".github/workflows/desktop.yml",
-            "desktop/dictation/", "desktop/src/Conversation.swift",
-            "desktop/src/LocalSpeech.swift", "desktop/src/conversation.rs",
-            "desktop/src/dictate.rs", "desktop/src/dictation_key.rs",
-            "desktop/src/drafts/speech.rs", "desktop/src/local/", "desktop/src/speech.rs",
-            "desktop/src/speech_model.rs", "desktop/src/ui/conversation.rs",
-            "desktop/src/ui/dictation.rs", "desktop/src/voice.rs", "desktop/src/writing.rs",
-            "desktop/tests/ConversationTrial.swift", "desktop/tests/SpeechTrial.swift",
-            "desktop/tests/window/dictation.rs", "desktop/tests/window/voice_trials.py")
+            "apps/desktop/dictation/", "apps/desktop/src/Conversation.swift",
+            "apps/desktop/src/LocalSpeech.swift", "apps/desktop/src/conversation.rs",
+            "apps/desktop/src/dictate.rs", "apps/desktop/src/dictation_key.rs",
+            "apps/desktop/src/drafts/speech.rs", "apps/desktop/src/local/", "apps/desktop/src/speech.rs",
+            "apps/desktop/src/speech_model.rs", "apps/desktop/src/ui/conversation.rs",
+            "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/voice.rs", "apps/desktop/src/writing.rs",
+            "apps/desktop/tests/ConversationTrial.swift", "apps/desktop/tests/SpeechTrial.swift",
+            "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py")
 # These need a Mac before the merge whatever changes in them, except tests: each
 # system does them in its own way, or the release depends on them. A path covers
 # everything that starts with it. test_sources.py finds files that delete,
@@ -75,20 +75,20 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
 RISKY = {
     "sign-in and keys": (
         "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
-        "desktop/src/api_key.rs", "desktop/src/sign_in.rs", "src/auth", "src/redact",
-        "src/saved.rs",
+        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",
+        "apps/cli/src/saved.rs",
     ),
     "starting and stopping processes": (
         "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
         "crates/axio-runtime/src/process/", "crates/axio-runtime/src/shell/",
-        "desktop/src/changes/worktrees/setup/group.rs", "desktop/src/local/output.rs",
-        "desktop/src/shell", "desktop/src/terminal",
-        "desktop/src/work/terminals.rs", "src/interactive/external.rs", "src/interrupt",
+        "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",
+        "apps/desktop/src/shell", "apps/desktop/src/terminal",
+        "apps/desktop/src/work/terminals.rs", "apps/cli/src/interactive/external.rs", "apps/cli/src/interrupt",
     ),
-    "moving to the Trash": ("desktop/src/changes/worktrees/trash.rs",),
+    "moving to the Trash": ("apps/desktop/src/changes/worktrees/trash.rs",),
     "the release": (
-        ".github/workflows/rehearse.yml", ".github/workflows/release.yml", "desktop/build.rs",
-        "desktop/build.sh", "desktop/check.sh", "desktop/fetch.sh", "desktop/package",
+        ".github/workflows/rehearse.yml", ".github/workflows/release.yml", "apps/desktop/build.rs",
+        "apps/desktop/build.sh", "apps/desktop/check.sh", "apps/desktop/fetch.sh", "apps/desktop/package",
         "scripts/mac_app.py", "scripts/notices.py", "scripts/rehearse.py", "scripts/release.py",
         "scripts/sign.py",
     ),
@@ -101,9 +101,9 @@ MAC_CODE = (r'target_os *= *"macos"|target_vendor *= *"apple"|axio_app(kit|le_vo
 # These choose what gets built, so they need a Mac too.
 MANIFESTS = {"Cargo.lock", "Cargo.toml"}
 # Everything else, such as a manifest, a lockfile or a new folder, is unknown.
-KNOWN = (".github/", "AGENTS.md", "crates/", "desktop/Nocturne/", "desktop/dictation/src/",
-         "desktop/dictation/tests/", "desktop/src/", "desktop/tests/", "docs/", "scripts/",
-         "src/", "tests/")
+KNOWN = (".github/", "AGENTS.md", "crates/", "apps/desktop/Nocturne/", "apps/desktop/dictation/src/",
+         "apps/desktop/dictation/tests/", "apps/desktop/src/", "apps/desktop/tests/", "docs/", "scripts/",
+         "apps/cli/src/", "apps/cli/tests/")
 # The label that asks for every check. No label can ask for fewer.
 FULL = "full"
 
@@ -124,7 +124,7 @@ RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py",
 GUIDE_TESTS = {".github/ci/test_public_docs.py", ".github/ci/test_install.py",
                ".github/ci/test_references.py", ".github/ci/references.py"}
 # This writes Markdown of its own into a scratch folder and reads only that.
-MADE_UP = {"desktop/tests/window/trials.py"}
+MADE_UP = {"apps/desktop/tests/window/trials.py"}
 
 
 def parse(raw):
@@ -206,7 +206,7 @@ def areas(changes, code, shared, labels):
         if refusal(change) is None:
             continue  # Nothing reads documentation.
         need("windows", f"`{path}` is more than documentation.")
-        if not path.startswith("desktop/"):
+        if not path.startswith("apps/desktop/"):
             need("engine", f"`{path}` is part of the engine or its checks.")
         if path.startswith(DESKTOP):
             need("desktop", f"`{path}` is part of Desktop or its checks.")
@@ -273,7 +273,7 @@ def read_by_desktop(base, cwd):
     for commit in (base, "HEAD"):
         listed = git(cwd, "ls-tree", "-r", "-z", "--name-only", commit)
         run = subprocess.run(["git", "grep", "-Iz", "--no-color", "-F", "-e", "../", commit, "--",
-                              "desktop", ":!*.md"], cwd=cwd, capture_output=True)
+                              "apps/desktop", ":!*.md"], cwd=cwd, capture_output=True)
         # Git reports 1 when no file matches.
         if run.returncode > 1:
             run.check_returncode()
@@ -283,7 +283,7 @@ def read_by_desktop(base, cwd):
             name = name.removeprefix(f"{commit}:")
             files[name] = files.get(name, "") + text + "\n"
         found |= sources.outside(
-            "desktop", files, set(listed.decode("utf-8", "surrogateescape").split("\0")))
+            "apps/desktop", files, set(listed.decode("utf-8", "surrogateescape").split("\0")))
     return found
 
 

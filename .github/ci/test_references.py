@@ -189,6 +189,23 @@ class Programs(unittest.TestCase):
         self.assertEqual(found, {(f"desktop/{folder}", file) for folder, file in SAVED},
                          "Restore the original names so saved data stays accessible.")
 
+    def test_a_development_app_knows_what_its_engine_is_built_from(self):
+        # build.sh asks Git whether these changed. A path that leads nowhere never does.
+        build = (ROOT / DESKTOP / "build.sh").read_text(encoding="utf-8")
+        named = [Path(p) for p in re.search(r"git diff --quiet HEAD -- (.+); then", build)[1].split()]
+        self.assertEqual([p for p in named if p not in PATHS], [], "Correct or remove these paths in build.sh.")
+        sources = [p for p in FILES if not p.is_relative_to(DESKTOP) and "tests" not in p.parts
+                   and (p.suffix == ".rs" or p.name in ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml"))]
+        self.assertGreater(len(sources), 100)
+        self.assertEqual([p for p in sources if not any(p.is_relative_to(n) for n in named)], [],
+                         "Add these sources of the engine to the list in build.sh.")
+
+    def test_dependabot_looks_into_folders_that_exist(self):
+        text = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+        looked = re.findall(r"package-ecosystem: (\S+)\n +directory: /(\S*)\n", text)
+        self.assertEqual({Path(folder) for kind, folder in looked if kind == "cargo"},
+                         {p.parent for p in FILES if p.name == "Cargo.lock"})
+
     def test_window_options(self):
         window = DESKTOP / "tests/window"
         program = "\n".join(RUST[window / name] for name in ("runner.rs", "trial.rs"))

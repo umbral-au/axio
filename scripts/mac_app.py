@@ -4,7 +4,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.append(str(ROOT / "desktop"))
+sys.path.append(str(ROOT / "apps/desktop"))
 import notices  # noqa: E402
 import package  # noqa: E402
 

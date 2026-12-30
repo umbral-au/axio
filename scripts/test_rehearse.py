@@ -136,7 +136,7 @@ class Rehearsal(unittest.TestCase):
                     check.assert_not_called()
 
     def test_only_the_linux_command_is_linked_for_older_systems(self):
-        base = ["cargo", "rustc", "--locked", "--profile", "ship", "--bin", "axio"]
+        base = ["cargo", "rustc", "--locked", "--profile", "ship", "-p", "axio", "--bin", "axio"]
         for target in rehearse.TARGETS:
             with self.subTest(target=target):
                 extra = rehearse.build(target)[len(base):]
@@ -148,6 +148,19 @@ class Rehearsal(unittest.TestCase):
                 script = Path(extra[2].removeprefix("link-arg="))
                 self.assertTrue(script.is_file())
                 self.assertEqual(len(extra), 3)
+
+    @unittest.skipUnless(shutil.which("cargo"), "asks Cargo")
+    def test_cargo_finds_the_command_from_the_root(self):
+        """Before it compiles anything, Cargo says which package lacks a feature."""
+        for target in rehearse.TARGETS:
+            with self.subTest(target=target):
+                cargo, rustc, *rest = rehearse.build(target)
+                asked = subprocess.run(
+                    [cargo, rustc, "--features", "no-such-feature", "--target-dir",
+                     self.root / "target", *rest],
+                    cwd=rehearse.ROOT, capture_output=True, text=True, encoding="utf-8")
+                self.assertIn("the package 'axio' does not contain this feature: no-such-feature",
+                              asked.stderr)
 
     @unittest.skipUnless((platform.system(), platform.machine()) == ("Linux", "x86_64"),
                          "links and runs a program for Linux on x86-64, the only Linux release")
@@ -222,7 +235,7 @@ class Rehearsal(unittest.TestCase):
         run = subprocess.run
 
         def built(argv, **options):
-            return None if argv[0] == "./desktop/build.sh" else run(argv, **options)
+            return None if argv[0] == "./apps/desktop/build.sh" else run(argv, **options)
 
         with patch.dict(rehearse.os.environ, CARGO_TARGET_DIR=str(self.root)), \
                 patch.object(rehearse.subprocess, "run", built), patch.object(mac_app, "check"), \
@@ -466,14 +479,15 @@ class Rehearsal(unittest.TestCase):
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=rehearse.ROOT, check=True,
                               capture_output=True, text=True).stdout.strip()
         copy = self.root / "copy"
-        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "desktop/package.py"):
+        for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "apps/desktop/package.py"):
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(rehearse.ROOT / name, copy / name)
-        cargo = (rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        cargo = (rehearse.ROOT / "apps/cli/Cargo.toml").read_text(encoding="utf-8")
+        (copy / "apps/cli").mkdir(parents=True)
         for version, sha, reason in (
                 ("0.1.0-alpha.1", head, "may package only 0.1.0-alpha.3, but Cargo says 0.1.0-alpha.1"),
                 (rehearse.CANDIDATE, "b" * 40, "not the dispatched commit")):
-            (copy / "Cargo.toml").write_text(
+            (copy / "apps/cli/Cargo.toml").write_text(
                 cargo.replace(rehearse.CANDIDATE, version), encoding="utf-8")
             for action in ("build", "desktop", "index"):
                 with self.subTest(version=version, action=action):
@@ -492,11 +506,14 @@ class Rehearsal(unittest.TestCase):
 
     def test_each_workspace_member_has_the_release_version(self):
         manifest = rehearse.tomllib.loads((rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-        for member in manifest["workspace"]["members"]:
+        members = [path for member in manifest["workspace"]["members"]
+                   for path in rehearse.ROOT.glob(f"{member}/Cargo.toml")]
+        self.assertGreater(len(members), 5)
+        for member in members:
             with self.subTest(member=member):
-                source = (rehearse.ROOT / member / "Cargo.toml").read_text(encoding="utf-8")
+                source = member.read_text(encoding="utf-8")
                 self.assertEqual(rehearse.tomllib.loads(source)["package"]["version"], rehearse.VERSION)
-        desktop = (rehearse.ROOT / "desktop/Cargo.toml").read_text(encoding="utf-8")
+        desktop = (rehearse.ROOT / "apps/desktop/Cargo.toml").read_text(encoding="utf-8")
         self.assertEqual(rehearse.tomllib.loads(desktop)["package"]["version"], rehearse.VERSION)
 
     def test_hosted_rehearsal_keeps_executables_on_the_build_host(self):

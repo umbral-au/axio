@@ -65,7 +65,7 @@ jobs:
         if: ${{ inputs.part != 'engine' }}
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
-          ./desktop/fetch.sh
+          ./apps/desktop/fetch.sh
       - name: Build what they need
         run: python -B .github/ci/try_tests.py build
       - name: Run the tests
