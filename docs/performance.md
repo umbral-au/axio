@@ -12,7 +12,7 @@ A full agent adds HTTPS, a terminal interface, tools and long sessions.
 These targets replace the [earlier targets](#earlier-targets), which were
 written for one offline turn and no longer measure the right thing. The
 512 KiB executable stretch, for example, is below the smallest HTTPS
-stack measured in [Stage 03.2](stage-03-2-dependencies.md), so it now
+stack measured in [Stage 03.2](https://github.com/umbral-au/axio/blob/477dff70951852119dad6cf22292113feaac6491/docs/stage-03-2-dependencies.md), so it now
 guards only the offline core. Values are starting / stretch.
 
 | Measurement | Applies to | Target |
@@ -98,7 +98,6 @@ guards only the offline core. Values are starting / stretch.
   resumes of a 1,000-turn log in release mode and fails above 50 ms.
   This result is independent of PR checks.
 
-The manual baseline uses a pinned revision and its reviewed inputs.
 Release rehearsal runs full verification before packaging on every
 target. See [decision 27](decisions.md#27--pull-request-and-release-checks).
 
@@ -343,7 +342,6 @@ Windows test rendezvous directly before the console read. The comparison
 above identifies the exact measured commit. Later changes to Windows
 console output, Unix retries and fragment delivery affect release code.
 The pipe timings did not exercise a nonblocking readiness race.
-A new dispatch compares the reviewed head against `e58f5b0`.
 
 ### Focused follow-ups
 
@@ -484,37 +482,11 @@ Use a temporary ref at the verified commit and the original inputs in
 an approved repository. Remove that ref afterwards. Runner images and
 toolchains may have changed since the recorded runs.
 
-## Reproduce on hosted runners
-
-Use a reviewed branch containing this workflow and the same runtime
-inputs. The current comparison uses main at `a2e7209`, the last revision
-with `demo`, as `setup` and the dispatch commit as `runtime`. Its
-`axio ask` runs the same workload, and its help differs only by the
-`demo` line. The records above compared against `e58f5b0`, and the
-original Stage 02.1 comparison used the harness linked in its record.
-From the reviewed checkout, dispatch once with the full expected head.
-
-```sh
-branch=$(git branch --show-current)
-sha=$(git rev-parse HEAD)
-gh workflow run ci.yml --repo umbral-au/axio --ref "$branch" -f baseline_sha="$sha"
-```
-
-Verify the run's head and attempt. An empty input runs ordinary CI.
-The [runner](../.github/ci/performance.py) checks the workflow, dispatch and
-checkout SHAs before building. The runner pins the Git objects for
-`src`, `crates`, the root manifest and workspace lockfile. The offline
-adapter changes the lockfile without adding dependencies to the CLI.
-The setup revision retains its own lockfile and both revisions must use
-the same toolchain. Review input changes before updating these pins. Each
-platform uses its own runner and isolated temporary targets.
-
-Read each job summary for revisions, environment, first uses, counts,
-median, nearest-rank p95, range and interquartile range. Small sets show
-individual values. Failed samples or cleanup fail the job. No outliers
-are discarded. Temporary samples stay on the runner.
-
 ## What the measurements cover
+
+This explains the records above. No workflow takes these measurements
+any more. The [runner](https://github.com/umbral-au/axio/blob/477dff70951852119dad6cf22292113feaac6491/.github/ci/performance.py) and how to
+start it stay in the Git history.
 
 - **Launch.** Pair setup and runtime on one runner, alternating order.
   Time direct process creation through the parent's first one-byte pipe

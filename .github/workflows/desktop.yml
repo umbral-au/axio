@@ -63,11 +63,12 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           ./desktop/fetch.sh
-      # Pull requests start from the outside packages that a run on main built.
+      # Pull requests start from the outside packages that a run on main built,
+      # if need be from an older set with other lockfiles or manifests.
       # That run, the daily one, the rehearsal and the release start from
       # nothing. GitHub keeps what a pull request saves away from main. A fault
       # here is a warning and a slower job, never a failed or a skipped check.
-      # dependencies.py says what a new machine image means for the name.
+      # dependencies.py says what the name holds and why an older set is safe.
       - &key
         name: Name the built dependencies
         id: key
@@ -75,7 +76,7 @@ jobs:
         run: |
           python3 -B .github/ci/dependencies.py key ||
             echo "::warning::The built dependencies could not be named, so this job builds everything."
-      # Downloads nothing. An older entry only serves to say what changed.
+      # Downloads nothing. The last, shortest name only serves to say what changed.
       - &look
         name: Look for the built dependencies
         id: look
@@ -86,12 +87,14 @@ jobs:
         with:
           path: ${{ env.CARGO_TARGET_DIR }}
           key: ${{ steps.key.outputs.key }}
-          restore-keys: ${{ steps.key.outputs.prefix }}
+          restore-keys: |
+            ${{ steps.key.outputs.older }}
+            ${{ steps.key.outputs.system }}
           lookup-only: true
       - &restore
         name: Fetch the built dependencies
         id: restore
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.look.outputs.cache-hit == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.look.outputs.cache-matched-key != '' }}
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -100,13 +103,13 @@ jobs:
         with:
           path: ${{ env.CARGO_TARGET_DIR }}
           key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.older }}
       - &use
         name: Take out anything but dependencies
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.key.outputs.key != '' }}
         env:
-          HIT: ${{ steps.restore.outcome == 'success' && steps.restore.outputs.cache-hit }}
+          LOADED: ${{ steps.restore.outcome == 'success' && steps.restore.outputs.cache-matched-key || '' }}
           LOOKED: ${{ steps.look.outcome }}
-          FOUND: ${{ steps.look.outputs.cache-hit }}
           NEAREST: ${{ steps.look.outputs.cache-matched-key }}
           KEY: ${{ steps.key.outputs.key }}
         run: |
