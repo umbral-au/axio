@@ -15,7 +15,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       silence the signal. Count unread failures in collapsed projects.
       Filter Activity by failed or blocked turns, including read results.
 - **Verification for 49.** [Attention tests](../../../apps/desktop/src/attention.rs)
-  cover transitions and title counts. [Preference tests](../../../apps/desktop/src/drafts/preferences.rs)
+  cover transitions and title counts. [Preference tests](../../../apps/desktop/src/storage/preferences.rs)
   and the [window trial](../../../apps/desktop/tests/window/reopen.rs) exercise
   the setting. The desktop controls how a signal appears.
 
