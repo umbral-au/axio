@@ -53,6 +53,8 @@ impl Cancel {
 
     /// Run `wake` on cancellation for as long as the caller keeps it alive.
     /// Returns false, without registering, if cancellation already happened.
+    /// `wake` runs on the thread that cancels and holds it up, so it may only
+    /// set a flag and wake somebody.
     pub(crate) fn register(&self, wake: &Arc<Wake>) -> bool {
         let mut wakes = self.0.wakes.lock().unwrap();
         if self.is_cancelled() {
