@@ -131,8 +131,6 @@ impl Agent {
         Self::ALL.into_iter().find(|agent| agent.kind() == kind)
     }
 
-    /// That of Codex tells of no steps, hooks or helpers yet, and declines
-    /// every request.
     pub fn driver(self, setup: Setup) -> Box<dyn Driver> {
         match self {
             Self::ClaudeCode => Box::new(ClaudeCode::new(setup)),
@@ -215,6 +213,17 @@ impl Agent {
             [(); 3].map(|()| numbers.next().unwrap_or(0_u64))
         };
         numbers(version) < numbers(self.lowest_version())
+    }
+
+    /// What a turn of it can be. Claude Code has no tool then that runs a
+    /// command or changes a file, no helper, no hook and no tool server.
+    /// Codex keeps its commands, and one that a rule allows runs outside the
+    /// sandbox without a request, so it is not there to only read.
+    pub fn accesses(self) -> &'static [Access] {
+        match self {
+            Self::ClaudeCode => &[Access::Read, Access::Review, Access::Alone],
+            Self::Codex => &[Access::Review, Access::Alone],
+        }
     }
 
     /// Whether the agent can change something when nobody answers it, so that

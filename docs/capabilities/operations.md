@@ -54,13 +54,15 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   for a scarce runner.
 - **Behaviour.** PRs run on Linux and Windows, which are required. The
   engine's checks and Desktop's each run when it, its checks or a file
-  that both read changes. macOS runs for risky changes and code for the
-  Mac, Desktop's second variant and the voice trial for voice code, and
-  all of them for unknown paths and the label `full`. Linux alone checks documentation-only changes, including
-  privacy and public guide tests. One job, `gate`, reports on every PR.
-  Each merge to main and the daily run check everything. Rehearsal and
-  release require the engine and Desktop on all three platforms. By hand,
-  a person can repeat a few chosen tests on Windows or Linux.
+  that both read changes. macOS runs for sign-in and keys, processes, the
+  release, manifests and files with code for the Mac, except tests.
+  Desktop's second variant and the voice trial run for voice code, and all
+  of them for unknown paths and the label `full`. Linux alone checks
+  documentation-only changes, including privacy and public guide tests.
+  One job, `gate`, reports on every PR. Each merge to main and the daily
+  run check everything. Rehearsal and release require the engine and
+  Desktop on all three platforms. By hand, a person can repeat a few
+  chosen tests on Windows or Linux.
 - **Scope.** Routine CI. Benchmarks are separate (OPS-019).
 - **Depends on.** —
 - **Acceptance.**
@@ -86,7 +88,10 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
       it names the checks to read before the merge.
   12. The lists of engine files that Desktop reads and of voice code match
       the code.
-  13. Chosen tests run only when a person starts them. A name that matches
+  13. A pull request asks for a Mac if a changed file, before or after the
+      change, has code for it. A file that deletes, starts or ends
+      something is on a list that says when the Mac checks it.
+  14. Chosen tests run only when a person starts them. A name that matches
       no test fails, what was typed never becomes a command, and no
       required check counts the run.
 - **Verification.** Workflow tests and hosted runs.
@@ -100,7 +105,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
   switches, the label and rehearsal and release order. `test_try_tests.py`
-  covers chosen tests. Statements 8 to 11 and 13 still need a hosted run.
+  covers chosen tests. Statements 8 to 11 and 14 still need a hosted run.
   Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
 
 ## OPS-002 · Guards on CI configuration

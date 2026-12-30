@@ -29,13 +29,13 @@ that a person has installed, which are Claude Code and Codex so far. It has
 one module for each agent's protocol. A driver turns the agent's lines and
 the person's commands into messages for the agent and events in Axio's own
 words. It does no I/O and starts nothing: the caller owns the process and
-its pipes, files and time limits. It depends only on `serde_json`, and
-nothing uses it yet. Its docs list what the caller must do. A driver allows
+its pipes, files and time limits, and is a [mode of the
+CLI](#turns-of-other-agents). It depends only on `serde_json`. Its docs list
+what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It answers a request
 with exactly what was shown, for one action. A request that the agent did
-not describe in full cannot be allowed by hand. That of Codex cannot show
-steps or requests yet, so it declines every request. Claude Code goes only
-by the person's own settings: hooks, rules, tool servers and skills that a
+not describe in full cannot be allowed by hand. Claude Code goes only by
+the person's own settings: hooks, rules, tool servers and skills that a
 repository brings stay off until a person can agree to them. The project's
 `CLAUDE.md` is not loaded either, nor what the person set for that folder
 alone. A command that the person's own Codex rules allow, or the rules of a
@@ -91,7 +91,9 @@ each turn's folder, or in none of them if one cannot be written, and the
 window then stays open. If the system ends the app without a chance to
 ask, the app tells its turns to stop. After a crash or a forced quit they
 carry on, but nobody chose that, so none of them changes anything by
-itself. On Windows the tests and the [window trial](../desktop/tests/window/agents.rs)
+itself. A turn of another agent that works without asking
+[ends](#turns-of-other-agents) then. On Windows the tests and the [window
+trial](../desktop/tests/window/agents.rs)
 cover this, but nobody has tried it by hand. A turn started inside a job
 that ends its children would end with the app, a log-out may end it
 without a result, and nothing checks who else can open its folder.
@@ -138,7 +140,8 @@ turn or a single unambiguous running chat in the selected project.
 The engine holds the same rule across windows. Before it sends anything it
 [locks the folder](../crates/axio-runtime/src/folders.rs) it works in, by
 its real path, with a file in `folders` in the data folder. A turn that may
-change files holds the lock alone. Turns that only read share it. If
+change files holds the lock alone, and so does every turn of another agent.
+Axio's own turns that only read share it. If
 another turn has the folder, the new one says so in `errors`, exits 2 and
 sends nothing. The lock outlasts a crash of the engine until the
 [watcher](#process-door-and-shell-tool) has ended its commands. It covers one folder,
@@ -349,6 +352,14 @@ incomplete checkout, including after a restart. Axio checks the lock
 before unlocking a completed checkout. A late completion
 cannot switch a different project. The picker and comparison never
 create a checkout merely by selecting a branch.
+
+Each open worktree stays a project of its own in the window, with one
+folder, one writer and its own saved state. The
+[group module](../desktop/src/group.rs) only says which open projects a
+person sees as one. It reads Git's records without starting Git, follows
+them back to the folder they were made for and compares the main folder
+with those already open. The sidebar, the keyboard and the lists take
+their order and names from there. Nothing saved holds the relation.
 
 [Sending in a new worktree](../desktop/src/picker/launch.rs) joins the
 model check, task creation and the turn under one confirmation. The
@@ -628,17 +639,106 @@ dictation alone, without questions, conversations or spoken replies.
 
 ### Turns of other agents
 
-Axio is being prepared to run turns of other coding agents. Each is a
-separate program that the user installed and signed in to, never a part of
-the engine. Nothing starts such a turn yet.
+A turn of another coding agent runs in `axio agent --desktop-run ID`, which
+Desktop is to start in place of `axio --print`. It does not do so yet. The
+agent is a separate program that the user installed and signed in to, never
+a part of the engine. [This process](../src/agent.rs) stands between it and
+the window: it hands over the prompt, passes on questions and answers, and
+writes the record and the session log. Its module docs define every event,
+and [runs.rs](../crates/axio-runtime/src/runs.rs) defines the folder.
 
-The [folder](../crates/axio-runtime/src/runs.rs) of such a turn has `format`
-2 and so has the chat's [log](#record-format). An Axio that knows only format
-1 lists and shows such a chat but never goes on with it, answers none of its
-questions and changes neither file. The chat belongs to the agent's `id` for
-good. `axio ask --session`, `--continue` and `/resume` refuse it and say
-whose it is, while listing, search, export, renaming and deleting work as
-for any chat.
+The folder has `format` 2 and so has the chat's [log](#record-format). An
+Axio that knows only format 1 lists and shows such a chat but never goes on
+with it, answers none of its questions and changes neither file. The chat
+belongs to the agent's `id` for good. `axio ask --session`, `--continue`
+and `/resume` refuse it and say whose it is, while listing, search, export,
+renaming and deleting work as for any chat.
+
+The process takes the turn's lock, opens the log and writes `turn.started`
+before it looks for the agent. It then locks the project folder alone, finds
+the [program](../src/agent/program.rs) on the search path, passing over one
+that the project brings along, and refuses it if it is not the one the user
+agreed to. The user's consent holds for the path that was found. Where a
+link there leads is checked against the project at every start and may
+change otherwise, since the agents update themselves that way. The agent
+gets the user's environment without any `AXIO_*` variable and without those
+its driver names, which would tie it to an outer conversation. It has 60
+seconds to answer, and one that is older than its driver needs gets no
+message.
+
+The [log](../src/agent/log.rs) has every message as `sending` on disk before
+its first byte leaves, also one that the user adds while the agent works. It
+has the action of a question before the agent hears a yes. After a crash in
+between nobody knows what came of it. The log says that, an export says it
+beside the message, and Axio sends or does nothing a second time by itself.
+Later turns go on with the agent's own conversation. If the agent lost it,
+the turn fails with `conversation_lost`, and only when the user agrees does a
+new one start with up to 64 KiB of the chat's earlier text.
+
+A turn that fails before its message is in the log leaves nothing there, so
+the chat still ends as the turn before it did. Words that the user adds go
+out one at a time and only while the agent works on its turn. Otherwise they
+are told as not arrived.
+
+If a line of the record cannot be written, no agent is started, nothing more
+goes out to one that runs but the request to end, and the process says so in
+`errors` and exits 1. The result is still tried, on a line of its own. A turn
+also ends when its record grows over 64 MiB or the agent has more than 4,096
+steps, texts and helpers open at once, or 32 MiB of them.
+
+[Questions](../src/agent/asked.rs) are asked one at a time under a number
+that never means anything else. A yes counts for exactly the text that was
+shown, once. Nothing is allowed because time ran out, a window closed or an
+answer was damaged, and Axio never passes on a lasting approval. A turn that
+works without asking decides only what no window was there for. The rest
+waits for a person, and so does what a person declined, also when another
+step asks for the same under a new number or for another reason. The turn
+goes on after a no, and only a stop ends it. In a read-only turn the process
+declines every request itself. Codex gets none, as a command that a rule
+allows runs outside its sandbox. Claude Code has no tool then that runs a
+command or changes a file. That limits what the agent is given and is no
+sandbox, which is why such a turn holds the folder alone too.
+
+Everything the agent says is cut to a limit, stripped of control characters
+and [filtered](../src/agent/filter.rs) for credentials before it is written.
+A name that would not stay the same, such as that of a model, is left out,
+and a conversation whose id would not ends the turn. Stop has 5 seconds for
+all of it: the agent is asked to stop, its process group ends 2 seconds
+later, and the log and the result follow. Whatever the agent left running
+ends with the turn and is named in a notice. Agents give each command a
+process group of its own, so on Unix this process also
+[looks for those](../crates/axio-runtime/src/process/strays.rs), ten times a
+second and before each end, and ends them with the turn. That can also be a
+helper that a command leaves running on purpose, such as a key agent or a
+build server. A process whose parent ended between two looks is not found. If
+this process is killed, the [watcher](#process-door-and-shell-tool) ends the
+agent and its group. A command in a group of its own can go on then.
+
+Axio cannot promise for another agent what it promises for its own tools.
+It sees only what the agent reports, so it cannot undo its changes, does not
+count its tokens in the usage of the chat, and cannot tell which actions the
+agent's own settings allowed. A command of Codex that the user allows by hand
+may run outside its sandbox, and the question in the window has to say so.
+
+So a turn that works without asking cannot just wait when its windows are
+gone. If none follows it and the user had not let it work on, this process
+stops the agent and what it started within the same 5 seconds, and tells the
+turn as interrupted with the cause `unattended`. Nothing takes back what was
+changed until then. The record says that the agent and everything it was
+seen to start were stopped only once all of that has ended, and otherwise
+that Axio cannot tell. If no program of the agent was started, not even for
+its version, it says so. In the same way a step is told as declined or not
+run only if none of it can have run.
+
+[`axio agents --json`](../src/agents.rs) writes one line for each agent that
+Axio knows: whether it can run, its version, how the user is signed in but
+never as whom, and what to do next. It asks only the programs themselves, in
+the home folder and for at most 10 seconds each, and reads none of their
+files.
+
+The [tests](../tests/cli/agent/turn.rs) drive the built command with a
+made-up agent that follows a script in the protocol of each driver, on a
+search path that holds nothing else. They run on macOS and Linux.
 
 ## Data flow
 
@@ -2407,10 +2507,9 @@ grace to 250 ms and waits for every cleanup. A missed deadline is
 reported in the outcome, and a child that does not exit after SIGKILL
 stays owned, so shutdown hands back the I/O thread in `Lingering`
 rather than detaching it. On Unix a descendant that starts a session or
-group of its own leaves the group and is not ended. A caller can
-[look for those](../crates/axio-runtime/src/process/strays.rs) while the
-command works, and end them, but none does so yet. Containment will
-close that gap.
+group of its own leaves the group and is not ended, except by the
+[turn of another agent](#turns-of-other-agents), which looks for them;
+containment will close that gap.
 
 If Axio itself dies first, because it is killed, crashes or exits
 without shutting its runtime down, no command it started keeps running.

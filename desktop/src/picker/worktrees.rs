@@ -166,7 +166,7 @@ impl Axio {
             return;
         }
         let detail = format!(
-            "{}\n{}\n\nCheck this folder before opening it as a separate project. Your current tabs and drafts stay here. No command or agent starts.",
+            "{}\n{}\n\nCheck this folder before opening it. Your current tabs and drafts stay here. No command or agent starts.",
             at.title,
             at.row.path.display()
         );

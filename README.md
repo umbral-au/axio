@@ -63,9 +63,8 @@ also look up a topic with `axio help auth set`.
 
 Alphas are opt-in prereleases on the [releases page](https://github.com/umbral-au/axio/releases)
 for macOS on Apple silicon, Linux on x86-64 and Windows on x86-64. These
-steps install `0.1.0-alpha.2`. Until the releases page lists it, change
-the version in them to `0.1.0-alpha.1`, which has no Mac app and whose Mac
-command is unsigned.
+steps install `0.1.0-alpha.2`. The older `0.1.0-alpha.1` has no Mac app,
+and its Mac command is unsigned.
 
 Check each download against the release's `SHA256SUMS`, which shows that
 the file is the one the release published, not who built it. From
@@ -91,7 +90,8 @@ curl -fLO "$url/$name" &&
   mv "axio-$version/axio" ~/.local/bin/axio-alpha
 ```
 
-On Linux:
+On Linux, the file needs glibc 2.39 or later. It runs on Ubuntu 24.04 and
+Debian 13, but not on Ubuntu 22.04 or Debian 12:
 
 ```sh
 version=0.1.0-alpha.2

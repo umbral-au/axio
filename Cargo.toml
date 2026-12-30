@@ -13,6 +13,7 @@ members = ["crates/axio-agents", "crates/axio-anthropic", "crates/axio-core", "c
 resolver = "3"
 
 [dependencies]
+axio-agents = { path = "crates/axio-agents" }
 axio-core = { path = "crates/axio-core" }
 axio-runtime = { path = "crates/axio-runtime" }
 axio-term = { path = "crates/axio-term" }

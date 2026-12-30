@@ -31,6 +31,8 @@ pub struct Saved {
     pub title: String,
     pub turns: u64,
     pub state: &'static str,
+    /// When it was last written, only to put lists of several folders in order.
+    pub modified: String,
 }
 
 const PAGE: usize = 50;
@@ -486,6 +488,7 @@ fn parse_rows(out: &str, limit: usize) -> Result<Vec<Saved>, &'static str> {
             title: title(first),
             turns,
             state,
+            modified: row["modified"].as_str().unwrap_or_default().to_owned(),
         });
     }
     Ok(saved)
@@ -760,14 +763,16 @@ mod tests {
                         key: fingerprint(b"a-1"),
                         title: "Fix the clock".into(),
                         turns: 2,
-                        state: "ready"
+                        state: "ready",
+                        modified: "2026-01-01T00:00:00Z".into(),
                     },
                     Saved {
                         id: "b_2".into(),
                         key: fingerprint(b"b_2"),
                         title: "Untitled chat".into(),
                         turns: 0,
-                        state: "newer_format"
+                        state: "newer_format",
+                        modified: "2026-01-01T00:00:00Z".into(),
                     },
                 ]
             );

@@ -1,6 +1,6 @@
 // These trials dispatch only to the disposable workspace.
 use super::list_key;
-use crate::{Axio, Command, terminal};
+use crate::{Axio, Command, decision, terminal};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, Pixels, PlatformInput, PromptButton, PromptLevel,
     ScrollDelta, ScrollEvent, WindowHandle, point, px,
@@ -293,6 +293,10 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("known.txt");
         std::fs::write(&path, "known").unwrap();
+        // What discards work is Axio's own question on every system.
+        if name == "removing" {
+            cx.update(decision::as_shipped);
+        }
         handle
             .update(cx, |app, w, cx| {
                 assert!(app.open(&folder, w, cx));
@@ -303,6 +307,7 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
                 assert!(w.has_active_prompt());
             })
             .unwrap();
+        cx.update(decision::everywhere);
         draw(handle, cx);
         list_key(handle, cx, "tab");
         list_key(handle, cx, "enter");

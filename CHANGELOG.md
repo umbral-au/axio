@@ -23,6 +23,11 @@ adds its entry under Unreleased.
 
 ### Added
 
+- [One heading for a project and its worktrees](desktop/README.md#one-project-with-several-worktrees)
+  in Desktop. Each chat that works in a worktree shows its branch, and
+  several can work at once in their own folders. Closing the project
+  closes its worktrees after one question. Folders and branches stay on
+  disk ([#251](https://github.com/umbral-au/axio/pull/251)).
 - [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
   prompt or the scratchpad in Desktop. Hold right Option on a Mac, right
   Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
@@ -91,9 +96,13 @@ adds its entry under Unreleased.
   ([#244](https://github.com/umbral-au/axio/pull/244)).
 - Axio keeps a chat that another coding agent answers apart from its
   own. It lists, searches, exports and deletes one like any other, but
-  never goes on with it under its own model. Nothing makes such a chat
-  yet
+  never goes on with it under its own model
   ([#256](https://github.com/umbral-au/axio/pull/256)).
+- Axio can run a turn of Claude Code or Codex that you installed and
+  signed in to. Desktop doesn't offer this yet. If Axio closes
+  unexpectedly, a turn that works without asking is stopped, and what it
+  changed stays
+  ([#271](https://github.com/umbral-au/axio/pull/271)).
 - [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because
@@ -117,7 +126,9 @@ adds its entry under Unreleased.
 - The questions in Desktop that delete a chat, a file or your edits, and
   the one that lets a chat search the web, open with the keyboard on the
   button that does nothing. In the Mac's own dialog, Space pressed the
-  other one ([#244](https://github.com/umbral-au/axio/pull/244)).
+  other one ([#244](https://github.com/umbral-au/axio/pull/244)). So do
+  those that remove a project, its recovery copies or a queued message
+  ([#251](https://github.com/umbral-au/axio/pull/251)).
 - Smaller things that got in the way in [Desktop](desktop/README.md)
   ([#244](https://github.com/umbral-au/axio/pull/244)):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
@@ -168,6 +179,11 @@ adds its entry under Unreleased.
   a crash at that moment it can show in Activity as a turn that could not
   start. Axio never sends it again by itself
   ([#249](https://github.com/umbral-au/axio/pull/249)).
+- The prompt box in Desktop stays where it is when a message appears or
+  goes, also in a low window with the terminal open. With an error and a
+  notice at once it moved down a little, and back when one of them went. In
+  a very low window the terminal still gives way
+  ([#276](https://github.com/umbral-au/axio/pull/276)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 

@@ -358,7 +358,8 @@ pub enum Cause {
     StartTimeout,
     /// The agent said nothing for too long.
     Silent,
-    /// The turn needed an agent with [`Abilities::read_only`].
+    /// The turn was to only read, which is not among the agent's
+    /// [`accesses`](crate::Agent::accesses).
     CannotReadOnly,
     /// Another turn may write in the same folder.
     FolderBusy,

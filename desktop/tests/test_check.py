@@ -86,7 +86,7 @@ class CheckTests(unittest.TestCase):
     def test_every_call_shares_one_build_of_the_speech_engine(self):
         # Selected alone, a package gets other features in what it depends on,
         # and Cargo then builds the speech engine again.
-        for system, *args in (("Linux", "--voice-local"), ("Darwin",)):
+        for system, *args in (("Linux",), ("Linux", "--voice-local"), ("Darwin",)):
             calls = [call for call in self.check(*args, system=system)[1]
                      if call.startswith("cargo ")]
             for call in calls:
@@ -100,7 +100,7 @@ class CheckTests(unittest.TestCase):
     def test_the_dictation_tests_run_and_leave_out_only_the_one_for_a_real_model(self):
         manual = [name for path in (DESKTOP / "dictation").rglob("*.rs") for name in
                   re.findall(r"#\[ignore[^\n]*\n(?:#\[[^\n]*\n)*\s*fn (\w+)", path.read_text("utf-8"))]
-        for system, *args in (("Linux", "--voice-local"), ("Darwin",)):
+        for system, *args in (("Linux",), ("Linux", "--voice-local"), ("Darwin",)):
             tests = [call for call in self.check(*args, system=system)[1]
                      if call.startswith("cargo test") and "--workspace" in call]
             self.assertEqual(len(tests), 1)
@@ -114,12 +114,19 @@ class CheckTests(unittest.TestCase):
                     for call in calls if call.startswith("cargo clippy")}
 
         window = {"window-trial", "window-trial,voice-integrated"}
+        # An ordinary pull request leaves local voice to the run after the merge,
+        # and with it the trial that this variant is for.
+        self.assertEqual(variants(self.check()[1]), {"default", "window-trial"})
         self.assertEqual(variants(self.check("--voice-local")[1]),
                          window | {"default", "voice-local"})
         self.assertEqual(variants(self.check(system="Darwin")[1]),
                          window | {"default", "navigation-trial", "portable-ui,voice-local"})
-        for option in ("--window", "--voice-window"):
-            self.assertEqual(variants(self.check(option)[1]), set())
+        # The stand-in builds no app, so the Mac's trial ends early here.
+        for system in ("Linux", "Darwin"):
+            for option in ("--window", "--voice-window"):
+                calls = self.check(option, system=system)[1]
+                self.assertEqual(variants(calls), set())
+                self.assertIn("cargo build", " ".join(calls))
 
     def test_each_window_check_drives_the_app_with_its_own_script(self):
         for option, name in (("--window", "trials.py"), ("--voice-window", "voice_trials.py")):
@@ -150,6 +157,12 @@ class CheckTests(unittest.TestCase):
             with self.subTest(args=args):
                 run, calls = self.check(*args)
                 self.assertEqual((run.returncode, calls), (2, []))
+
+    def test_an_ordinary_run_is_the_full_one_without_local_voice(self):
+        run, calls = self.check()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(calls, [call for call in self.check("--voice-local")[1]
+                                 if "voice" not in call])
 
     def test_a_person_sees_the_first_fault_at_once(self):
         run, calls = self.check("--voice-local", FAIL="clippy*")
