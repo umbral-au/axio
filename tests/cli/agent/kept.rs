@@ -347,6 +347,8 @@ fn a_word_to_the_agent_at_work_is_told_apart_by_what_came_of_it() {
         hear_word("second"),
         claude::text("m", "Done."),
         json!({"mark": "said"}),
+        claude::interrupt(),
+        json!({"mark": "stopped"}),
         json!({"await": "never"}),
     ]);
     let mut turn = launch(&w, "claude", "review", &script);
@@ -368,6 +370,8 @@ fn a_word_to_the_agent_at_work_is_told_apart_by_what_came_of_it() {
         &json!({"type": "agent.delivery", "steer": 3, "state": "not_arrived"}),
     );
     turn.stop();
+    // One that comes before the turn has noticed the stop still goes out.
+    marked(&w, "stopped");
     steer(&turn.dir, 4, "Too late.");
     let events = turn.end();
     let states: Vec<_> = of(&events, "agent.delivery")
