@@ -213,6 +213,17 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(calls, [call for call in self.check("--voice-local")[1]
                                  if "voice" not in call])
 
+    def test_a_person_runs_both_rounds_on_a_mac_and_only_an_option_leaves_one_out(self):
+        run, both = self.check(system="Darwin")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        second = [call for call in both if "--features portable-ui,voice-local" in call]
+        self.assertEqual([call.split()[1] for call in second], ["clippy", "test"])
+        run, shipped = self.check("--shipped", system="Darwin")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(shipped, [call for call in both if call not in second])
+        # The other systems test what ships unless they are asked for more.
+        self.assertEqual(self.check("--shipped")[1], self.check()[1])
+
     def test_a_person_sees_the_first_fault_at_once(self):
         run, calls = self.check("--voice-local", FAIL="clippy*")
         self.assertEqual(run.returncode, 7)

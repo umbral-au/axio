@@ -375,6 +375,31 @@ fn a_turn_allows_only_while_it_has_the_place_of_the_window() {
     assert!(window.try_lock_shared().is_ok());
 }
 
+#[test]
+fn a_stop_that_is_there_leaves_no_yes_and_no_note_of_one() {
+    let data = Data::new();
+    let mut sent = about(example());
+    sent["mode"] = "alone".into();
+    let dir = data.turn("alone", &sent);
+    let (run, _) = Run::open_for_agent(&data.0, "alone").unwrap();
+    put(&dir.join("keep"), "{\"seen\":0}\n");
+    put(&dir.join("answer-1"), "{\"request\":1,\"allow\":true}\n");
+    assert!(run.answer(1, 64).unwrap().is_some());
+    assert!(run.allow(2).unwrap());
+    put(&dir.join("stop"), "");
+    assert_eq!(run.answer(1, 64).unwrap(), None);
+    let written = || panic!("it wrote a yes");
+    assert!(!run.allow_and(3, written).unwrap());
+    // One that comes while the turn writes its own yes takes that back.
+    fs::remove_file(dir.join("stop")).unwrap();
+    let stop = || {
+        assert!(dir.join("answer-4").exists());
+        put(&dir.join("stop"), "");
+    };
+    assert!(!run.allow_and(4, stop).unwrap());
+    assert!(!dir.join("answer-4").exists());
+}
+
 /// While a window has its place, the turn answers nothing, so what the window
 /// sees then does not change under it.
 #[test]

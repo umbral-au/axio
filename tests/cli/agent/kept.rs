@@ -1,7 +1,7 @@
 //! What the chat's log holds and when, how the next turn goes on from it,
 //! and what came of each message.
 
-use super::super::super::runs::put_private;
+use super::super::super::runs::{UNNOTICED, put_private};
 use super::*;
 
 const WORD: &str = "5d2f0b7e-3c1a-4e8b-8a44-9be0c1d2e3f4";
@@ -351,7 +351,8 @@ fn a_word_to_the_agent_at_work_is_told_apart_by_what_came_of_it() {
         json!({"mark": "stopped"}),
         json!({"await": "never"}),
     ]);
-    let mut turn = launch(&w, "claude", "review", &script);
+    install(&w, "claude", &script);
+    let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[UNNOTICED]);
     // It is there before the agent has even read the message.
     steer(&turn.dir, 1, "Only the first table.");
     std::thread::sleep(super::super::super::runs::A_WHILE);
@@ -370,8 +371,6 @@ fn a_word_to_the_agent_at_work_is_told_apart_by_what_came_of_it() {
         &json!({"type": "agent.delivery", "steer": 3, "state": "not_arrived"}),
     );
     turn.stop();
-    // One that comes before the turn has noticed the stop still goes out.
-    marked(&w, "stopped");
     steer(&turn.dir, 4, "Too late.");
     let events = turn.end();
     let states: Vec<_> = of(&events, "agent.delivery")

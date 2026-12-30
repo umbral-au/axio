@@ -549,10 +549,16 @@ impl Run {
         (text == format!("{{\"seen\":{seen}}}\n")).then_some(seen)
     }
 
-    /// Allows the action in question `request` if the turn [may](Run::decides)
-    /// and it has no answer yet, and returns whether it did. A Desktop that
-    /// comes meanwhile waits until the answer is there.
+    /// Allows the action in question `request` if the turn [may](Run::decides),
+    /// it has no answer yet and the turn does not have to
+    /// [stop](Run::stopping), and returns whether it did. A Desktop that comes
+    /// meanwhile waits until the answer is there.
     pub fn allow(&self, request: u64) -> io::Result<bool> {
+        self.allow_and(request, || {})
+    }
+
+    /// Calls `written` once the answer is there and may still be taken back.
+    fn allow_and(&self, request: u64, written: impl FnOnce()) -> io::Result<bool> {
         if !self.chosen(request) {
             return Ok(false);
         }
@@ -560,7 +566,7 @@ impl Run {
             return Ok(false);
         };
         // One may have come and gone since.
-        if place.try_lock().is_err() || !self.chosen(request) {
+        if place.try_lock().is_err() || !self.chosen(request) || self.stopping() {
             return Ok(false);
         }
         let path = self.dir.join(format!("answer-{request}"));
@@ -569,13 +575,27 @@ impl Run {
             answer => answer?,
         };
         writeln!(answer, "{{\"request\":{request},\"allow\":true}}")?;
+        drop(answer);
+        written();
+        if self.stopping() {
+            // The action does not run, so nothing may say that it could.
+            let _ = fs::remove_file(&path);
+            return Ok(false);
+        }
         Ok(true)
     }
 
     /// The answer to question `request`, of at most `limit` bytes, or
-    /// `None` while there is none.
+    /// `None` while there is none. Once the turn has to
+    /// [stop](Run::stopping) there is none any more, whatever was said.
     pub fn answer(&self, request: u64, limit: usize) -> io::Result<Option<Vec<u8>>> {
-        read(&self.dir.join(format!("answer-{request}")), limit as u64)
+        let answer = read(&self.dir.join(format!("answer-{request}")), limit as u64);
+        // Only in this order does a stop that was there first always win. The
+        // thread that waits for it can be late.
+        if self.stopping() {
+            return Ok(None);
+        }
+        answer
     }
 
     /// Word `number` from the user to the agent at work, or `None` while
