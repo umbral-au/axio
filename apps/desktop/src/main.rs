@@ -338,7 +338,7 @@ struct Axio {
     path_drop: Option<gpui::Task<()>>,
     git_check: Option<std::sync::Arc<()>>,
     // The newest model check. Unlike a prompt, it blocks nothing.
-    checking: Option<std::sync::Arc<picker::models::Check>>,
+    checking: Option<std::sync::Arc<models::list::Check>>,
     watching: bool,
     badge: attention::Badge,
     tell_me: notify::TellMe<notify::Os>,

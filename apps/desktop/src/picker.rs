@@ -15,7 +15,6 @@ mod dictionary;
 #[path = "worktrees/launch.rs"]
 mod launch;
 pub mod list;
-pub mod models;
 mod outline;
 mod paths;
 mod quick;

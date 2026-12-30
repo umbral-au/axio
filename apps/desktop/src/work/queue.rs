@@ -240,7 +240,7 @@ impl Axio {
         let root = self.projects[i].root.clone();
         let list = cx
             .background_executor()
-            .spawn(async move { picker::models::listed(&root, true) });
+            .spawn(async move { models::list::listed(&root, true) });
         cx.spawn_in(window, async move |this, cx| {
             let list = list.await;
             let _ = this.update_in(cx, |app, window, cx| app.checked(&token, list, window, cx));
