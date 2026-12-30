@@ -145,13 +145,14 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Settings. That sends nothing.
 
-A question that gives an agent rights, sends something, or deletes a chat,
-a file, edits or saved copies opens inside the window. The keyboard starts
+Every question that Axio asks opens inside the window. The keyboard starts
 on the button that does nothing, so Return, Space or a key you hold down
-gives, sends and deletes nothing. Tab moves to the other answers, and a
-short press of Space or Return chooses one. A click on one of them counts
-once the question has been on screen for a moment. A double click chooses
-none, so it cannot answer two questions in a row.
+gives, sends, closes and deletes nothing. Tab moves to the other answers,
+and a short press of Space or Return chooses one. A click on one of them
+counts once the question has been on screen for a moment, and coming back
+to the window starts that moment again. A double click chooses none, so it
+cannot answer two questions in a row. If a question opens while you type
+or paste, that doesn't answer it. Escape always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -182,8 +183,9 @@ With **Review actions**:
   or one with two spaces in a row. That includes `cargo test 2>&1` and a
   sign in quotes.
 - A click counts once the text has been on screen for a moment. Coming
-  back to the window starts that moment again. A double click, a key you
-  hold down or a press that began on the question before approves nothing.
+  back to the window or answering another question over it starts that
+  moment again. A double click, a key you hold down or a press that began
+  on the question before approves nothing.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.

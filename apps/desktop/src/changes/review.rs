@@ -3,8 +3,8 @@
 // the worker immediately before writing.
 use super::own::own;
 use super::{Change, CommitMessage, Kind, Scope, Snapshot, commit, stage};
-use crate::{Axio, Dock, Project, project};
-use gpui::{Context, PromptButton, PromptLevel, Window};
+use crate::{Axio, Dock, Project, decision, project};
+use gpui::{Context, Window};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -420,17 +420,11 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let (title, detail, label) = plan.prompt();
-        let answer = w.prompt(
-            PromptLevel::Warning,
-            title,
-            Some(&detail),
-            &[PromptButton::cancel("Cancel"), PromptButton::new(label)],
-            cx,
-        );
+        let answer = decision::ask(title, &detail, vec![(label, ())], w, cx);
         let revision = self.field.revision();
         self.confirming = true;
         cx.spawn_in(w, async move |this, cx| {
-            let yes = matches!(answer.await, Ok(1));
+            let yes = answer.await.is_some();
             let ready = this.update_in(cx, |app, w, cx| {
                 app.confirming = false;
                 cx.notify();
