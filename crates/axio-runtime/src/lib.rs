@@ -9,20 +9,18 @@ pub mod credentials;
 pub mod environment;
 pub mod files;
 pub mod instructions;
-pub mod models;
 pub mod outputs;
 pub mod pictures;
 pub mod provider;
-pub mod reasoning;
 pub mod runs;
 pub mod session;
 pub mod settings;
 pub mod shell;
 pub mod tasks;
-pub mod usage;
 
 pub use axio_io::{
     Bytes, Cancel, Config, Deadlines, Error, Kind, Lingering, Phase, Request, Response, Runtime,
     folders, places, process,
 };
 use axio_io::{digest, storage};
+pub use axio_models::{models, reasoning, usage};

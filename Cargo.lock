@@ -88,6 +88,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "axio-models"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-anthropic",
+ "axio-openai",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "axio-openai"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -108,6 +118,7 @@ dependencies = [
  "axio-anthropic",
  "axio-core",
  "axio-io",
+ "axio-models",
  "axio-openai",
  "base64",
  "libc",

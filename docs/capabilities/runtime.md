@@ -1213,7 +1213,7 @@ I/O thread carries it out. See the
   `a_turn_compacted_in_progress_keeps_each_call_with_its_result`,
   `context_use_is_the_last_reported_count_plus_an_estimate_for_what_followed`
   and `the_estimate_is_a_token_for_every_three_bytes_within_stated_bounds`;
-  `crates/axio-runtime/src/models/tests.rs`
+  `crates/axio-models/src/models/tests.rs`
   `the_compaction_threshold_leaves_room_for_a_reply_and_a_tenth_for_error`;
   `crates/axio-runtime/src/settings/tests.rs`
   `only_the_user_sets_compaction_thresholds_for_each_model` ·
@@ -1243,7 +1243,7 @@ I/O thread carries it out. See the
   interruption or a failure reports no usage, so it is not counted, and
   neither is an attempt the provider sent again (`apps/cli/tests/cli/retry.rs`
   `a_rate_limited_request_is_sent_again_and_the_turn_is_recorded_once`).
-  Evidence: `crates/axio-runtime/src/usage/tests.rs`
+  Evidence: `crates/axio-models/src/usage/tests.rs`
   `totals_sum_each_count_and_keep_unreported_ones_unknown` and
   `codec_usage_keeps_what_each_provider_reported` (statement 1);
   `crates/axio-runtime/src/session/tests.rs`
@@ -1285,7 +1285,7 @@ I/O thread carries it out. See the
   provider reports a cost yet, so statement 2 is unproven. Plan usage
   for subscriptions, notices for cache misses and extra charges, and
   spend per agent are not built. Evidence:
-  `crates/axio-runtime/src/models/tests.rs`
+  `crates/axio-models/src/models/tests.rs`
   `a_reply_costs_its_uncached_cached_written_and_output_tokens` and
   `a_reply_over_a_tier_pays_that_tier_for_every_token`, and
   `apps/cli/tests/cli/usage.rs`
