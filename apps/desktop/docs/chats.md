@@ -251,8 +251,10 @@ Queued messages need their own recovery setting to survive closing.
 
 While Axio checks the model before sending, you can still stop or
 decline work in another chat. If the check finishes after you switch
-chats or edit the prompt, Axio keeps the draft and explains why it did
-not send. **Outcome unknown** means a tool result never arrived. Check
+chats, edit the prompt or change the model or what the chat may do, Axio
+keeps the draft and explains why it did not send. The same holds while Axio
+asks before a first message. Sending again ends the send that still waits.
+**Outcome unknown** means a tool result never arrived. Check
 the project before retrying an action that may have partly run.
 
 A failed turn says why in one line, such as a missing model, sign-in or

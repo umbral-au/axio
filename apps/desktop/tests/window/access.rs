@@ -477,6 +477,27 @@ async fn holds(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     draw(handle, cx);
     answer(handle, cx, 0).await;
+
+    // Nothing goes once what it may do has changed behind the question.
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+            agree(app, "reef");
+        })
+        .unwrap();
+    draw(handle, cx);
+    answer(handle, cx, 1).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(!app.work().running());
+            assert_eq!(app.editor.text(), "held");
+            assert_eq!(
+                app.notice.text,
+                "Nothing sent. What this chat may do changed while Axio asked."
+            );
+        })
+        .unwrap();
     handle
         .update(cx, |app, w, cx| {
             assert!(!app.work().running());

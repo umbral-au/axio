@@ -90,6 +90,7 @@ impl areas::Act for Command {
                     && !app.agent_draft_ready() =>
             {
                 app.tell("Agent sends need an enabled, idle draft.");
+                app.end_earlier_send();
                 return None;
             }
             _ => {}

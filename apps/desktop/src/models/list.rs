@@ -229,7 +229,7 @@ pub fn listed(root: &std::path::Path, sends: bool) -> Listed {
 }
 
 const CHECKING: &str = "Checking the model…";
-const REPLACED: &str = "Checking the model… Your earlier send was cancelled. Nothing was sent.";
+const ENDED: &str = "Your earlier send was cancelled. Nothing was sent.";
 
 #[derive(PartialEq)]
 pub(crate) enum Purpose {
@@ -244,25 +244,30 @@ pub struct Check {
     // Unique to the chat until its queue changes.
     owner: Arc<()>,
     choice: Choice,
+    // What the chat may do, for a check that sends.
+    rights: Option<agent::Rights>,
     purpose: Purpose,
 }
 
 impl Check {
     pub(crate) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
+        let sends = !matches!(purpose, Purpose::Choose(_));
         Self {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),
+            rights: sends.then(|| chat.agent.rights()),
             purpose,
         }
     }
 
     fn sends(&self) -> bool {
-        matches!(self.purpose, Purpose::Send(_) | Purpose::Worktree(_))
+        self.rights.is_some()
     }
 
     fn repeats(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.owner, &other.owner)
             && self.choice == other.choice
+            && self.rights == other.rights
             && self.purpose == other.purpose
     }
 
@@ -270,19 +275,30 @@ impl Check {
         Arc::ptr_eq(&chat.queue_version, &self.owner)
     }
 
-    // Why the open chat can no longer take the answer. It names no chat,
-    // since another one may be on screen.
-    fn left(&self, chat: &crate::project::Chat) -> Option<&'static str> {
+    // What changed so that the open chat can no longer take the answer. It
+    // names no chat, since another one may be on screen.
+    pub(crate) fn left(&self, chat: &crate::project::Chat) -> Option<&'static str> {
         if !self.owns(chat) {
-            Some("The open chat or its queue changed during the model check.")
+            Some("The open chat or its queue changed")
         } else if chat.agent.choice != self.choice {
-            Some("The model choice changed during the model check.")
+            Some("The model choice changed")
+        } else if self
+            .rights
+            .as_ref()
+            .is_some_and(|it| *it != chat.agent.rights())
+        {
+            Some("What this chat may do changed")
         } else if chat.agent.running() {
-            Some("A turn started in this chat during the model check.")
+            Some("A turn started in this chat")
         } else {
             None
         }
     }
+}
+
+// Whether a send was waiting. The list of models stays under way.
+fn end_send(checking: &mut Option<Arc<Check>>) -> bool {
+    checking.take_if(|check| check.sends()).is_some()
 }
 
 impl Axio {
@@ -303,7 +319,10 @@ impl Axio {
             return;
         }
         let replaced = self.checking.as_ref().is_some_and(|c| c.sends());
-        self.tell(if replaced { REPLACED } else { CHECKING });
+        self.tell(match replaced {
+            true => format!("{CHECKING} {ENDED}"),
+            false => CHECKING.into(),
+        });
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
@@ -326,7 +345,7 @@ impl Axio {
                 cx.notify();
                 if let Some(reason) = app.superseded(&check, window) {
                     if check.sends() {
-                        app.tell(format!("Nothing sent. {reason}"));
+                        app.tell(format!("Nothing sent. {reason} during the model check."));
                     }
                     return;
                 }
@@ -341,20 +360,35 @@ impl Axio {
             return Some(reason);
         }
         if self.voice.active.is_some() {
-            return Some("Dictation started during the model check.");
+            return Some("Dictation started");
         }
         #[cfg(feature = "voice-local")]
         if self.voice.hands_free.is_some() || self.replies.busy() {
-            return Some("Local voice started during the model check.");
+            return Some("Local voice started");
         }
         if self.decision_pending(window) {
-            Some("Another prompt opened during the model check.")
+            Some("Another prompt opened")
         } else if self.covered() || self.input.is_some() {
-            Some("Something else opened during the model check.")
+            Some("Something else opened")
         } else if check.sends() && self.work().expanded {
-            Some("The terminal covered the chat during the model check.")
+            Some("The terminal covered the chat")
         } else {
             None
+        }
+    }
+
+    /// Ends a send that still waits for its models, once the user has sent
+    /// again and that was refused. Adds it to the reason.
+    pub(crate) fn end_earlier_send(&mut self) {
+        if !end_send(&mut self.checking) {
+            return;
+        }
+        if self.notice.text.starts_with(CHECKING) {
+            self.notice.settle();
+        }
+        match self.notice.problem.take() {
+            Some(why) => self.fail(format!("{why} {ENDED}")),
+            None => self.tell(format!("{} {ENDED}", self.notice.text).trim_start()),
         }
     }
 
@@ -366,7 +400,7 @@ impl Axio {
             return;
         }
         if !self.can_confirm(window) {
-            return;
+            return self.end_earlier_send();
         }
         let Ok(message) = self.project().chat().message() else {
             return;
@@ -567,6 +601,67 @@ fn a_model_check_belongs_to_one_chat_choice_and_draft() {
     chat.note = "reef".into();
     chat.queue().unwrap();
     assert!(check.left(&chat).is_some());
+}
+
+/// Neither the old rights nor the new ones are what the user sent it with.
+#[test]
+fn a_send_ends_when_what_the_chat_may_do_changes_either_way() {
+    use crate::agent::{Agent, Mode::*};
+    use crate::project::Chat;
+    let agreed = |mode| {
+        let mut chat = Chat::default();
+        let _ = chat.agent.agree(mode);
+        chat.agent.consent = Some("openai".into());
+        chat
+    };
+    let changes: [(_, fn(&mut Agent)); 7] = [
+        (ReadOnly, |agent| {
+            let _ = agent.agree(Alone);
+        }),
+        (Review, |agent| {
+            let _ = agent.agree(Alone);
+        }),
+        (Alone, |agent| {
+            let _ = agent.agree(ReadOnly);
+        }),
+        (Review, |agent| agent.set_web_search(true)),
+        (Review, |agent| agent.consent = None),
+        (Review, |agent| agent.consent = Some("anthropic".into())),
+        (Review, |agent| agent.forget_rights()),
+    ];
+    for (n, (mode, change)) in changes.into_iter().enumerate() {
+        let mut chat = agreed(mode);
+        let send = |chat: &Chat| Check::new(chat, Purpose::Send("reef".into()));
+        let check = send(&chat);
+        let elsewhere = Check::new(&chat, Purpose::Worktree("reef".into()));
+        let list = Check::new(&chat, Purpose::Choose(List::Models));
+        change(&mut chat.agent);
+        for check in [&check, &elsewhere] {
+            assert_eq!(
+                check.left(&chat),
+                Some("What this chat may do changed"),
+                "{n}"
+            );
+        }
+        // Sending again is another send, and a list only shows models.
+        assert!(!check.repeats(&send(&chat)), "{n}");
+        assert_eq!(list.left(&chat), None);
+    }
+}
+
+#[test]
+fn a_send_that_is_refused_ends_the_one_that_still_waits() {
+    let chat = crate::project::Chat::default();
+    for (purpose, ends) in [
+        (Purpose::Send("reef".into()), true),
+        (Purpose::Worktree("reef".into()), true),
+        (Purpose::Choose(List::Models), false),
+    ] {
+        let mut checking = Some(Arc::new(Check::new(&chat, purpose)));
+        assert_eq!(end_send(&mut checking), ends);
+        assert_eq!(checking.is_none(), ends);
+        assert!(!end_send(&mut checking));
+    }
 }
 
 #[test]
