@@ -263,15 +263,22 @@ pub(super) fn run(
     })
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
-    crate::work::default_interrupt(&mut cmd);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // SAFETY: setsid is async-signal-safe. A session of its own has no
-        // terminal, where ssh would otherwise ask its questions.
+        // SAFETY: signal and setsid are async-signal-safe. A script's
+        // background job starts Axio with SIGINT ignored, which a child would
+        // go on doing. A session of its own has no terminal, where ssh would
+        // otherwise ask its questions.
         unsafe {
             cmd.pre_exec(|| {
-                if libc::setsid() < 0 {
+                if libc::signal(libc::SIGINT, libc::SIG_DFL) == libc::SIG_ERR || libc::setsid() < 0
+                {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -335,7 +342,7 @@ pub(super) fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::PASSED;
+    use super::*;
 
     #[test]
     fn no_variable_that_picks_another_repository_or_account_is_passed_on() {
@@ -344,5 +351,21 @@ mod tests {
             PASSED.iter().filter(own).collect::<Vec<_>>(),
             [&"GH_CONFIG_DIR"]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_takes_an_interrupt_although_axio_ignores_it() {
+        // SAFETY: only programs that start meanwhile notice it, and `run` gives
+        // them the usual handling back.
+        let before = unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "kill -INT $$; echo ignored"]);
+        let limit = Duration::from_secs(20);
+        let done = run(cmd, None, Keep::First(64), limit, &Stop::default());
+        // SAFETY: this puts back what was there.
+        unsafe { libc::signal(libc::SIGINT, before) };
+        let done = done.unwrap();
+        assert_eq!((done.code, done.out), (None, Vec::new()));
     }
 }
