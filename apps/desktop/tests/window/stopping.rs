@@ -735,9 +735,6 @@ async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf)
             assert_eq!(app.editor.text(), DRAFT, "{what}");
         });
     };
-    click(handle, cx, at, 1);
-    still(cx, "a click that was for Stop");
-    told(handle, cx, "Click Send again.");
     for count in 2..6 {
         wait(cx, 200).await;
         click(handle, cx, at, count);
@@ -758,6 +755,20 @@ async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf)
         .update(cx, |_, w, cx| crate::question::reader_click(at, w, cx))
         .unwrap();
     assert!(is(handle, cx, runs), "Send did nothing");
+    until(handle, cx, "the next turn", works).await;
+
+    // The system counts anew for somebody who clicks again a little later.
+    write(handle, cx, DRAFT).await;
+    wait(cx, 750).await;
+    click(handle, cx, at, 1);
+    until(handle, cx, "the turn to stop", |app| !runs(app)).await;
+    draw(handle, cx);
+    click(handle, cx, at, 1);
+    still(cx, "a click that was for Stop");
+    told(handle, cx, "Click Send again.");
+    wait(cx, 750).await;
+    click(handle, cx, at, 2);
+    assert!(is(handle, cx, runs), "Send went on doing nothing");
     until(handle, cx, "the last turn", works).await;
     act(handle, cx, Command::Turns(turns::Command::StopNow));
     until(handle, cx, "its end", |app| !runs(app)).await;
