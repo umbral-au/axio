@@ -187,10 +187,11 @@ class Harness(unittest.TestCase):
 
 
 class Summary(unittest.TestCase):
-    def test_rehearsal_offers_opt_in_unix_measurements(self):
-        workflow = (terminal_latency.ROOT / ".github/workflows/rehearse.yml").read_text()
+    def test_the_reports_offer_opt_in_unix_measurements(self):
+        workflow = (terminal_latency.ROOT / ".github/workflows/resume.yml").read_text()
         self.assertIn("inputs.terminal_latency && runner.os != 'Windows'", workflow)
-        self.assertLess(workflow.index("rehearse.py build"), workflow.index("terminal_latency.py target/ship/axio"))
+        self.assertLess(workflow.index("cargo build --locked --profile ship --bin axio"),
+                        workflow.index("scripts/terminal_latency.py"))
 
     def test_nearest_rank_percentiles_in_milliseconds(self):
         values = [i / 1000 for i in range(1, 21)]
