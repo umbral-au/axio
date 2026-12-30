@@ -33,6 +33,8 @@ pub mod unfinished;
 use layout::Layout;
 pub use layout::Panes;
 #[cfg(test)]
+mod sealed;
+#[cfg(test)]
 mod tests;
 
 const TTL: u64 = 7 * 24 * 3600;
