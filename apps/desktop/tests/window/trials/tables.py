@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from voice_trials import app
+from voice_trials import app, run_trial
 
 ORDER = 18
 FILES = {"chart.txt": b"shoal\nreef\nharbour\n", "tide.rs": b"fn high() {}\nfn low() {}\n",
@@ -39,9 +39,8 @@ def run(ctx):
         modes.append(("--act", {"AXIO_DEV_SCRIPT": str(turn)}))
     # With a script there is no choice of a model, so the others go without. All
     # run even if the first finds a difference, so that one run shows them all.
-    trials = [subprocess.run([program, "--window-trial", lagoon, "--test-tables", mode], cwd=root,
-                             env=dict(own, **more), timeout=300,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    trials = [run_trial([program, "--window-trial", lagoon, "--test-tables", mode], cwd=root,
+                        env=dict(own, **more), timeout=300)
               for mode, more in modes]
     for trial in trials:
         sys.stdout.buffer.write(trial.stdout)
