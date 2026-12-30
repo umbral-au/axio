@@ -3,7 +3,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from voice_tests import APP, tests
+from voice_tests import APP, UNSEEN, changed, tests
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = APP.removesuffix("main.rs")
@@ -108,6 +108,34 @@ class VoiceTestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sea.rs"):
             self.needed("", sea=VOICE + test)
 
+    def test_a_test_that_names_what_local_voice_changes_needs_it(self):
+        both = "#[test] fn hums() { tide(); } #[test] fn rests() {}"
+        for changes in (f"fn tide() {{ {VOICE} wave(); }}",
+                        f"pub const fn tide(of: [u8; 2]) {{ {VOICE} wave(); }}",
+                        f'{VOICE} fn tide() {{}} #[cfg(not(feature = "voice-local"))] fn tide() {{}}',
+                        'const tide: [bool; 1] = [cfg!(feature = "voice-local")];',
+                        f"static tide: &[&'static str] = &[{VOICE} WAVE];"):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.needed(f"{changes} mod reef {{ {both} }}"), ["reef::hums"])
+                self.assertEqual(self.needed("mod sea; mod reef;", sea=changes, reef=both), ["reef::hums"])
+                # A helper beside the tests counts for all of them.
+                self.assertEqual(self.needed(f"{changes} #[cfg(test)] mod reef {{ fn wet() {{ tide(); }} "
+                                             "#[test] fn hums() { wet(); } #[test] fn rests() {} }"),
+                                 ["reef::hums", "reef::rests"])
+
+    def test_what_local_voice_changes_unseen_is_still_there(self):
+        unseen = {(path, name) for path, names in UNSEEN.items() for name in names}
+        self.assertEqual(unseen - changed(repository()), set(), "Take these out of UNSEEN.")
+
+    def test_a_test_on_one_system_only_is_a_test(self):
+        for attribute in ("cfg_attr(windows, test)", "cfg_attr(all(unix, not(miri)), tokio::test)"):
+            with self.subTest(attribute=attribute):
+                self.assertEqual(tests({APP: f"#[{attribute}] fn hums() {{}}"}), {"hums": False})
+                self.assertEqual(self.needed(f"{VOICE} #[{attribute}] fn hums() {{}}"), ["hums"])
+        for attribute in ("cfg_attr(not(test), allow(dead_code))", "cfg_attr(all(unix, test), allow(dead_code))"):
+            with self.subTest(attribute=attribute):
+                self.assertEqual(tests({APP: f"#[{attribute}] fn hums() {{}}"}), {})
+
     def test_other_tests_are_left_to_the_job_beside(self):
         for main in ("#[test] fn hums() {}",
                      f"{VOICE} fn tide() {{}} #[test] fn hums() {{}}",
@@ -115,7 +143,9 @@ class VoiceTestTests(unittest.TestCase):
                      '#[cfg(any(test, feature = "voice-local"))] mod reef { #[test] fn hums() {} }',
                      '#[test] fn hums() { /* feature = "voice-local" */ }',
                      '#[test] fn hums() { "feature = \\"voice-local\\""; }',
-                     '#[cfg(feature = "window-trial")] #[test] fn hums() {}'):
+                     '#[cfg(feature = "window-trial")] #[test] fn hums() {}',
+                     f"{VOICE} fn tide() {{}} #[test] fn hums() {{ reef.tide(); }}",
+                     f"fn tide() {{ {VOICE} wave(); }} #[test] fn hums() {{ /* tide() */ }} #[test] fn tide() {{}}"):
             with self.subTest(main=main):
                 self.assertEqual(self.needed(main), [])
 

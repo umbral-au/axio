@@ -706,9 +706,11 @@ required, a skipped one counts as passed, and `gate` has been required with them
   others. A test finds voice code that is missing from the list.
 - **No test twice on Linux and Windows.** Changed 30 December 2026. The job
   with local voice ran all of the app's tests, and most had just run beside
-  it. It now runs those that local voice adds or changes, 90 of 1,117 on
-  Linux and 84 of 970 on Windows. A test reads the code and fails if one of
-  them would be left out.
+  it. It now runs those that local voice adds or changes, 121 of 1,117 on
+  Linux and 115 of 970 on Windows. That includes tests that only look at
+  something local voice changes, such as the keymap. A test reads the code
+  and fails if one of them would be left out. It follows a call one step, not
+  through other functions of the app.
 - **One round on the Mac.** Changed 30 December 2026. The Mac ran all
   Desktop tests twice, the second time with the interface of Linux and
   Windows, which test it themselves. That took 2.8 of 10.9 minutes. The

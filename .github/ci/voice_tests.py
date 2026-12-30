@@ -15,19 +15,41 @@ from typing import NamedTuple
 from sources import IGNORED, home
 
 APP = "apps/desktop/src/main.rs"
+SOURCES = "apps/desktop/src/"
 FEATURE = re.compile(r'\bfeature\s*=\s*"(?:voice|audio)-')
 # Every build of the tests has this.
 EITHER_WAY = re.compile(r"\bany\(\s*test\b[^()]*\)")
-TOKEN = re.compile(r"#!?\[[^\]]*\]|\b(?P<kind>mod|fn)\s+(?P<name>\w+)|[{};]")
+# The semicolon in `[u8; 2]` ends nothing, and `const fn`, `*const` and `'static` name no constant.
+TOKEN = re.compile(r"#!?\[[^\]]*\]|\b(?P<kind>mod|fn|(?<![*'])(?:const|static)(?!\s+(?:fn|unsafe)\b))"
+                   r"\s+(?P<name>\w+)|[{}]|;(?![^][;{}]*\])")
 # What a file or module says about itself, before anything else.
 INNER = re.compile(r"(?:\s*#!\[[^\]]*\])*")
-TEST = re.compile(r"#\[(?:\w+::)*test\b")
+# Also `cfg_attr(windows, test)`, but not the condition in `cfg_attr(all(windows, test), …)`.
+TEST = re.compile(r"#\[(?:cfg_attr\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*,\s*)?(?:\w+::)*test\b")
 ONLY_TESTS = re.compile(r"\bcfg\(.*\btest\b", re.DOTALL)
 PATH = re.compile(r'\bpath\s*=\s*"([^"]+)"')
+# Local voice changes these as well, but no test outside `voice` can tell.
+UNSEEN = {
+    # They differ in a chat with a local reply. A test that makes one names the feature.
+    "chats/chat.rs": {"has_messages", "label", "questions"},
+    "transcript.rs": {"blocks"},
+    "work/queue.rs": {"launch"},
+    # They need the window, which these tests don't have. Other functions have the same names.
+    "main.rs": {"main", "new", "prepare"},
+    "changes/commands.rs": {"ready"},
+    "terminal/commands.rs": {"ready"},
+    "turns.rs": {"ready"},
+    # Only the tests in `voice` and `local` use them. Other functions have the same names.
+    "local/audio.rs": {"open"},
+    "voice.rs": {"cancel", "event", "message"},
+    "voice/commands.rs": {"rules"},
+    # It also keeps local models out of the project's folder, which only `local` reads.
+    "project.rs": {"with_files"},
+}
 
 
 class Item(NamedTuple):
-    """A module or function. It starts with its attributes, and `file` says that its code is elsewhere."""
+    """A module, function or constant. It starts with its attributes, and `file` says that its code is elsewhere."""
     kind: str
     name: tuple
     attributes: str
@@ -49,7 +71,7 @@ def items(text):
             continue
         if token[0].startswith("#"):
             start = token.start() if start is None else start
-        elif token["kind"]:
+        elif token["kind"] and not (item and token["kind"] in ("const", "static")):
             start = token.start() if start is None else start
             modules = [one[1][-1] for one in around if one and one[0] == "mod"]
             item = token["kind"], (*modules, token["name"]), text[start:token.start()], start
@@ -79,19 +101,42 @@ def places(text):
             and not any(start < match.start() < end for start, end in either_way)]
 
 
+def changed(files):
+    """The app's functions and constants that local voice changes, each as its file and name.
+
+    One that exists only with local voice isn't among them, because a test that
+    uses it can't be built without the feature either.
+    """
+    found = set()
+    for path, text in files.items():
+        if not path.startswith(SOURCES) or not (named := places(text)):
+            continue
+        for one in items(text):
+            if one.kind == "mod" or TEST.search(one.attributes):
+                continue
+            only_with = FEATURE.search(one.attributes) and "not(" not in one.attributes
+            if not only_with and any(one.start <= place < one.end for place in named):
+                found.add((path.removeprefix(SOURCES), one.name[-1]))
+    return found
+
+
 def tests(files):
     """Each test of the app by the name that Cargo gives it, and whether it needs local voice.
 
-    It does if it or a module around it names the feature, or other code of the
-    test module that it belongs to. `files` maps paths to text.
+    It does if it or a module around it names the feature or something that the
+    feature changes, or if other code of the test module that it belongs to does.
+    What it reaches through another function of the app isn't followed. `files`
+    maps paths to text.
     """
     read = set()
+    names = "|".join(sorted({name for path, name in changed(files) if name not in UNSEEN.get(path, ())}))
+    uses = re.compile(rf"(?<!\bfn )\b(?:{names or '(?!)'})\b")
 
     def walk(path, name, folder, voice, only_tests):
         """The tests from this file on, and whether code beside them names the feature."""
         read.add(path)
         text = files[path]
-        named, inside = places(text), items(text)
+        named, inside = places(text) + [use.start() for use in uses.finditer(without_text(text))], items(text)
         within = lambda one: [place for place in named if one.start <= place < one.end]
         functions = [one for one in inside if one.kind == "fn" and TEST.search(one.attributes)]
         beside = set(named) - {place for one in functions for place in within(one)}
@@ -124,7 +169,7 @@ def tests(files):
         return found, helped
 
     found, _ = walk(APP, (), home(APP), False, False)
-    if missed := [path for path in files if path.startswith(("apps/desktop/src/", "apps/desktop/tests/"))
+    if missed := [path for path in files if path.startswith((SOURCES, "apps/desktop/tests/"))
                   and path not in read and places(files[path])]:
         raise ValueError(f"No module of the app leads to {', '.join(missed)}.")
     return found

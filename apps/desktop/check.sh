@@ -94,14 +94,13 @@ filtered() {
         return 1
     fi
 }
-# Local voice adds these tests or changes what they expect. The rest have run
-# without it, so its check leaves them out. Cargo runs each test with one of
-# these in its name, and .github/ci/voice_tests.py finds one that is missing.
+# Local voice adds these tests, or changes what they expect or look at, such as
+# the keymap. The rest have run without it, so its check leaves them out. Cargo
+# runs each test with one of these in its name, and .github/ci/voice_tests.py
+# finds one that is missing.
 voice_tests=(
-    voice:: local:: tables::
+    voice:: local:: tables:: keys::tests:: shortcuts::
     chats::chat::tests::recall_and_search_only_use_questions_in_this_chat
-    keys::tests::demo_keys_stay_in_the_prompt_and_escape_only_cancels_a_hold
-    keys::tests::the_agent_shortcut_requires_an_enabled_idle_draft
     transcript::local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs
 )
 if [[ ${1:-} == --models ]]; then
