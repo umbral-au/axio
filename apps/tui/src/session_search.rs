@@ -1,5 +1,6 @@
 //! Explicit inspection of the recorded branch, including pre-compaction items.
-use super::{Backend, Job, Log, Message, Session, Store, wording};
+use super::backend::{Backend, Log};
+use super::{Job, Message, Session, Store, wording};
 use axio_core::Item;
 use axio_runtime::session::Body;
 use std::sync::{Weak, mpsc::Sender};
