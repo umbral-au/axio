@@ -36,6 +36,36 @@ pub fn up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
     crate::runner::came_up(key);
 }
 
+/// Presses keys at the milliseconds given, from when they go down until they
+/// come up. Only the first of them waits for a person's pace.
+#[cfg(feature = "window-trial")]
+pub fn timed(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    keys: &[(&'static str, u64, u64)],
+    mut after: impl FnMut(usize, &mut AsyncApp),
+) {
+    crate::runner::as_a_person(keys[0].0);
+    let start = Instant::now();
+    let until = |ms| {
+        std::thread::sleep(Duration::from_millis(ms).saturating_sub(start.elapsed()));
+    };
+    for (n, &(key, from, to)) in keys.iter().enumerate() {
+        until(from);
+        let keystroke = Keystroke::parse(key).unwrap();
+        let event = KeyDownEvent {
+            keystroke,
+            is_held: false,
+            prefer_character_input: false,
+        };
+        send(handle, cx, PlatformInput::KeyDown(event));
+        crate::runner::went_down(key);
+        until(to);
+        up(handle, cx, key);
+        after(n, cx);
+    }
+}
+
 // Goes down, repeats for as long as it is held and comes up.
 fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, repeats: usize) {
     for n in 0..=repeats {

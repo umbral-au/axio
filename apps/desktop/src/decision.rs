@@ -198,15 +198,21 @@ struct Miscount {
 
 impl Miscount {
     fn tab(&mut self, does: &Tab, at: Instant) {
+        // One that went astray moves nothing either, and has a time of its own.
+        if *does == Tab::Astray {
+            return;
+        }
         let skips = *does == Tab::Nothing;
         if std::mem::replace(&mut self.skipped, skips) || skips {
             self.since = Some(at);
         }
     }
 
-    /// Whether only the button that does nothing takes a key.
-    fn waits(&self, at: Instant) -> bool {
-        self.since.is_some_and(|since| at - since < question::READ)
+    /// How long the keyboard had surely been where it is seen when a key went
+    /// down. Only the button that does nothing takes one that came too soon.
+    fn shown(&self, at: Instant) -> Duration {
+        self.since
+            .map_or(Duration::MAX, |since| at.saturating_duration_since(since))
     }
 }
 
@@ -397,13 +403,13 @@ impl Render for Decision {
                         // before the button had the keyboard was not meant for it.
                         let keyboard = event.is_keyboard();
                         let press = view.pressed.take();
-                        let tap = question::tapped_at(cx).map(|at| view.shown(at));
+                        let tap = question::tapped_at(cx)
+                            .map(|at| view.shown(at).min(view.miscount.shown(at)));
                         let meant = meant(event, if keyboard { tap } else { press });
                         // The space between two words is no answer either.
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
-                        let sure = !keyboard || !view.miscount.waits(Instant::now());
-                        if !astray && (index == view.cancel || meant && sure) {
+                        if !astray && (index == view.cancel || meant) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -599,14 +605,25 @@ mod tests {
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut miscount = Miscount::default();
         miscount.tab(&Tab::Moves, at(0));
-        assert!(!miscount.waits(at(50)), "a Tab alone made it wait");
+        let answers = |miscount: &Miscount, ms| {
+            // It counts from when the key went down, however long it is held.
+            meant(&ClickEvent::default(), Some(miscount.shown(at(ms))))
+        };
+        assert!(answers(&miscount, 50), "a Tab alone made it wait");
         miscount.tab(&Tab::Nothing, at(120));
-        assert!(miscount.waits(at(350)) && !miscount.waits(at(820)));
+        assert!(!answers(&miscount, 350) && !answers(&miscount, 819));
+        assert!(answers(&miscount, 820));
         // The next one, however late, doesn't end where it was counted to.
         miscount.tab(&Tab::Moves, at(1000));
-        assert!(miscount.waits(at(1699)) && !miscount.waits(at(1700)));
+        assert!(!answers(&miscount, 1699) && answers(&miscount, 1700));
         miscount.tab(&Tab::Moves, at(2000));
-        assert!(!miscount.waits(at(2000)), "it never ends");
+        assert!(answers(&miscount, 2000), "it never ends");
+        // One that came before the question could be read doesn't move either.
+        miscount.tab(&Tab::Nothing, at(3000));
+        miscount.tab(&Tab::Astray, at(3230));
+        miscount.tab(&Tab::Moves, at(4030));
+        assert!(!answers(&miscount, 4180), "the step after it was forgotten");
+        assert!(answers(&miscount, 4730));
     }
 
     #[test]

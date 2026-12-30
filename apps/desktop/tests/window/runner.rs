@@ -14,7 +14,7 @@ pub use navigation::paths::prompt_controls;
 pub use navigation::precision::measure_find;
 pub use navigation::project_replace::controls as replace_controls;
 #[cfg(feature = "window-trial")]
-pub use navigation::rights::{down, up};
+pub use navigation::rights::{down, timed, up};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 

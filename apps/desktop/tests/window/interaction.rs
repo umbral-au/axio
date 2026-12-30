@@ -138,20 +138,30 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, "enter");
         assert_eq!(answered(&mut answer), Some(Some(1)), "a fresh {key}");
 
-        // Two quick presses can look like one that is held.
-        let answers = vec![("Discard and close", 1)];
-        let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
-        draw(handle, cx);
-        for _ in 0..2 {
-            down(cx, key, false);
-            crate::runner::up(handle, cx, key);
+        // Two quick presses can look like one that is held on X11. They went
+        // round to where the keyboard was, and the Return after them came too
+        // soon to give another answer, however long it was down.
+        for (from, to) in [(350, 410), (550, 900)] {
+            let answers = vec![("Discard and close", 1)];
+            let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+            draw(handle, cx);
+            let keys = [(key, 0, 60), (key, 120, 180), ("enter", from, to)];
+            crate::runner::timed(handle, cx, &keys, |n, cx| {
+                draw(handle, cx);
+                if n == 0 {
+                    let state = AnyWindowHandle::from(handle)
+                        .update(cx, |_, w, cx| crate::decision::latest_state(w, cx))
+                        .unwrap();
+                    assert!(state.contains("Discard and close"), "{state}");
+                }
+            });
+            let why = format!("two quick {key}, and Return after {from} ms");
+            let given = answered(&mut answer);
+            assert_ne!(given, Some(Some(1)), "{why}");
+            if given.is_none() {
+                list_key(handle, cx, "escape");
+            }
         }
-        list_key(handle, cx, "enter");
-        if cx.update(|cx| cx.compositor_name()) == "X11" {
-            assert_eq!(answered(&mut answer), None, "after two quick {key}");
-            list_key(handle, cx, "escape");
-        }
-        assert_eq!(answered(&mut answer), Some(None), "after two quick {key}");
 
         // Held in another window since before this one came back, which X11
         // doesn't say. The first repeat can take longer than reading does.
