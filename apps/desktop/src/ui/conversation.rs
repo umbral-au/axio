@@ -83,8 +83,8 @@ impl Axio {
                 } else {
                     CLEAR
                 })
-                .on_action(cx.listener(|app, _: &ActivateLink, _, _| {
-                    app.transcript.activate();
+                .on_action(cx.listener(|app, _: &ActivateLink, window, cx| {
+                    app.once(prompt::send_key::Once::Follow, window, cx);
                 }))
                 .child(self.transcript.view.clone())
                 .when_some(latest, |s, new| {

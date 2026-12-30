@@ -61,12 +61,14 @@ pub(crate) fn button_in(
 ) -> Stateful<Div> {
     face(id, label, glyph, fill.into()).on_click(cx.listener(
         move |app, event: &gpui::ClickEvent, window, cx| {
-            // The same guard as on the button beside it, which allows less.
-            if matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)))
-                && event.is_keyboard()
-                && !question::tapped(cx)
-            {
-                return;
+            if event.is_keyboard() {
+                // The same guard as on the button beside it, which allows less.
+                let allows = matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)));
+                if allows && !question::tapped(cx)
+                    || prompt::send_key::sends(&cmd) && !question::pressed(cx)
+                {
+                    return;
+                }
             }
             // Review and Apply occupy the same space after a repaint.
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {

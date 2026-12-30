@@ -152,6 +152,8 @@ impl Axio {
             let (root, names) = read.await;
             let _ = this.update_in(cx, move |app, w, cx| {
                 app.path_drop = None;
+                // It can end before a frame showed that it was on its way.
+                app.send_key.came();
                 if app.project().root != root || !app.can_drop_paths(w) {
                     return;
                 }

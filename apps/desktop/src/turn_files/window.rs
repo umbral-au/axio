@@ -42,6 +42,15 @@ impl Target {
 }
 
 impl Axio {
+    /// Says so if files are being restored. Every command waits for that.
+    pub fn restores(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.restoring_files {
+            self.tell("Wait for the file restore to finish.");
+            cx.notify();
+        }
+        self.restoring_files
+    }
+
     pub fn turn_files(&mut self, action: Action, run: u64, w: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.project().chat().agent.turn_files() else {
             return;
