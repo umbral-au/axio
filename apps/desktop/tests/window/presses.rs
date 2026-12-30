@@ -301,15 +301,14 @@ fn pick_queued(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     draw(handle, cx);
 }
 
-// A link in the conversation can send too.
+// A link in the conversation can send too. This one leads nowhere.
 async fn link(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    const COPIED: &str = "Reply copied";
     handle
         .update(cx, |app, w, cx| {
             let mut answer = crate::agent::Answer::default();
             answer.prompt = "Look at the tide".into();
             answer.status = "Complete";
-            answer.text = "It is low.".into();
+            answer.text = "It is low. [Chart](no-such-chart)".into();
             app.project_mut().chat_mut().agent.history.push(answer);
             app.sync_transcript();
             app.notice.settle();
@@ -321,16 +320,13 @@ async fn link(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             let mut pane = app.transcript.raw.borrow_mut();
-            let at = pane.text.rfind("Copy").expect("no link to copy the reply");
-            pane.select(at, at + "Copy".len());
+            let at = pane.text.rfind("Chart").expect("no link in the reply");
+            pane.select(at, at + "Chart".len());
             assert!(app.transcript.focused(w, cx));
         })
         .unwrap();
-    let copied = |cx: &mut AsyncApp| {
-        handle
-            .read_with(cx, |app, _| app.notice.text == COPIED)
-            .unwrap()
-    };
+    let followed = |app: &Axio| app.notice.problem.is_some();
+    assert!(!handle.read_with(cx, |app, _| followed(app)).unwrap());
     for marked in [true, false] {
         if !marked && !x11(cx) {
             continue;
@@ -347,16 +343,16 @@ async fn link(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         up(handle, cx, "enter");
         // The link is followed a moment later.
         wait(cx, 150).await;
-        assert!(!copied(cx), "a held Return followed it, marked {marked}");
+        let went = handle.read_with(cx, |app, _| followed(app)).unwrap();
+        assert!(!went, "a held Return followed it, marked {marked}");
     }
     down(handle, cx, "enter", false);
     up(handle, cx, "enter");
-    until(handle, cx, "the reply to be copied", |app| {
-        app.notice.text == COPIED
-    })
-    .await;
+    until(handle, cx, "the link to be followed", followed).await;
     handle
         .update(cx, |app, w, cx| {
+            let why = app.notice.problem.take().unwrap();
+            assert!(why.starts_with("That link does not lead"), "{why}");
             app.project_mut().chat_mut().agent.history.pop();
             app.sync_transcript();
             app.notice.settle();
