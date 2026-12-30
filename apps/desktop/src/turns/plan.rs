@@ -45,7 +45,13 @@ fn step_row(at: usize, progress: Progress, text: String) -> Stateful<Div> {
         .flex_shrink_0()
         .gap(px(6.))
         .text_size(type_size(13.))
-        .child(div().w(type_size(14.)).text_color(color).child(mark))
+        .child(
+            div()
+                .w(type_size(14.))
+                .flex_shrink_0()
+                .text_color(color)
+                .child(mark),
+        )
         .child(
             div()
                 .min_w_0()
@@ -59,10 +65,19 @@ const STEP_ROW: f32 = 26.;
 /// More rows than this scroll.
 const STRIP_ROWS: usize = 8;
 
+// How many rows show. Half a row at the edge says that the list goes on.
+fn shown_rows(rows: usize) -> f32 {
+    if rows > STRIP_ROWS {
+        STRIP_ROWS as f32 - 0.5
+    } else {
+        rows as f32
+    }
+}
+
 /// How much of the window a strip takes, with the gap below it.
 pub fn strip_height(open: Option<usize>, scale: f32) -> gpui::Pixels {
     let list = open.map_or(px(0.), |rows| {
-        px(STEP_ROW * scale) * rows.min(STRIP_ROWS) as f32 + px(6.)
+        px(STEP_ROW * scale) * shown_rows(rows) + px(6.)
     });
     // A line of text, its edges and the gap.
     px(26.).max(px(20. * scale)) + px(6. + 4.) + list
@@ -141,7 +156,7 @@ fn strip(
                             }
                         }))
                 })
-                .max_h(type_size(STEP_ROW * STRIP_ROWS as f32))
+                .max_h(type_size(STEP_ROW * shown_rows(steps.len())))
                 .overflow_y_scroll()
                 .px(px(10.))
                 .mb(px(6.))
@@ -150,4 +165,13 @@ fn strip(
                         .map(|(at, step)| step_row(at, step.progress, step.text)),
                 )
         }))
+}
+
+#[test]
+fn a_list_that_goes_on_ends_in_part_of_a_row() {
+    let list = |rows| strip_height(Some(rows), 1.) - strip_height(None, 1.) - px(6.);
+    assert_eq!(list(3), px(3. * STEP_ROW));
+    assert_eq!(list(8), px(8. * STEP_ROW));
+    assert_eq!(list(9), px(7.5 * STEP_ROW));
+    assert_eq!(list(100), list(9));
 }
