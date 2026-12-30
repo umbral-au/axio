@@ -225,6 +225,12 @@ class TryTests(unittest.TestCase):
         self.assertRegex(text, r"\| 2 \| .*did not finish")
         self.assertIn("1 min 1 s", text)
 
+    def test_the_sources_that_it_searches_for_names_exist(self):
+        for part, folders in try_tests.SOURCES.items():
+            for folder in folders:
+                with self.subTest(part=part, folder=folder):
+                    self.assertTrue(any((ROOT / folder).rglob("*.rs")))
+
     def test_it_builds_and_runs_what_the_checks_do(self):
         check = (ROOT / "desktop/check.sh").read_text(encoding="utf-8")
         # Desktop's tests are the checks' own, without the one for a real model.

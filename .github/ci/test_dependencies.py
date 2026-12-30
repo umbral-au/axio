@@ -8,6 +8,7 @@ import unittest
 
 import dependencies
 
+ROOT = Path(__file__).resolve().parents[2]
 HASH = "0123456789abcdef"
 LOCK = """version = 4
 [[package]]
@@ -307,8 +308,20 @@ class DependencyTests(unittest.TestCase):
         said = self.use(KEY=self.key(machine="cc 2"), NEAREST=old)
         self.assertEqual([why for why in dependencies.CHANGES if why in said], [machine, locks])
 
+    def test_every_manifest_of_the_real_repository_is_in_the_key(self):
+        found = {pattern: {path.relative_to(ROOT).as_posix() for path in ROOT.glob(pattern)}
+                 for pattern in dependencies.FILES}
+        self.assertEqual([pattern for pattern, paths in found.items() if not paths], [])
+        listed = subprocess.run(["git", "ls-files"], cwd=ROOT, check=True, capture_output=True,
+                                text=True).stdout.splitlines()
+        manifests = {path for path in listed if path.endswith((
+            "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"))}
+        self.assertGreater(len(manifests), 10)
+        self.assertEqual(manifests - set().union(*found.values()), set(),
+                         "Add these to FILES in dependencies.py.")
+
     def test_the_real_repository_names_its_own_packages(self):
-        own, outside = dependencies.packages(Path(__file__).resolve().parents[2])
+        own, outside = dependencies.packages(ROOT)
         self.assertLessEqual({"axio", "axio-core", "axio-desktop", "dictation"}, own)
         self.assertLessEqual({"gpui", "transcribe-cpp-sys"}, outside)
 

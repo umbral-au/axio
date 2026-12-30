@@ -343,6 +343,9 @@ class AreaTests(unittest.TestCase):
                       *(path for paths in changes.RISKY.values() for path in paths)):
             with self.subTest(start=start):
                 self.assertTrue(any(path.startswith(start) for path in listed))
+        for path in (*changes.CLASSIFIER, *changes.RELEASE_NOTES, *changes.GUIDE_TESTS, *changes.MADE_UP):
+            with self.subTest(path=path):
+                self.assertIn(path, listed)
 
     def test_every_voice_file_is_on_the_list_for_the_second_variant(self):
         files, _ = repository()
