@@ -103,7 +103,7 @@ pub(super) fn selection(
             Some(&keys.join("\n")),
             None,
         )
-        .map_err(|e| e.unwrap_or("Could not read organized chats. Refresh history."))?;
+        .map_err(|e| e.unwrap_or("Could not read organized chats. Try again."))?;
         rows.extend(selected_rows(&out, keys)?);
     }
     Ok(rows)

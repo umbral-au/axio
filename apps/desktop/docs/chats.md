@@ -449,14 +449,18 @@ is only archived. Names and pins of the other chats are never replaced. To
 delete all of them for a project, choose **Settings → Names and pins…** and
 **Delete**. Open chats keep theirs until you close the window.
 
-Pinned chats are listed as soon as you open their folder. Choose **Load
-saved chats** for the others. Search by a custom name or open **Archived
-chats** to find a hidden chat.
+When you open a project, its saved chats appear in the sidebar, with
+pins first. You can keep typing while the list loads. Each project that
+[opens again](recovery.md#open-where-you-left-off) gets its own list.
+A damaged chat is marked **Damaged**. You can still open the others.
+If the list fails to load, choose **Saved chats · Try again**.
+Search by a custom name or open **Archived chats** to find a hidden chat.
+
 Use **Older chats** and **Newer chats** to browse this folder's history
 or saved search results in pages of 50. Pins from other pages can add
 rows. Open and archived sessions count toward the page size and are
 hidden from the saved list. If chats
-move between pages, use **Refresh history** or repeat the search.
+move between pages, choose **Saved chats · Try again** or repeat the search.
 Choose a ready chat to read its redacted history and continue it. In a
 long chat, use **Show earlier messages** at the top or **Show newer
 messages** at the bottom. **Jump to latest** returns to the end when

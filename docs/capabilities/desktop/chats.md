@@ -16,8 +16,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **23.** Remember the pins, archive choices and names that the user gives
       chats, independently of drafts and without a setting to find first.
-      List pinned chats when a project opens. Require an explicit history
-      request before displaying other saved chats and preserve session logs.
+      List pins and the first page of saved chats as each project opens
+      or returns. Keep the window usable, the draft, selection, keyboard
+      and scroll position in place, and the session logs unchanged.
+      Skip closed and folded projects. Keep readable chats available
+      when one is damaged and offer a retry when the list fails.
 
 - **38.** Resume each project's saved chat without displacing new drafts.
       Identify recovered follow-ups waiting for a saved chat. Reopen

@@ -39,8 +39,13 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   [Syntax tests](../../../apps/desktop/src/syntax.rs)
   check offsets in Unicode source. [AppKit tests](../../../apps/desktop/tests/TextViewUndo.m)
   check that temporary styling and wrapping preserve selection and undo.
-  For 23, the [restart trial](../../../apps/desktop/tests/window/history.rs)
-  checks a pinned name beyond page one, resetting the name, leaving
+  For 23, the [opening tests](../../../apps/desktop/src/chats/automatic/tests.rs)
+  check that 2,000 chats wait for a worker, folded projects wait for
+  expansion and late replies cannot restore a removed chat. The
+  [session tests](../../../apps/cli/tests/cli/sessions.rs) put a damaged
+  file between readable chats. The [reopening trial](../../../apps/desktop/tests/window/place.rs)
+  checks each returning project. The [history trial](../../../apps/desktop/tests/window/history.rs)
+  checks focus, scrolling, a pinned name beyond page one, resetting the name, leaving
   the archive during a restore, reopening a chat and deleting the
   settings. [Storage tests](../../../apps/desktop/src/drafts/tests.rs) cover
   isolation, a full list, an incomplete answer from the engine, a clock that
@@ -170,7 +175,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   focus ring pairing to a contrast minimum.
   [Saved chat tests](../../../apps/desktop/src/saved/tests.rs) cover listing, exact
   identity, stopped turns and folder boundaries for 4. Check restart by
-  reopening the same folder, loading saved chats and continuing a ready
+  reopening the same folder, checking its list and continuing a ready
   one. [Snapshot tests](../../../apps/desktop/src/changes.rs) cover tracked
   changes separately from unsaved drafts.
   [Markdown tests](../../../apps/desktop/src/markdown.rs) cover rendering,
