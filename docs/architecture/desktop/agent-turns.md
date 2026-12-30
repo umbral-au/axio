@@ -243,8 +243,43 @@ allowed can do whatever the user can, so it could write an answer or
 `keep` there and approve a later action unseen. It gains no access that
 way. Closing this gap needs commands to run in a sandbox.
 
-Stop asks for confirmation and checks the turn ID again. It puts a file
-named `stop` in the turn's folder. The engine ends its commands, saves the
+A click on Stop ends the turn at once.
+[Desktop](../../../apps/desktop/src/turns/stop.rs) notes since when Stop has
+been offered for which turn. A click counts 700 ms later at the earliest,
+because Stop takes the place of Send. If the system counts it as one of
+several fast clicks, the first of them must have been on the Stop of the same
+turn in the same place. A click on Send counts as long after the turn on screen
+is over, and Desktop says so if it does not. Once one of several fast clicks
+was on Stop, also of a turn that is stopping already, those after it press no
+button that takes its place. A click that began before another window came to
+the front no longer counts. The one that brings the window back does. Its
+700 ms run on behind another window, since the turn and not the window decides
+what Stop would end. If another turn runs by then, that click stops nothing. A
+click has the count of its own press. If the right button goes down before the
+left one comes up, the system counts anew, and a click that goes on from Stop
+would look like the first. A click leaves the keyboard where it is. If that was
+on Stop itself, `leave_stop` takes it to the message box, or to the window's own
+container if the chat is not on screen, and never to an open file or the
+terminal.
+
+Everything else asks first and then checks the turn ID again: the shortcut, the
+menu, a key on the button, **Stop** in a conversation, a spoken request and a
+turn whose folder is gone. What people press after the shortcut goes to that
+question, which starts on the button that does nothing, so it cannot approve,
+send or run something behind it.
+
+A new press of the shortcut answers that one question with **Stop turn**, however
+soon it comes. `Again` in [decision.rs](../../../apps/desktop/src/decision.rs) says
+which press is new, and the question itself keeps what it needs for that. A repeat
+that the system marks never is. On Windows and Linux the period or Ctrl also has
+to come up after the question opened, and X11 has to leave 100 ms after that, since
+it marks no repeat and can send a release right before each. macOS keeps the
+release to itself while Command is down, but it marks every repeat, and the
+question gets the key before the menu does. If another window was in front, or the
+question was opened without the shortcut, the first press on Windows and Linux can
+do nothing. The next one counts.
+
+Stop puts a file named `stop` in the turn's folder. The engine ends its commands, saves the
 session and writes its result. It does the same if the folder is deleted,
 since nobody could then answer or stop it. Desktop ends an engine it
 started after 3.5 seconds for Axio's own turn or 7 seconds for

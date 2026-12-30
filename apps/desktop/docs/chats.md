@@ -283,8 +283,7 @@ With **Review actions**:
   skips only that action. **Declined** records your choice. **Blocked**
   identifies a refusal by Axio. A deny rule in your settings also stops a
   command that you allowed in this chat, and an allow rule in your settings
-  cannot skip review. **Stop**
-  asks to interrupt the turn.
+  cannot skip review. **Stop** ends the turn, and the action does not run.
 - To suggest an alternative, choose **Note…** (the pen in a narrow
   pane) or **Decline with note…**
   in the command palette. Write one line, choose **Review note…** and
@@ -310,7 +309,16 @@ incur provider charges. A turn that can change files needs the project
 to itself until the engine exits. You can type a follow-up while waiting.
 **View run** returns to the only running chat. With two turns running,
 use **Activity** to choose one.
-Choose **Stop** and confirm to interrupt that turn and keep the partial reply visible.
+Click **Stop** to end that turn at once. The partial reply stays, and so
+does everything the turn has done. A click counts once **Stop** has been
+there for a moment, and not if it goes on from one on **Send**. So a double
+click there does not end the turn it started. The click that brings Axio to
+the front counts too, if that turn still runs. A click on **Send** counts
+once **Stop** has been gone for a moment, and Axio tells you if it did not.
+If you click on after the turn has stopped, that presses no other button.
+⌘. or Ctrl+., the menu, and Space or Return on the button ask first. Press
+⌘. or Ctrl+. once more to stop the turn, or choose **Stop turn**. Return and
+Escape let it go on. Holding the keys down stops nothing.
 An action that you or Axio allowed at the same moment then does not run and
 shows **Skipped**. One that was already running is ended.
 The prompt grows to fit up to eight lines, including wrapped text. It

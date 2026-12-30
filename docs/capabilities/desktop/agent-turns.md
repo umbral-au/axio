@@ -3,7 +3,18 @@
 These acceptance points belong to [AUT-037](README.md). See the [shared checks](verification.md) for points 1 to 32.
 
 - **1.** Stream and interrupt turns, resume the same session and refuse agent
-     shell commands and writes by default.
+     shell commands and writes by default. Stop a turn with one click, and
+     never with a click meant for Send. Ask first after the shortcut, and
+     take a new press of it as the answer. Never take a click or a key that
+     was meant for Stop as an approval, a message or a command.
+- **Verification for 1.** [Stop tests](../../../apps/desktop/src/turns/stop/tests.rs)
+  cover how long Stop must have been offered and fast clicks. Those of
+  [Axio's questions](../../../apps/desktop/src/decision.rs) cover which press of
+  the shortcut is new. The `stopping` [window trial](../../../apps/desktop/tests/window/stopping.rs)
+  clicks where Send became Stop and back, and presses Return, Space and Tab
+  after the shortcut in the message box, on **Queue**, in an open file, before a
+  large terminal and on the button that allows something. It also holds the
+  shortcut down and presses it again once the next turn runs.
 
 - **13.** For an explicitly reviewed turn, show the exact command or full
       hunk, confirm each action separately, reject stale answers and
