@@ -227,6 +227,7 @@ New paragraph",
         .unwrap();
     assert!(draw(cx).0 < after, "an update hid a pending Find jump");
     folding(handle, cx);
+    selecting(handle, cx);
     eprintln!(
         "Conversation reading passed. Kept the visible row and selection through chat and status changes."
     );
@@ -461,5 +462,42 @@ fn folding(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         let shown = draw(cx);
         assert!(lines(cx).contains(words));
         assert!((shown - start).abs() < 2., "{words}: {start} -> {shown}");
+    }
+}
+
+// Grow the paragraph that contains the selection while the view is at its end.
+fn selecting(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let draw = |cx: &mut AsyncApp| {
+        super::clicks::draw(handle, cx);
+        handle.read_with(cx, |app, _| reading(app, false)).unwrap()
+    };
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chats(chats::Command::New), w, cx);
+            let mut answer = Answer::default();
+            answer.prompt = "When does the tide turn?".into();
+            answer.text = "The tide is rising. ".repeat(500) + "Message 048 🪸";
+            app.project_mut().chat_mut().agent.history.push(answer);
+        })
+        .unwrap();
+    draw(cx);
+    let end = draw(cx).0;
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.transcript.following());
+            reading(app, true);
+            assert!(!app.transcript.following());
+        })
+        .unwrap();
+    assert_eq!(draw(cx), (end, 1));
+    for _ in 0..2 {
+        handle
+            .update(cx, |app, _, _| {
+                app.project_mut().chat_mut().agent.history[0]
+                    .text
+                    .push_str(&" Still rising.".repeat(200));
+            })
+            .unwrap();
+        assert_eq!(draw(cx), (end, 1), "growth moved the selected words");
     }
 }

@@ -262,6 +262,21 @@ class CheckTests(unittest.TestCase):
                 self.assertEqual(variants(calls), set())
                 self.assertIn("cargo build", " ".join(calls))
 
+    def test_the_check_of_local_voice_runs_only_the_tests_that_it_names(self):
+        named = re.search(r"(?ms)^voice_tests=\((.+?)^\)$", (DESKTOP / "check.sh").read_text("utf-8"))[1].split()
+        self.assertLessEqual({"voice::", "local::", "tables::"}, set(named))
+        for system in ("Linux", "MINGW64_NT-10.0"):
+            for args in (("--voice-local",), ("--part", "voice")):
+                with self.subTest(system=system, args=args):
+                    calls = self.check(*args, system=system)[1]
+                    self.assertEqual([call for call in calls if call.startswith("cargo test") and "voice" in call],
+                                     ["cargo test --no-fail-fast --locked --offline --features voice-local -- "
+                                      "--include-ignored " + " ".join(named)])
+        # The Mac's second round is the only one that runs every test with local voice.
+        second = [call for call in self.check(system="Darwin")[1] if "test" in call and "voice" in call]
+        self.assertEqual(second, ["cargo test --no-fail-fast --locked --offline "
+                                  "--features portable-ui,voice-local -- --include-ignored"])
+
     def test_filtered_runs_require_a_passing_test(self):
         audio = dict(AXIO_SPEEXDSP="dummy", AXIO_ESPEAK_NG="dummy", AXIO_SDL2="dummy")
         models = dict(audio, AXIO_WHISPER_CLI="dummy", AXIO_WHISPER_MODEL="dummy",
@@ -271,6 +286,7 @@ class CheckTests(unittest.TestCase):
             ("--models", models, "conversation::model_trial::"),
             ("--models", models, "generated_speech_and_delayed_echo"),
             ("--voice-local", portable, "local::duplex::fixture"),
+            ("--voice-local", {}, "--features voice-local -- --include-ignored"),
         ):
             with self.subTest(name=name):
                 run, _ = self.check(option, **env)

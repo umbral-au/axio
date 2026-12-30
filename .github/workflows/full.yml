@@ -1,8 +1,11 @@
 name: Full check
 
-# The label `full` adds every check to a pull request at once. This file is
-# separate so that a label can neither repeat, cancel nor skip the required
-# checks in ci.yml, which sees the label itself from the next push on.
+# The label `full` adds every check on a Mac to a pull request at once. Linux
+# and Windows run on every change to code anyway. What a change did not need
+# there, such as Windows for documentation, the other half or local voice, does
+# not start with the label but with the next push, for which ci.yml sees the
+# label itself, or after the merge. This file is separate so that a label can
+# neither repeat, cancel nor skip the required checks in ci.yml.
 on:
   pull_request:
     types: [labeled]
@@ -16,17 +19,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows:
-    name: full check (windows-latest)
-    if: github.event.label.name == 'full'
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python -B .github/ci/verify.py
-
   macos:
     name: full check (macos-latest)
     if: github.event.label.name == 'full'
@@ -43,7 +35,7 @@ jobs:
     if: github.event.label.name == 'full'
     uses: ./.github/workflows/desktop.yml
     with:
-      linux: true
-      windows: true
+      linux: false
+      windows: false
       mac: true
       variants: true
