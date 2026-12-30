@@ -2,6 +2,7 @@
 //! on every system, and a stray key does neither.
 use super::clicks::draw;
 use super::list_key;
+use crate::runner::front::{self, CHANGES};
 use crate::{
     AskAgent, Axio, CloseProject, CloseWindow, Command, Commands, NextReview, Quit, StartChat,
     StopAgent, agent::Mode, files, settings, turns,
@@ -88,21 +89,29 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-async fn answered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+async fn answered(handle: WindowHandle<Axio>, key: &str, cx: &mut AsyncApp) {
+    // How the question was when the key came, not when the time is up.
+    let state = handle
+        .update(cx, |_, w, cx| crate::decision::latest_state(w, cx))
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(3);
     while handle
         .read_with(cx, |app, _| app.confirming || app.closing)
         .unwrap()
     {
-        assert!(Instant::now() < end, "the question stayed open");
+        assert!(
+            Instant::now() < end,
+            "the question stayed open after {key}. {state} The window really changed {} times.",
+            CHANGES.get()
+        );
         cx.background_executor()
             .timer(Duration::from_millis(5))
             .await;
     }
 }
 
-async fn chosen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<Mode> {
-    answered(handle, cx).await;
+async fn chosen(handle: WindowHandle<Axio>, key: &str, cx: &mut AsyncApp) -> Option<Mode> {
+    answered(handle, key, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(!w.has_active_prompt());
@@ -192,7 +201,7 @@ async fn deletes(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         draw(handle, cx);
         hold(handle, cx, key, 0);
-        answered(handle, cx).await;
+        answered(handle, key, cx).await;
         handle
             .update(cx, |app, w, _| {
                 assert!(!w.has_active_prompt() && app.document.text().contains("edit "));
@@ -223,17 +232,42 @@ async fn deletes(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             if key == "tab" {
                 hold(handle, cx, "space", 0);
             }
-            answered(handle, cx).await;
+            answered(handle, key, cx).await;
             let left = handle.read_with(cx, |app, _| kept(app, &path)).unwrap();
             assert_eq!(left, key != "tab", "{key} on question {n}");
         }
     }
 }
 
+// The window comes back without a draw while it was behind another one, so only
+// what watches for that can tell. A key that comes right after chooses nothing.
+async fn comes_back(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    for key in ["space", "enter"] {
+        ask(handle, cx);
+        list_key(handle, cx, "tab");
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                assert!(front::comes_back(w, cx), "nothing watches the window");
+            })
+            .unwrap();
+        hold(handle, cx, key, 0);
+        draw(handle, cx);
+        handle
+            .update(cx, |app, w, cx| {
+                let state = crate::decision::latest_state(w, cx);
+                assert!(app.confirming, "{key} answered. {state}");
+                assert!(state.contains("Cancel"), "{state}");
+            })
+            .unwrap();
+        list_key(handle, cx, "escape");
+        assert!(chosen(handle, "escape", cx).await.is_none());
+    }
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     menu(handle, cx);
     list_key(handle, cx, "escape");
-    assert!(chosen(handle, cx).await.is_none());
+    assert!(chosen(handle, "escape", cx).await.is_none());
     for (key, repeats) in [
         ("space", 0),
         ("enter", 0),
@@ -243,7 +277,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ] {
         ask(handle, cx);
         hold(handle, cx, key, repeats);
-        assert!(chosen(handle, cx).await.is_none(), "{key} gave rights");
+        assert!(chosen(handle, key, cx).await.is_none(), "{key} gave rights");
     }
     let modes = [Mode::ReadOnly, Mode::Review, Mode::Alone];
     // Nor does a key that is held on an answer, or that was already down when
@@ -274,7 +308,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 })
                 .unwrap();
             list_key(handle, cx, "escape");
-            assert!(chosen(handle, cx).await.is_none());
+            assert!(chosen(handle, "escape", cx).await.is_none());
         }
     }
     // Nor one that was down before there was a question at all.
@@ -294,15 +328,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     list_key(handle, cx, "escape");
-    assert!(chosen(handle, cx).await.is_none());
+    assert!(chosen(handle, "escape", cx).await.is_none());
     for (n, mode) in modes.into_iter().enumerate() {
         ask(handle, cx);
         for _ in 0..=n {
             list_key(handle, cx, "tab");
         }
         hold(handle, cx, "space", 0);
-        assert!(chosen(handle, cx).await == Some(mode), "answer {n}");
+        assert!(
+            chosen(handle, "space", cx).await == Some(mode),
+            "answer {n}"
+        );
     }
+    comes_back(handle, cx).await;
     deletes(handle, cx).await;
     eprintln!("Rights passed. A stray key gave and deleted nothing. Each answer gave its own.");
 }

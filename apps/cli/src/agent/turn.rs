@@ -273,9 +273,15 @@ impl Turn {
         let launch = known
             .launch(&setup)
             .map_err(|unfit| Over::failed(format!("This {} cannot be passed on.", unfit.0)))?;
-        let program = program::find(launch.program, Some(&self.project))
-            .ok_or_else(|| Over::new(Cause::NotInstalled))?;
-        if program != self.agent.program {
+        let program =
+            program::find(launch.program, &self.project).map_err(|missing| match missing {
+                program::Missing::NotInstalled => Over::new(Cause::NotInstalled),
+                program::Missing::InsideProject => Over::failed(format!(
+                    "Axio cannot run {} from inside this project. Choose a program outside it.",
+                    self.agent.name
+                )),
+            })?;
+        if program.path != self.agent.program {
             return Err(Over::new(Cause::ProgramChanged));
         }
 
@@ -286,48 +292,65 @@ impl Turn {
         let runtime = Runtime::start(Config::default())
             .map_err(|_| Over::failed("Could not start the I/O thread."))?;
         let runtime = Arc::new(runtime);
-        // The start has no limit of its own, so this thread only waits for
-        // it. An agent that starts too late ends as soon as it has.
-        let (tell, started) = mpsc::channel();
         let spec = program::spec(&program, &launch, &self.project).grace(GRACE);
         self.starting = true;
         self.runtime = Some(runtime.clone());
         let starter = runtime.clone();
-        thread::spawn(move || {
-            let _ = tell.send(starter.start_dialogue(spec));
-        });
         let (tell, version) = mpsc::channel();
         let quit = Cancel::new();
-        let (command, project, stop) =
-            (known.version_command(), self.project.clone(), quit.clone());
+        let (project, stop) = (self.project.clone(), quit.clone());
         thread::spawn(move || {
-            let (printed, left) = program::ask(&runtime, &program, &command, &project, &stop);
-            let version = printed.and_then(|(_, text)| axio_agents::version(&text));
-            let _ = tell.send((version, left));
+            let _ = tell.send(program::version(&runtime, &program, known, &project, &stop));
         });
         self.checking = true;
-        let started = self.wait_for(&started, ready_by).and_then(|started| {
-            self.dialogue = Some(started.map_err(|error| Over {
-                cause: Cause::Crashed,
-                said: Some(format!("{name} could not be started: {error}.")),
-            })?);
-            self.strays = self.dialogue.as_ref().and_then(Strays::of);
-            let (version, left) = self.wait_for(&version, ready_by)?;
-            self.checking = left != process::Cleanup::Done;
-            Ok(version)
-        });
+        let checked = self.wait_for(&version, ready_by);
         quit.cancel();
-        let version = started?.and_then(|it| self.filter.name(&it));
-        if let Some(old) = version.as_deref().filter(|it| known.is_too_old(it)) {
-            let lowest = known.lowest_version();
+        let (version, left) = checked?;
+        self.checking = left != process::Cleanup::Done;
+        // If the probe ended, refusing this version leaves no process to stop.
+        self.starting = self.checking;
+        if matches!(version, Err(program::VersionError::TimedOut)) {
+            return Err(Over::new(Cause::StartTimeout));
+        }
+        let version = version.ok().and_then(|it| self.filter.name(&it));
+        let lowest = known.lowest_version();
+        // An older one may not know the options that keep the user's choice.
+        let Some(read) = version.as_deref() else {
+            return Err(Over {
+                cause: Cause::Protocol,
+                said: Some(format!(
+                    "Axio could not read the version of {name}. It needs {lowest} or later."
+                )),
+            });
+        };
+        if known.is_too_old(read) {
             return Err(Over {
                 cause: Cause::TooOld,
                 said: Some(format!(
-                    "This is version {old}. Axio needs {lowest} or later."
+                    "This is version {read}. Axio needs {lowest} or later."
                 )),
             });
         }
         self.version = version;
+        if self.folder.stopping() {
+            return Err(Over::new(Cause::Interrupted));
+        }
+        if self.alone() {
+            return Err(Over::new(Cause::Unattended));
+        }
+        // The start has no limit of its own, so this thread only waits for
+        // it. An agent that starts too late ends as soon as it has.
+        let (tell, started) = mpsc::channel();
+        self.starting = true;
+        thread::spawn(move || {
+            let _ = tell.send(starter.start_dialogue(spec));
+        });
+        let started = self.wait_for(&started, ready_by)?;
+        self.dialogue = Some(started.map_err(|error| Over {
+            cause: Cause::Crashed,
+            said: Some(format!("{name} could not be started: {error}.")),
+        })?);
+        self.strays = self.dialogue.as_ref().and_then(Strays::of);
 
         let prompt = Prompt {
             id: uuid(),
@@ -841,6 +864,9 @@ impl Turn {
             Cause::NotInstalled => format!("Axio did not find {name} on this computer."),
             Cause::TooOld => format!("This version of {name} is too old."),
             Cause::NotSignedIn => format!("{name} is not signed in."),
+            Cause::StartTimeout if self.version.is_none() => {
+                format!("{name} did not report its version in time.")
+            }
             Cause::StartTimeout => format!("{name} did not answer in time after it was started."),
             Cause::Silent => format!("{name} said nothing for too long."),
             Cause::Crashed => format!("{name} ended in the middle of the turn."),
