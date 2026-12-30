@@ -356,20 +356,24 @@ impl Axio {
         self.modifiers = Modifiers::default();
     }
 
+    /// The prompt lost the keyboard, for example to a click. On Linux nothing
+    /// tells whether a key is still down, and only the prompt hears it come up.
+    /// So a hold ends here, or the next one would pass for a part of it.
+    pub fn leave_prompt(&mut self, cx: &mut Context<Self>) {
+        if cfg!(target_os = "linux") {
+            if self.holding_key() {
+                self.leave_key(cx);
+            }
+            self.leave_keys();
+        }
+    }
+
     // A listener would never hear of a key that is bound to a shortcut, and the
     // microphone would stay on.
     pub fn end_with_other_keys(prompt: &Editor, window: &mut Window, cx: &mut Context<Self>) {
         let focus = prompt.view.focus_handle(cx);
-        cx.on_blur(&focus, window, |app, _, cx| {
-            if loses_releases(cx) {
-                app.space.control_seen = false;
-                // A hold still needs them to end.
-                if !app.holding_key() {
-                    app.leave_keys();
-                }
-            }
-        })
-        .detach();
+        cx.on_blur(&focus, window, |app, _, cx| app.leave_prompt(cx))
+            .detach();
         let this = cx.weak_entity();
         cx.intercept_keystrokes(move |event, _, cx| {
             let _ = this.update(cx, |app, cx| {

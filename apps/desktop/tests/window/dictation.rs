@@ -376,6 +376,27 @@ async fn control_from_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     control(handle, cx, false);
 }
 
+// A click elsewhere takes the keyboard from the prompt during a hold, and the
+// keys come up where nothing hears of it. On macOS and Windows the hold asks
+// whether they are down.
+async fn click_during_a_hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    for attempt in 0..3 {
+        key(handle, cx, "ctrl-space", true);
+        handle
+            .update(cx, |app, _, cx| {
+                assert!(app.voice.holding(Mode::Dictate), "hold {attempt} was lost");
+                app.leave_prompt(cx);
+                assert!(app.voice.active.is_none(), "the hold goes on");
+                assert!(!app.space.down(), "Space still counts as held");
+                assert_eq!(app.editor.text(), "a draft");
+                app.voice_message = None;
+                app.notice.settle();
+            })
+            .unwrap();
+    }
+    control(handle, cx, false);
+}
+
 // Removing the model brings the offer back.
 async fn remove_model(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
@@ -510,6 +531,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     if cfg!(target_os = "linux") {
         repeats_come_apart(handle, cx).await;
+        click_during_a_hold(handle, cx).await;
+        eprintln!("A click during a hold passed.");
     }
     if cx.update(|cx| cx.compositor_name()) == "X11" {
         control_from_before(handle, cx).await;
