@@ -327,8 +327,9 @@ async fn message_box(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "enter");
     assert_eq!(is(handle, cx, queued), 1, "the draft was not for Return");
 
-    // One waits already, so there is a button that queues the next.
+    // One waits already, and Queue comes after the button that shows it.
     write(handle, cx, DRAFT).await;
+    list_key(handle, cx, "tab");
     list_key(handle, cx, "tab");
     harmless(handle, cx, "Queue").await;
     list_key(handle, cx, "space");
