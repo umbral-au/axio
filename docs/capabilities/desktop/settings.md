@@ -49,6 +49,6 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and
   the [window trial](../../../apps/desktop/tests/window/agents.rs) does so in the
-  dialog. [Model tests](../../../apps/desktop/src/choice/tests.rs) and
+  dialog. [Model tests](../../../apps/desktop/src/models/choice/tests.rs) and
   [agent tests](../../../apps/desktop/src/agent/tests.rs) cover when Axio offers
   it.

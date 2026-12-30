@@ -1,7 +1,6 @@
 pub(crate) mod activity;
 mod browse;
 pub(crate) use browse::Browser;
-mod choice;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod dictation;
