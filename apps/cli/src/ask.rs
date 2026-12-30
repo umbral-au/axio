@@ -290,7 +290,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         );
     }
     let searches = folder.as_ref().is_some_and(|folder| folder.web_search());
-    let plan = provider.name() == "chatgpt";
+    let plan = provider.name() == axio_protocol::provider::CHATGPT;
     if searches && !provider.search_web() {
         let model = provider.spec().unwrap_or_default();
         return report(2, &provider::cannot_search(&model));

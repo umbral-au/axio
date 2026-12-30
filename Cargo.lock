@@ -74,6 +74,7 @@ dependencies = [
  "axio-anthropic",
  "axio-core",
  "axio-openai",
+ "axio-protocol",
  "base64",
  "http-body-util",
  "hyper",

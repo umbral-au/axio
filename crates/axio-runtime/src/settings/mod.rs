@@ -721,7 +721,7 @@ fn endpoint(name: &str, spec: &Value, elsewhere: &[(&str, &str)]) -> Result<Valu
             shown(field)
         ));
     }
-    if ["openai", "anthropic", "opencode-go"]
+    if axio_protocol::provider::KEY_PROVIDERS
         .iter()
         .any(|reserved| reserved.eq_ignore_ascii_case(name))
     {

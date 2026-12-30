@@ -38,11 +38,15 @@ pub use retry::{Policy, Reason, Retry};
 
 /// The environment variable that holds the API key. Only this provider
 /// reads it, and child processes never inherit it.
-pub const KEY_VARIABLE: &str = "OPENAI_API_KEY";
+pub use axio_protocol::provider::OPENAI_KEY as KEY_VARIABLE;
 
 /// The variables that hold the cloud providers' keys. A local server never
 /// receives them, whatever its configuration.
-pub const CLOUD_KEYS: [&str; 3] = [KEY_VARIABLE, anthropic::KEY_VARIABLE, "OPENCODE_GO_API_KEY"];
+pub const CLOUD_KEYS: [&str; 3] = [
+    KEY_VARIABLE,
+    anthropic::KEY_VARIABLE,
+    axio_protocol::provider::GO_KEY,
+];
 
 /// The official endpoint, used unless another is configured.
 pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";

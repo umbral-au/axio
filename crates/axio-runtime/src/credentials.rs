@@ -27,10 +27,10 @@ mod windows;
 mod tests;
 
 /// The providers that can have a saved key.
-pub const PROVIDERS: [&str; 3] = ["openai", "anthropic", "opencode-go"];
+pub use axio_protocol::provider::KEY_PROVIDERS as PROVIDERS;
 
 /// The longest key accepted, in bytes.
-const KEY_LIMIT: usize = 4096;
+use axio_protocol::provider::KEY_LIMIT;
 
 /// Where keys are saved for one data folder.
 #[derive(Clone, Debug)]

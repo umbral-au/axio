@@ -34,3 +34,20 @@ fn a_short_word_passes_and_an_unfinished_private_block_stays_hidden() {
         "before [redacted private key]"
     );
 }
+
+#[test]
+fn the_provider_names_and_key_limits_are_stable() {
+    use super::provider::*;
+    assert_eq!(KEY_PROVIDERS, ["openai", "anthropic", "opencode-go"]);
+    assert_eq!(PROVIDERS.map(|p| p.id), KEY_PROVIDERS);
+    assert_eq!(CHATGPT, "chatgpt");
+    assert_eq!(
+        [OPENAI_NAME, ANTHROPIC_NAME, GO_NAME],
+        ["OpenAI", "Anthropic", "OpenCode Go"]
+    );
+    assert_eq!(
+        [OPENAI_KEY, ANTHROPIC_KEY, GO_KEY],
+        ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENCODE_GO_API_KEY"]
+    );
+    assert_eq!(KEY_LIMIT, 4096);
+}

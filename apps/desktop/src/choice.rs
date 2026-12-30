@@ -8,9 +8,9 @@ use std::{path::Path, sync::Arc};
 const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 /// The providers that accept an id their list lacks. ChatGPT and custom
 /// endpoints refuse one.
-const OPEN: [&str; 3] = ["openai", "anthropic", "opencode-go"];
+use axio_protocol::provider::KEY_PROVIDERS as OPEN;
 /// The provider that goes with a ChatGPT plan instead of a key.
-const PLAN: &str = "chatgpt";
+use axio_protocol::provider::{self, CHATGPT as PLAN};
 const MODELS_ARGS: [&str; 2] = ["models", "--json"];
 const REASONING_ARGS: [&str; 4] = ["config", "get", "reasoning", "--json"];
 const LIST_BYTES: usize = 1024 * 1024;
@@ -147,7 +147,7 @@ pub fn searches(spec: &str) -> bool {
 }
 
 fn searches_with_a_key(spec: &str) -> bool {
-    matches!(provider(spec), "openai" | "anthropic")
+    matches!(provider(spec), provider::OPENAI | provider::ANTHROPIC)
 }
 
 impl Catalogue {

@@ -30,6 +30,10 @@ use std::fs::File;
 use std::io::Read;
 
 use axio_core::{Request, Stop, Stream};
+pub(crate) use axio_protocol::provider::{
+    ANTHROPIC as PROVIDER_ANTHROPIC, OPENAI as PROVIDER_OPENAI,
+};
+use axio_protocol::provider::{CHATGPT as PROVIDER_CHATGPT, GO as PROVIDER_GO, GO_KEY};
 use axio_runtime::Runtime;
 use axio_runtime::models::{self, Catalogue, Model};
 use axio_runtime::provider::anthropic::{self, Messages};
@@ -73,7 +77,6 @@ const ANTHROPIC: &str = "anthropic:";
 const OPENAI: &str = "openai:";
 const CHATGPT: &str = "chatgpt:";
 const GO: &str = "opencode-go:";
-const GO_KEY: &str = "OPENCODE_GO_API_KEY";
 
 pub(crate) const NO_MODEL: &str = "No model is configured. Choose one with --model, AXIO_MODEL or the model \
                         setting, and put an API key in OPENAI_API_KEY, or in ANTHROPIC_API_KEY for \
@@ -316,11 +319,11 @@ const GO_MODELS: [&str; 3] = ["kimi-k3", "deepseek-v4.1-flash", "deepseek-v4-pro
 /// `catalogue` with each of [`GO_MODELS`] it does not already list.
 fn with_go(mut catalogue: Catalogue) -> Catalogue {
     for id in GO_MODELS {
-        if catalogue.find("opencode-go", id).is_some() {
+        if catalogue.find(PROVIDER_GO, id).is_some() {
             continue;
         }
         catalogue.models.push(Model {
-            provider: "opencode-go".into(),
+            provider: PROVIDER_GO.into(),
             id: id.into(),
             aliases: vec![],
             context_window: None,
@@ -373,7 +376,7 @@ impl Route<'_> {
     pub(crate) fn provider(&self) -> &str {
         match self {
             Route::OpenAi(_) => PROVIDER_OPENAI,
-            Route::ChatGpt(_) => "chatgpt",
+            Route::ChatGpt(_) => PROVIDER_CHATGPT,
             Route::Anthropic(_) => PROVIDER_ANTHROPIC,
             Route::Go(_) => PROVIDER_GO,
             Route::Endpoint { name, .. } => name,
@@ -428,8 +431,8 @@ pub(crate) fn route_with<'a>(
     }
     match given.split_once(':') {
         None => Ok(Route::OpenAi(given)),
-        Some(("chatgpt", id)) => {
-            if has_endpoint("chatgpt") {
+        Some((PROVIDER_CHATGPT, id)) => {
+            if has_endpoint(PROVIDER_CHATGPT) {
                 return Err(format!(
                     "{source} is {given}, but Axio reserves the name chatgpt for ChatGPT \
                      sign-in. Rename your chatgpt endpoint in user-settings.json, then write \
@@ -514,9 +517,6 @@ pub(crate) fn scripted() -> bool {
 }
 
 const CATALOGUE_LIMIT: u64 = 1 << 20;
-pub(crate) const PROVIDER_OPENAI: &str = "openai";
-pub(crate) const PROVIDER_ANTHROPIC: &str = "anthropic";
-const PROVIDER_GO: &str = "opencode-go";
 
 /// The key for a built-in `provider`, the variable it came from and the
 /// development endpoint, if one is set. With a development endpoint, which
@@ -694,7 +694,7 @@ impl Provider {
     pub(crate) fn name(&self) -> &str {
         match self {
             Provider::Script { .. } => "script",
-            Provider::Responses { provider, .. } if provider.uses_plan() => "chatgpt",
+            Provider::Responses { provider, .. } if provider.uses_plan() => PROVIDER_CHATGPT,
             Provider::Responses { .. } => PROVIDER_OPENAI,
             Provider::Messages { .. } => PROVIDER_ANTHROPIC,
             Provider::Chat { endpoint, .. } => endpoint,
@@ -960,7 +960,7 @@ impl Provider {
         let (provider, id) = if let Some(id) = id.strip_prefix(ANTHROPIC) {
             (PROVIDER_ANTHROPIC, id)
         } else if let Some(id) = id.strip_prefix(CHATGPT) {
-            ("chatgpt", id)
+            (PROVIDER_CHATGPT, id)
         } else if let Some(id) = id.strip_prefix(OPENAI) {
             (PROVIDER_OPENAI, id)
         } else {

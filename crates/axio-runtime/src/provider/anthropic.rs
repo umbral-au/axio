@@ -27,7 +27,7 @@ pub use axio_anthropic::Usage;
 
 /// The environment variable that holds the API key. Only this provider
 /// reads it, and child processes never inherit it.
-pub const KEY_VARIABLE: &str = "ANTHROPIC_API_KEY";
+pub use axio_protocol::provider::ANTHROPIC_KEY as KEY_VARIABLE;
 
 /// The official endpoint, used unless another is configured.
 pub const ENDPOINT: &str = "https://api.anthropic.com/v1/messages";

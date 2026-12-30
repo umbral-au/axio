@@ -11,6 +11,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use axio_protocol::provider::{self, KEY_LIMIT as MAX_KEY, PROVIDERS, Provider};
 use axio_runtime::places::Places;
 use axio_term::{Decoder, Event, KeyCode, Modifiers, Terminal};
 
@@ -22,8 +23,6 @@ mod entry;
 
 pub(crate) use entry::{Entry, Progress};
 
-/// Longer than any provider's key, short enough to refuse a stray file.
-const MAX_KEY: usize = 4096;
 /// How long the terminal prompt waits for the key.
 const TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -32,30 +31,6 @@ const USAGE: &str = "Usage: axio auth set PROVIDER [--stdin] | axio auth list | 
                      axio auth logout chatgpt [NUMBER] | axio auth storage chatgpt [file | keychain] (macOS). \
                      Key providers are openai, anthropic and opencode-go. \
                      A key is never an argument.";
-
-struct Provider {
-    id: &'static str,
-    name: &'static str,
-    variable: &'static str,
-}
-
-const PROVIDERS: [Provider; 3] = [
-    Provider {
-        id: "openai",
-        name: "OpenAI",
-        variable: "OPENAI_API_KEY",
-    },
-    Provider {
-        id: "anthropic",
-        name: "Anthropic",
-        variable: "ANTHROPIC_API_KEY",
-    },
-    Provider {
-        id: "opencode-go",
-        name: "OpenCode Go",
-        variable: "OPENCODE_GO_API_KEY",
-    },
-];
 
 type Failure = (u8, &'static str);
 
@@ -70,9 +45,9 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
         ["set", provider] => set(provider, false),
         ["set", provider, "--stdin"] | ["set", "--stdin", provider] => set(provider, true),
         ["list"] => list(),
-        ["login", "chatgpt", rest @ ..] => chatgpt::run(true, rest),
-        ["logout", "chatgpt", rest @ ..] => chatgpt::run(false, rest),
-        ["storage", "chatgpt", rest @ ..] => chatgpt::storage(rest),
+        ["login", provider::CHATGPT, rest @ ..] => chatgpt::run(true, rest),
+        ["logout", provider::CHATGPT, rest @ ..] => chatgpt::run(false, rest),
+        ["storage", provider::CHATGPT, rest @ ..] => chatgpt::storage(rest),
         ["remove", provider] => remove(provider),
         // Never echo the arguments: a mistaken one may be a key.
         _ => report(2, &crate::launcher::hint(USAGE)),
@@ -401,4 +376,16 @@ fn read_input(sender: &Sender<Option<Vec<u8>>>) {
         }
     }
     let _ = sender.send(None);
+}
+
+#[test]
+fn the_saved_key_providers_keep_their_names() {
+    assert_eq!(
+        PROVIDERS.map(|p| (p.id, p.name, p.variable)),
+        [
+            ("openai", "OpenAI", "OPENAI_API_KEY"),
+            ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
+            ("opencode-go", "OpenCode Go", "OPENCODE_GO_API_KEY"),
+        ]
+    );
 }
