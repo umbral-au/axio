@@ -37,5 +37,6 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   has loaded, quits with a draft that is not copied and turns the choice
   off both ways, also for closed projects. [Another
   one](../../../apps/desktop/tests/window/restarts.rs) launches while a saved
-  chat cannot be read, finds it in the list once it is back and opens it.
+  chat cannot be read, finds it in the list once it is back and opens it. Then
+  it removes a project, ends the process at once and launches without it.
   Folders that hang rather than fail have no automated test.

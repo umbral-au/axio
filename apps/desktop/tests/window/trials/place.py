@@ -48,7 +48,7 @@ def run(ctx):
     restarts(ctx)
 
 
-# A chat that can't be read at the next launch.
+# A chat that can't be read, then a project that is removed just before a crash.
 def restarts(ctx):
     place, state = ctx.root / "restarts", ctx.root / "restarts-data"
     for folder in [place, state, place / "shore", place / "reef"]:
@@ -57,7 +57,7 @@ def restarts(ctx):
     subprocess.run([ctx.engine.resolve(), "ask", "--new-session", "low-tide", "when is it?"], cwd=place / "reef",
                    env=dict(own, AXIO_DEV_SCRIPT=str(ctx.script)), stdin=subprocess.DEVNULL,
                    stdout=subprocess.DEVNULL, check=True, timeout=15)
-    for mode in ["--begin", "--unread"]:
+    for mode in ["--begin", "--unread", "--remove", "--removed"]:
         # The saved chat is away at the start of this launch, and comes back in it.
         if mode == "--unread":
             (state / "sessions/low-tide.jsonl").rename(state / "low-tide.jsonl")

@@ -250,6 +250,17 @@ impl Axio {
         }
     }
 
+    /// Says that a project is gone, once it is out of the list too. The next
+    /// launch goes by the list, and would open it again.
+    pub(super) fn tell_removed(&mut self) {
+        self.save_place();
+        if self.place.as_ref().is_some_and(|place| place.failed) {
+            self.fail("Project removed from this window. The next launch may open it again, because the list of open projects could not be saved. Check the data folder.");
+        } else {
+            self.tell("Project removed from this window.");
+        }
+    }
+
     // Saves for the last time. The window clears its projects after this.
     pub fn close_place(&mut self) {
         self.save_place();

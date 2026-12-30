@@ -49,6 +49,7 @@ selected chat records a hash of its session. That link and the text are
 one atomic write, so a draft can only return to its own chat. At launch
 each project gets its slot first. One thread per folder lists it and
 reads its kept files before the window opens it, and the window waits at
-most ten seconds. A skipped folder keeps its entry until it expires. A
+most ten seconds. A skipped folder keeps its entry until it expires.
+Removing a project writes the list at once, and Axio says so if that fails. A
 flag written before opening and cleared by the next save stops a project
 that crashes the app from doing so at every launch.

@@ -33,7 +33,8 @@ each one. For up to 64 open chats per project it holds a hash of the
 session ID, how the last turn ended, whether you had read it and when the
 chat was last open. The draft in an open saved chat records the same hash. Axio checks the list
 every two seconds and saves it when it changes, and again when you quit.
-A crash can lose the latest changes.
+A project that you remove leaves it at once. A crash can lose the latest
+other changes.
 A project leaves the list when you close it, or after seven days without
 opening. So does a chat that you have not opened for seven days. The list has the same
 [storage protections](#opt-in-to-project-recovery) as recovery copies,
