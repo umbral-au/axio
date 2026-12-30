@@ -81,7 +81,7 @@ and waits up to 10 seconds for the lock. It exits 1 if the turn still works
 then or cannot be checked, or had already ended, and 2 for an empty ID. The
 command cannot answer a question or write `keep`.
 
-The [desktop coordinator](../../../apps/desktop/src/work.rs) checks the selected
+The [desktop coordinator](../../../apps/desktop/src/work/turn.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
 read-only turns can share a project in separate chats. A turn that can
 request changes runs alone in that project until its child exits.

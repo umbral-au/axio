@@ -72,7 +72,7 @@ A dependency used only in tests is marked as such.
 | [`axio-agents`](../crates/axio-agents/Cargo.toml) | Protocols for other agents | `axio-protocol` (tests only) |
 | [`axio-term`](../crates/axio-term/Cargo.toml) | Terminal input and inline rendering | None |
 | [`axio-files`](../crates/axio-files/Cargo.toml) | File access, identity, text and credential screening | None |
-| [`axio-git`](../crates/axio-git/Cargo.toml) | Read-only repository inspection and line comparisons | `axio-files`, `axio-protocol` |
+| [`axio-git`](../crates/axio-git/Cargo.toml) | Repository inspection, line comparisons, confirmed Git writes and pull requests | `axio-files`, `axio-protocol` |
 | [`axio-desktop`](../apps/desktop/Cargo.toml) | Window layout, keyboard input, sound, drafts and queues | `axio-files`, `axio-git`, `axio-protocol`, `dictation` |
 | [`dictation`](../apps/desktop/dictation/Cargo.toml) | Recording and local speech recognition | None |
 
@@ -108,13 +108,50 @@ the review protocol and what happens when the window closes.
 | Git | [Changes](architecture/desktop/changes.md), [worktrees](architecture/desktop/worktrees.md) |
 | Input and output | [Terminal](architecture/desktop/terminal.md), [voice](architecture/desktop/voice.md) |
 
-In `apps/desktop/src/`, [areas.rs](../apps/desktop/src/areas.rs) lists the
-parts of the app that answer for themselves. A list answers for itself through
-`List` in [picker/list.rs](../apps/desktop/src/picker/list.rs). Its commands,
-keys and rows live with the area that owns the list. Project search lives in
-[search/](../apps/desktop/src/search/), the list of commits in
-[commits.rs](../apps/desktop/src/commits.rs) and the code for saved files in
-[storage/](../apps/desktop/src/storage/).
+The code is in `apps/desktop/src/`. An area owns its commands, keys, lists and
+what it draws. [areas.rs](../apps/desktop/src/areas.rs) lists the areas. See
+[how a command runs](architecture/desktop/window.md#how-a-command-runs) and
+[how to add a list](architecture/desktop/window.md#add-a-list).
+
+A folder in this table includes the file of the same name beside it.
+
+| Where | What it owns |
+| --- | --- |
+| [`activity/`](../apps/desktop/src/activity.rs) | What the agents are doing, the Activity page, its list and notifications |
+| [`agent/`](../apps/desktop/src/agent.rs) | Starting the bundled `axio` for a turn, reading the turn's record and hiding secrets in it |
+| [`changes/`](../apps/desktop/src/changes.rs) | Comparisons, the questions before Git writes something, and pull requests |
+| [`chats/`](../apps/desktop/src/chats.rs) | The sidebar, saved chats in the window and names of projects and chats |
+| [`drafts/`](../apps/desktop/src/drafts.rs) | Recovery copies, recent projects, closing projects and opening the last window again |
+| [`files/`](../apps/desktop/src/files.rs) | Creating, moving and deleting files, file tabs and refreshing the open file |
+| [`find/`](../apps/desktop/src/find.rs) | Find and Replace in what is on screen |
+| [`local/`](../apps/desktop/src/local/mod.rs) | Conversations by voice without Apple's speech services, in voice builds only |
+| [`models/`](../apps/desktop/src/models.rs) | The model and reasoning level of a chat |
+| [`picker/`](../apps/desktop/src/picker.rs) | The frame around every list, the list of commands, and lists that are not with their area |
+| [`pictures/`](../apps/desktop/src/pictures.rs) | Pictures that wait above a prompt |
+| [`portable/`](../apps/desktop/src/portable/mod.rs) | The text views on Linux and Windows |
+| [`project/`](../apps/desktop/src/project.rs) | An open project: its folder, chats, open files, edits and places in the editor |
+| [`saved/`](../apps/desktop/src/saved.rs) | Reading, searching and deleting saved chats through the bundled `axio` |
+| [`search/`](../apps/desktop/src/search.rs) | Find and replace across the files of a project |
+| [`settings/`](../apps/desktop/src/settings.rs) | Preferences, provider keys and ChatGPT sign-in |
+| [`shell/`](../apps/desktop/src/shell.rs) | Finding the user's shell and its `PATH` |
+| [`storage/`](../apps/desktop/src/storage.rs) | What Desktop saves in Axio's data folder, except the folders of turns |
+| [`terminal/`](../apps/desktop/src/terminal.rs) | Shells, their tabs and panes, and what a person takes from their output |
+| [`transcript/`](../apps/desktop/src/transcript.rs) | The view of a conversation and the place in it |
+| [`turn_files/`](../apps/desktop/src/turn_files.rs) | Reviewing and undoing the file edits of the latest turn |
+| [`ui/`](../apps/desktop/src/ui.rs) | The layout of the window, icons, buttons and views that are not with their area |
+| [`voice/`](../apps/desktop/src/voice.rs) | Dictation, its key, the speech model, the user's words and the controls of voice builds |
+| [`work/`](../apps/desktop/src/work.rs) | Starting and stopping turns, answering their questions and sending queued follow-ups |
+| [`worktrees/`](../apps/desktop/src/worktrees.rs) | Switching to worktrees, and making, setting up and removing them |
+| `main.rs`, `areas.rs`, `rules.rs`, `keys.rs` | The state of the window, its commands, what each of them closes, and keyboard shortcuts |
+| `prompt.rs`, `turns.rs`, `commits.rs` | The commands of the message box, of a turn and of the list of commits |
+| `workspace.rs`, `page.rs` | The chat on screen, and pages that take its place |
+| `ask.rs`, `decision.rs`, `question.rs` | Questions from the system, from Axio and from an agent |
+| `editor.rs`, `markdown.rs`, `symbols.rs`, `syntax.rs`, `theme.rs` | The native text view, Markdown, the outline of a file, and colours |
+| `closing.rs`, `meanwhile.rs`, `recovery.rs` | Closing the window, turns that went on without it, and edits whose file changed or is gone |
+| `places.rs`, `process.rs`, `first_window.rs`, `platform_test.rs` | The data folder, how child processes take an interrupt, the launch check of a package and a test of the build script |
+
+The Objective-C and Swift files beside them are the native text views, Find,
+notifications, Trash and speech on macOS.
 
 Desktop uses AppKit text views on macOS and Rust text views on Linux and
 Windows. Each caller passes the text field's spoken name with its numeric
@@ -131,11 +168,14 @@ its tests run with the Rust versions of both workspaces.
 files on disk, the index, branches and history. It compares two texts line
 by line and writes the patch that [Changes](#desktop) shows. The limits count
 steps and not time, so the same texts always give the same patch.
-[One file](../crates/axio-git/src/run.rs) starts Git, with an environment of
-its own and within a time and a size. Desktop tells the package where Axio
-keeps its data, so that no list shows it. Desktop also keeps what stages,
-commits or removes something, and every question to the person. The engine
-reads Git for a model in its own way, and the two don't know each other.
+[One file](../crates/axio-git/src/run.rs) starts Git to read, with an
+environment of its own and within a time and a size. The package also stages,
+commits, pushes and opens pull requests. Each of these first returns a plan.
+Once a person has agreed in Desktop, the package checks the plan again and
+carries it out. Desktop keeps every such question and what makes or removes a
+worktree. It tells the package where Axio keeps its data, so that no list
+shows it. The engine reads Git for a model in its own way, and the two don't
+know each other.
 
 ## Listing and export
 
