@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 DESKTOP = Path(__file__).resolve().parents[1]
@@ -176,6 +177,21 @@ class CheckTests(unittest.TestCase):
             self.assertTrue(tests[0].startswith("cargo test "))
             self.assertNotIn(" -- ", tests[0])
             self.assertEqual(set(re.findall(r" -p (\S+)", tests[0])), SHARED)
+
+    def test_only_tests_are_built_with_what_is_only_for_tests(self):
+        # In a normal dependency the feature would reach the program that people get.
+        root, found = DESKTOP.parents[1], []
+        for path in sorted({root / "Cargo.toml", *root.glob("apps/*/Cargo.toml"),
+                            *root.glob("apps/*/*/Cargo.toml"), *root.glob("crates/*/Cargo.toml")}):
+            manifest = tomllib.loads(path.read_text("utf-8"))
+            for name, turns_on in manifest.get("features", {}).items():
+                self.assertFalse([one for one in turns_on if one.split("/")[-1] == "trial"], (path, name))
+            for part in (manifest, manifest.get("workspace", {}), *manifest.get("target", {}).values()):
+                for kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+                    for name, wanted in part.get(kind, {}).items():
+                        if isinstance(wanted, dict) and "trial" in wanted.get("features", []):
+                            found.append((path.relative_to(root).as_posix(), kind, name))
+        self.assertEqual(found, [("apps/desktop/Cargo.toml", "dev-dependencies", "axio-git")])
 
     def test_every_variant_is_linted_beside_the_tests(self):
         def variants(calls):

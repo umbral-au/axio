@@ -66,6 +66,9 @@ dependencies = [
 [[package]]
 name = "axio-git"
 version = "0.1.0-alpha.3"
+dependencies = [
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "axio-openai"

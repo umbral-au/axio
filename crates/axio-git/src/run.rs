@@ -1,8 +1,8 @@
 //! Starts Git to read a repository: only the installed program, with a cleared
 //! environment, no hooks, filters, monitors or settings of the person, and
 //! within a time and a size.
-#[cfg(all(test, windows))]
-pub(super) mod starter;
+#[cfg(all(any(test, feature = "trial"), windows))]
+pub mod starter;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -10,13 +10,13 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub(super) const TIME: Duration = Duration::from_secs(10);
+pub const TIME: Duration = Duration::from_secs(10);
 
-pub(super) fn line(out: &[u8]) -> String {
+pub fn line(out: &[u8]) -> String {
     String::from_utf8_lossy(out).trim_end().to_owned()
 }
 
-pub(super) fn records(out: &[u8], capped: bool) -> impl Iterator<Item = &str> {
+pub fn records(out: &[u8], capped: bool) -> impl Iterator<Item = &str> {
     let mut parts: Vec<&[u8]> = out.split(|b| *b == 0).collect();
     // The last record is partial when the listing was cut short.
     if capped || parts.last().is_some_and(|p| p.is_empty()) {
@@ -27,14 +27,14 @@ pub(super) fn records(out: &[u8], capped: bool) -> impl Iterator<Item = &str> {
         .filter_map(|p| std::str::from_utf8(p).ok())
 }
 
-pub(super) struct Run {
-    pub(super) code: Option<i32>,
-    pub(super) ok: bool,
-    pub(super) out: Vec<u8>,
-    pub(super) capped: bool,
+pub struct Run {
+    pub code: Option<i32>,
+    pub ok: bool,
+    pub out: Vec<u8>,
+    pub capped: bool,
 }
 
-pub(crate) fn git_command() -> Command {
+pub fn git_command() -> Command {
     #[cfg(unix)]
     let mut cmd = Command::new("/usr/bin/git");
     #[cfg(windows)]
@@ -45,7 +45,7 @@ pub(crate) fn git_command() -> Command {
             .filter(|p| p.is_absolute())
             .unwrap_or_else(|| r"C:\Program Files".into());
         let git = base.join("Git/cmd/git.exe");
-        #[cfg(test)]
+        #[cfg(any(test, feature = "trial"))]
         let git = starter::replace(git);
         let mut c = Command::new(git);
         c.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
@@ -66,7 +66,7 @@ pub(crate) fn git_command() -> Command {
     cmd
 }
 
-pub(super) fn git(
+pub fn git(
     root: &Path,
     args: &[&str],
     input: Option<Vec<u8>>,

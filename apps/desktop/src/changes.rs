@@ -16,7 +16,6 @@ pub mod pull_request;
 mod repo;
 pub mod review;
 mod rows;
-mod run;
 #[cfg(test)]
 mod samples;
 pub mod stage;
@@ -24,6 +23,10 @@ pub mod worktrees;
 mod write;
 use axio_git::lines::diff;
 pub(crate) use axio_git::lines::line_edits;
+pub(crate) use axio_git::run::git_command;
+#[cfg(all(test, windows))]
+pub(crate) use axio_git::run::starter;
+use axio_git::run::{Run, TIME, git, line, records};
 pub use navigation::{CommentTarget, PatchTarget};
 pub use pages::Pages;
 #[cfg(test)]
@@ -32,10 +35,6 @@ pub use place::{PageTarget, Place};
 #[cfg(test)]
 use rows::numbered;
 pub use rows::{Location, PREVIEW_LINES, PREVIEW_WIDTH};
-pub(crate) use run::git_command;
-#[cfg(all(test, windows))]
-pub(crate) use run::starter;
-use run::{Run, TIME, git, line, records};
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs;

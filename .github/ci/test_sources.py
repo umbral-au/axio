@@ -16,14 +16,14 @@ EXCEPTIONS = {
 # A Mac does these the way Linux and Windows do, so it checks them after the
 # merge unless they have code for it. Each file is named, never a whole folder.
 SAME_ON_A_MAC = {
-    "crates/axio-files/src/disk.rs",
+    "crates/axio-files/src/disk.rs", "crates/axio-git/src/run.rs",
     "crates/axio-runtime/src/files/ledger.rs", "crates/axio-runtime/src/files/undo.rs",
     "crates/axio-runtime/src/lib.rs", "crates/axio-runtime/src/outputs/mod.rs",
     "crates/axio-runtime/src/runs.rs", "crates/axio-runtime/src/session/blobs.rs",
     "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/session/mod.rs",
     "crates/axio-runtime/src/settings/save.rs", "crates/axio-runtime/src/settings/trust.rs",
     "apps/desktop/dictation/src/model.rs", "apps/desktop/src/agent.rs", "apps/desktop/src/agent/run.rs",
-    "apps/desktop/src/changes/run.rs", "apps/desktop/src/changes/pull_request/run.rs",
+    "apps/desktop/src/changes/pull_request/run.rs",
     "apps/desktop/src/changes/worktrees/aside.rs", "apps/desktop/src/changes/worktrees/setup.rs",
     "apps/desktop/src/changes/worktrees/task.rs", "apps/desktop/src/changes/write.rs",
     "apps/desktop/src/drafts.rs",

@@ -41,6 +41,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading",
 ] }
 
+[dev-dependencies]
+axio-git = { path = "../../crates/axio-git", features = ["trial"] }
+
 [profile.dev]
 debug = 0
 incremental = false
