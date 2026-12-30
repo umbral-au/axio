@@ -44,9 +44,9 @@ struct Press {
     // or since the window came back. Only what sends goes by it. An answer has
     // to know that the key came up.
     ended: [bool; 2],
-    // When Return last went down while it was down already, until another key
-    // ends the repeats. The number pad's Enter has the same name, and can be
-    // down still when one of the two came up.
+    // When Return last went down, once it did so while it was down already, and
+    // until another key ends the repeats. The number pad's Enter has the same
+    // name, and can be down still when one of the two came up.
     twice: Option<Instant>,
     began: Option<Began>,
     // Whether the last Return that went down is a new one.
@@ -130,7 +130,7 @@ impl Press {
         let ended = std::mem::take(&mut self.ended[key]);
         let twice = self.twice.filter(|_| key == Self::RETURN);
         if key == Self::RETURN {
-            self.twice = again.then_some(at);
+            self.twice = (again || twice.is_some()).then_some(at);
         }
         let down = if !self.x11 {
             // The mark says it.
@@ -564,6 +564,13 @@ mod tests {
             keys.down("enter", at(900));
             assert_eq!(keys.down, Down::New, "lost after {other}");
         }
+        // The first one goes down again while the second still is.
+        let mut keys = both(None);
+        keys.down("enter", at(1200));
+        assert_eq!(keys.down, Down::New);
+        keys.up("enter", at(1250));
+        keys.down("enter", at(1860));
+        assert_eq!(keys.down, Down::Unsure, "the second one sent");
         // One press alone leaves nothing behind.
         let mut keys = x11();
         keys.down("enter", at(0));
