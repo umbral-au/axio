@@ -19,6 +19,8 @@ FEATURE = re.compile(r'\bfeature\s*=\s*"(?:voice|audio)-')
 # Every build of the tests has this.
 EITHER_WAY = re.compile(r"\bany\(\s*test\b[^()]*\)")
 TOKEN = re.compile(r"#!?\[[^\]]*\]|\b(?P<kind>mod|fn)\s+(?P<name>\w+)|[{};]")
+# What a file or module says about itself, before anything else.
+INNER = re.compile(r"(?:\s*#!\[[^\]]*\])*")
 TEST = re.compile(r"#\[(?:\w+::)*test\b")
 ONLY_TESTS = re.compile(r"\bcfg\(.*\btest\b", re.DOTALL)
 PATH = re.compile(r'\bpath\s*=\s*"([^"]+)"')
@@ -43,6 +45,8 @@ def items(text):
     found, around = [], []
     start = item = None
     for token in TOKEN.finditer(without_text(text)):
+        if token[0].startswith("#!"):
+            continue
         if token[0].startswith("#"):
             start = token.start() if start is None else start
         elif token["kind"]:
@@ -60,6 +64,11 @@ def items(text):
     if around:
         raise ValueError("A bracket was read wrongly.")
     return found
+
+
+def inner(text, start=0):
+    """The attributes at the start of a file, or of a module's body, which stand for all of it."""
+    return text[slice(*INNER.match(without_text(text), start).span())]
 
 
 def places(text):
@@ -91,13 +100,18 @@ def tests(files):
         for one in inside:
             if one.kind != "mod":
                 continue
-            gated = bool(FEATURE.search(EITHER_WAY.sub("", one.attributes)))
-            alone = bool(ONLY_TESTS.search(one.attributes))
             if one.file:
                 chosen = PATH.search(one.attributes)
                 paths = [posixpath.normpath(PurePosixPath(path).parent / chosen[1])] if chosen else [
                     f"{folder.joinpath(*one.name)}{end}" for end in (".rs", "/mod.rs")]
                 target = next((option for option in paths if option in files), paths[0])
+                attributes = one.attributes + inner(files[target])
+            else:
+                body = without_text(text).index("{", one.start + len(one.attributes)) + 1
+                attributes = one.attributes + inner(text, body)
+            gated = bool(FEATURE.search(EITHER_WAY.sub("", attributes)))
+            alone = bool(ONLY_TESTS.search(attributes))
+            if one.file:
                 more, helps = walk(target, name + one.name, PurePosixPath(target).parent if chosen else home(target),
                                    voice or gated, only_tests or alone)
                 found |= more

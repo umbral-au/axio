@@ -86,7 +86,25 @@ class VoiceTestTests(unittest.TestCase):
                 self.assertEqual(self.needed(main, **others), [name])
         with self.assertRaises(KeyError):
             self.needed("mod reef;")
-        # A file that nothing leads to can't be judged.
+
+    def test_what_a_file_or_module_says_about_itself_counts_for_all_of_it(self):
+        inner = '#![cfg(all(test, windows, feature = "voice-local"))]\n'
+        both = "#[test] fn hums() {} #[test] fn rests() {}"
+        for main, others in (
+            ("mod reef;", {"reef": f"{inner} use tide::Tide; {both}"}),
+            ("mod reef;", {"reef": f"// The reef.\n#![allow(dead_code)]\n{inner}{both}"}),
+            (f"mod reef {{ {inner}{both} }} #[test] fn alone() {{}}", {}),
+            # Code beside the tests, in a file that says itself that it is only for tests.
+            ("mod reef;", {"reef": f"#![cfg(test)] {VOICE} const TIDE: u8 = 1; {both}"}),
+        ):
+            with self.subTest(main=main, others=others):
+                self.assertEqual(self.needed(main, **others), ["reef::hums", "reef::rests"])
+        self.assertEqual(self.needed("mod reef;", reef=f"{inner} mod life;", **{"reef/life": both}),
+                         ["reef::life::hums", "reef::life::rests"])
+        self.assertEqual(self.needed("mod reef;", reef=f'#![cfg(any(test, feature = "voice-local"))] {both}'), [])
+
+    def test_a_file_that_nothing_leads_to_cannot_be_judged(self):
+        test = "#[test] fn hums() {}"
         with self.assertRaisesRegex(ValueError, "sea.rs"):
             self.needed("", sea=VOICE + test)
 

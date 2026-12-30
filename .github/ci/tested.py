@@ -2,8 +2,8 @@
 
 The daily run asks GitHub this first and leaves out such a commit. Completely
 means that one run has every job below and each passed, also the three on a
-Mac. A job that was cancelled, skipped or is missing tested nothing. Without a
-clear answer everything runs.
+Mac and, except after a merge, the gate. A job that was cancelled, skipped or
+is missing tested nothing. Without a clear answer everything runs.
 """
 
 import json
@@ -26,11 +26,14 @@ def ask(path):
     return json.loads(done.stdout)
 
 
-def complete(jobs):
+def complete(jobs, event):
     """Whether each expected job passed, and no other one did anything but pass or be skipped."""
+    # The gate leaves out only the run after a merge.
+    expected = JOBS if event == "push" else (*JOBS, "gate")
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
-    return passed.issuperset(JOBS) and all(
-        job["conclusion"] == "success" or job["conclusion"] == "skipped" and job["name"] not in JOBS for job in jobs)
+    return passed.issuperset(expected) and all(
+        job["conclusion"] == "success" or job["conclusion"] == "skipped" and job["name"] not in expected
+        for job in jobs)
 
 
 def earlier(repository, sha):
@@ -45,7 +48,7 @@ def earlier(repository, sha):
         found = ask(f"repos/{repository}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
         if found["total_count"] != len(found["jobs"]):
             raise ValueError(f"GitHub did not list every job of run {run['id']}.")
-        if complete(found["jobs"]):
+        if complete(found["jobs"], run["event"]):
             return run["html_url"]
     return None
 

@@ -52,10 +52,14 @@ def condition(job, **values):
 
 
 def evaluate(expression, **values):
-    """A `${{ }}` expression of names, strings, `==`, `!=`, `&&` and `||`. Unset names are empty."""
+    """A `${{ }}` expression of names, strings, `==`, `!=`, `&&` and `||`. Unset names are empty.
+
+    Its text is in small letters, since GitHub ignores case when it compares.
+    """
     python = re.sub(r"'[^']*'|[\w.-]+",
                     lambda m: m[0] if m[0][0] == "'" else repr(values.get(re.sub(r"[.-]", "_", m[0]), "")),
                     expression)
+    python = re.sub(r"'[^']*'", lambda m: m[0].lower(), python)
     return eval(python.replace("&&", "and").replace("||", "or"), {"__builtins__": {}})
 
 
@@ -449,13 +453,16 @@ class WorkflowTests(unittest.TestCase):
                     known = dict(github_event_name=event, needs_classify_result="skipped")
                     self.assertTrue(condition(ci[name], **known))
                     # Any other answer, also none, runs everything.
-                    for answer in ("false", "no", "True"):
+                    for answer in ("false", "no"):
                         self.assertTrue(condition(ci[name], **known, needs_tested_outputs_tested=answer))
-                    self.assertFalse(condition(ci[name], **known, needs_tested_outputs_tested="true"))
+                    for answer in ("true", "True"):
+                        self.assertFalse(condition(ci[name], **known, needs_tested_outputs_tested=answer))
         for name in checks:
             self.assertIn("    needs: [classify, tested]\n", ci[name])
         self.assertIn("      tested: ${{ steps.tested.outputs.tested }}\n", ci["tested"])
-        self.assertIn("        run: python3 -B .github/ci/tested.py\n", ci["tested"])
+        # The step that asks has the name that the output is read from.
+        self.assertIn("      - id: tested\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
+                      "        run: python3 -B .github/ci/tested.py\n", ci["tested"])
         # It may read runs. No other job of any workflow may.
         self.assertIn("    permissions:\n      contents: read\n      actions: read\n    outputs:\n", ci["tested"])
         self.assertEqual([path.name for path in WORKFLOWS.iterdir()

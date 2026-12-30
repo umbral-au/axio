@@ -56,7 +56,8 @@ class TestedTests(unittest.TestCase):
     def test_a_commit_with_a_complete_green_run_on_main_is_left_out(self):
         for event in ("push", "schedule", "workflow_dispatch"):
             with self.subTest(event=event):
-                self.assertEqual(self.ask([run(event=event)]), "tested=true\n")
+                gate = "skipped" if event == "push" else "success"
+                self.assertEqual(self.ask([run(event=event)], {7: jobs(gate=gate)}), "tested=true\n")
                 self.assertIn("https://example.test/7", self.summary)
         self.assertEqual(self.asked, [
             f"repos/example/axio/actions/workflows/ci.yml/runs?branch=main&head_sha={SHA}&per_page=100",
@@ -91,6 +92,15 @@ class TestedTests(unittest.TestCase):
                          "")
         # An older, complete one beside it does.
         self.assertEqual(self.ask([run(event="schedule"), run(6)], {7: left_out}), "tested=true\n")
+
+    def test_the_gate_must_have_passed_where_it_runs(self):
+        # After a merge it does not run, daily and by hand it does.
+        for event in ("schedule", "workflow_dispatch"):
+            for conclusion in ("skipped", "cancelled", "failure", None, "missing"):
+                with self.subTest(event=event, conclusion=conclusion):
+                    self.assertEqual(self.ask([run(event=event)], {7: jobs(gate=conclusion)}), "")
+        for conclusion in ("skipped", "missing"):
+            self.assertEqual(self.ask([run()], {7: jobs(gate=conclusion)}), "tested=true\n")
 
     def test_several_incomplete_runs_do_not_add_up(self):
         self.assertEqual(self.ask([run(7), run(6)], {7: jobs(**{MACS[0]: "cancelled"}), 6: jobs(**{MACS[1]: "cancelled"})}),
