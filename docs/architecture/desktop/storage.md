@@ -38,8 +38,9 @@ is one separate opt-in. The file under `desktop/recent/open` is the
 choice, and holds the ordered open projects, what to keep for each and up
 to 64 of its open chats: a hash of the session, how the last turn ended and
 whether that was read. Those chats are listed again from their session
-hashes, and only a click opens one. A chat that nobody opens keeps its place
-in the list for seven days. Closing the window offers the same choice when
+hashes, and only a click opens one. So is a chat that the launch could not
+read, while an empty one stands in for it. A chat that nobody opens keeps its
+place in the list for seven days. Closing the window offers the same choice when
 it would lose work that a copy can keep.
 Its lease lasts as long as the window, so a second copy can neither read
 nor replace it. Drafts and layouts stay in the draft store. While the

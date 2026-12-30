@@ -17,6 +17,7 @@ mod presses;
 pub mod pull_requests;
 mod quit;
 mod reopen;
+mod restarts;
 mod resume;
 mod settings_page;
 pub mod sign_in;

@@ -264,6 +264,35 @@ fn text_written_before_the_saved_chat_loads_belongs_to_it() {
 }
 
 #[test]
+fn a_chat_that_could_not_be_read_is_in_the_list_again() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    let key = fingerprint(b"tide");
+    p.organized = vec![crate::saved::Saved {
+        id: "tide".into(),
+        key: key.clone(),
+        title: "Tide".into(),
+        turns: 1,
+        state: "ready",
+        modified: String::new(),
+        agent: None,
+    }];
+    p.left = vec![left("tide", 10)];
+    let row = Row {
+        chat: Some(key.clone()),
+        ..row(&root, 10)
+    };
+    assert_eq!(p.left_in(Some(row)), Some(key.clone()));
+    p.awaiting = Some(0);
+    let listed = |p: &Project| p.visible_saved("", false).len();
+    assert_eq!(listed(&p), 0, "it is there twice while it is read");
+    // Nothing came of it. The chat on screen still stands in for it.
+    p.awaiting = None;
+    assert_eq!(p.returning, Some((0, key)));
+    assert_eq!(listed(&p), 1, "nobody can find it");
+}
+
+#[test]
 fn quitting_asks_only_about_work_without_a_copy() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();

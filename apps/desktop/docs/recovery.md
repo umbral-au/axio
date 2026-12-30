@@ -9,7 +9,8 @@ After you confirm, each launch opens the projects you had open, in the
 same order and with the same one on screen. Each returns to its open
 saved chat, tabs, layout and unsent drafts. The other chats you had open
 are listed in the sidebar as you left them. A mark and a word show how the
-last turn ended here until you have read it. Click one to open it. There is
+last turn ended here until you have read it. Click one to open it. The chat
+on screen is among them if Axio could not read it. There is
 nothing to set up per project. It is off until you choose it.
 
 If you close Axio while this is off and would lose drafts or edits in a
