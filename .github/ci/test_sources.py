@@ -25,6 +25,7 @@ SAME_ON_A_MAC = {
     "apps/desktop/src/agent/run.rs",
     "apps/desktop/src/agent/run/folder.rs",
     "apps/desktop/src/agent/run/left.rs",
+    "apps/desktop/src/agent/start.rs",
     "apps/desktop/src/project.rs",
     "apps/desktop/src/project/manage.rs",
     "apps/desktop/src/project/open_files.rs",
