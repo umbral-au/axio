@@ -2,8 +2,8 @@
 //! and one reader for all branches. Nothing asks GitHub before the first click
 //! in a project.
 use super::pace::{Pace, Read};
-use super::{Done, Seen, carry_out, check_words, glance, look, plural, read};
-use super::{Glance, Looked, Place, Plan, Pull, State, Stop, Tools, Trouble, Words};
+use super::{Done, Seen, carry_out, check_words, glance, look, plural, programs, read};
+use super::{Glance, Looked, Place, Plan, Pull, State, Stop, Trouble, Words};
 use crate::editor::Editor;
 use crate::{Axio, Command, Dock, Project};
 use gpui::{App, Context, Focusable, Window};
@@ -460,7 +460,7 @@ impl Axio {
         let root = folder.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { look(&Tools::current(), &root, chosen.as_ref(), &stop) });
+            .spawn(async move { look(&programs::current(), &root, chosen.as_ref(), &stop) });
         let typed = self.typed();
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
@@ -682,7 +682,7 @@ impl Axio {
         let root = folder.clone();
         let asked = words.clone();
         let task = cx.background_executor().spawn(async move {
-            let done = carry_out(&Tools::current(), &plan, asked.as_ref(), &stop)?;
+            let done = carry_out(&programs::current(), &plan, asked.as_ref(), &stop)?;
             let known = match &done {
                 Done::All { pull, .. } => Some(pull.head.as_str()),
                 Done::Pushed { .. } => None,
@@ -797,7 +797,7 @@ impl Axio {
         let root = folder.clone();
         let task = cx.background_executor().spawn(async move {
             let last = last.as_ref().map(|(branch, pull)| (branch.as_str(), pull));
-            let tools = Tools::current();
+            let tools = programs::current();
             read(&tools, &root, &place, chosen.as_ref(), last, &stop)
         });
         cx.spawn_in(w, async move |this, cx| {

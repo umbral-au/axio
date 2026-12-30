@@ -6,6 +6,7 @@ mod control;
 mod gh;
 mod hook;
 pub mod pace;
+mod programs;
 mod remote;
 mod run;
 #[cfg(all(test, unix))]

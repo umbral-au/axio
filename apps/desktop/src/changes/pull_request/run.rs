@@ -11,39 +11,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-// What the two programs need to find the person's own settings, sign-in and
-// network. Anything else, such as a provider's key, stays behind.
-const PASSED: [&str; 28] = [
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "LANG",
-    "TMPDIR",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "XDG_STATE_HOME",
-    "XDG_CACHE_HOME",
-    "XDG_RUNTIME_DIR",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "GH_CONFIG_DIR",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "NO_PROXY",
-    "https_proxy",
-    "http_proxy",
-    "no_proxy",
-    "USERPROFILE",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "ProgramData",
-    "ProgramFiles",
-    "SystemRoot",
-    "SystemDrive",
-    "ComSpec",
-    "TEMP",
-    "TMP",
-];
-
 /// Set once the person no longer wants the result.
 #[derive(Clone, Default)]
 pub struct Stop(Arc<AtomicBool>);
@@ -65,48 +32,28 @@ impl Stop {
     }
 }
 
-/// Where the person's programs are and what those programs may know.
+/// Where the person's programs are and what those programs may know. By default
+/// that is nothing.
 #[derive(Clone, Default)]
 pub struct Tools {
-    path: OsString,
-    home: PathBuf,
-    env: Vec<(&'static str, OsString)>,
-    // Where the person's SSH agent listens. Only Git gets it, for a push.
-    agent: Option<OsString>,
+    pub path: OsString,
+    pub home: PathBuf,
+    pub env: Vec<(&'static str, OsString)>,
+    /// Where the person's SSH agent listens. Only Git gets it, for a push.
+    pub agent: Option<OsString>,
+    /// Git reads their settings and those of the computer, as in a terminal.
+    pub settings: bool,
 }
 
 impl Tools {
-    /// Waits for the login shell to name its folders, so call it on a worker.
-    pub fn current() -> Self {
-        // Tests and trials bring their own programs and never reach the
-        // person's own gh, ssh or settings.
-        if cfg!(any(test, feature = "navigation-trial")) {
-            let var = |name| std::env::var_os(name).unwrap_or_default();
-            return Self::new(var("AXIO_TRIAL_PROGRAMS"), var("AXIO_DIR"));
-        }
-        #[cfg(unix)]
-        let path = crate::shell::path();
-        #[cfg(windows)]
-        let path = std::env::var_os("PATH");
-        let home = std::env::home_dir().filter(|p| p.is_absolute());
-        Self {
-            path: path.unwrap_or_default(),
-            home: home.unwrap_or_else(std::env::temp_dir),
-            env: PASSED
-                .into_iter()
-                .filter_map(|name| Some((name, std::env::var_os(name)?)))
-                .collect(),
-            agent: std::env::var_os("SSH_AUTH_SOCK"),
-        }
-    }
-
+    /// Only these programs and this home, without anybody's settings.
     pub fn new(path: impl Into<OsString>, home: impl Into<PathBuf>) -> Self {
         let home = home.into();
         Self {
             path: path.into(),
             env: vec![("HOME", home.clone().into())],
             home,
-            agent: None,
+            ..Self::default()
         }
     }
 
@@ -149,14 +96,16 @@ impl Tools {
         cmd
     }
 
-    /// Git with the person's own settings, which decide where a remote leads
-    /// and how to sign in. The reader in `changes` leaves them out.
+    /// Git with the person's own settings, if they are handed in. Those decide
+    /// where a remote leads and how to sign in. The reader in `changes` leaves
+    /// them out.
     pub(super) fn git(&self, root: &Path) -> Command {
         let mut cmd = git_command();
-        #[cfg(not(any(test, feature = "navigation-trial")))]
-        cmd.env_remove("GIT_CONFIG_GLOBAL");
-        #[cfg(any(test, feature = "navigation-trial"))]
-        cmd.env("GIT_CONFIG_NOSYSTEM", "1");
+        if self.settings {
+            cmd.env_remove("GIT_CONFIG_GLOBAL");
+        } else {
+            cmd.env("GIT_CONFIG_NOSYSTEM", "1");
+        }
         self.settle(&mut cmd, root);
         if let Some(agent) = &self.agent {
             cmd.env("SSH_AUTH_SOCK", agent);
@@ -343,15 +292,7 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn no_variable_that_picks_another_repository_or_account_is_passed_on() {
-        let own = |name: &&&str| name.starts_with("GH_") || name.starts_with("GIT");
-        assert_eq!(
-            PASSED.iter().filter(own).collect::<Vec<_>>(),
-            [&"GH_CONFIG_DIR"]
-        );
-    }
+    use crate::changes::tests::Repo;
 
     #[cfg(unix)]
     #[test]
@@ -367,5 +308,22 @@ mod tests {
         unsafe { libc::signal(libc::SIGINT, before) };
         let done = done.unwrap();
         assert_eq!((done.code, done.out), (None, Vec::new()));
+    }
+
+    #[test]
+    fn git_reads_a_persons_settings_only_when_they_are_handed_in() {
+        let (work, home) = (Repo::new(), Repo::new());
+        home.write(".gitconfig", "[tide]\n\tmark = high\n");
+        let mut tools = Tools::new("", &home.0);
+        let mark = |tools: &Tools| {
+            let mut cmd = tools.git(&work.0);
+            cmd.args(["config", "--get", "tide.mark"]);
+            let limit = Duration::from_secs(20);
+            let done = run(cmd, None, Keep::First(64), limit, &Stop::default()).unwrap();
+            String::from_utf8(done.out).unwrap()
+        };
+        assert_eq!(mark(&tools), "");
+        tools.settings = true;
+        assert_eq!(mark(&tools), "high\n");
     }
 }
