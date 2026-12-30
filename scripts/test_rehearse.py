@@ -136,7 +136,7 @@ class Rehearsal(unittest.TestCase):
                     check.assert_not_called()
 
     def test_only_the_linux_command_is_linked_for_older_systems(self):
-        base = ["cargo", "rustc", "--locked", "--profile", "ship", "--bin", "axio"]
+        base = ["cargo", "rustc", "--locked", "--profile", "ship", "-p", "axio", "--bin", "axio"]
         for target in rehearse.TARGETS:
             with self.subTest(target=target):
                 extra = rehearse.build(target)[len(base):]
@@ -148,6 +148,19 @@ class Rehearsal(unittest.TestCase):
                 script = Path(extra[2].removeprefix("link-arg="))
                 self.assertTrue(script.is_file())
                 self.assertEqual(len(extra), 3)
+
+    @unittest.skipUnless(shutil.which("cargo"), "asks Cargo")
+    def test_cargo_finds_the_command_from_the_root(self):
+        """Before it compiles anything, Cargo says which package lacks a feature."""
+        for target in rehearse.TARGETS:
+            with self.subTest(target=target):
+                cargo, rustc, *rest = rehearse.build(target)
+                asked = subprocess.run(
+                    [cargo, rustc, "--features", "no-such-feature", "--target-dir",
+                     self.root / "target", *rest],
+                    cwd=rehearse.ROOT, capture_output=True, text=True, encoding="utf-8")
+                self.assertIn("the package 'axio' does not contain this feature: no-such-feature",
+                              asked.stderr)
 
     @unittest.skipUnless((platform.system(), platform.machine()) == ("Linux", "x86_64"),
                          "links and runs a program for Linux on x86-64, the only Linux release")
