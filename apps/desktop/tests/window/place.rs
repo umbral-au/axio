@@ -164,7 +164,6 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.capture();
             assert!(app.open(&root.join("reef"), w, cx));
             app.display(w, cx);
-            app.act(Command::Chats(chats::Command::LoadSaved), w, cx);
         })
         .unwrap();
     history::wait_loaded(handle, cx).await;
@@ -208,7 +207,15 @@ async fn opened(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) {
         let ready = handle
             .read_with(cx, |app, _| {
                 app.projects.iter().filter(|p| p.root.is_absolute()).count() == count
-                    && !app.projects.iter().any(|p| p.history.loading)
+                    && !app
+                        .projects
+                        .iter()
+                        .any(|p| p.history.loading || p.history.listing())
+                    && app
+                        .projects
+                        .iter()
+                        .filter(|p| p.root.is_absolute())
+                        .all(|p| p.history.catalog.is_some())
             })
             .unwrap();
         if ready {
