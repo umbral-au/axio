@@ -360,6 +360,14 @@ async fn lists(
         (true, false, false),
         (true, false, true),
     ] {
+        let front = if page {
+            "the activity page"
+        } else {
+            "the commands"
+        };
+        let from = if choices { "a choice" } else { "a button" };
+        let change = if replaced { "replaced" } else { "gone" };
+        let case = format!("{front} from {from}, its request {change}");
         select(handle, cx);
         turn.says(if choices {
             question(number)
@@ -397,16 +405,16 @@ async fn lists(
                     Some(page) => page.list.focus.contains_focused(w, cx),
                     None => app.field.focused(w, cx),
                 };
-                assert!(app.covered() && list, "the list lost the keyboard");
+                assert!(app.covered() && list, "{case}: lost the keyboard");
             })
             .unwrap();
         list_key(handle, cx, "escape");
         draw(handle, cx);
         assert!(!handle.read_with(cx, |app, _| app.covered()).unwrap());
-        kept.harmless(handle, cx, "a list was in front").await;
+        kept.harmless(handle, cx, &case).await;
         if let Some(then) = then {
             ready(handle, cx).await;
-            kept.harmless(handle, cx, "another card behind a list")
+            kept.harmless(handle, cx, &format!("{case}, once that is ready"))
                 .await;
             assert_eq!(turn.answer(then), None);
             turn.says(withdrawn(then));
