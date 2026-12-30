@@ -14,8 +14,9 @@ stop at either end of the list. Shortcut hints appear next to the commands.
 Press ⌘, on Mac or Ctrl+, on Windows and Linux. Type in the search field
 to look across every section. Press ↓ or Return to focus the first match,
 then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
-back to search. In **Commands**, text size, sidebar visibility and sidebar
-width change immediately. Other settings take you to their row.
+back to search. In **Commands**, text size, the sidebar and line wrapping
+change immediately. Keyboard shortcuts, worktree setup, recovery, names and
+pins open there too. Other settings take you to their row.
 Return changes nothing in the first 700 milliseconds after it took you to
 a row, so pressing it twice is safe. The same goes for Return and Space
 right after you come back to the window, and for a key you were already
@@ -55,10 +56,10 @@ also save mute, reply length and whether to wait through playback.
 the last model and notification choices. Neither action changes microphone
 access, starts a conversation or saves chat text.
 
-Open **Keyboard shortcuts** from General or the macOS Help menu. Search
-by action, key or where the shortcut works. Try “terminal find” or “save
-all”. This guide shows bindings for the current build. Return never runs
-a command here. Escape restores focus.
+Open **Keyboard shortcuts** from General, Commands or the macOS Help menu.
+Search by action, key or where the shortcut works. Try “terminal find” or
+“save all”. This guide shows bindings for the current build. Return never
+runs a command here. Escape restores focus.
 
 Use ⌘+ or ⌘− to change text size from 85% to 150%. ⌘= also zooms
 in. ⌘0 returns to 100%. On Windows and Linux use Ctrl in place of ⌘.

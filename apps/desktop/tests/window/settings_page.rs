@@ -1,6 +1,6 @@
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::{activity, settings, tables::labels::label, voice, worktrees};
+use crate::{activity, chats, prompt, settings, tables::labels::label, voice, worktrees};
 
 pub(super) fn check_links(app: &Axio) {
     let entries = &app.picker.as_ref().unwrap().entries;
@@ -13,7 +13,12 @@ pub(super) fn check_links(app: &Axio) {
                 if e.label != row.label { return false; }
                 match row.command {
                     Command::Sidebar | Command::Wider | Command::Narrower |
-                    Command::DefaultText | Command::LargerText | Command::SmallerText =>
+                    Command::DefaultText | Command::LargerText | Command::SmallerText |
+                    // These have an entry of their own in Commands.
+                    Command::Shortcuts |
+                    Command::Worktrees(worktrees::Command::SetUp) |
+                    Command::Chats(chats::Command::ChatOrganization) |
+                    Command::Prompt(prompt::Command::FollowUpRecovery) =>
                         label(&e.command) == label(&row.command),
                     _ => matches!(
                         &e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label
@@ -286,6 +291,25 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     list_key(handle, cx, "escape");
+    // The entry that says it toggles needs no second press on a row.
+    for unwrapped in [!before, before] {
+        list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+        handle
+            .update(cx, |app, w, cx| {
+                let query = "Toggle line wrapping";
+                app.field
+                    .set(query, (8, "Search commands"), query.len(), "", cx);
+                app.update_picker(0, w, cx);
+            })
+            .unwrap();
+        list_key(handle, cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                assert!(!app.covered(), "it led to its setting");
+                assert_eq!(app.unwrapped, unwrapped);
+            })
+            .unwrap();
+    }
 }
 
 // The second of two quick presses was meant for what the first one left: the

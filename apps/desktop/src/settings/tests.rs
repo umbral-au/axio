@@ -3,14 +3,16 @@ use super::*;
 #[test]
 fn commands_visit_settings_without_running_the_selected_action() {
     let mut commands = picker::Picker::commands(true);
-    for name in [
-        "Set up new worktrees",
-        "Reset window layout",
-        "Keyboard shortcuts",
-    ] {
+    let mut section = Section::new("General");
+    section.preferences();
+    commands.rows.link_settings(vec![section]);
+    for name in ["Reset window layout", "Clear saved preferences"] {
         commands.search(name);
         assert!(
-            matches!(commands.choice(), Some(Command::Settings(_))),
+            matches!(
+                commands.choice(),
+                Some(Command::Settings(settings::Command::Visit(_)))
+            ),
             "{name} should go to its setting"
         );
     }
@@ -126,12 +128,14 @@ fn zoom_limits_keep_both_rows_in_place_and_explain_the_limit() {
 }
 
 #[test]
-fn commands_run_view_switches_directly() {
+fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
     let mut commands = picker::Picker::commands(true);
     let mut section = Section::new("Look");
     section.add("Widen sidebar", "", "", Command::Wider);
     section.add("Narrow sidebar", "", "", Command::Narrower);
     section.add("Hide sidebar", "", "", Command::Sidebar);
+    let set_up = Command::Worktrees(worktrees::Command::SetUp);
+    section.add("Set up new worktrees…", "", "", set_up.clone());
     commands.rows.link_settings(vec![section]);
     for (label, action) in [
         ("Larger text", Command::LargerText),
@@ -141,11 +145,29 @@ fn commands_run_view_switches_directly() {
         ("Hide sidebar", Command::Sidebar),
         ("Widen sidebar", Command::Wider),
         ("Narrow sidebar", Command::Narrower),
+        ("Keyboard shortcuts…", Command::Shortcuts),
+        (
+            "Toggle line wrapping",
+            Command::Files(files::Command::ToggleWrap),
+        ),
+        ("Set up new worktrees…", set_up),
+        (
+            "Draft recovery…",
+            Command::Prompt(prompt::Command::DraftRecovery),
+        ),
+        (
+            "Names and pins…",
+            Command::Chats(chats::Command::ChatOrganization),
+        ),
+        (
+            "Follow-up recovery…",
+            Command::Prompt(prompt::Command::FollowUpRecovery),
+        ),
     ] {
         commands.search(label);
         assert_eq!(
-            std::mem::discriminant(&commands.choice().unwrap()),
-            std::mem::discriminant(&action),
+            tables::labels::label(&commands.choice().unwrap()),
+            tables::labels::label(&action),
             "{label}"
         );
     }

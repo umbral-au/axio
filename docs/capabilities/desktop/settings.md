@@ -8,7 +8,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **27.** Show settings by section, with the scope and current values.
       Search all sections and reach each setting by name from Commands.
-      In Commands, change text size and the sidebar directly.
+      In Commands, change text size, the sidebar and line wrapping
+      directly, and open shortcuts, worktree setup, recovery, names and
+      pins there.
       Keep the search and keyboard on a switch as its value changes.
       A held key, the second of two quick presses, a key from before the
       window came back and a click that only brings it to the front change

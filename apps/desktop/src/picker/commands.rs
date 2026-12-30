@@ -28,7 +28,7 @@ impl Commands {
     /// Those that are always there, and those for any open project.
     fn rows(project: usize) -> Rows {
         let mut choices = vec![
-            ("Keyboard shortcuts…", "", visit("Keyboard shortcuts…")),
+            ("Keyboard shortcuts…", "", Command::Shortcuts),
             (
                 "Settings…",
                 keys::hint("⌘,", "Ctrl+,"),
@@ -151,7 +151,11 @@ impl Commands {
                         "",
                         Command::Prompt(prompt::Command::SendQueued),
                     ),
-                    ("Toggle line wrapping", "", visit("Wrap editor lines")),
+                    (
+                        "Toggle line wrapping",
+                        "",
+                        Command::Files(files::Command::ToggleWrap),
+                    ),
                     (
                         "Close Other Saved Tabs",
                         "",
@@ -174,7 +178,7 @@ impl Commands {
                         } else {
                             "Files to copy"
                         },
-                        visit("Set up new worktrees…"),
+                        Command::Worktrees(crate::worktrees::Command::SetUp),
                     ),
                     (
                         "New task worktree…",
@@ -240,14 +244,26 @@ impl Commands {
                         "",
                         Command::Prompt(prompt::Command::Recover),
                     ),
-                    ("Draft recovery…", "", visit("Project recovery…")),
-                    ("Names and pins…", "", visit("Names and pins…")),
+                    (
+                        "Draft recovery…",
+                        "",
+                        Command::Prompt(prompt::Command::DraftRecovery),
+                    ),
+                    (
+                        "Names and pins…",
+                        "",
+                        Command::Chats(chats::Command::ChatOrganization),
+                    ),
                     (
                         "Close project…",
                         "",
                         Command::Chats(chats::Command::CloseProject),
                     ),
-                    ("Follow-up recovery…", "", visit("Follow-up recovery…")),
+                    (
+                        "Follow-up recovery…",
+                        "",
+                        Command::Prompt(prompt::Command::FollowUpRecovery),
+                    ),
                     (
                         "Remove project…",
                         "",
@@ -549,14 +565,6 @@ impl Axio {
 
 impl Rows {
     pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
-        // Keep existing shortcuts and aliases in their usual places, but
-        // remove a link when its setting is unavailable.
-        self.entries.retain(|entry| match &entry.command {
-            Command::Settings(settings::Command::Visit(name)) => sections
-                .iter()
-                .any(|s| s.rows.iter().any(|r| r.label == *name)),
-            _ => true,
-        });
         for section in sections {
             for setting in section.rows {
                 if self.entries.iter().any(|e| e.label == setting.label) {
@@ -704,7 +712,7 @@ mod tests {
             let setup = count(|command| {
                 matches!(
                     command,
-                    Command::Settings(settings::Command::Visit(name)) if name == "Set up new worktrees…"
+                    Command::Worktrees(crate::worktrees::Command::SetUp)
                 )
             });
             assert_eq!([switch, remove, setup], [usize::from(active); 3]);
