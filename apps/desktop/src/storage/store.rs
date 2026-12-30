@@ -165,8 +165,11 @@ impl Store {
         if raw.len() as u64 != meta.len() {
             return Err(reject());
         }
+        // It was read whole. If Windows can't open it, it is damaged, like text
+        // that is no document.
         #[cfg(windows)]
-        let raw = windows::protect(raw, false)?;
+        let raw = windows::protect(raw, false)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         Ok(Some(serde_json::from_slice(&raw)?))
     }
 
