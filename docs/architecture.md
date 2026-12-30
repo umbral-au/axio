@@ -353,6 +353,14 @@ before unlocking a completed checkout. A late completion
 cannot switch a different project. The picker and comparison never
 create a checkout merely by selecting a branch.
 
+Each open worktree stays a project of its own in the window, with one
+folder, one writer and its own saved state. The
+[group module](../desktop/src/group.rs) only says which open projects a
+person sees as one. It reads Git's records without starting Git, follows
+them back to the folder they were made for and compares the main folder
+with those already open. The sidebar, the keyboard and the lists take
+their order and names from there. Nothing saved holds the relation.
+
 [Sending in a new worktree](../desktop/src/picker/launch.rs) joins the
 model check, task creation and the turn under one confirmation. The
 source chat owns the prompt until the engine process has started. Each
