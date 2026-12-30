@@ -71,7 +71,7 @@ otherwise reads only the working directory.
   UTF-8 or cannot be read is left out too. The two limits are the
   settings `instructions.max_file_bytes` and
   `instructions.max_total_bytes` ([below](#settings-and-trust)).
-- **Prompt.** [The CLI](../../crates/axio-engine/src/context.rs) sends a built-in prompt of
+- **Prompt.** [The engine](../../crates/axio-engine/src/context.rs) prepares a built-in prompt of
   under 1 KiB, in sections for the workspace, tools, safety and
   verification, then an `Instructions` section with each file under its
   name: the personal file, then project files from the root down, so
@@ -80,9 +80,9 @@ otherwise reads only the working directory.
   text goes with every request of the session.
 
 **Environment.** When a new session is created,
-[the runtime](../../crates/axio-engine/src/environment/mod.rs) gathers
-where it works and [the CLI](../../crates/axio-engine/src/context.rs) writes the section: the
-working directory, operating system and architecture, the shell's name,
+[the engine](../../crates/axio-engine/src/environment/mod.rs) gathers
+details about the workspace and [writes the section](../../crates/axio-engine/src/context.rs).
+It includes the working directory, operating system and architecture, the shell's name,
 the local date, the model and its provider, what runs without approval
 in that host, and a Git summary. `axio ask` says that calls needing
 approval are refused, and the interactive session that the user is
@@ -385,10 +385,10 @@ log and never in a summary request.
 
 ## Settings and trust
 
-[The runtime's settings module](../../crates/axio-settings/src/settings/mod.rs)
+[axio-settings](../../crates/axio-settings/src/lib.rs) decides whether a
+project's files apply and adds settings from the environment and flags.
+Its [settings module](../../crates/axio-settings/src/settings/mod.rs)
 checks settings files against one schema and combines them in layers.
-[The CLI](../../crates/axio-settings/src/lib.rs) adds the environment and flags and
-decides whether a project's files apply.
 
 **Files.** Settings are JSON objects, read with `serde_json`. The file
 names are working names.

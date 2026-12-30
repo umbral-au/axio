@@ -273,7 +273,7 @@ names at loopback, beyond it and at mixed and mapped addresses.
 
 ## Responses provider
 
-[`Responses`](../../crates/axio-providers/src/provider/mod.rs) in the runtime
+[`Responses`](../../crates/axio-providers/src/provider/mod.rs) in `axio-providers`
 is a provider for `Turn::run_steps`. For each step it maps the
 conversation to the codec's input: the conversation before the turn,
 as compaction left it, the prompt, then the turn's transcript. It sends one
