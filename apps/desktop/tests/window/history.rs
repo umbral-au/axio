@@ -867,6 +867,9 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         list_key(handle, cx, "ctrl-z");
         holds(cx, &text);
+        // Undo selects again what was selected.
+        list_key(handle, cx, "end");
+        cx.background_executor().timer(settled).await;
 
         // The system commits an accent, then hands over the Return that ended
         // it.
