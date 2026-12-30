@@ -208,7 +208,7 @@ async fn opened(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) {
         let ready = handle
             .read_with(cx, |app, _| {
                 app.projects.iter().filter(|p| p.root.is_absolute()).count() == count
-                    && !app.projects.iter().any(|p| p.loading)
+                    && !app.projects.iter().any(|p| p.history.loading)
             })
             .unwrap();
         if ready {
@@ -358,7 +358,7 @@ async fn stopped(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.open(&reef, w, cx));
             app.display(w, cx);
-            assert!(app.project().loading && app.project().chat().agent.session.is_none());
+            assert!(app.project().history.loading && app.project().chat().agent.session.is_none());
             for command in [
                 Command::Turns(turns::Command::Ask),
                 Command::Prompt(prompt::Command::QueueFollowUp),

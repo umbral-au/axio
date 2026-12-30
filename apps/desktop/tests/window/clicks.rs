@@ -70,7 +70,7 @@ fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
 async fn compared(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let end = Instant::now() + Duration::from_secs(5);
     while handle
-        .read_with(cx, |app, _| app.project().comparing)
+        .read_with(cx, |app, _| app.project().changes.comparing)
         .unwrap()
     {
         assert!(Instant::now() < end, "the comparison did not finish");
@@ -235,7 +235,7 @@ async fn keeps(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut Asy
         handle
             .update(cx, |app, w, cx| {
                 app.compare(w, cx);
-                assert!(app.project().comparing);
+                assert!(app.project().changes.comparing);
             })
             .unwrap();
         draw(handle, cx);
@@ -309,7 +309,7 @@ pub async fn run(
     let before = viewport(handle, cx);
     let sidebar = handle
         .update(cx, |app, _, _| {
-            std::mem::replace(&mut app.sidebar_width, px(198.))
+            std::mem::replace(&mut app.layout.sidebar_width, px(198.))
         })
         .unwrap();
     widen(handle, available, cx).await;
@@ -371,7 +371,14 @@ pub async fn run(
     compared(handle, cx).await;
     let row = handle
         .read_with(cx, |app, _| {
-            let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+            let snapshot = app
+                .project()
+                .changes
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .unwrap();
             format!("delta-New-{}", snapshot.files[0].path)
         })
         .unwrap();
@@ -381,7 +388,14 @@ pub async fn run(
     {
         handle
             .update(cx, |app, w, cx| {
-                let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+                let snapshot = app
+                    .project()
+                    .changes
+                    .snapshot
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap();
                 let row = snapshot.files.iter().position(|f| f.path == OTHER);
                 app.act(
                     Command::Changes(changes::Command::Patch(row.unwrap())),
@@ -409,7 +423,7 @@ pub async fn run(
         while handle
             .read_with(cx, |app, _| {
                 let p = app.project();
-                app.confirming || p.git_writing || p.comparing
+                app.confirming || p.changes.git_writing || p.changes.comparing
             })
             .unwrap()
         {
@@ -551,7 +565,7 @@ pub async fn run(
                 app.act(Command::Files(files::Command::Close), w, cx);
                 std::fs::remove_file(root.join(name)).unwrap();
             }
-            app.sidebar_width = sidebar;
+            app.layout.sidebar_width = sidebar;
         })
         .unwrap();
     prepare_viewport(handle.into(), before, cx).await;

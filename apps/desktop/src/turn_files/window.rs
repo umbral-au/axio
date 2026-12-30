@@ -31,7 +31,7 @@ impl Target {
             .iter()
             .filter(|p| self.overlaps(&p.root))
             .all(|p| {
-                !p.git_writing
+                !p.changes.git_writing
                     && !p.work.running()
                     && !review
                         .files

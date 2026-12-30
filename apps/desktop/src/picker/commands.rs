@@ -487,7 +487,7 @@ impl Axio {
                 Command::Worktrees(crate::worktrees::Command::Send),
             ));
         }
-        if self.project().chat().can_refresh() && !self.project().loading {
+        if self.project().chat().can_refresh() && !self.project().history.loading {
             rows.entries.push(Entry::new(
                 "Refresh saved chat".into(),
                 "Latest messages",

@@ -239,7 +239,7 @@ impl Target {
 
     fn invalidate(&self, projects: &mut [project::Project]) {
         for p in projects.iter_mut().filter(|p| self.overlaps(&p.root)) {
-            p.stale = true;
+            p.changes.stale = true;
         }
     }
 }
@@ -265,7 +265,7 @@ mod tests {
         };
         target.invalidate(&mut projects);
         assert_eq!(
-            projects.iter().map(|p| p.stale).collect::<Vec<_>>(),
+            projects.iter().map(|p| p.changes.stale).collect::<Vec<_>>(),
             [false, true, true, true, false]
         );
     }

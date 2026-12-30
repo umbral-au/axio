@@ -91,7 +91,7 @@ impl Axio {
         let reading = self
             .folders_here()
             .iter()
-            .any(|&i| self.projects[i].loading);
+            .any(|&i| self.projects[i].history.loading);
         if let Some(field) = self.input {
             top = top.child(
                 column()
@@ -412,9 +412,9 @@ impl Axio {
             }
             if !self.archived || load_archives || !saved.is_empty() {
                 if here && query.is_empty() {
-                    let label = if member().any(|p| p.loading) {
+                    let label = if member().any(|p| p.history.loading) {
                         "Reading saved chats…"
-                    } else if member().all(|p| p.catalog.is_none()) {
+                    } else if member().all(|p| p.history.catalog.is_none()) {
                         "Load saved chats"
                     } else {
                         "Refresh history"

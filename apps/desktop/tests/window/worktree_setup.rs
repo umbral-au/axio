@@ -293,7 +293,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.open(&made, w, cx));
             app.display(w, cx);
             let there = there(app);
-            app.projects[there].git_writing = true;
+            app.projects[there].changes.git_writing = true;
         })
         .unwrap();
     act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
@@ -308,7 +308,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, _| {
             let there = there(app);
             let project = &mut app.projects[there];
-            project.git_writing = false;
+            project.changes.git_writing = false;
             let agent = &project.chat().agent;
             let rights = (agent.access.is_some(), agent.consent.is_some());
             assert_eq!(rights, (false, false), "it kept a right");

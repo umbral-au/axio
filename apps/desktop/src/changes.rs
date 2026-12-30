@@ -58,6 +58,25 @@ pub enum Command {
     ReviewDraft(String),
 }
 
+/// What Changes shows for one project, and what reads or writes Git for it.
+#[derive(Default)]
+pub struct Comparison {
+    /// A comparison that replaces the list. Its result is shown in any case.
+    pub comparing: bool,
+    /// A worker is reading Git for Changes. There is never more than one.
+    pub inspecting: bool,
+    pub git_writing: bool,
+    pub scope: Scope,
+    pub reference: Option<std::sync::Arc<Reference>>,
+    pub snapshot: Option<Result<Snapshot, &'static str>>,
+    pub patch: Option<usize>,
+    pub place: Option<Place>,
+    pub scroll: gpui::ScrollHandle,
+    /// The file that a refresh holds in place, and where its row should be.
+    pub settling: Option<(usize, gpui::Pixels)>,
+    pub stale: bool,
+}
+
 #[cfg(test)]
 fn inspect(root: &Path) -> Result<Snapshot, &'static str> {
     inspect_scope(root, Scope::Tracked)
@@ -185,10 +204,10 @@ mod navigation_tests {
         let root = crate::project::fixture();
         let mut p = crate::Project::open(&root).unwrap();
         p.dock = Some(crate::project::Dock::Changes);
-        p.change_scope = Scope::Staged;
-        p.patch = Some(0);
+        p.changes.scope = Scope::Staged;
+        p.changes.patch = Some(0);
         let patch = diff("first\n", "```\n").2;
-        p.snapshot = Some(Ok(Snapshot {
+        p.changes.snapshot = Some(Ok(Snapshot {
             files: vec![Change {
                 kind: Kind::Changed,
                 path: "story.md".into(),
@@ -212,9 +231,9 @@ mod navigation_tests {
         p.new_chat();
         assert!(p.patch_context(1, &target).is_err());
         p.choose_chat(0);
-        p.stale = true;
+        p.changes.stale = true;
         assert!(p.patch_context(1, &target).is_err());
-        p.stale = false;
+        p.changes.stale = false;
         p.chat_mut().note = "x".repeat(65530);
         assert!(p.patch_context(1, &target).is_err());
         p.chat_mut().note.clear();
@@ -225,7 +244,7 @@ mod navigation_tests {
             diff("", &"a\n".repeat(400)).2,
             diff("a", "b\u{202e}").2,
         ] {
-            p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].patch = rejected;
+            p.changes.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].patch = rejected;
             assert!(p.patch_context(1, &target).is_err());
             if let Some(new) = p.patch_target(1) {
                 assert!(p.patch_context(1, &new).is_err());
@@ -236,9 +255,9 @@ mod navigation_tests {
     fn reviewing(path: &str, patch: String) -> crate::Project {
         let mut p = crate::Project::open(&crate::project::fixture()).unwrap();
         p.dock = Some(crate::project::Dock::Changes);
-        p.change_scope = Scope::Unstaged;
-        p.patch = Some(0);
-        p.snapshot = Some(Ok(Snapshot {
+        p.changes.scope = Scope::Unstaged;
+        p.changes.patch = Some(0);
+        p.changes.snapshot = Some(Ok(Snapshot {
             files: vec![Change {
                 kind: Kind::Changed,
                 path: path.into(),
@@ -255,7 +274,7 @@ mod navigation_tests {
         p
     }
     fn comments(p: &crate::Project, owner: usize) -> Vec<CommentTarget> {
-        let patch = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files[0].patch;
+        let patch = &p.changes.snapshot.as_ref().unwrap().as_ref().unwrap().files[0].patch;
         numbered(patch)
             .enumerate()
             .filter_map(|(n, row)| p.comment_target(owner, n, &row))
@@ -299,33 +318,33 @@ mod navigation_tests {
         assert_eq!(target.action, stage::Action::Stage);
         assert!(!p.accepts_index(2, &target));
         assert!(p.accepts_index(1, &target));
-        p.git_writing = true;
+        p.changes.git_writing = true;
         assert!(!p.accepts_index(1, &target));
         assert!(!p.allows_turn(crate::agent::Mode::ReadOnly));
-        p.git_writing = false;
-        p.inspecting = true;
+        p.changes.git_writing = false;
+        p.changes.inspecting = true;
         assert!(!p.accepts_index(1, &target));
-        p.inspecting = false;
+        p.changes.inspecting = false;
         let saved = p.root.clone();
         p.root = saved.join("other");
         assert!(!p.accepts_index(1, &target));
         p.root = saved;
-        p.stale = true;
+        p.changes.stale = true;
         assert!(!p.accepts_index(1, &target));
-        p.stale = false;
-        let file = &mut p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0];
+        p.changes.stale = false;
+        let file = &mut p.changes.snapshot.as_mut().unwrap().as_mut().unwrap().files[0];
         file.patch.push_str("+more\n");
         file.pages = Pages::new(&file.patch);
         assert!(!p.accepts_index(1, &target));
-        p.change_scope = Scope::Staged;
+        p.changes.scope = Scope::Staged;
         assert_eq!(p.index_target(1).unwrap().action, stage::Action::Unstage);
-        p.change_scope = Scope::Tracked;
+        p.changes.scope = Scope::Tracked;
         assert!(p.index_target(1).is_none());
         // The combined list offers what the list a file came from offers.
-        p.change_scope = Scope::All;
+        p.changes.scope = Scope::All;
         assert!(p.index_target(1).is_none());
         assert!(p.commit_target(1).is_none() && !p.can_commit());
-        p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].kind = Kind::Untracked;
+        p.changes.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].kind = Kind::Untracked;
         assert_eq!(p.index_target(1).unwrap().action, stage::Action::Stage);
         let patch = p.patch_target(1).unwrap();
         assert!(
@@ -339,16 +358,22 @@ mod navigation_tests {
     fn stale_or_incomplete_comparisons_cannot_authorize_a_commit() {
         let mut p = reviewing("story.md", diff("old\n", "new\n").2);
         assert!(p.commit_target(1).is_none());
-        p.change_scope = Scope::Staged;
+        p.changes.scope = Scope::Staged;
         let target = p.commit_target(1).unwrap();
-        let snapshot = p.snapshot.as_mut().unwrap().as_mut().unwrap();
+        let snapshot = p.changes.snapshot.as_mut().unwrap().as_mut().unwrap();
         assert!(target.matches(snapshot));
         snapshot.files[0].stamp = Some("unseen change".into());
         assert!(!target.matches(snapshot));
         snapshot.truncated = true;
         assert!(p.commit_target(1).is_none());
-        p.snapshot.as_mut().unwrap().as_mut().unwrap().truncated = false;
-        p.stale = true;
+        p.changes
+            .snapshot
+            .as_mut()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .truncated = false;
+        p.changes.stale = true;
         assert!(p.commit_target(1).is_none());
     }
 
@@ -362,7 +387,7 @@ mod navigation_tests {
                 date: "2000-01-01".into(),
             }))
         };
-        p.reference = Some(reference("1"));
+        p.changes.reference = Some(reference("1"));
         let note = comments(&p, 1).pop().unwrap();
         let patch = p.patch_target(1).unwrap();
         assert!(
@@ -375,24 +400,24 @@ mod navigation_tests {
                 .unwrap()
                 .contains("Commit aaaaaaaaaa")
         );
-        p.reference = Some(reference("2"));
+        p.changes.reference = Some(reference("2"));
         assert!(p.comment_context(1, &note).is_err());
         assert!(p.patch_context(1, &patch).is_err());
-        p.change_scope = Scope::Staged;
+        p.changes.scope = Scope::Staged;
         assert!(p.index_target(1).is_none() && !p.can_commit());
     }
 
     #[test]
     fn identical_patch_text_does_not_keep_a_previous_branch_choice_live() {
         let mut p = reviewing("story.md", diff("shore\n", "coast\n").2);
-        p.change_scope = Scope::Tracked;
+        p.changes.scope = Scope::Tracked;
         let branch = |name: &str| {
             std::sync::Arc::new(Reference::Branch(branches::Branch {
                 name: name.into(),
                 head: "a".repeat(40),
             }))
         };
-        p.reference = Some(branch("first"));
+        p.changes.reference = Some(branch("first"));
         let line = comments(&p, 1).pop().unwrap();
         let patch = p.patch_target(1).unwrap();
         assert!(p.patch_context(1, &patch).unwrap().contains("Branch patch"));
@@ -402,7 +427,7 @@ mod navigation_tests {
                 .contains("Branch · added")
         );
         for next in [Some(branch("other")), None] {
-            p.reference = next;
+            p.changes.reference = next;
             assert!(p.comment_context(1, &line).is_err());
             assert!(p.patch_context(1, &patch).is_err());
         }
@@ -418,19 +443,19 @@ mod navigation_tests {
         p.new_chat();
         assert!(p.comment_context(1, &target).is_err());
         p.choose_chat(0);
-        p.stale = true;
+        p.changes.stale = true;
         assert!(comments(&p, 1).is_empty());
         assert!(p.comment_context(1, &target).is_err());
-        p.stale = false;
-        p.comparing = true;
+        p.changes.stale = false;
+        p.changes.comparing = true;
         assert!(p.comment_context(1, &target).is_err());
-        p.comparing = false;
-        p.change_scope = Scope::Staged;
+        p.changes.comparing = false;
+        p.changes.scope = Scope::Staged;
         assert!(p.comment_context(1, &target).is_err());
-        p.change_scope = Scope::Unstaged;
-        p.patch = None;
+        p.changes.scope = Scope::Unstaged;
+        p.changes.patch = None;
         assert!(p.comment_context(1, &target).is_err());
-        p.patch = Some(0);
+        p.changes.patch = Some(0);
         p.dock = None;
         assert!(p.comment_context(1, &target).is_err());
         p.dock = Some(crate::project::Dock::Changes);
@@ -439,14 +464,14 @@ mod navigation_tests {
             diff("same\nextra\nold\n", "same\nextra\nnew\n").2,
             String::new(),
         ] {
-            p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].patch = replaced;
+            p.changes.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].patch = replaced;
             assert!(p.comment_context(1, &target).is_err());
         }
-        let file = &mut p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0];
+        let file = &mut p.changes.snapshot.as_mut().unwrap().as_mut().unwrap().files[0];
         file.patch = patch;
         file.path = "other.md".into();
         assert!(p.comment_context(1, &target).is_err());
-        p.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].path = "story.md".into();
+        p.changes.snapshot.as_mut().unwrap().as_mut().unwrap().files[0].path = "story.md".into();
         assert!(p.comment_context(1, &target).is_ok());
     }
 

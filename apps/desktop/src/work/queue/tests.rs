@@ -242,9 +242,9 @@ fn a_message_waits_for_the_folder_and_for_the_users_choice() {
     assert!(matches!(p.next_queued(n), Next::Blocked));
     p.work.chats[0].agent = Default::default();
     assert!(matches!(p.next_queued(n), Next::Ready));
-    p.git_writing = true;
+    p.changes.git_writing = true;
     assert!(matches!(p.next_queued(n), Next::Blocked));
-    p.git_writing = false;
+    p.changes.git_writing = false;
     p.chat_mut().agent.access = None;
     assert!(matches!(p.next_queued(n), Next::Unasked));
 

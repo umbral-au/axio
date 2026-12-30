@@ -112,7 +112,7 @@ async fn closed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 /// Waits until Changes has read the project. Before that it can't close.
 async fn compared(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the changes", |app| {
-        !app.project().comparing && !app.project().inspecting
+        !app.project().changes.comparing && !app.project().changes.inspecting
     })
     .await;
     draw(handle, cx);
@@ -305,7 +305,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(sent["draft"], false);
     handle
         .read_with(cx, |app, _| {
-            assert!(!app.project().git_writing && !app.work().running());
+            assert!(!app.project().changes.git_writing && !app.work().running());
             assert_eq!(app.editor.text(), "still typing");
         })
         .unwrap();

@@ -167,7 +167,7 @@ impl Axio {
         };
         if approved {
             self.follow_reply();
-            self.project_mut().stale = true;
+            self.project_mut().changes.stale = true;
         } else {
             self.fail("The request changed. Nothing was approved.");
         }

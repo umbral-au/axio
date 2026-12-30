@@ -504,7 +504,7 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let long = format!("echo {}> long.txt", "tide ".repeat(200));
     let calls = [&long, "echo low > low.txt && echo tide > tide.txt"].map(shell);
     until(handle, cx, "the last chat", |app| {
-        !app.projects.iter().any(|p| p.loading)
+        !app.projects.iter().any(|p| p.history.loading)
     })
     .await;
     send(handle, cx, "commands", 2, calls.into_iter().collect()).await;
@@ -1002,7 +1002,7 @@ async fn after(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         return;
     }
     until(handle, cx, "the last place", |app| {
-        app.project().root.ends_with("shore") && !app.project().loading
+        app.project().root.ends_with("shore") && !app.project().history.loading
     })
     .await;
     handle

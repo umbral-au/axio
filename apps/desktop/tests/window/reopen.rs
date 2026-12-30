@@ -54,8 +54,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 assert_eq!(app.document.text(), "qa");
                 assert_eq!(app.document.cursor(), 1);
                 assert_eq!(app.editor.text(), "keep my draft");
-                assert_eq!(app.sidebar_width, px(287.));
-                assert_eq!(app.dock_width, Some(px(463.)));
+                assert_eq!(app.layout.sidebar_width, px(287.));
+                assert_eq!(app.layout.dock_width, Some(px(463.)));
                 assert_eq!(app.text_size.percent(), 110);
                 assert!(!p.work.busy() && p.work.shell().is_none());
                 assert!(p.work.chats.iter().all(|c| c.agent.history.is_empty()));
@@ -446,8 +446,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 e.command,
                 Command::Chats(chats::Command::RemoveProject) | Command::Turns(turns::Command::Ask)
             )));
-            app.sidebar_width = px(386.);
-            app.terminal_height = Some(px(170.));
+            app.layout.sidebar_width = px(386.);
+            app.layout.terminal_height = Some(px(170.));
         })
         .unwrap();
     handle
@@ -557,10 +557,17 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             let p = app.project_mut();
-            p.change_scope = crate::changes::Scope::Untracked;
-            p.snapshot = Some(crate::changes::inspect_scope(&p.root, p.change_scope));
+            p.changes.scope = crate::changes::Scope::Untracked;
+            p.changes.snapshot = Some(crate::changes::inspect_scope(&p.root, p.changes.scope));
             assert_eq!(
-                p.snapshot.as_ref().unwrap().as_ref().unwrap().files.len(),
+                p.changes
+                    .snapshot
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .files
+                    .len(),
                 1
             );
         })
@@ -573,7 +580,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let comment = handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            let file = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files[0];
+            let file = &p.changes.snapshot.as_ref().unwrap().as_ref().unwrap().files[0];
             let row = file.readable().nth(2).unwrap();
             p.comment_target(app.index, 2, &row).unwrap()
         })
@@ -790,8 +797,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(cx, Command::ResetLayout);
     handle
         .read_with(cx, |app, _| {
-            assert_eq!(app.sidebar_width, px(242.));
-            assert_eq!(app.terminal_height, None);
+            assert_eq!(app.layout.sidebar_width, px(242.));
+            assert_eq!(app.layout.terminal_height, None);
         })
         .unwrap();
     act(cx, Command::Chats(chats::Command::New));
@@ -1264,8 +1271,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, larger);
     handle
         .update(cx, |app, w, cx| {
-            app.sidebar_width = px(287.);
-            app.dock_width = Some(px(463.));
+            app.layout.sidebar_width = px(287.);
+            app.layout.dock_width = Some(px(463.));
             app.capture();
             app.begin_recovery(&data, false, true, w, cx);
             assert!(app.project().drafts.is_some());
@@ -1290,7 +1297,7 @@ fn browse_lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let key = |cx: &mut AsyncApp, name| list_key(handle, cx, name);
     handle
         .update(cx, |app, _, _| {
-            app.sidebar = true;
+            app.layout.sidebar = true;
             let p = app.project_mut();
             p.collapsed = false;
             p.work.chats.truncate(1);
@@ -1543,8 +1550,8 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     {
         let sidebar = handle
             .update(cx, |app, w, cx| {
-                let sidebar = app.sidebar_width;
-                app.sidebar_width = px(420.);
+                let sidebar = app.layout.sidebar_width;
+                app.layout.sidebar_width = px(420.);
                 assert!(app.compact(w));
                 let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
                 let terminal = crate::terminal::Terminal::launch(&root, &data, 16, 80).unwrap();
@@ -1568,7 +1575,7 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     app.dock_focus.contains_focused(w, cx),
                     "Closing the terminal must leave focus in the visible dock"
                 );
-                app.sidebar_width = sidebar;
+                app.layout.sidebar_width = sidebar;
             })
             .unwrap();
     }
@@ -1812,7 +1819,7 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
     handle
         .read_with(cx, |app, _| {
             assert!(app.field.text().is_empty(), "cleared query reappeared");
-            assert!(app.project().results.is_none());
+            assert!(app.project().search.results.is_none());
         })
         .unwrap();
     key(cx, "escape");

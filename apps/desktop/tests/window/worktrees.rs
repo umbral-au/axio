@@ -222,7 +222,7 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
             if app.index != original {
                 app.act(Command::Chats(chats::Command::Project(original)), w, cx);
             }
-            app.sidebar = true;
+            app.layout.sidebar = true;
             let before = on_screen(app);
             let tree = app.projects.iter().position(|p| p.root == other).unwrap();
             assert_eq!(group::home(&app.projects, tree), original);
@@ -326,7 +326,9 @@ async fn close_all(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncAp
         .unwrap();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while handle
-        .read_with(cx, |app, _| app.projects.iter().any(|p| p.inspecting))
+        .read_with(cx, |app, _| {
+            app.projects.iter().any(|p| p.changes.inspecting)
+        })
         .unwrap()
     {
         assert!(std::time::Instant::now() < end, "Git did not finish");
@@ -395,16 +397,16 @@ async fn review_history(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 .set("start", (30, "Commit title, date or ID"), 5, "", cx);
             app.update_picker(0, w, cx);
             app.act(old, w, cx);
-            assert!(app.picker.is_some() && !app.project().comparing);
+            assert!(app.picker.is_some() && !app.project().changes.comparing);
             app.field
                 .set("coast", (30, "Commit title, date or ID"), 5, "", cx);
             app.choose(w, cx);
-            assert!(app.project().comparing && app.editor.focused(w, cx));
+            assert!(app.project().changes.comparing && app.editor.focused(w, cx));
         })
         .unwrap();
     let end = Instant::now() + Duration::from_secs(5);
     while handle
-        .read_with(cx, |app, _| app.project().comparing)
+        .read_with(cx, |app, _| app.project().changes.comparing)
         .unwrap()
     {
         assert!(Instant::now() < end);
@@ -416,7 +418,7 @@ async fn review_history(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.act(Command::Changes(changes::Command::Patch(0)), w, cx);
             let p = app.project();
-            let snap = p.snapshot.as_ref().unwrap().as_ref().unwrap();
+            let snap = p.changes.snapshot.as_ref().unwrap().as_ref().unwrap();
             assert_eq!(snap.files.len(), 1);
             assert_eq!(snap.files[0].path, "wave.txt");
             assert_eq!(snap.files[0].added, 3);
@@ -428,7 +430,7 @@ async fn review_history(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .contains("Commit ")
             );
             assert!(p.index_target(app.index).is_none() && p.commit_target(app.index).is_none());
-            assert!(!p.git_writing && !app.confirming);
+            assert!(!p.changes.git_writing && !app.confirming);
         })
         .unwrap();
     gpui::AnyWindowHandle::from(handle)
@@ -444,12 +446,12 @@ async fn compared(handle: WindowHandle<Axio>, command: Command, cx: &mut AsyncAp
     handle
         .update(cx, |app, w, cx| {
             app.act(command, w, cx);
-            assert!(app.project().comparing);
+            assert!(app.project().changes.comparing);
         })
         .unwrap();
     let end = Instant::now() + Duration::from_secs(5);
     while handle
-        .read_with(cx, |app, _| app.project().comparing)
+        .read_with(cx, |app, _| app.project().changes.comparing)
         .unwrap()
     {
         assert!(Instant::now() < end, "The comparison did not finish");
@@ -467,7 +469,14 @@ async fn compared(handle: WindowHandle<Axio>, command: Command, cx: &mut AsyncAp
 async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use crate::changes::Scope;
     fn row(app: &Axio) -> Option<usize> {
-        let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+        let snapshot = app
+            .project()
+            .changes
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap();
         snapshot.files.iter().position(|f| f.path == "long.txt")
     }
     let root = handle
@@ -504,14 +513,16 @@ async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::fs::write(&earlier, "one\n").unwrap();
     let reading = gpui::point(gpui::px(0.), gpui::px(-600.));
     handle
-        .read_with(cx, |app, _| app.project().change_scroll.set_offset(reading))
+        .read_with(cx, |app, _| {
+            app.project().changes.scroll.set_offset(reading)
+        })
         .unwrap();
     compared(handle, Command::Changes(changes::Command::Compare), cx).await;
     handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            assert_eq!((p.patch, p.patch_page()), (row(app), 2));
-            assert_eq!(p.change_scroll.offset(), reading);
+            assert_eq!((p.changes.patch, p.patch_page()), (row(app), 2));
+            assert_eq!(p.changes.scroll.offset(), reading);
             assert!(p.index_target(app.index).is_some() && p.patch_target(app.index).is_none());
         })
         .unwrap();
@@ -523,8 +534,8 @@ async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     compared(handle, Command::Changes(changes::Command::Compare), cx).await;
     handle
         .read_with(cx, |app, _| {
-            assert!(row(app).is_some() && app.project().patch.is_none());
-            assert_eq!(app.project().change_scroll.offset().y, gpui::px(0.));
+            assert!(row(app).is_some() && app.project().changes.patch.is_none());
+            assert_eq!(app.project().changes.scroll.offset().y, gpui::px(0.));
         })
         .unwrap();
     std::fs::remove_file(&long).unwrap();
@@ -544,18 +555,18 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
     handle
         .update(cx, |app, w, cx| {
             app.choose(w, cx);
-            assert!(!app.project().comparing);
+            assert!(!app.project().changes.comparing);
             assert!(app.picker.is_some());
             app.field
                 .set("reef-branch", (26, "Local branch"), 11, "", cx);
             app.choose(w, cx);
-            assert!(app.project().comparing);
+            assert!(app.project().changes.comparing);
             assert!(app.editor.focused(w, cx));
         })
         .unwrap();
     let end = Instant::now() + Duration::from_secs(5);
     while handle
-        .read_with(cx, |app, _| app.project().comparing)
+        .read_with(cx, |app, _| app.project().changes.comparing)
         .unwrap()
     {
         assert!(Instant::now() < end);
@@ -565,7 +576,14 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
     }
     handle
         .read_with(cx, |app, _| {
-            let snap = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+            let snap = app
+                .project()
+                .changes
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .unwrap();
             assert_eq!(snap.files.len(), 1);
             assert_eq!(snap.files[0].path, "wave.txt");
             assert_eq!(snap.files[0].added, 3);
@@ -700,7 +718,9 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         let deadline = Instant::now() + Duration::from_secs(12);
         while handle
             .read_with(cx, |app, _| {
-                app.git_check.is_some() || app.project().git_writing || app.project().inspecting
+                app.git_check.is_some()
+                    || app.project().changes.git_writing
+                    || app.project().changes.inspecting
             })
             .unwrap()
         {
@@ -755,7 +775,14 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         ready(handle, cx).await;
         handle
             .update(cx, |app, w, cx| {
-                let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+                let snapshot = app
+                    .project()
+                    .changes
+                    .snapshot
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap();
                 let file = snapshot
                     .files
                     .iter()
@@ -777,6 +804,7 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .read_with(cx, |app, _| {
                 assert!(
                     app.project()
+                        .changes
                         .snapshot
                         .as_ref()
                         .unwrap()
@@ -822,6 +850,7 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.picker.is_none(), "{}", app.notice.text);
             assert!(
                 app.project()
+                    .changes
                     .snapshot
                     .as_ref()
                     .unwrap()

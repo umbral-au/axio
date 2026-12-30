@@ -6,20 +6,20 @@ use crate::{Axio, px};
 impl Axio {
     pub fn apply_panes(&mut self, panes: Panes) {
         self.set_text_size(panes.text_size);
-        self.sidebar = panes.visible;
-        self.sidebar_width = px(f32::from(panes.sidebar));
-        self.dock_width = (panes.dock != DOCK_UNSET).then(|| px(f32::from(panes.dock)));
-        self.terminal_height = panes.terminal.map(|h| px(f32::from(h)));
+        self.layout.sidebar = panes.visible;
+        self.layout.sidebar_width = px(f32::from(panes.sidebar));
+        self.layout.dock_width = (panes.dock != DOCK_UNSET).then(|| px(f32::from(panes.dock)));
+        self.layout.terminal_height = panes.terminal.map(|h| px(f32::from(h)));
     }
 
     pub(crate) fn current_panes(&self) -> Panes {
         let size = |v| f32::from(v).round().clamp(1., 16384.) as u16;
         Panes {
-            visible: self.sidebar,
+            visible: self.layout.sidebar,
             text_size: self.text_size,
-            sidebar: size(self.sidebar_width),
-            dock: self.dock_width.map_or(DOCK_UNSET, size),
-            terminal: self.terminal_height.map(size),
+            sidebar: size(self.layout.sidebar_width),
+            dock: self.layout.dock_width.map_or(DOCK_UNSET, size),
+            terminal: self.layout.terminal_height.map(size),
         }
     }
 

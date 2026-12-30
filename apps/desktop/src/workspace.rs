@@ -294,13 +294,13 @@ impl Axio {
     pub fn compact(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
         let available = width
-            - if self.sidebar {
-                ui::sidebar_width(self.sidebar_width, width)
+            - if self.layout.sidebar {
+                ui::sidebar_width(self.layout.sidebar_width, width)
             } else {
                 px(0.)
             }
             - px(16.);
-        ui::dock_width(self.dock_width, available).is_none()
+        ui::dock_width(self.layout.dock_width, available).is_none()
     }
     pub fn show_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         if self.input == Some(field) {
@@ -308,7 +308,7 @@ impl Axio {
             return;
         }
         self.end_message_search();
-        self.sidebar = true;
+        self.layout.sidebar = true;
         self.input = Some(field);
         let text = if field == Field::Rename {
             self.project().chat().label()

@@ -759,7 +759,7 @@ impl Axio {
             .border_color(BORDER_SUBTLE)
             .px(px(11.))
             .gap(px(4.))
-            .when(!self.sidebar, |h| {
+            .when(!self.layout.sidebar, |h| {
                 h.pl(px(82.)).child(
                     button("reopen", "", Icon::Sidebar, Command::Sidebar, cx)
                         .aria_label("Show sidebar"),
@@ -979,10 +979,10 @@ impl Render for Axio {
         window.set_rem_size(px(16.) * scale);
         self.sync_transcript();
         let viewport = window.viewport_size();
-        let width = sidebar_width(self.sidebar_width, viewport.width);
-        let area = viewport.width - if self.sidebar { width } else { px(0.) } - px(46.);
+        let width = sidebar_width(self.layout.sidebar_width, viewport.width);
+        let area = viewport.width - if self.layout.sidebar { width } else { px(0.) } - px(46.);
         let space = area + px(30.);
-        let dock_size = dock_width(self.dock_width, space);
+        let dock_size = dock_width(self.layout.dock_width, space);
         let split = self.project().dock.is_some() && dock_size.is_some();
         let chat_visible = self.project().dock.is_none() || split;
         let chat_width = space - dock_size.filter(|_| split).unwrap_or_default();
@@ -1056,7 +1056,7 @@ impl Render for Axio {
             self.work().expanded,
             (extra, fit.said(rows)),
             prompt,
-            self.terminal_height,
+            self.layout.terminal_height,
         );
         if self.work().panel && self.find.output.is_none() {
             self.resize_terminals(area, term_height, terminal_cell(cx, scale));
@@ -1567,7 +1567,7 @@ impl Render for Axio {
             .on_action(handle!(DefaultText, Command::DefaultText))
             .on_action(handle!(Narrower, Command::Narrower))
             .on_action(handle!(Wider, Command::Wider))
-            .when(self.sidebar, |s| {
+            .when(self.layout.sidebar, |s| {
                 s.child(self.navigation(width, viewport.height < px(600.), window, cx))
                     .child(
                         div()
@@ -1580,7 +1580,7 @@ impl Render for Axio {
                             .on_drag(ResizeSidebar, |_, _, _, cx| cx.new(|_| gpui::EmptyView))
                             .on_drag_move::<ResizeSidebar>(cx.listener(
                                 |app, ev: &gpui::DragMoveEvent<ResizeSidebar>, window, cx| {
-                                    app.sidebar_width = sidebar_width(
+                                    app.layout.sidebar_width = sidebar_width(
                                         ev.event.position.x + px(3.),
                                         window.viewport_size().width,
                                     );
@@ -1596,7 +1596,7 @@ impl Render for Axio {
                     .flex_1()
                     .py(px(7.))
                     .pr(px(7.))
-                    .when(!self.sidebar, |s| s.pl(px(7.)))
+                    .when(!self.layout.sidebar, |s| s.pl(px(7.)))
                     .child(page),
             )
     }
@@ -1629,8 +1629,8 @@ impl Axio {
     /// Whether the prompt has little room beside it.
     pub(crate) fn narrow_prompt(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
-        let sidebar = if self.sidebar {
-            sidebar_width(self.sidebar_width, width)
+        let sidebar = if self.layout.sidebar {
+            sidebar_width(self.layout.sidebar_width, width)
         } else {
             px(0.)
         };
@@ -1788,9 +1788,9 @@ impl Axio {
                 .child(self.transcript.view.clone())
         };
         let label = project_label(&self.projects, self.index);
-        let compared = match &p.snapshot {
-            Some(Ok(s)) if !p.stale && !s.branch.is_empty() => Some(&s.branch),
-            Some(Ok(s)) if !p.stale && !s.base.is_empty() => Some(&s.base),
+        let compared = match &p.changes.snapshot {
+            Some(Ok(s)) if !p.changes.stale && !s.branch.is_empty() => Some(&s.branch),
+            Some(Ok(s)) if !p.changes.stale && !s.base.is_empty() => Some(&s.base),
             _ => None,
         };
         let root = p.root.display();

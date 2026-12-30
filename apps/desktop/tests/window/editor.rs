@@ -459,22 +459,22 @@ async fn review_changes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
                 ..Default::default()
             });
             let project = app.project_mut();
-            project.change_scope = changes::Scope::Staged;
-            project.snapshot = None;
+            project.changes.scope = changes::Scope::Staged;
+            project.changes.snapshot = None;
             let agent = &mut project.chat_mut().agent;
             agent.latest_id = 100;
             agent.history.push(answer);
             app.follow("axio:changes/99", w, cx);
             app.follow("axio:changes/100/1", w, cx);
-            assert!(!app.project().comparing);
+            assert!(!app.project().changes.comparing);
             app.follow("axio:changes/100", w, cx);
-            assert!(app.project().dock == Some(Dock::Changes) && app.project().comparing);
-            assert!(app.project().change_scope == changes::Scope::All);
+            assert!(app.project().dock == Some(Dock::Changes) && app.project().changes.comparing);
+            assert!(app.project().changes.scope == changes::Scope::All);
         })
         .unwrap();
     let until = Instant::now() + Duration::from_secs(8);
     while handle
-        .read_with(cx, |app, _| app.project().comparing)
+        .read_with(cx, |app, _| app.project().changes.comparing)
         .unwrap()
     {
         assert!(Instant::now() < until, "comparison did not finish");
@@ -484,7 +484,14 @@ async fn review_changes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
     }
     handle
         .read_with(cx, |app, _| {
-            let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
+            let snapshot = app
+                .project()
+                .changes
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .unwrap();
             assert!(snapshot.files.iter().any(|f| f.path == "docs/tide.md"));
             assert!(!app.work().busy());
         })
@@ -824,8 +831,8 @@ fn click_location(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 w,
                 cx,
             );
-            app.sidebar = false;
-            app.dock_width = Some(px(386.));
+            app.layout.sidebar = false;
+            app.layout.dock_width = Some(px(386.));
             app.document.select_all();
             for _ in 0..8 {
                 app.act(Command::LargerText, w, cx);

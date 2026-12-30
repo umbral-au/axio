@@ -292,7 +292,7 @@ impl Axio {
         if self.index == 0 || self.decision_pending(window) {
             return;
         }
-        if self.project().loading {
+        if self.project().history.loading {
             self.tell("Wait for history to finish loading.");
             return;
         }
@@ -323,7 +323,7 @@ impl Axio {
                 if !accepted
                     || app.index != index
                     || app.project().root != root
-                    || app.project().loading
+                    || app.project().history.loading
                 {
                     return;
                 }

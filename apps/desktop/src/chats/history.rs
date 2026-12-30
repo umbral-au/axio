@@ -85,8 +85,8 @@ impl Axio {
     // them is its own request.
     pub fn search_messages(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
         for i in self.folders_here() {
-            if i != 0 && !self.projects[i].loading {
-                self.projects[i].reply_search = true;
+            if i != 0 && !self.projects[i].history.loading {
+                self.projects[i].history.reply_search = true;
                 let search = saved::Search::messages(query.to_lowercase());
                 self.request_saved(i, None, Some(search), None, window, cx);
             }
@@ -106,6 +106,7 @@ impl Axio {
             let query = text.to_lowercase();
             // A result or another page belongs to the search that listed it.
             self.projects[index]
+                .history
                 .saved_matches
                 .as_ref()
                 .map(|(search, _)| search)
@@ -127,7 +128,7 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let p = &self.projects[index];
-        if index == 0 || p.loading {
+        if index == 0 || p.history.loading {
             return;
         }
         let selected = p.selected;
@@ -158,7 +159,9 @@ impl Axio {
             };
             offset
         } else if requested.is_some() {
-            listed.or(p.catalog.as_ref()).map_or(0, |p| p.offset)
+            listed
+                .or(p.history.catalog.as_ref())
+                .map_or(0, |p| p.offset)
         } else {
             0
         };
@@ -178,10 +181,11 @@ impl Axio {
         } else if page.is_none() && search.is_some() {
             // Results of another scope must not stand in for these.
             self.projects[index]
+                .history
                 .saved_matches
                 .take_if(|(old, _)| Some(&*old) != search.as_ref());
         }
-        self.projects[index].loading = true;
+        self.projects[index].history.loading = true;
         let page_focus = window.focused(cx).filter(|_| {
             requested.is_none() && self.chat_browser.focus.contains_focused(window, cx)
         });
@@ -191,7 +195,7 @@ impl Axio {
             .is_some_and(|s| s.scope == saved::Scope::Messages);
         let cancel = (replies && requested.is_none())
             .then(std::sync::Arc::<std::sync::atomic::AtomicBool>::default);
-        self.projects[index].message_scan = cancel.clone();
+        self.projects[index].history.message_scan = cancel.clone();
         let scan = cancel.clone();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
@@ -230,8 +234,8 @@ impl Axio {
                 let listed = app.folders_here();
                 let on_screen = listed.contains(&index);
                 let p = &mut app.projects[index];
-                p.message_scan = None;
-                p.loading = false;
+                p.history.message_scan = None;
+                p.history.loading = false;
                 match result {
                     Err(e) => {
                         if on_screen {
@@ -241,7 +245,7 @@ impl Axio {
                     Ok(History::List(rows, asked, organized)) => {
                         let current = on_screen
                             && archived == app.archived
-                            && (!replies || p.reply_search)
+                            && (!replies || p.history.reply_search)
                             && query.as_ref().is_none_or(|q| {
                                 app.input == Some(Field::Search)
                                     && app.field.text().trim().to_lowercase() == *q
@@ -265,9 +269,9 @@ impl Axio {
                         let paged = newer || older;
                         p.found_chats(&asked, organized);
                         if let Some(search) = search {
-                            p.saved_matches = Some((search, rows));
+                            p.history.saved_matches = Some((search, rows));
                         } else {
-                            p.catalog = Some(rows);
+                            p.history.catalog = Some(rows);
                         }
                         let visible = p.visible_saved(key, archived);
                         let known = visible.is_empty();
@@ -287,7 +291,7 @@ impl Axio {
                         let known = known
                             && listed.iter().all(|&i| {
                                 let p = &app.projects[i];
-                                !p.loading && p.visible_saved(key, archived).is_empty()
+                                !p.history.loading && p.visible_saved(key, archived).is_empty()
                             });
                         if current && known {
                             app.tell(if paged {
@@ -365,7 +369,7 @@ impl Axio {
         else {
             return;
         };
-        if p.loading || self.confirming || self.input.is_some() || self.covered() {
+        if p.history.loading || self.confirming || self.input.is_some() || self.covered() {
             return;
         }
         if chat.agent.running() {
@@ -387,7 +391,7 @@ impl Axio {
         };
         let needle = search.clone();
         let session = id.clone();
-        self.project_mut().loading = true;
+        self.project_mut().history.loading = true;
         self.close_find();
         self.tell("Reading saved messages…");
         cx.notify();
@@ -405,7 +409,7 @@ impl Axio {
                 let pending = app.decision_pending(window);
                 let covered = app.covered();
                 let p = &mut app.projects[index];
-                p.loading = false;
+                p.history.loading = false;
                 cx.notify();
                 if app.notice.text == "Reading saved messages…" {
                     app.notice.settle();

@@ -132,7 +132,7 @@ impl Axio {
         p.dock = Some(Dock::Editor);
         p.review = false;
         p.work.expanded = false;
-        p.undo_replace = (!undo).then(|| Arc::new(batch.reversed()));
+        p.search.undo_replace = (!undo).then(|| Arc::new(batch.reversed()));
         self.display(window, cx);
         self.capture();
         if !matches!(self.project().flush_recovery(false), Ok(0)) {

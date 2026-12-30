@@ -181,7 +181,7 @@ impl Axio {
     /// Whether projects from the last window are still on their way.
     pub fn opening(&self) -> bool {
         self.place.as_ref().is_some_and(drafts::Place::reopening)
-            || self.projects.iter().any(|p| p.loading)
+            || self.projects.iter().any(|p| p.history.loading)
     }
 
     /// Says what happened while Axio was closed, once each turn was read and

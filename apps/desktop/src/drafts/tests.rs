@@ -337,9 +337,9 @@ fn closing_keeps_recovery_and_recent_projects_without_automatically_reopening_th
     p.enable_recovery(&base, false, None).unwrap();
     recent::remember(&base, &path, None, now()).unwrap();
     p.chat_mut().note = "next idea".into();
-    p.loading = true;
+    p.history.loading = true;
     assert!(p.close_preserving_data().is_err());
-    p.loading = false;
+    p.history.loading = false;
     p.close_preserving_data().unwrap();
     assert!(p.root.as_os_str().is_empty());
     assert_eq!(recent::load(&base, now()).unwrap()[0].path, path);
@@ -407,11 +407,11 @@ fn a_project_closes_with_its_worktrees_or_none_of_them_does() {
         let left = (1..projects.len()).filter(|&i| !projects[i].root.as_os_str().is_empty());
         left.collect::<Vec<_>>()
     };
-    projects[3].git_writing = true;
+    projects[3].changes.git_writing = true;
     assert_eq!(projects[3].in_the_way(), Some("Git is still writing"));
     assert_eq!(close_together(&mut projects, &[1, 3]), Err(3));
     assert_eq!(left(&projects), [1, 2, 3]);
-    projects[3].git_writing = false;
+    projects[3].changes.git_writing = false;
     // A copy that another window ended must not close the ones before it.
     projects[3].flush_recovery(true).unwrap();
     assert_eq!(close_together(&mut projects, &[1, 3]), Err(3));
@@ -512,9 +512,9 @@ fn removing_one_project_keeps_all_other_row_targets_stable() {
     assert!(Store::available(&base, &projects[1].root));
     let retained = projects[1].drafts.as_ref().unwrap().store.clone();
     let late = Batch::collect(&projects[1]);
-    projects[1].loading = true;
+    projects[1].history.loading = true;
     assert!(projects[1].remove(&base).is_err());
-    projects[1].loading = false;
+    projects[1].history.loading = false;
     projects[1].remove(&base).unwrap();
     assert!(retained.lock().unwrap().update(late, now()).is_err());
     assert!(!Store::available(&base, &root.canonicalize().unwrap()));
@@ -1029,7 +1029,7 @@ fn organization_never_keeps_generated_names_drafts_or_session_ids() {
     assert!(different.organization.is_none());
     let mut second = Project::open(&root).unwrap();
     second.open_organization(&base, 12).unwrap();
-    assert!(second.catalog.is_none() && second.organized.is_empty());
+    assert!(second.history.catalog.is_none() && second.organized.is_empty());
     let i = second.restore(history_row("identity"), vec![]);
     second.choose_chat(i);
     assert_eq!(second.chat().label(), "Custom 山");

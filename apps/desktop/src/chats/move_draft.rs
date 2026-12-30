@@ -111,7 +111,7 @@ impl Axio {
     pub fn can_move_draft(&self) -> bool {
         let p = self.project();
         self.project_composer()
-            && !p.loading
+            && !p.history.loading
             && self.checking.is_none()
             && p.chat().draft_idle()
             && !p.chat().note.trim().is_empty()

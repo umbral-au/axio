@@ -661,7 +661,7 @@ impl Axio {
                         .hover(|s| s.bg(SURFACE_GRIP))
                         .on_click(cx.listener(|app, e: &gpui::ClickEvent, _, cx| {
                             if e.click_count() == 2 {
-                                app.terminal_height = None;
+                                app.layout.terminal_height = None;
                                 cx.notify();
                             }
                         }))
@@ -669,7 +669,7 @@ impl Axio {
                         .on_drag_move::<ResizeTerminal>(cx.listener(
                             |app, ev: &gpui::DragMoveEvent<ResizeTerminal>, w, cx| {
                                 let height = w.viewport_size().height;
-                                app.terminal_height = Some(clamp_height(
+                                app.layout.terminal_height = Some(clamp_height(
                                     height,
                                     height - ev.event.position.y - px(4.),
                                 ));

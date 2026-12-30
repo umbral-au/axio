@@ -153,7 +153,7 @@ impl Axio {
             return;
         };
         let local = self.message_hit(&query, 0);
-        if p.loading || p.chat().agent.running() {
+        if p.history.loading || p.chat().agent.running() {
             self.tell("Wait for the chat to finish loading or responding to search all pages.");
             return;
         }
@@ -222,7 +222,7 @@ impl Axio {
                     || app.confirming
                     || app.input.is_some()
                     || app.covered()
-                    || p.loading
+                    || p.history.loading
                     || p.chat().agent.running()
                     || p.chat().agent.session.as_ref() != Some(&id)
                     || app.find_pages() != Some(&cursor)

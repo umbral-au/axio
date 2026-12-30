@@ -288,7 +288,7 @@ fn keeps_the_end(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let (text, sidebar) = handle
         .update(cx, |app, w, cx| {
             // Leaves room for the chat beside a pane on a 1024px display too.
-            let sidebar = std::mem::replace(&mut app.sidebar_width, gpui::px(198.));
+            let sidebar = std::mem::replace(&mut app.layout.sidebar_width, gpui::px(198.));
             let tide = "the tide turns ".repeat(20);
             let long = (0..120).map(|i| format!("Message {i:03} 🪸 {tide}\n\n"));
             let answer = &mut app.project_mut().chat_mut().agent.history[0];
@@ -332,7 +332,7 @@ fn keeps_the_end(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             change_room(app, w, Room::PaneCloses, cx);
             app.project_mut().chat_mut().agent.history[0].text = text;
-            app.sidebar_width = sidebar;
+            app.layout.sidebar_width = sidebar;
             app.act(Command::Chats(chats::Command::Latest), w, cx);
         })
         .unwrap();
