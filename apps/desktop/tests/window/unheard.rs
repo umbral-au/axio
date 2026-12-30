@@ -62,6 +62,7 @@ fn goes_on(handle: WindowHandle<Axio>, cx: &mut AsyncApp, dir: &Path, says: &[&s
             let agent = &app.project().chat().agent;
             let (turn, review) = agent.pending_review().expect("the question is gone");
             assert!(app.has_read(turn, review.request), "it has to wait again");
+            assert!(!review.open, "it would ask twice");
             assert_eq!(agent.history.last().unwrap().status, "Needs you");
             let problem = app.notice.problem.take().unwrap_or_default();
             for words in says {
@@ -112,12 +113,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         for down in [true, false] {
             press_approve(handle, cx, down, 1);
         }
-        until(handle, cx, "why", |app| app.notice.problem.is_some()).await;
+        says_why(handle, cx, "a yes").await;
         goes_on(handle, cx, &dir, &["neither your answer nor a stop", runs]);
     }
     for _ in 0..2 {
         stop(handle, cx).await;
-        until(handle, cx, "why", |app| app.notice.problem.is_some()).await;
+        says_why(handle, cx, "a stop").await;
         // The question about stopping covered this one.
         ready(handle, cx).await;
         let says = ["could not pass on your stop", runs, "press Stop again"];
@@ -147,7 +148,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 
     // Once the folder takes files again, so does the turn.
-    stop_fails_once(handle, cx).await;
+    stop(handle, cx).await;
+    says_why(handle, cx, "the last stop").await;
     set(&dir, 0o700);
     stop(handle, cx).await;
     handle
@@ -196,7 +198,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::process::exit(0);
 }
 
-async fn stop_fails_once(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    stop(handle, cx).await;
-    until(handle, cx, "why", |app| app.notice.problem.is_some()).await;
+async fn says_why(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
+    let what = format!("the reason after {after}");
+    until(handle, cx, &what, |app| app.notice.problem.is_some()).await;
 }

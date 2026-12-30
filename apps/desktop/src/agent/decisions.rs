@@ -341,9 +341,12 @@ impl Agent {
         if !agreed {
             return false;
         }
-        let call = review.call.clone();
+        let (call, open) = (review.call.clone(), review.open);
         self.show_review(run, request, true);
         let approved = self.answer(run, request, true, None);
+        if !approved {
+            self.show_review(run, request, open);
+        }
         if approved && !alone {
             let steps = self
                 .history

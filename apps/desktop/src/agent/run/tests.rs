@@ -1102,9 +1102,11 @@ mod closed_folder {
         set(&dir, 0o500);
         assert!(!agent.approve_unasked(|_| false));
         assert_eq!(agent.unheard.take(), Some(UNSENT[1]));
+        assert!(!agent.pending_review().unwrap().1.open, "it grew");
         set(&dir, 0o700);
         assert!(!agent.approve_unasked(|_| false) && agent.unheard.is_none());
         goes_on(&agent, &dir);
+        agent.show_review(id, 1, true);
         assert!(agent.decide(id, 1, true) && dir.join("answer-1").exists());
         end_engines([engine]);
     }

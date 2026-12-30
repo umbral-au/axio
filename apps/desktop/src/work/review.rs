@@ -202,6 +202,8 @@ impl Axio {
             self.follow_reply();
             self.project_mut().changes.stale = true;
         } else {
+            // One that still waits asks as it did before.
+            agent.show_review(id, request, open);
             let unheard = agent.unheard.take();
             self.fail(unheard.unwrap_or("The request changed. Nothing was approved."));
         }
