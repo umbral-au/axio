@@ -253,16 +253,15 @@ back if the file is gone and cannot be written again when the turn takes too
 long to stop. A folder that cannot be read does not count as a stop there.
 Each turn keeps [its own failure](../../../apps/desktop/src/work/unheard.rs)
 until a stop or an answer gets through to it, also one from another window, or
-it ends. The line is made from all of them. An answer that cannot be written stops the turn, and that can
-fail too. After a stop that failed, only the user answers, also in a turn
-that works without asking and for a command they allowed in this chat. If
-nobody can tell whether the engine still runs, the chat says that it may
-still be working. Closing the window stays open the first time a stop cannot
-be passed on, also in that case. After that it
+it ends. The line is made from all of them. An answer that cannot be written
+stops the turn, and that can fail too. After a stop that failed, only the user
+answers, also in a turn that works without asking and for a command they
+allowed in this chat. If nobody can tell whether the engine still runs, the
+chat says that it may still be working. Closing the window stays open the
+first time a stop cannot be passed on, also in that case. After that it
 [offers to close anyway](../../../apps/desktop/src/closing.rs) and leaves the
 turns that this question named at work. If another one cannot be stopped by
 then, or its stop is gone and cannot be written again, Desktop asks again.
-Whoever chose to stop a turn there holds back its
-queue, even if the turn ended by itself before the answer, or ends later
-because Axio stayed open before it told anybody. A log-out never waits for
-this.
+Whoever chose to stop a turn there holds back its queue, even if the turn
+ended by itself before the answer, or ends later because Axio stayed open
+before it told anybody. A log-out never waits for this.
