@@ -573,7 +573,24 @@ async fn used(
         enter(handle, cx, false);
         number += 1;
     }
-    number
+    // A press on Stop that ends beside it, while another command comes.
+    select(handle, cx);
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    let at = place(handle, cx, &"stop".into());
+    mouse(handle, cx, MouseButton::Left, at, true);
+    let away = gpui::point(at.x, at.y - px(150.));
+    mouse(handle, cx, MouseButton::Left, away, false);
+    turn.says(withdrawn(number));
+    number += 1;
+    turn.says(command(number));
+    until(handle, cx, "the next command", asked(Some(number))).await;
+    list_key(handle, cx, "a");
+    kept.harmless(handle, cx, "pulled away from Stop").await;
+    assert_eq!(turn.answer(number), None);
+    turn.says(withdrawn(number));
+    until(handle, cx, "no command", asked(None)).await;
+    number + 1
 }
 
 // Return can come before the frame after a click. That frame is drawn right
@@ -847,13 +864,15 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, m
         assert!(on_card(cx));
         if goes_first {
             turn.says(withdrawn(number));
+            until(handle, cx, "no command", asked(None)).await;
+            assert!(!terminal(cx) && !on_card(cx));
         }
         act(handle, cx, expand.clone());
         assert!(terminal(cx) && !on_card(cx));
         if !goes_first {
             turn.says(withdrawn(number));
+            until(handle, cx, "no command", asked(None)).await;
         }
-        until(handle, cx, "no command", asked(None)).await;
         assert!(terminal(cx), "it left the terminal, {goes_first}");
         assert_eq!(settled(handle, cx).await.draft, kept.draft);
         act(handle, cx, expand.clone());
