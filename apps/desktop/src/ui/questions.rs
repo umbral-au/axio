@@ -257,7 +257,7 @@ impl Axio {
                         let held = event.is_keyboard() && !question::tapped(cx);
                         if event.click_count() == 1 && !held {
                             app.act(
-                                Command::Turns(turns::Command::AnswerQuestions(run, request, true)),
+                                Command::Turns(turns::Command::AnswerQuestions(run, request, at, true)),
                                 window,
                                 cx,
                             );
@@ -268,7 +268,7 @@ impl Axio {
                 face.opacity(0.6)
             }
         };
-        let refuse = Command::Turns(turns::Command::AnswerQuestions(run, request, false));
+        let refuse = Command::Turns(turns::Command::AnswerQuestions(run, request, at, false));
         Some(
             row()
                 .h(px(35.))
@@ -360,20 +360,26 @@ impl Axio {
         }
         match questions.go(next) {
             // Whoever goes on is at the questions already.
-            Ok(()) => window.focus(&self.choices_focus, cx),
+            Ok(()) => {
+                self.asked = None;
+                window.focus(&self.choices_focus, cx);
+            }
             Err(problem) => self.fail(problem),
         }
     }
 
     pub(crate) fn answer_questions(
         &mut self,
-        run: u64,
-        request: u64,
+        (run, request, page): (u64, u64, usize),
         send: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.decision_pending(window) || send && !self.has_read(run, request) {
+        if self.decision_pending(window) || !in_front(window) || send && !self.has_read(run, request) {
+            return;
+        }
+        let current = self.project().chat().agent.questions();
+        if !current.is_some_and(|(id, it)| (id, it.request, it.at) == (run, request, page)) {
             return;
         }
         self.keep_answer();

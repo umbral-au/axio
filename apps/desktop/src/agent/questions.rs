@@ -279,6 +279,9 @@ impl Agent {
         const GONE: &str = "The agent no longer waits for this. Nothing was sent.";
         let questions = self.questions_mut(id, request).ok_or(GONE)?;
         let reply = if send {
+            if !questions.last() {
+                return Err(GONE);
+            }
             if let Some(at) = questions.all.iter().position(|it| it.problem().is_some()) {
                 questions.at = at;
                 return Err(questions.now().problem().unwrap_or_default());

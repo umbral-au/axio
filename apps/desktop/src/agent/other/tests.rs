@@ -1621,6 +1621,22 @@ fn an_answer_to_a_question_stays_in_the_conversation() {
 }
 
 #[test]
+fn going_back_cancels_a_press_on_send() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let agent = &mut turn.chat.agent;
+    let (run, _) = agent.questions().unwrap();
+    let asked = agent.questions_mut(run, 1).unwrap();
+    asked.choose(0);
+    asked.go(true).unwrap();
+    asked.choose(1);
+    asked.go(false).unwrap();
+    assert!(agent.reply(run, 1, true).is_err());
+    assert!(agent.questions().is_some());
+    assert_eq!(replied(&turn, 1), None);
+}
+
+#[test]
 fn a_question_with_a_repeated_answer_field_stays_open() {
     let mut turn = Turn::new(Mode::Review);
     turn.says(wants(1, tables()));

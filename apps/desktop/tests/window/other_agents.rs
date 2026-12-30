@@ -351,6 +351,13 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
     let back = drawn(handle, cx, &id("last-question", run, 1))
         .unwrap()
         .center();
+    // Refusing the last page after a change of page does nothing.
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::AnswerQuestions(run, 6, 0, false)),
+    );
+    assert_eq!(turn.answer(6), None);
     // What was written comes back with its question.
     press(handle, cx, id("last-question", run, 1));
     assert!(
