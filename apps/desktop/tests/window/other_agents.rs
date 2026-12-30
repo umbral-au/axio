@@ -244,6 +244,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
 
     questions(handle, cx, &mut turn).await;
     keyboard(handle, cx, &mut turn).await;
+    stopping(handle, cx, &mut turn).await;
 
     handle
         .update(cx, |app, _, _| {
@@ -475,4 +476,38 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
         })
         .unwrap();
     assert!(turn.answer(7).is_none() && turn.answer(8).is_none());
+}
+
+// A failed send explains itself. The next draw must not report a lost draft too.
+async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
+    turn.says(json!({"type":"desktop.question","request":9,"questions":[
+        {"text":"Which harbour?","free":true}]}));
+    until(handle, cx, "the final question", |app| {
+        app.project().chat().agent.questions().is_some()
+    })
+    .await;
+    ready(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let (run, request, page) = app.answer_for.unwrap();
+            w.focus(&gpui::Focusable::focus_handle(&app.answer.view, cx), cx);
+            app.answer.raw.borrow_mut().insert("the north harbour");
+            std::fs::write(turn.dir.join("stop"), "").unwrap();
+            app.answer_questions((run, request, page), true, w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(
+                app.notice.problem.as_deref(),
+                Some("This turn has to stop. Nothing was sent.")
+            );
+            assert!(!app.notice.text.contains("not sent"));
+            assert!(app.answer_for.is_none() && app.answer.text().is_empty());
+            assert!(app.transcript.focused(w, cx));
+            app.notice.problem = None;
+        })
+        .unwrap();
+    assert!(turn.answer(9).is_none());
 }
