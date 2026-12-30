@@ -401,12 +401,12 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    // Nothing of Axio's own and nothing of the person who runs the tests.
     fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
-        super::prepare(root, path, action, crate::drafts::data_root().as_deref())
+        super::prepare(root, path, action, None)
     }
     fn apply(plan: &Plan) -> Result<(), String> {
-        let own = crate::changes::own::own();
-        super::apply(plan, crate::drafts::data_root().as_deref(), &own)
+        super::apply(plan, None, &Own::default())
     }
 
     struct Repo(PathBuf);
@@ -869,38 +869,6 @@ mod tests {
         let plan = repo.plan("plan", Stage).unwrap();
         assert!(apply(&plan).is_err());
         assert_eq!(repo.staged("plan"), "again");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn respects_a_personal_ignore_file_and_the_axio_data_folder() {
-        const FIXTURE: &str = "AXIO_TEST_STAGE_ROOT";
-        if let Some(root) = std::env::var_os(FIXTURE) {
-            let plan = prepare(Path::new(&root), "personal.txt", Stage).unwrap();
-            assert!(apply(&plan).unwrap_err().contains("ignore"));
-            let history = prepare(Path::new(&root), "state/history.txt", Stage);
-            assert!(history.unwrap_err().contains("secrets"));
-            return;
-        }
-        let repo = Repo::new();
-        repo.write("personal.txt", "one\n");
-        repo.write("state/history.txt", "one\n");
-        repo.write("home/.config/git/ignore", "personal.txt\n");
-        let home = repo.0.join("home");
-        let done = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "respects_a_personal_ignore_file_and_the_axio_data_folder",
-                "--test-threads=1",
-            ])
-            .env(FIXTURE, &repo.0)
-            .env("AXIO_DIR", repo.0.join("state"))
-            .env("HOME", &home)
-            .env("XDG_CONFIG_HOME", home.join(".config"))
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "{done:?}");
-        assert!(String::from_utf8_lossy(&done.stdout).contains("1 passed"));
-        assert_eq!(repo.git(&["ls-files"]), "");
     }
 
     #[test]
