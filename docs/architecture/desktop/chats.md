@@ -21,6 +21,28 @@ chat, new review or cancelled search cannot navigate on a late result.
 The [chat history](../../../apps/desktop/src/chats/history.rs) in the window gives
 each result to the project that asked for it and drops a cancelled search.
 
+## Saved pages and turns that came back
+
+A turn that an earlier window started comes back from its folder, and the
+saved chat has it too. The [page](../../../apps/desktop/src/chats/page.rs) above
+it leaves out each part whose `turn` is the name of that folder, on every
+page and in the counts of Find. Text is never compared, since the same
+question can come from two windows. The page stays complete in memory, so
+a turn that leaves the window, which keeps 100, is on the page again.
+
+A part is left out only if its turn stands whole below, which
+[`Answer::whole`](../../../apps/desktop/src/agent/report.rs) decides. The record
+was read up to its result, the question is there, and no step, text or
+word is missing. A turn of more than 128 steps, one that was cut off
+before its result and a name that two turns have stay on the page. In
+doubt a turn stands twice, as a message that nobody sees is worse. A part
+without a name always stays in a chat that has names. In one without any,
+from before prompts had them, the page leaves out Axio's own turns if it
+ends with exactly their questions, and nothing of another agent.
+
+A later turn from another window stands above the one that came back. It
+is there once and whole, but not in the order of time.
+
 The [project prompt](../../../apps/desktop/src/files/paths.rs) accepts file names
 from a file picker or a drop. AppKit intercepts file drags before the
 text view can insert an absolute path. The portable view checks the
