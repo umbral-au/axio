@@ -62,7 +62,7 @@ impl areas::Act for Command {
         }
     }
 
-    fn ready(&self, app: &mut Axio) -> bool {
+    fn ready(&self, app: &mut Axio, _: &mut Window, _: &mut Context<Axio>) -> bool {
         match self {
             Command::Hit(hit) => app.remember_hit(hit),
             _ => true,

@@ -1915,7 +1915,7 @@ impl Axio {
         {
             return;
         }
-        if cmd.of().is_some_and(|own| !own.ready(self)) {
+        if cmd.of().is_some_and(|own| !own.ready(self, window, cx)) {
             return;
         }
         let position = match &cmd {

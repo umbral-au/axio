@@ -19,7 +19,7 @@ pub trait Act {
     }
     /// Whether it may still run. A click can come from rows that were painted
     /// before the list changed.
-    fn ready(&self, _: &mut Axio) -> bool {
+    fn ready(&self, _: &mut Axio, _: &mut Window, _: &mut Context<Axio>) -> bool {
         true
     }
 }
