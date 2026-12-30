@@ -100,7 +100,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `.github/ci/`, `test_changes.py` covers Git classification, fallback,
   the summary, the files that both parts read and voice code.
   `test_sources.py` finds risky code that no list names. `test_gate.py`
-  covers the gate, `test_verdict.py` the Desktop verdict and
+  covers the gate, `test_side_by_side.py` that a script test that failed
+  or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
   switches, the label and rehearsal and release order. For statement 14,
@@ -158,8 +159,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   the lockfile. Statement 3 holds for the dependencies that ship:
   `scripts/test_notices.py` checks those of `axio` on all three systems,
   and `desktop/check.sh` those of the Mac app. Dependabot proposes weekly
-  updates as configured in `.github/dependabot.yml`. No advisory check
-  runs. ·
+  updates for the engine and for Desktop as configured in
+  `.github/dependabot.yml`. No advisory check runs. ·
   **Docs.** [Stage 03.2 dependencies](../stage-03-2-dependencies.md)
 
 ## OPS-004 · Isolated test environment
