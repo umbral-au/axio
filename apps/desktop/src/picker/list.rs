@@ -155,35 +155,29 @@ impl Picker {
             list: Box::new(list),
             rows,
             row: None,
-            preview: None,
             restore: None,
         }
     }
 
-    /// Goes on as another list, with the same rows, field and way back.
+    /// Goes on as another list, with the same rows, field and way back. The old
+    /// one has not closed. Nothing may be loading, since the answer for the old
+    /// list would reach this one.
     pub fn replace_list(&mut self, list: impl List) {
+        debug_assert!(self.rows.loading.is_none());
         self.list = Box::new(list);
     }
 
-    /// What kind of list it is, also while replacing shows its preview.
-    pub fn kind(&self) -> &dyn List {
+    pub fn list(&self) -> &dyn List {
         &*self.list
-    }
-
-    /// The list that is open, if it answers for itself. It waits below while
-    /// replacing shows its preview.
-    pub fn list(&self) -> Option<&dyn List> {
-        self.preview.is_none().then(|| self.kind())
     }
 
     /// The list and its rows, if it is of this kind.
     pub fn shown<T: List>(&self) -> Option<(&T, &Rows)> {
-        let list: &dyn Any = self.list()?;
+        let list: &dyn Any = self.list();
         Some((list.downcast_ref()?, &self.rows))
     }
 
     pub fn shown_mut<T: List>(&mut self) -> Option<(&mut T, &mut Rows)> {
-        self.list()?;
         let list: &mut dyn Any = &mut *self.list;
         Some((list.downcast_mut()?, &mut self.rows))
     }

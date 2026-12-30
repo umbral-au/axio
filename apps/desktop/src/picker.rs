@@ -56,7 +56,6 @@ pub struct Picker {
     pub rows: Rows,
     list: Box<dyn List>,
     pub row: Option<(String, bool)>,
-    pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
 }
 
@@ -80,7 +79,8 @@ impl Picker {
 
     /// The field, if its text is something a person writes.
     fn written(&self) -> Option<(i32, &'static str)> {
-        self.list().filter(|list| list.writes()).map(List::field)
+        let list = self.list();
+        list.writes().then(|| list.field())
     }
 }
 
@@ -130,7 +130,7 @@ impl Picker {
     }
 
     pub(crate) fn choice(&self) -> Option<Command> {
-        self.kind().choice(self)
+        self.list().choice(self)
     }
 }
 
@@ -163,7 +163,7 @@ impl Axio {
     }
 
     pub fn update_picker(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
-        let fill = self.picker.as_ref().and_then(|p| p.list()?.fill());
+        let fill = self.picker.as_ref().and_then(|p| p.list().fill());
         if let Some(fill) = fill {
             fill(self, window, cx);
         }
@@ -174,9 +174,7 @@ impl Axio {
             {
                 picker.pending_open = None;
             }
-            if picker.preview.is_some() {
-                picker.update_preview(&self.field.text(), self.field.revision());
-            } else if fill.is_none() {
+            if fill.is_none() {
                 picker.search(&self.field.text());
             }
             if step != 0 {
@@ -210,17 +208,9 @@ impl Axio {
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_picker(0, window, cx);
-        if let Some(cmd) = self
-            .picker
-            .as_ref()
-            .and_then(|p| p.preview.as_ref()?.apply())
-        {
-            self.act(cmd, window, cx);
-            return;
-        }
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
-            && picker.list().is_some_and(|list| list.waits(&picker.rows))
+            && picker.list().waits(&picker.rows)
         {
             picker.pending_open = Some((self.field.revision(), Pending::Choice));
             cx.notify();
@@ -262,9 +252,7 @@ impl Axio {
 
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
         let picker = self.picker.take()?;
-        if let Some(list) = picker.list() {
-            list.closed(self);
-        }
+        picker.list().closed(self);
         picker.restore
     }
 

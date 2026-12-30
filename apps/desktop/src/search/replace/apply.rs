@@ -92,9 +92,8 @@ impl Axio {
         }
         let partial = self.picker.as_ref().is_some_and(|p| {
             p.partial
-                || p.preview
-                    .as_ref()
-                    .is_some_and(|panel| panel.warning(false).is_some())
+                || p.shown::<Panel>()
+                    .is_some_and(|(panel, _)| panel.warning(false).is_some())
         });
         self.finish_picker();
         let mut positions = Vec::new();
