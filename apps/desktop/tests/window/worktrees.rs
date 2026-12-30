@@ -274,14 +274,20 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
             })
             .unwrap();
     }
+    handle
+        .update(cx, |app, _, _| {
+            let agent = &mut app.project_mut().chat_mut().agent;
+            let _ = agent.agree(crate::agent::Mode::Alone);
+            agent.consent = Some("openai".into());
+        })
+        .unwrap();
     branches(handle, "New chat in this worktree", cx).await;
     let unused = handle
         .update(cx, |app, w, cx| {
             assert!(app.index == tree && app.project().chat().untouched());
             let unused = on_screen(app);
-            let agent = &mut app.project_mut().chat_mut().agent;
-            let _ = agent.agree(crate::agent::Mode::Alone);
-            agent.consent = Some("openai".into());
+            let agent = &app.project().chat().agent;
+            assert!(agent.agreed("openai") == Some(crate::agent::Mode::Alone));
             app.act(Command::Chats(chats::Command::New), w, cx);
             assert_eq!(app.index, original, "New chat starts in the main folder");
             let agent = &app.project().chat().agent;
