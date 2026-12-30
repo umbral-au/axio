@@ -156,6 +156,9 @@ impl Agent {
                 self.follow(turn.run, Some(child), turn.about, Some(0), reading);
                 if let Some(answer) = self.history.last_mut() {
                     answer.pictures = turn.pictures;
+                    if self.choice.model.is_none() {
+                        self.default = answer.model().map(str::to_owned);
+                    }
                 }
                 Ok(())
             }
@@ -246,6 +249,9 @@ impl Agent {
             written,
             goes_on: None,
             stopped: None,
+            told: false,
+            unclosed: false,
+            unheard: None,
             grace: if about.agent.is_some() {
                 OTHER_GRACE
             } else {

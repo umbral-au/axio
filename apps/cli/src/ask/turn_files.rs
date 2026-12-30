@@ -92,7 +92,7 @@ fn request(args: &[String]) -> Option<Value> {
         [op, id, receipt, yes] if op == "restore" => (id, receipt, Some(yes)),
         _ => return None,
     };
-    let store = Store::locate().ok()?;
+    let store = crate::chats().ok()?;
     let project = Files::new(".").ok()?;
     if store.locked(id) {
         return None;

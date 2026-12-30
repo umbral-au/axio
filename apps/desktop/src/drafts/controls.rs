@@ -299,7 +299,7 @@ impl Axio {
         let index = self.index;
         let p = self.project();
         let root = p.root.clone();
-        if p.organized_keys().is_empty() && !p.organization_unavailable {
+        if p.organized_chats() == 0 && !p.organization_unavailable {
             self.tell("Axio keeps names, pins and archived chats here once you choose one.");
             cx.notify();
             return;

@@ -100,8 +100,16 @@ enum Change {
 fn change(before: Modifiers, now: Modifiers, holding: bool, control: bool, right: bool) -> Change {
     let own = if control { now.control } else { now.alt };
     let alone = own && now.number_of_modifiers() == 1;
+    let joined = Modifiers {
+        control: now.control && !control,
+        alt: now.alt && control,
+        ..now
+    };
     match (holding, alone) {
         (true, true) => Change::Ignore,
+        // The key that sends can begin before this one is up, and has to wait
+        // for the words. Any other key still makes it a shortcut.
+        (true, false) if own && joined == SENDS => Change::Ignore,
         (true, false) if own => Change::Leave,
         (true, false) => Change::Release,
         (false, true) if right && before.number_of_modifiers() == 0 => Change::Press,
@@ -116,11 +124,21 @@ fn control_went_down(before: Modifiers, now: Modifiers) -> bool {
 }
 
 // The dictation key repeats while it is held, and Escape has its own binding
-// that cancels. Every other key makes the hold a shortcut.
-fn another(pressed: &Keystroke, space: bool) -> bool {
+// that cancels. The key that sends waits for what is said, unless it began as
+// a shortcut with the same modifier. Every other key makes the hold a shortcut.
+fn another(pressed: &Keystroke, space: bool, brief: bool) -> bool {
     let own = space && pressed.key == "space";
-    !own && pressed.key != "escape" && !pressed.is_modifier_key()
+    let sends = pressed.key == "enter" && pressed.modifiers == SENDS && (space || !brief);
+    !own && !sends && pressed.key != "escape" && !pressed.is_modifier_key()
 }
+
+const SENDS: Modifiers = Modifiers {
+    control: !cfg!(target_os = "macos"),
+    platform: cfg!(target_os = "macos"),
+    alt: false,
+    shift: false,
+    function: false,
+};
 
 // X11 reports the repeats of a held key as releases and presses. GPUI joins
 // each pair, but not when the two arrive apart, so a release counts only when
@@ -228,14 +246,20 @@ impl Axio {
         }
     }
 
-    pub fn add_dictation_key(&self, add: &mut impl FnMut(&str, &str, Command)) {
+    /// Whether the chosen key is one that the system takes first. macOS needs
+    /// 2 ms to answer.
+    pub fn space_taken(&self) -> bool {
+        self.uses_space() && taken_by_system()
+    }
+
+    pub fn add_dictation_key(&self, taken: bool, add: &mut impl FnMut(&str, &str, Command)) {
         if ALONE {
             add(
                 "Dictation key",
-                match (self.uses_space(), taken_by_system()) {
-                    (true, true) => "Ctrl+Space, used by macOS",
-                    (true, false) => "Ctrl+Space",
-                    (false, _) => keys::hint("Right Option", "Right Ctrl"),
+                match self.uses_space() {
+                    true if taken => "Ctrl+Space, used by macOS",
+                    true => "Ctrl+Space",
+                    false => keys::hint("Right Option", "Right Ctrl"),
                 },
                 Command::Voice(voice::Command::ToggleKey),
             );
@@ -245,6 +269,7 @@ impl Axio {
     pub fn toggle_dictation_key(&mut self) {
         self.space_key = !self.space_key;
         self.space.reset();
+        self.look_outside();
         let key = self.dictation_key();
         if self.space_key && taken_by_system() {
             self.tell("macOS already uses Ctrl+Space, often to switch the input source, so Axio may not receive it. Change it in System Settings → Keyboard → Keyboard Shortcuts, or use right Option.");
@@ -294,17 +319,28 @@ impl Axio {
         let right = !space && right_key();
         match change(before, now, self.holding_key(), control, right) {
             Change::Ignore => {}
-            Change::Press => self.act(
-                Command::Voice(voice::Command::Input(Input::KeyDown)),
-                window,
-                cx,
-            ),
+            Change::Press => self.key_goes_down(window, cx),
             Change::Release => self.act(
                 Command::Voice(voice::Command::Input(Input::KeyUp)),
                 window,
                 cx,
             ),
             Change::Leave => self.leave_key(cx),
+        }
+    }
+
+    // The key can be the first part of a shortcut that sends. A command drops
+    // the file that is still being looked at, and the message would go without.
+    fn key_goes_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.path_drop.is_some() {
+            self.tell("Still adding the file.");
+            cx.notify();
+        } else {
+            self.act(
+                Command::Voice(voice::Command::Input(Input::KeyDown)),
+                window,
+                cx,
+            );
         }
     }
 
@@ -337,7 +373,9 @@ impl Axio {
         let this = cx.weak_entity();
         cx.intercept_keystrokes(move |event, _, cx| {
             let _ = this.update(cx, |app, cx| {
-                if app.holding_key() && another(&event.keystroke, app.uses_space()) {
+                // Once it records, the draft waits for what is said.
+                let brief = app.voice.brief() && !app.recording;
+                if app.holding_key() && another(&event.keystroke, app.uses_space(), brief) {
                     app.leave_key(cx);
                 }
             });
@@ -363,11 +401,7 @@ impl Axio {
                     return;
                 }
                 if app.space.press(true, Instant::now()) == Press::First {
-                    app.act(
-                        Command::Voice(voice::Command::Input(Input::KeyDown)),
-                        window,
-                        cx,
-                    );
+                    app.key_goes_down(window, cx);
                 }
             }))
             .on_action(cx.listener(|app, _: &HeldSpace, _, cx| {
@@ -424,8 +458,9 @@ mod tests {
 
     #[test]
     fn a_shortcut_ends_a_hold_but_the_key_itself_and_escape_do_not() {
-        let another = |key: &'static str, space| another(&Keystroke::parse(key).unwrap(), space);
-        for key in ["ctrl-a", "ctrl-s", "ctrl-enter", "alt-left", "x"] {
+        let another =
+            |key: &'static str, space| another(&Keystroke::parse(key).unwrap(), space, true);
+        for key in ["ctrl-a", "ctrl-s", "ctrl-shift-enter", "alt-left", "x"] {
             assert!(another(key, true) && another(key, false), "{key}");
         }
         for key in ["escape", "ctrl-escape", "alt-escape", "shift", "control"] {
@@ -434,6 +469,14 @@ mod tests {
         for key in ["ctrl-space", "space"] {
             assert!(!another(key, true) && another(key, false), "{key}");
         }
+    }
+
+    #[test]
+    fn the_key_that_sends_waits_for_what_is_said() {
+        let send = Keystroke::parse(keys::hint("cmd-enter", "ctrl-enter")).unwrap();
+        assert!(!another(&send, true, true) && !another(&send, true, false));
+        // The right Ctrl key alone also begins Ctrl+Enter.
+        assert!(another(&send, false, true) && !another(&send, false, false));
     }
 
     #[test]
@@ -518,6 +561,23 @@ mod tests {
             assert_eq!(change(own, none, false, false), Change::Ignore);
             assert_eq!(change(own, own, true, true), Change::Ignore);
         }
+        let sends = Modifiers {
+            platform: true,
+            ..alt
+        };
+        let joins = change(alt, sends, true, false, true);
+        assert_eq!(joins == Change::Ignore, cfg!(target_os = "macos"));
+        let command = Modifiers {
+            platform: true,
+            ..none
+        };
+        let up = change(sends, command, true, false, true);
+        assert_eq!(up, Change::Release, "what was said is lost");
+        let shift = Modifiers {
+            shift: true,
+            ..sends
+        };
+        assert_eq!(change(alt, shift, true, false, true), Change::Leave);
         assert_eq!(change(none, shifted, false, false, true), Change::Ignore);
         assert_eq!(change(alt, shifted, true, false, true), Change::Leave);
         // Letting go of Shift must not turn a shortcut into a recording.

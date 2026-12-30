@@ -20,7 +20,7 @@ Axio never sends them for you.
 | Windows | Right Ctrl | Ctrl+Space |
 | Linux | Ctrl+Space | None |
 
-Change it under **Settings → Dictation key** and save your preferences to
+Change it under **Settings → Voice → Dictation key** and save your preferences to
 keep it for new windows. macOS can use Ctrl+Space itself, often to switch
 the input source. Settings says so when it does. The key only works where
 you write a draft, so the built-in terminal still receives Ctrl+Space.
@@ -39,7 +39,11 @@ While you hold the key, the row shows when Axio records.
 
 - **You press another key while holding.** Axio treats the key as part of
   a shortcut or a typed character and drops the recording. A short tap
-  does nothing. Press Escape to cancel on purpose.
+  does nothing. Press Escape to cancel on purpose. ⌘Return and Ctrl+Enter
+  are different, because the message [waits for your
+  words](chats.md#choose-what-return-does): the recording goes on and
+  nothing is sent. Right Ctrl with Enter still sends in the first second,
+  as long as Axio isn't recording yet.
 - **You move on before the words arrive.** Axio still finishes them after
   you let go. If you switched chats or changed the draft meanwhile, it
   does not guess where they belong. It offers **Copy words** instead,
@@ -71,7 +75,7 @@ model once, only after you ask for it.
   recognition of macOS on the Mac, which stops after 29 seconds. It needs
   macOS 26 and installed English speech assets. If they are missing, the
   row offers the model. With the model a recording can last five minutes.
-- **Settings → Speech model…** shows where the model stands, downloads it
+- **Settings → Voice → Speech model…** shows where the model stands, downloads it
   or removes it.
 
 The model is [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2),
@@ -127,7 +131,7 @@ cancel. Choose **Agent** to return to the regular composer and review a
 draft before sending. Switching modes never sends a message.
 
 This build uses the microphone for a deliberate hold or conversation by
-default. Use **Settings → Voice setup** to check prerequisites. On macOS
+default. Use **Settings → Voice → Voice setup** to check prerequisites. On macOS
 you need macOS 26 or later and installed speech assets.
 On Windows and Linux use the [local component settings](#windows-and-linux-local-voice-trial).
 Dictation does not need them.
@@ -350,7 +354,7 @@ off. There is no background listening or screen capture.
 
 ### Check local voice setup
 
-In a local voice build, open **Settings → Voice setup** to see which
+In a local voice build, open **Settings → Voice → Voice setup** to see which
 input route this launch uses, how to interrupt a reply and which local
 components to check. The setup screen reads configuration and existing
 grants without starting capture. It neither installs models nor grants
@@ -358,7 +362,7 @@ access. A configured path alone does not prove that the device or model works.
 
 Spoken replies use the visible words of links and skip Markdown markers.
 Axio points you to the chat for code blocks, tables and the rest of long
-answers. The full reply remains in the conversation. **Settings → Spoken
+answers. The full reply remains in the conversation. **Settings → Voice → Spoken
 replies** toggles playback for this window. Set **Spoken reply length**
 to **Short** for about 180 characters of speech instead of the standard
 580. Longer answers get a cue to keep reading in chat.

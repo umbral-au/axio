@@ -6,11 +6,48 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       text, undo history and search queries. Resize the shell grid and
       recover the size when restoring a saved layout.
 
-- **27.** Show a searchable, read-only list of keyboard shortcuts from this
-      build. Preserve Settings focus and filtering when switching wrapping.
+- **27.** Show settings by section, with the scope and current values.
+      Search all sections and reach each setting by name from Commands.
+      In Commands, change text size, the sidebar and line wrapping
+      directly, and open shortcuts, worktree setup, recovery, names and
+      pins there.
+      Keep the search and keyboard on a switch as its value changes.
+      Ask the system and the disk for values when the page opens, when the
+      window comes back and after a change, not while drawing.
+      A held key, the second of two quick presses, also when the first
+      closed a list or question over the page, a key from before the
+      window came back and a click that only brings it to the front change
+      nothing.
+      Escape restores the chat, draft, scroll position and keyboard.
+      Show a searchable, read-only list of this build’s keyboard shortcuts.
+- **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
+  check chat values, provider dialogs, permissions, zoom limits and the
+  distinction between saving and clearing. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
+  matches each row to search and Commands and checks its spoken label.
+  The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
+  focus, settings values, quick second presses, keys held since Commands, a
+  question or another page, a click from another window, returning to the
+  chat and the file selected before Settings opened. [Press tests](../../../apps/desktop/src/question/press/since.rs) and
+  [more presses](../../../apps/desktop/tests/window/presses.rs) check held
+  and repeated send keys when returning from a page.
+  [Agent questions and approvals](../../../apps/desktop/tests/window/other_agents.rs)
+  wait behind the page. The [dictation trial](../../../apps/desktop/tests/window/dictation.rs)
+  checks that typing doesn't look for the speech model again. [Notification](../../../apps/desktop/tests/window/notify.rs)
+  and [voice](../../../apps/desktop/tests/window/voice_settings.rs) trials
+  use made-up inputs.
 
 - **31.** Choose the model and reasoning per chat. Distinguish retry output,
       declines, blocks, errors and stops. Show reported usage and cost.
+      Show how full the current model’s context window is when known, and
+      nothing while Axio doesn't know which model the default stands for.
+      Leave estimates out and warn from 80% in words as well as colour.
+- **Verification for context in 31.** [Report tests](../../../apps/desktop/src/agent/fullness/tests.rs)
+  check both kinds of turn, replacement counts, model and chat changes, the
+  default model and a failed look for it, a turn that has only begun, unknown
+  sizes, estimates, large counts and reading an existing turn. The
+  [context table](../../../apps/desktop/tests/tables/context.txt) checks
+  the visible and spoken text. [Conversation tests](../../../apps/desktop/src/ui/conversation.rs)
+  cover when the label gives way to the controls.
 
 - **62.** On macOS and Linux, give agent commands and Git hooks the PATH of
       the user's own shell when the app inherits only system folders.

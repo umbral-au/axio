@@ -3,6 +3,7 @@
 use super::access::{answer, choose, finish, until};
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::closing::{Agents, End};
 use crate::project::Earlier;
 use crate::runner::{answers, press};
 use crate::{activity, chats, settings, turns};
@@ -28,6 +29,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--ends" => ends(handle, cx).await,
         "--quit" => quit(handle, cx).await,
         "--back" => back(handle, cx).await,
+        #[cfg(unix)]
+        "--unheard" => super::unheard::run(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     eprintln!("Agents passed.");
@@ -101,10 +104,21 @@ fn close(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+// The app ends with its window, maybe before the script does. So only the end
+// of the window says that the script got there.
+pub(super) fn passes_once_closed(cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        cx.on_window_closed(|_, _| {
+            eprintln!("Agents passed.");
+            eprintln!("Window script completed.");
+        })
+    })
+    .detach();
+}
+
 // The window goes with the last answer, and the app with the window.
 async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
-    eprintln!("Agents passed.");
-    eprintln!("Window script completed.");
+    passes_once_closed(cx);
     for _ in 0..choice {
         list_key(handle, cx, "tab");
     }
@@ -160,8 +174,11 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // An answer covers only the turns that the question named.
     handle
         .update(cx, |app, w, _| {
-            for keep in [false, true] {
-                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w));
+            let anyway = Agents::StopOrWork(Default::default());
+            for agents in [Agents::Stop, anyway, Agents::Work] {
+                let none = Default::default();
+                let end = app.finish_closing(&none, &Default::default(), &agents, w);
+                assert_eq!(end, End::Open);
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
         })
@@ -183,7 +200,7 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 // Accepts that unsaved work is lost, and waits for the question about agents.
-async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+pub(super) async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     choose(handle, cx, choice);
     let end = Instant::now() + Duration::from_secs(3);
     loop {
@@ -437,7 +454,8 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A picker or a page covers the question.
     for (over, cmd) in [
         ("a picker", Command::Commands),
-        ("a page", Command::Activity(activity::Command::List)),
+        ("Activity", Command::Activity(activity::Command::List)),
+        ("Settings", Command::Settings(settings::Command::Open)),
     ] {
         handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
         draw(handle, cx);
@@ -514,6 +532,8 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(question(handle, cx), first, "{why}");
         }
     }
+    held_tab(handle, cx).await;
+    quick_tabs(handle, cx).await;
     ready(handle, cx).await;
     focus(cx);
     for key in ["enter", "space"] {
@@ -539,9 +559,14 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(second.is_some() && second != first);
     press_approve(handle, cx, false, 1);
     assert_eq!(question(handle, cx), second, "an old press approved it");
-    // The button that had the keyboard is gone, so the prompt has it now.
+    // The button that had the keyboard is gone, so the prompt has it now. An
+    // empty one has nothing to send, and Shift+Enter makes a new line there.
+    let text = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.editor.text()).unwrap();
     hold(handle, cx, "enter", 0);
     assert_eq!(question(handle, cx), second, "the button kept the keyboard");
+    assert_eq!(text(cx), "", "Enter made a new line");
+    hold(handle, cx, "shift-enter", 0);
+    assert_eq!(question(handle, cx), second, "Shift+Enter approved it");
     handle
         .update(cx, |app, _, _| {
             assert_eq!(app.editor.text(), "\n");
@@ -560,6 +585,71 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ready(handle, cx).await;
     click(cx, 1);
     assert_eq!(question(handle, cx), None, "the click was lost");
+}
+
+// A Tab that is held moves the keyboard once. The step after it could end on
+// another button than the one somebody counted, so the time starts again.
+async fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::runner::{down, up};
+    let focused = |cx: &mut AsyncApp| {
+        draw(handle, cx);
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.focused(cx))
+            .unwrap()
+    };
+    let counts = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.asked.as_ref().is_some_and(|it| it.ready))
+            .unwrap()
+    };
+    ready(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    let before = focused(cx);
+    down(handle, cx, "tab", false);
+    let first = focused(cx);
+    assert_ne!(first, before, "Tab moved nothing");
+    for _ in 0..3 {
+        down(handle, cx, "tab", false);
+    }
+    assert_eq!(focused(cx), first, "a held Tab moved the keyboard");
+    up(handle, cx, "tab");
+    assert!(!counts(cx), "the time did not start with the held Tab");
+    ready(handle, cx).await;
+    list_key(handle, cx, "tab");
+    assert_ne!(focused(cx), first, "the next Tab was lost");
+    assert!(!counts(cx), "the time did not start again");
+    ready(handle, cx).await;
+    list_key(handle, cx, "tab");
+    draw(handle, cx);
+    assert!(counts(cx), "a Tab alone started the time again");
+}
+
+// Tab and Shift+Tab right after it end where they began. On X11 the second can
+// look like a repeat, and leaves the keyboard on the button that approves.
+async fn quick_tabs(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    if cx.update(|cx| cx.compositor_name()) != "X11" {
+        return;
+    }
+    let first = question(handle, cx);
+    ready(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            for _ in 0..3 {
+                w.focus_next(cx);
+            }
+        })
+        .unwrap();
+    draw(handle, cx);
+    let keys = [("tab", 0, 60), ("shift-tab", 80, 140), ("enter", 350, 410)];
+    crate::runner::timed(handle, cx, &keys, |_, cx| draw(handle, cx));
+    assert_eq!(
+        question(handle, cx),
+        first,
+        "it was approved after two Tabs"
+    );
 }
 
 // A long command and one that runs another open in full, and then ask again.

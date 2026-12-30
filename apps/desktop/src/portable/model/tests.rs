@@ -404,6 +404,19 @@ fn line_edit_indent_keeps_logical_rows_and_replays_the_selection() {
 }
 
 #[test]
+fn pasted_line_breaks_stay_text_in_a_message() {
+    for sep in ["\n", "\r\n"] {
+        let mut d = Document::default();
+        d.load("a", (3, "Agent prompt"), "Read this:", 10);
+        let pasted = format!("{sep}one{sep}two{sep}");
+        d.insert(&pasted);
+        assert_eq!(d.text, format!("Read this:{pasted}"));
+        d.history(false);
+        assert_eq!(d.text, "Read this:");
+    }
+}
+
+#[test]
 fn line_edit_newline_uses_the_nearest_ending() {
     let mut d = Document::default();
     d.load("a", (1, "File editor"), "a\r\nb\nc", 0);
@@ -553,4 +566,70 @@ fn canonical_search_replace_navigation_and_recall() {
     assert_eq!(d.text, "");
     d.insert("mine");
     assert!(!d.recall(true));
+}
+
+/// A Compose key shows nothing until the letter is there, and X11 and Wayland
+/// hand over the key that breaks it off like any other.
+#[test]
+fn the_key_that_breaks_off_an_unseen_letter_ends_a_word() {
+    let mut d = Document::default();
+    d.load("a", (3, "Agent prompt"), "", 0);
+    assert!(!d.ends_word());
+    // Each key that goes on with it marks nothing once more.
+    for _ in 0..2 {
+        d.begins = true;
+        d.key_down(None);
+    }
+    assert!(d.ends_word(), "Return broke it off");
+    assert!(!d.ends_word(), "the next Return is one of its own");
+
+    d.begins = true;
+    d.key_down(None);
+    d.key_down(Some("é"));
+    assert!(!d.ends_word(), "the letter is there");
+    // An input method can take away its mark long before a key.
+    d.begins = true;
+    d.key_down(Some("a"));
+    assert!(!d.ends_word());
+}
+
+/// X11 and Wayland can commit an accent before they hand over the Return that
+/// ended it, and then nothing is marked any more.
+#[test]
+fn the_end_of_a_word_is_known_until_the_next_key() {
+    let start = |marked: &str| {
+        let mut d = Document::default();
+        d.load("a", (3, "Agent prompt"), "", 0);
+        d.key_down(None);
+        d.insert(marked);
+        d.marked = Some(0..marked.len());
+        assert!(!d.composed(false) && !d.ended);
+        d
+    };
+    let mut d = start("´");
+    d.select(0, 2);
+    d.insert("´");
+    assert!(d.composed(true) && d.ended, "commit, then Return");
+    d.key_down(Some("x"));
+    assert!(!d.ended, "another key came first");
+    d.insert("x");
+    assert!(!d.composed(false) && !d.ended, "a letter as usual");
+
+    // Some input methods take the mark away before they commit.
+    let mut d = start("ga");
+    d.select(0, 2);
+    d.insert("");
+    assert!(d.composed(true) && d.ended);
+    d.insert("가");
+    assert!(!d.composed(false) && d.ended);
+
+    // The key that completes an accent is a key of its own, and Return can
+    // follow right after it. A single byte can stand for a commit.
+    for (text, ended) in [("é", false), ("a", true)] {
+        let mut d = start("´");
+        d.key_down(Some(text));
+        d.select(0, 2);
+        d.insert(text);
+        assert_eq!((d.composed(true), d.ended), (ended, ended), "{text}");
+    }
 }
