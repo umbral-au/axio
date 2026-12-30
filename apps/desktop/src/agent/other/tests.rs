@@ -1351,7 +1351,7 @@ fn a_saved_chat_of_another_agent_loses_nothing_above_its_turn() {
     use crate::saved::{Cursor, Part};
     let saved = || {
         vec![
-            Part::Question("is it high?".into()),
+            Part::Question("check the tide".into()),
             Part::Reply("No.".into()),
             Part::Question("check the tide".into()),
             Part::Reply("Low.".into()),
