@@ -237,3 +237,22 @@ pub(crate) fn paths(command: &str) -> Vec<String> {
     }
     paths
 }
+
+/// Whether a command shows by its text that it names nothing outside of a
+/// folder. What can stand for a path without showing it, such as a
+/// variable, is a no.
+pub(crate) fn stays_inside(folder: &str, command: &str) -> bool {
+    // Quotes join what they stand between.
+    let words = command.replace(['\'', '"'], "");
+    let apart = |it: char| it.is_whitespace() || APART.contains(it) || [':', '@'].contains(&it);
+    let mut words = words.split(apart);
+    !command.contains(['$', '`', '\\'])
+        && words.all(|word| match word {
+            "/dev/null" => true,
+            // A path can stand right behind an option.
+            option if option.starts_with('-') => {
+                !option.contains(['/', '~']) && !option.contains("..")
+            }
+            path => !outside(folder, path),
+        })
+}
