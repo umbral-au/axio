@@ -17,11 +17,13 @@ from sources import IGNORED, home
 APP = "apps/desktop/src/main.rs"
 SOURCES = "apps/desktop/src/"
 FEATURE = re.compile(r'\bfeature\s*=\s*"(?:voice|audio)-')
+# What stands under this isn't there without local voice. An `any(` or `not(` in it leaves that open.
+ONLY_WITH = re.compile(r'#\[cfg\((?!.*\b(?:any|not)\()[^\]]*\bfeature\s*=\s*"(?:voice|audio)-', re.DOTALL)
 # Every build of the tests has this.
 EITHER_WAY = re.compile(r"\bany\(\s*test\b[^()]*\)")
 # The semicolon in `[u8; 2]` ends nothing, and `const fn`, `*const` and `'static` name no constant.
 TOKEN = re.compile(r"#!?\[[^\]]*\]|\b(?P<kind>mod|fn|(?<![*'])(?:const|static)(?!\s+(?:fn|unsafe)\b))"
-                   r"\s+(?P<name>\w+)|[{}]|;(?![^][;{}]*\])")
+                   r"\s+(?P<name>\w+)|[(){}]|;(?![^][;{}]*\])")
 # What a file or module says about itself, before anything else.
 INNER = re.compile(r"(?:\s*#!\[[^\]]*\])*")
 # Also `cfg_attr(windows, test)`, but not the condition in `cfg_attr(all(windows, test), …)`.
@@ -42,6 +44,7 @@ UNSEEN = {
     # Only the tests in `voice` and `local` use them. Other functions have the same names.
     "local/audio.rs": {"open"},
     "voice.rs": {"cancel", "event", "message"},
+    # The test of all commands uses it too, and `check.sh` names that one.
     "voice/commands.rs": {"rules"},
     # It also keeps local models out of the project's folder, which only `local` reads.
     "project.rs": {"with_files"},
@@ -66,6 +69,8 @@ def without_text(text):
 def items(text):
     found, around = [], []
     start = item = None
+    # How deep in a function's parameters. A bracket in there takes a value apart and starts no body.
+    deep = 0
     for token in TOKEN.finditer(without_text(text)):
         if token[0].startswith("#!"):
             continue
@@ -75,6 +80,11 @@ def items(text):
             start = token.start() if start is None else start
             modules = [one[1][-1] for one in around if one and one[0] == "mod"]
             item = token["kind"], (*modules, token["name"]), text[start:token.start()], start
+            deep = 0
+        elif token[0] in "()":
+            deep += 1 if token[0] == "(" else -1
+        elif item and item[0] == "fn" and deep > 0:
+            continue
         elif token[0] == "{":
             around.append(item)
             start = item = None
@@ -114,7 +124,7 @@ def changed(files):
         for one in items(text):
             if one.kind == "mod" or TEST.search(one.attributes):
                 continue
-            only_with = FEATURE.search(one.attributes) and "not(" not in one.attributes
+            only_with = any(ONLY_WITH.match(own) for own in re.findall(r"#\[[^\]]*\]", one.attributes))
             if not only_with and any(one.start <= place < one.end for place in named):
                 found.add((path.removeprefix(SOURCES), one.name[-1]))
     return found

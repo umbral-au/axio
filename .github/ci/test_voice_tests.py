@@ -114,7 +114,13 @@ class VoiceTestTests(unittest.TestCase):
                         f"pub const fn tide(of: [u8; 2]) {{ {VOICE} wave(); }}",
                         f'{VOICE} fn tide() {{}} #[cfg(not(feature = "voice-local"))] fn tide() {{}}',
                         'const tide: [bool; 1] = [cfg!(feature = "voice-local")];',
-                        f"static tide: &[&'static str] = &[{VOICE} WAVE];"):
+                        f"static tide: &[&'static str] = &[{VOICE} WAVE];",
+                        # An attribute that names the feature doesn't have to take the function away.
+                        'pub fn tide(Clip { count }: Clip) -> usize { count + usize::from(cfg!(feature = "voice-local")) }',
+                        'fn tide<T: Fn(u8)>(wave: T, Size { width, .. }: Size) { if cfg!(feature = "voice-local") {} }',
+                        '#[cfg_attr(feature = "voice-local", inline)] fn tide() { if cfg!(feature = "voice-local") {} }',
+                        '#[cfg(any(test, feature = "voice-local"))] fn tide() { if cfg!(feature = "voice-local") {} }',
+                        '#[cfg(any(windows, feature = "voice-local"))] fn tide() {}'):
             with self.subTest(changes=changes):
                 self.assertEqual(self.needed(f"{changes} mod reef {{ {both} }}"), ["reef::hums"])
                 self.assertEqual(self.needed("mod sea; mod reef;", sea=changes, reef=both), ["reef::hums"])
