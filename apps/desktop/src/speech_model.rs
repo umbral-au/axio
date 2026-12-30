@@ -418,6 +418,12 @@ mod tests {
     fn the_bundled_tool_fetches_the_model_that_desktop_expects() {
         let tool = include_str!("../../cli/src/speech_model.rs");
         let address = dictation::model::ENGLISH.address;
+        assert_eq!(
+            address,
+            "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf"
+        );
+        #[cfg(not(feature = "navigation-trial"))]
+        assert_eq!(MODEL.address, address);
         assert!(tool.contains(&format!("\"{address}\"")));
         let main = include_str!("../../cli/src/main.rs");
         assert!(main.contains("\"--desktop-speech-model\""));

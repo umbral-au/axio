@@ -402,3 +402,15 @@ fn read_input(sender: &Sender<Option<Vec<u8>>>) {
     }
     let _ = sender.send(None);
 }
+
+#[test]
+fn desktop_key_providers_keep_their_names_and_variables() {
+    assert_eq!(
+        PROVIDERS.map(|p| (p.id, p.name, p.variable)),
+        [
+            ("openai", "OpenAI", "OPENAI_API_KEY"),
+            ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
+            ("opencode-go", "OpenCode Go", "OPENCODE_GO_API_KEY"),
+        ]
+    );
+}

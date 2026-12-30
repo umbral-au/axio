@@ -739,6 +739,13 @@ def history_of_chats():
 trial("tables")(lambda: tables.run(root, bin_dir / app.name, env))
 
 
+if sys.platform == "linux":
+    @trial("traces")
+    def trace_messages():
+        import traces
+        traces.run(root, app, env, verify)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--list":
         print("\n".join(chosen(sys.argv[2:])))
