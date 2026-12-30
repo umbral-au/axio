@@ -4,15 +4,13 @@ Notable changes to Axio, newest first. Each release lists breaking
 changes first. A newer change waits in `changelog.d` until its release
 ([how to write an entry](CONTRIBUTING.md#changelog-entries)).
 
-## Unreleased
+## 0.1.0-alpha.3 (30 December 2026)
 
-### Changed
-
-- Pull requests check only what they can break: the command, Axio Desktop
-  or both. The check `gate` sums up the result. Everything runs after the
-  merge ([#269](https://github.com/umbral-au/axio/pull/269)).
-
-## 0.1.0-alpha.3 (unreleased candidate)
+Axio is a coding agent. You ask for a change in plain words, and it reads
+your project, proposes edits and runs commands. By default it asks you
+before each edit or command. It needs a model: your ChatGPT plan, an API
+key, or a server on your own machine. This is an early alpha for people
+who like to try things.
 
 ### Breaking
 
@@ -21,13 +19,94 @@ changes first. A newer change waits in `changelog.d` until its release
   you build runs on macOS 14.2 or later. The download still needs macOS 15
   ([#244](https://github.com/umbral-au/axio/pull/244)).
 
-### Added
+### If you use the app from `0.1.0-alpha.2`
 
-- [One heading for a project and its worktrees](desktop/README.md#one-project-with-several-worktrees)
-  in Desktop. Each chat that works in a worktree shows its branch, and
-  several can work at once in their own folders. Closing the project
-  closes its worktrees after one question. Folders and branches stay on
-  disk ([#251](https://github.com/umbral-au/axio/pull/251)).
+**Update, because Stop could come too late.** If you pressed **Stop** just
+after you had allowed something, the action could still run. That happened
+if both came within about a tenth of a second, and on a busy computer the
+time could be longer. A chat that works without asking could also still
+start one more action as you stopped it. Axio then ended a command it had
+begun, but an edit stayed in your file. `0.1.0-alpha.2` has this fault. Now
+the stop wins, and the chat shows the action as skipped
+([#302](https://github.com/umbral-au/axio/pull/302)).
+
+### What is new
+
+In [the app for Mac](README.md#axio-desktop-on-a-mac):
+
+- **[Speak instead of typing](desktop/README.md#hold-a-key-to-dictate).**
+  Hold right Option, speak and let go. Your Mac recognises the speech
+  itself, in English.
+- **[Send pictures](desktop/README.md#send-pictures)** with a question. Axio
+  removes the place where a photo was taken.
+- **[Get a notification](desktop/README.md#get-a-notification-when-an-agent-needs-you)**
+  when an agent needs you, fails or is done. All three are off until you
+  switch them on.
+- **[Activity is a page](desktop/README.md#check-on-a-running-turn)** in place
+  of the chat (⇧⌘A), with the chats that need you first.
+- **[Let a chat search the web](desktop/README.md#let-a-chat-search-the-web)**
+  through your model's provider. It is off until you switch it on for a chat.
+- **Connect a model without a terminal.** [Sign in with
+  ChatGPT](desktop/README.md#sign-in-with-chatgpt) or [save an API
+  key](desktop/README.md#save-a-providers-key) in the app.
+- **[One state for each chat](desktop/README.md#check-on-a-running-turn)**, with
+  the same word and mark in the sidebar, in Activity and in Commands.
+- **[Several worktrees under one project](desktop/README.md#one-project-with-several-worktrees)**,
+  each with its own chat at work.
+- **[Allow one command in one chat](desktop/README.md#choose-what-the-agent-may-do)**
+  and stop being asked for it.
+- **[Open a pull request](desktop/README.md#push-and-open-a-pull-request)**
+  from the app and follow its checks, through your own `gh`. Axio shows what
+  would leave your computer and asks before it sends anything.
+- **[Delete a chat for good](desktop/README.md#delete-a-chat).** The names,
+  pins and archive choices of the others now stay after a restart.
+
+In the command:
+
+- **It runs on older Linux systems**, such as [Ubuntu 22.04 and Debian
+  12](README.md#install-the-alpha).
+- **[Delete a session](README.md#sessions)** with `axio sessions delete ID`.
+
+### Good to know
+
+- Mac files are published only once they are signed and Apple has approved
+  them. Linux and Windows files are not signed. Check every download
+  against `SHA256SUMS`.
+- The app needs Apple silicon and macOS 15 or later. There is no app
+  download for Linux or Windows. Spoken replies and voice conversations are
+  not in the download.
+- Before macOS 26, dictation needs a speech model of 475 MB, which Axio
+  downloads once after you ask for it.
+- Web search costs extra with an API key or uses up your ChatGPT plan. With
+  an API key it has not been tried with a real provider yet. On the plan one
+  search was tried, without Axio's own tools.
+- Pull requests need a signed-in `gh` and a `git push` that asks nothing in a
+  terminal. Axio opens one and reads its checks. You merge, close and comment
+  on GitHub. The tests use a made-up `gh`. It has not been tried with GitHub
+  itself yet.
+- Notifications come only while Axio is open. They were only tried with a
+  stand-in for the system so far. Nobody has seen macOS's question, a real
+  notification or a click on one yet.
+- The Windows command passes the automated tests, but nobody has tried it
+  by hand yet.
+- The app and an `axio-alpha` set up as the README shows keep separate
+  settings and chats.
+- Nothing updates Axio for you. Commands it runs have no sandbox, so read
+  each one before you approve it.
+- Requests go to the provider you choose and may cost money.
+
+### Install, update, go back or remove
+
+[Install the alpha](README.md#install-the-alpha) for your computer. It sits
+beside any earlier Axio and replaces none. To update from an earlier alpha,
+follow the same steps. Your settings, keys and chats stay.
+[Go back or remove it](README.md#update-go-back-or-remove) at any time. That
+section says what the earlier alphas leave out.
+
+### Every change
+
+#### Added
+
 - [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
   prompt or the scratchpad in Desktop. Hold right Option on a Mac, right
   Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
@@ -53,6 +132,12 @@ changes first. A newer change waits in `changelog.d` until its release
   known to read pictures gets nothing. They stay with the chat, and
   export names them with their size
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [Get a notification when an agent needs you](desktop/README.md#get-a-notification-when-an-agent-needs-you),
+  fails or is done while you look elsewhere. Choose each in Desktop's
+  Settings. All three are off at first. A notification never names a chat
+  or a file and never quotes an agent, and a click on it opens the chat.
+  Works on macOS and Linux, not yet on Windows
+  ([#313](https://github.com/umbral-au/axio/pull/313)).
 - [Let a chat search the web](desktop/README.md#let-a-chat-search-the-web)
   in Desktop with an OpenAI or Anthropic API key. It is off until you
   switch it on for one chat. The provider runs the search, at most 5 times
@@ -61,32 +146,6 @@ changes first. A newer change waits in `changelog.d` until its release
   asking cannot search, and while search is on Axio asks before every
   command. Not tried with a real provider yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [See the pull request](desktop/README.md#see-a-pull-request) of your
-  branch in Changes, through your own signed-in `gh`. Axio asks GitHub
-  only after a click
-  ([#255](https://github.com/umbral-au/axio/pull/255)).
-- [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
-  a session with [`axio sessions delete ID`](README.md#sessions). Axio
-  first shows what goes with it, such as pictures and saved command
-  output, and names the files in which it can no longer undo a change.
-  What another chat uses stays, and so do your project files
-  ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Allow a command in one chat](desktop/README.md#choose-what-the-agent-may-do)
-  in Desktop. **Allow in chat…** shows the whole command and then stops
-  asking when the agent wants exactly the same one in that chat. Your deny
-  rules still apply, file changes still ask, and it ends with the chat
-  ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Save a provider's key](desktop/README.md#save-a-providers-key) in
-  Desktop without a terminal. Copy it and choose **Save from clipboard**.
-  Axio also asks when you send to a model whose key is missing. The key
-  goes where `axio auth set` keeps it and is never shown
-  ([#244](https://github.com/umbral-au/axio/pull/244)).
-- [Sign in with ChatGPT](desktop/README.md#sign-in-with-chatgpt) in Desktop
-  without a terminal. **Open browser** starts it, and Axio then opens the
-  model list. The list says which models use your ChatGPT plan and which
-  need an API key, and what you can use at once comes first. Sending
-  without a model opens the list and keeps your draft
-  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Let a chat search the web with your ChatGPT plan](desktop/README.md#let-a-chat-search-the-web).
   It follows the same rules as with an API key and uses up your plan. Axio
   allows it only for models that OpenAI's documentation lists for web
@@ -94,19 +153,47 @@ changes first. A newer change waits in `changelog.d` until its release
   reply and says why. Not tried together with Axio's own tools on a real
   plan yet
   ([#244](https://github.com/umbral-au/axio/pull/244)).
-- Axio keeps a chat that another coding agent answers apart from its
-  own. It lists, searches, exports and deletes one like any other, but
-  never goes on with it under its own model
-  ([#256](https://github.com/umbral-au/axio/pull/256)).
-- Axio can run a turn of Claude Code or Codex that you installed and
-  signed in to. Desktop doesn't offer this yet. If Axio closes
-  unexpectedly, a turn that works without asking is stopped, and what it
-  changed stays
-  ([#271](https://github.com/umbral-au/axio/pull/271)).
+- [Push your branch and open a pull request](desktop/README.md#push-and-open-a-pull-request)
+  from Changes in Desktop. Axio shows what would leave your computer and
+  asks before anything goes. Merging stays on GitHub
+  ([#310](https://github.com/umbral-au/axio/pull/310)).
+- [Follow the pull request](desktop/README.md#see-a-pull-request) of your
+  branch in Changes, through your own signed-in `gh`. Axio shows its checks,
+  names the failed ones and says what blocks the merge. After your first
+  click it reads again on its own, at most once a minute and only while its
+  window is in front ([#255](https://github.com/umbral-au/axio/pull/255),
+  [#310](https://github.com/umbral-au/axio/pull/310)).
+- [One heading for a project and its worktrees](desktop/README.md#one-project-with-several-worktrees)
+  in Desktop. Each chat that works in a worktree shows its branch, and
+  several can work at once in their own folders. Closing the project
+  closes its worktrees after one question. Folders and branches stay on
+  disk ([#251](https://github.com/umbral-au/axio/pull/251)).
+- [Sign in with ChatGPT](desktop/README.md#sign-in-with-chatgpt) in Desktop
+  without a terminal. **Open browser** starts it, and Axio then opens the
+  model list. The list says which models use your ChatGPT plan and which
+  need an API key, and what you can use at once comes first. Sending
+  without a model opens the list and keeps your draft
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [Save a provider's key](desktop/README.md#save-a-providers-key) in
+  Desktop without a terminal. Copy it and choose **Save from clipboard**.
+  Axio also asks when you send to a model whose key is missing. The key
+  goes where `axio auth set` keeps it and is never shown
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Keep the last model you chose](desktop/README.md#ask-about-a-project) in
   Desktop. The next project you open and the next start of Axio begin with
   it. Axio also tells you when a folder you open is not in Git, because
   nothing there can bring back what a command changes
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [Allow a command in one chat](desktop/README.md#choose-what-the-agent-may-do)
+  in Desktop. **Allow in chat…** shows the whole command and then stops
+  asking when the agent wants exactly the same one in that chat. Your deny
+  rules still apply, file changes still ask, and it ends with the chat
+  ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [Delete a chat for good](desktop/README.md#delete-a-chat) in Desktop, or
+  a session with [`axio sessions delete ID`](README.md#sessions). Axio
+  first shows what goes with it, such as pictures and saved command
+  output, and names the files in which it can no longer undo a change.
+  What another chat uses stays, and so do your project files
   ([#244](https://github.com/umbral-au/axio/pull/244)).
 - [Find your chats as you left them](desktop/README.md#open-where-you-left-off)
   in Desktop. The names, pins and archive choices you give chats now stay
@@ -115,9 +202,46 @@ changes first. A newer change waits in `changelog.d` until its release
   read. If closing would lose drafts or edits, **Keep and quit** turns it
   on and copies them first
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- Preparation only: nothing in Axio starts a chat with another coding agent
+  yet, so there is nothing to switch on. Axio would keep such a chat apart
+  from its own. It lists, searches, exports and deletes one like any other,
+  but never goes on with it under its own model
+  ([#256](https://github.com/umbral-au/axio/pull/256)).
+- Preparation only: Axio has the inner part that will run a turn of Claude
+  Code or Codex, if you installed it and signed in to it. Neither the app
+  nor a command offers this yet. If Axio closes unexpectedly, a turn that
+  works without asking is stopped, and what it changed stays
+  ([#271](https://github.com/umbral-au/axio/pull/271)).
 
-### Fixed
+#### Changed
 
+- [Activity](desktop/README.md#check-on-a-running-turn) now opens as a page
+  in place of the chat (⇧⌘A), with one list in groups: **Needs you**,
+  **Can't tell**, **Failed**, **Running**, **Waiting** and **Done**. Closing
+  it brings back the chat, its draft and its panes as they were. Search and
+  filters are one step away with **Search…** or ⌘F
+  ([#313](https://github.com/umbral-au/axio/pull/313)).
+- [Every chat has one state](desktop/README.md#check-on-a-running-turn), with
+  the same word, mark and colour in the sidebar, in Activity and in Commands.
+  If several are true, the most urgent one shows. A failure keeps its mark
+  until you have seen it. A turn that Axio can't read says **Can't tell** and
+  no longer counts as running or done
+  ([#308](https://github.com/umbral-au/axio/pull/308)).
+- The Linux download of the command also [runs on Ubuntu 22.04 and Debian
+  12](README.md#install-the-alpha). It needs glibc 2.35 or later instead of
+  2.39 ([#306](https://github.com/umbral-au/axio/pull/306)).
+- Pull requests check only what they can break: the command, Axio Desktop
+  or both. The check `gate` sums up the result. Everything runs after the
+  merge ([#269](https://github.com/umbral-au/axio/pull/269)).
+
+#### Fixed
+
+- [Pressing Stop](desktop/README.md#choose-what-the-agent-may-do) now also
+  wins over a yes that comes at the same moment. Until now an action could
+  still run if both came within about a tenth of a second, also when a turn
+  that works without asking gave the yes itself. The chat then shows the
+  action as skipped
+  ([#302](https://github.com/umbral-au/axio/pull/302)).
 - Axio no longer deletes a turn's folder or says that the turn ended
   when it can't check whether its agent still works. You can still stop
   the turn or quit. [`axio runs`](README.md#sessions) lists it

@@ -225,18 +225,21 @@ fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &str) {
     draw(handle, cx);
 }
 
-// Waits for the list of what went on, and returns what the foot of the
+// The rows of Activity, in the order of the page.
+fn activity(app: &Axio) -> Vec<crate::ui::activity::Row> {
+    let groups = crate::ui::activity::groups(&app.projects, &app.returned);
+    groups.into_iter().flat_map(|(_, rows)| rows).collect()
+}
+
+// Waits for the page with what went on, and returns what the foot of the
 // window says about it.
 async fn listed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, rows: usize) -> String {
-    until(handle, cx, "the list of turns", |app| {
-        app.picker.as_ref().is_some_and(|p| p.activity.is_some())
-    })
-    .await;
+    until(handle, cx, "the list of turns", |app| app.page.is_some()).await;
     draw(handle, cx);
     handle
         .read_with(cx, |app, _| {
             assert!(app.arrivals.is_none());
-            assert_eq!(app.picker.as_ref().unwrap().matches.len(), rows);
+            assert_eq!(activity(app).len(), rows);
             app.notice.text.clone()
         })
         .unwrap()
@@ -272,15 +275,15 @@ async fn next(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     handle
         .update(cx, |app, w, cx| {
-            let rows = &app.picker.as_ref().unwrap().entries;
-            let away = rows.iter().find(|e| e.label.starts_with("reef"));
-            let command = away.unwrap().command.clone();
+            let rows = activity(app);
+            let away = rows.iter().find(|row| row.project == "reef");
+            let command = away.unwrap().cmd.clone();
             assert!(matches!(command, Command::Returned(_)));
             app.act(command.clone(), w, cx);
             assert!(app.project().root.ends_with("reef") && app.returned.is_empty());
             let last = app.project().chat().agent.history.last().unwrap();
             assert_eq!((last.status, last.text.as_str()), ("Complete", "Finished."));
-            assert!(app.picker.is_none());
+            assert!(app.page.is_none());
             app.act(Command::Project(1), w, cx);
             // A list can be older than the chat that now holds the turn.
             app.act(command, w, cx);
@@ -390,22 +393,24 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "a switch of windows was missed"
     );
     ready(handle, cx).await;
-    // A picker covers the question.
-    handle
-        .update(cx, |app, w, cx| app.act(Command::Commands, w, cx))
-        .unwrap();
-    draw(handle, cx);
-    approve(cx);
-    assert_eq!(question(handle, cx), first, "approved behind a picker");
-    list_key(handle, cx, "escape");
-    draw(handle, cx);
-    click(cx, 1);
-    assert_eq!(
-        question(handle, cx),
-        first,
-        "a picker did not stop the time"
-    );
-    ready(handle, cx).await;
+    // A picker or a page covers the question.
+    for (over, cmd) in [
+        ("a picker", Command::Commands),
+        ("a page", Command::ActivityList),
+    ] {
+        handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
+        draw(handle, cx);
+        approve(cx);
+        assert_eq!(question(handle, cx), first, "approved behind {over}");
+        // Trying to answer brings the chat back from under the page.
+        if handle.read_with(cx, |app, _| app.covered()).unwrap() {
+            list_key(handle, cx, "escape");
+        }
+        draw(handle, cx);
+        click(cx, 1);
+        assert_eq!(question(handle, cx), first, "{over} did not stop the time");
+        ready(handle, cx).await;
+    }
     // Another project with the same name changes what the question calls this
     // folder.
     let twin = folder("reef").join("shore");
@@ -877,15 +882,17 @@ async fn asked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 // Opens where it left off, in the chat whose turn still waits.
 async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    listed(handle, cx, 1).await;
+    // It waited for the projects from the last launch. The question is on
+    // screen, so no page opens over it.
+    until(handle, cx, "what went on", |app| app.arrivals.is_none()).await;
     handle
         .read_with(cx, |app, _| {
-            // It waited for the projects from the last launch.
-            let row = &app.picker.as_ref().unwrap().entries[0];
-            assert!(matches!(row.command, Command::Chat(..)));
+            assert!(!app.covered(), "a page hid the question");
+            assert!(app.notice.text.contains("1 waiting for your answer"));
+            let rows = activity(app);
+            assert!(rows.len() == 1 && matches!(rows[0].cmd, Command::Chat(..)));
         })
         .unwrap();
-    list_key(handle, cx, "escape");
     asks(handle, cx).await;
     handle
         .update(cx, |app, _, _| {
@@ -961,7 +968,7 @@ async fn after(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             assert!(app.returned.is_empty() && app.arrivals.is_none());
-            assert!(app.picker.is_none() && !app.work().running());
+            assert!(!app.covered() && !app.work().running());
         })
         .unwrap();
     handle

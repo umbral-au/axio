@@ -1,3 +1,4 @@
+pub(crate) mod activity;
 mod browse;
 pub(crate) use browse::Browser;
 mod choice;
@@ -28,6 +29,7 @@ use gpui::{
     canvas, div, linear_color_stop, linear_gradient, rgb,
 };
 
+use page::Page;
 use theme::*;
 
 // Window padding, the page border and the header above the workspace.
@@ -883,6 +885,54 @@ fn drag() -> Div {
 }
 
 impl Axio {
+    fn head(&self, height: gpui::Pixels, cx: &mut Context<Self>) -> Div {
+        row()
+            .flex_shrink_0()
+            .h(height)
+            .border_b_1()
+            .border_color(BORDER_SUBTLE)
+            .px(px(11.))
+            .gap(px(4.))
+            .when(!self.sidebar, |h| {
+                h.pl(px(82.)).child(
+                    button("reopen", "", Icon::Sidebar, Command::Sidebar, cx)
+                        .aria_label("Show sidebar"),
+                )
+            })
+    }
+
+    fn page_head(&self, open: &page::Open, height: gpui::Pixels, cx: &mut Context<Self>) -> Div {
+        let title = open.page.title();
+        self.head(height, cx)
+            .child(
+                drag().pl(px(6.)).child(
+                    div()
+                        .id("page-title")
+                        .role(Role::Heading)
+                        .aria_level(1)
+                        .aria_label(title)
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                ),
+            )
+            .child(match open.page {
+                Page::Activity => button(
+                    "page-search",
+                    "Search…",
+                    Icon::Search,
+                    Command::ActivityFilter(crate::picker::Filter::All),
+                    cx,
+                )
+                .aria_label("Search and filter activity"),
+            })
+            .child(
+                button("page-close", "", Icon::Close, Command::Close, cx)
+                    .aria_label(format!("Close {title}")),
+            )
+    }
+
     fn draft(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.project();
         let action = if self.index == 0 {
@@ -1393,6 +1443,9 @@ impl Render for Axio {
         let shown = (self.index, self.project().selected);
         group::drop_rights(&mut self.projects, shown);
         self.show_waiting(window, cx);
+        self.watch_agents(window, cx);
+        self.await_click(window, cx);
+        self.await_offer(window, cx);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);
         self.sync_transcript();
@@ -1421,7 +1474,8 @@ impl Render for Axio {
             notice: !self.notice.text.is_empty(),
             question: px(0.),
         };
-        let composer = chat_visible && self.index != 0 && !self.work().expanded;
+        let composer =
+            chat_visible && self.index != 0 && !self.work().expanded && self.page.is_none();
         let card = self.question(chat_width, cx).filter(|(_, height)| {
             let rows = Rows {
                 question: *height,
@@ -1467,37 +1521,24 @@ impl Render for Axio {
         } else {
             p.chat().label()
         };
-        let mut head = row()
-            .flex_shrink_0()
-            .h(fit.head)
-            .border_b_1()
-            .border_color(BORDER_SUBTLE)
-            .px(px(11.))
-            .gap(px(4.))
-            .when(!self.sidebar, |h| {
-                h.pl(px(82.)).child(
-                    button("reopen", "", Icon::Sidebar, Command::Sidebar, cx)
-                        .aria_label("Show sidebar"),
-                )
-            })
-            .child(
-                drag()
-                    .pl(px(6.))
-                    .gap(px(7.))
-                    // New chats all have the same title.
-                    .when(self.index != 0 && area >= px(580.) * scale, |s| {
-                        let project = project_label(&self.projects, self.index);
-                        s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
-                            .child(muted("/"))
-                    })
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    ),
-            );
+        let mut head = self.head(fit.head, cx).child(
+            drag()
+                .pl(px(6.))
+                .gap(px(7.))
+                // New chats all have the same title.
+                .when(self.index != 0 && area >= px(580.) * scale, |s| {
+                    let project = project_label(&self.projects, self.index);
+                    s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
+                        .child(muted("/"))
+                })
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                ),
+        );
         if self.index != 0 {
             head = head
                 .child(
@@ -1655,6 +1696,10 @@ impl Render for Axio {
                 s.child(self.dock(dock_size, space, window, cx))
             });
         let mut grid = None;
+        let open = self.page.as_ref();
+        if let Some(open) = open {
+            head = self.page_head(open, fit.head, cx);
+        }
         let page = column()
             .flex_1()
             .h_full()
@@ -1663,6 +1708,7 @@ impl Render for Axio {
             .rounded(px(12.))
             .border_1()
             .border_color(BORDER_SUBTLE)
+            .when(open.is_some(), |s| s.key_context("Page"))
             .child(head)
             .when_some(self.find, |s, surface| {
                 let name = match surface {
@@ -1794,12 +1840,15 @@ impl Render for Axio {
             .when_some(self.picker.as_ref(), |d, picker| {
                 d.child(self.picker_panel(picker, cx))
             })
-            .when(self.picker.is_none() && !p.work.expanded, |d| {
-                d.child(content)
+            .when(!self.covered() && !p.work.expanded, |d| d.child(content))
+            .when_some(open.filter(|_| self.picker.is_none()), |d, open| {
+                d.child(match open.page {
+                    Page::Activity => self.activity_page(open, window, cx),
+                })
             })
             // Above the terminal, because the shell keeps Tab once it has focus.
             .children(said.as_mut().and_then(|said| said.problem.take()))
-            .when(self.picker.is_none() && p.work.panel, |d| {
+            .when(!self.covered() && p.work.panel, |d| {
                 d.child(self.terminal_panel(term_height, area, window, cx, &mut grid))
             })
             .children(said.and_then(|said| said.notice));
@@ -3146,13 +3195,29 @@ impl Axio {
         });
         let notice = (!self.notice.text.is_empty() && !fit.beside).then(|| {
             let gap = gap(fit.notice_pad);
-            text()
+            let said = text()
                 .flex_shrink_0()
                 .max_h(fit.notice - gap)
                 .py(fit.notice_pad - gap / 2.)
-                .mb(gap)
                 .px(px(if near { 12. } else { 18. }))
+                .when(near, |s| s.rounded(px(9.)));
+            if !self.notice.offers {
+                return said.mb(gap);
+            }
+            row()
+                .id("notice")
+                .flex_shrink_0()
+                .mb(gap)
+                .bg(STATUS_INFO_BG)
                 .when(near, |s| s.rounded(px(9.)))
+                .child(said.flex_1().min_w_0())
+                .child(button(
+                    "choose-notifications",
+                    "Choose…",
+                    None,
+                    Command::ChooseNotifications,
+                    cx,
+                ))
         });
         Said { problem, notice }
     }

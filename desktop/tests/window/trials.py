@@ -125,6 +125,8 @@ def quitting():
         verify(run)
         if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:
             sys.exit("The trial of a change that is too long to show did not finish.")
+        if mode == "--test-interaction" and b"Notifications passed." not in run.stdout:
+            sys.exit("The trial of notifications did not finish.")
     if (other / "wave.txt").read_bytes() != original:
         sys.exit("An application quit wrote an edit to the project.")
 
@@ -192,6 +194,8 @@ def reopen():
             sys.exit("Line feedback trial did not finish.")
         if option == "--test-save" and b"Shortcuts passed." not in run.stdout:
             sys.exit("The keyboard shortcut trial did not finish.")
+        if option == "--test-save" and b"Activity page passed." not in run.stdout:
+            sys.exit("The Activity page trial did not finish.")
         if option == "--test-save" and b"Queue selection passed." not in run.stdout:
             sys.exit("The follow-up selection trial did not finish.")
         if option == "--test-save" and b"Queue passed." not in run.stdout:
@@ -522,7 +526,8 @@ def worktree_setup():
     verify(run)
     left = sorted(p.name for p in cove.iterdir())
     if b"Worktree set-up passed." not in run.stdout or left != [
-            "chart-the-cove", "count-the-gulls", "main", "mend-the-nets", "watch-the-seals"]:
+            "chart-the-cove", "count-the-gulls", "follow-the-pilot", "main", "mend-the-nets",
+            "watch-the-seals"]:
         sys.exit("The worktree set-up trial did not finish or left the wrong folders.")
 
 

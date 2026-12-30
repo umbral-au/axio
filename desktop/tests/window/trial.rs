@@ -6,6 +6,7 @@ pub mod editor;
 pub mod history;
 pub mod interaction;
 pub mod launch;
+pub mod notify;
 pub mod pictures;
 pub mod place;
 pub mod pull_requests;
@@ -33,6 +34,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             interaction::scrolling(handle, cx);
             interaction::short_layout(handle, target.width, cx).await;
             agents::part_of_a_change(handle, cx).await;
+            notify::run(handle, cx).await;
             eprintln!("Window script completed.");
             return;
         }
@@ -1041,11 +1043,13 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let p = app.project();
             assert!(p.chat().agent.reviewing());
             assert_eq!(p.work.chats.last().unwrap().note, "keep my draft");
-            let first = &app.picker.as_ref().unwrap().entries[0];
-            assert!(matches!(first.command, Command::Chat(_, n) if n == p.selected));
+            let groups = super::ui::activity::groups(&app.projects, &app.returned);
+            let first = &groups[0].1[0];
+            assert!(matches!(first.cmd, Command::Chat(_, n) if n == p.selected));
         })
         .unwrap();
-    act(cx, Command::CancelField);
+    act(cx, Command::ActivityList);
+    pages(handle, cx);
     assert!(preview.contains("+island"));
     let (other_run, other_request) = handle
         .update(cx, |app, _, _| {
@@ -2095,4 +2099,122 @@ fn accessible(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) -> ser
         .find(|node| node["label"].as_str().is_some_and(|s| s.starts_with(label)))
         .unwrap_or_else(|| panic!("missing accessible label {label}"))
         .clone()
+}
+
+// Opens Activity over a chat with a draft, looks around and goes back.
+fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let act = |cx: &mut AsyncApp, cmd: Command| {
+        handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
+        interaction::draw(handle, cx);
+    };
+    let row = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                let open = app.page.as_ref().expect("no page");
+                open.list.focused_index(w, cx)
+            })
+            .unwrap()
+    };
+    let chat = handle
+        .read_with(cx, |app, _| app.project().selected)
+        .unwrap();
+    let panel = handle.read_with(cx, |app, _| app.work().panel).unwrap();
+    let other = handle
+        .read_with(cx, |app, _| {
+            Command::Chat(app.index, app.work().chats.len() - 1)
+        })
+        .unwrap();
+    act(cx, other);
+    let unchanged = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!app.covered());
+                assert_eq!(app.editor.text(), "keep my draft");
+                assert_eq!(app.work().panel, panel);
+                assert!(app.editor.focused(w, cx), "the keyboard went elsewhere");
+                assert!(!app.confirming && !app.project().chat().agent.running());
+            })
+            .unwrap();
+    };
+    // The keys that open it, and each that closes it.
+    let toggle = super::keys::hint("cmd-shift-a", "ctrl-shift-a");
+    for close in ["escape", toggle, super::keys::hint("cmd-w", "ctrl-w")] {
+        list_key(handle, cx, toggle);
+        interaction::draw(handle, cx);
+        handle
+            .update(cx, |app, w, _| {
+                assert!(app.page.is_some() && !app.shows_chat(w));
+            })
+            .unwrap();
+        list_key(handle, cx, close);
+        interaction::draw(handle, cx);
+        unchanged(cx);
+    }
+    // The key that sends only brings the hidden draft back.
+    list_key(handle, cx, toggle);
+    interaction::draw(handle, cx);
+    act(cx, Command::Ask);
+    unchanged(cx);
+    // A pane that was open under it stays open and gets the keyboard.
+    if panel {
+        act(cx, Command::ActivityList);
+        act(cx, Command::Sidebar);
+        act(cx, Command::Sidebar);
+        act(cx, Command::Terminal);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!app.covered() && app.work().panel);
+                assert!(app.terminal_focus.is_focused(w));
+                app.focus_editor(w, cx);
+            })
+            .unwrap();
+        interaction::draw(handle, cx);
+        unchanged(cx);
+    }
+    // Arrows stay in the list, and a search above it returns to it.
+    list_key(handle, cx, toggle);
+    interaction::draw(handle, cx);
+    let first = row(cx).expect("no row has the keyboard");
+    list_key(handle, cx, "end");
+    interaction::draw(handle, cx);
+    let last = row(cx).unwrap();
+    assert!(last >= first);
+    list_key(handle, cx, "down");
+    interaction::draw(handle, cx);
+    assert_eq!(row(cx), Some(last));
+    act(cx, Command::ShowFind);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.picker.as_ref().is_some_and(|p| p.activity.is_some()));
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    interaction::draw(handle, cx);
+    assert_eq!(row(cx), Some(last), "the search lost the place in the list");
+    list_key(handle, cx, "home");
+    interaction::draw(handle, cx);
+    assert_eq!(row(cx), Some(first));
+    // The largest text still leaves room for rows in the smallest window.
+    for _ in 0..8 {
+        act(cx, Command::LargerText);
+    }
+    list_key(handle, cx, "end");
+    interaction::draw(handle, cx);
+    assert_eq!(row(cx), Some(last));
+    act(cx, Command::DefaultText);
+    // Return opens the chat that waits. Its question is not answered.
+    list_key(handle, cx, "home");
+    interaction::draw(handle, cx);
+    list_key(handle, cx, "enter");
+    interaction::draw(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            assert!(!app.covered());
+            assert_eq!(app.project().selected, chat);
+            assert!(app.project().chat().agent.pending_review().is_some());
+            let last = app.work().chats.last().unwrap();
+            assert_eq!(last.note, "keep my draft");
+        })
+        .unwrap();
+    eprintln!("Activity page passed. Opened, searched and closed without touching a draft.");
 }

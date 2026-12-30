@@ -12,7 +12,11 @@ passing live on three models and the release rehearsal on the release
 commit. The second alpha,
 [`v0.1.0-alpha.2`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.2),
 adds a signed Mac app
-([decision 30](decisions.md#30--the-second-alpha)).
+([decision 30](decisions.md#30--the-second-alpha)). The third,
+[`v0.1.0-alpha.3`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.3),
+adds dictation, pictures, web search, notifications and opening pull
+requests to that app. Its command runs on older Linux systems
+([decision 36](decisions.md#36--the-third-alpha)).
 
 | Work | Implemented | Still open |
 | --- | --- | --- |
@@ -20,7 +24,7 @@ adds a signed Mac app
 | [46](#46--one-terminal-experience) | Picker focus, readable transcripts, usage details, numbered undo reviews | Broader terminal replay and hosted streaming measurements |
 | [47](#47--from-first-launch-to-a-second-day) | Guided setup, user defaults, active-branch history, prompt recovery and stop controls | Project settings writes, repository history and steering |
 | [48](#48--measure-the-experience) | Idle redraw reduction, hosted launch and echo timings, startup breakdown | Collect streaming results, measure process wakeups, investigate slow starts |
-| [49–50](#4950--distribution-and-extension) | Unsigned archives and synthetic side-by-side recovery | Clean installations, upgrades, rollback, signing and extended workflows |
+| [49–50](#4950--distribution-and-extension) | Signed Mac files, unsigned Linux and Windows archives and synthetic side-by-side recovery | Clean installations, upgrades, rollback, signing on Windows and extended workflows |
 
 The stages below describe the longer plan. Their proposed features
 extend beyond the first prerelease.

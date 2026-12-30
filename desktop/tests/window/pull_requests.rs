@@ -310,6 +310,34 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::PullRequest(Action::Read));
     act(handle, cx, Command::Compare);
     offers(handle, cx, Some("Push 1 commit…")).await;
+    // Whoever went on to Activity gets no question over it.
+    press(handle, cx, "open-pull");
+    act(handle, cx, Command::ActivityList);
+    form(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.confirming, "the push was asked for over a page");
+            let page = app.page.as_ref().unwrap();
+            assert!(
+                page.list.focus.is_focused(w),
+                "the review took the keyboard"
+            );
+            // Escape and Send stay off the review, even if the keyboard is
+            // left in what the page covers.
+            for cmd in [Command::CancelField, Command::Ask] {
+                w.focus(&app.dock_focus, cx);
+                app.act(cmd, w, cx);
+                assert!(!app.confirming, "a covered review was sent");
+                let folder = &app.project().root;
+                assert!(
+                    app.pulls.form(folder).is_some(),
+                    "a covered review was put away"
+                );
+            }
+        })
+        .unwrap();
+    act(handle, cx, Command::PullRequest(Action::Cancel));
+    closed(handle, cx).await;
     press(handle, cx, "open-pull");
     let says = form(handle, cx).await;
     assert!(says.contains("They join pull request #12 into main."));

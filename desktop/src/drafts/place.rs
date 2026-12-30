@@ -505,7 +505,7 @@ impl Axio {
         if row.shown
             && self.index == 0
             && !self.decision_pending(window)
-            && self.picker.is_none()
+            && !self.covered()
             && self.input.is_none()
             && self.find.is_none()
             && self.editor.text().is_empty()

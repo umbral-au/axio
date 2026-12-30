@@ -27,7 +27,8 @@ jump from a Git patch to a line and return to your previous selection.
 [Start a task in a worktree](desktop/README.md#start-a-task-in-a-worktree)
 and compare your work with a local branch. [Review a past commit](desktop/README.md#review-a-commit)
 without checking it out. Review a whole file before
-[staging it and committing locally](desktop/README.md#stage-and-commit).
+[staging it and committing locally](desktop/README.md#stage-and-commit), then
+[push your branch and open a pull request](desktop/README.md#push-and-open-a-pull-request).
 [Split the terminal](desktop/README.md#terminal-and-shortcuts) to watch
 one shell while you work in another.
 Add a patch or selection to a draft, or [drop project files into the
@@ -48,7 +49,9 @@ or [review, reorder and remove follow-ups](desktop/README.md#queue-follow-ups)
 before sending. After a failed turn, you can queue the current draft
 and bring the previous prompt back for editing in one step.
 Find [keyboard shortcuts](desktop/README.md#navigate-from-the-keyboard)
-in Settings.
+in Settings. On macOS and Linux you can switch on
+[notifications for when an agent needs you](desktop/README.md#get-a-notification-when-an-agent-needs-you)
+there too.
 [Hold a key to dictate](desktop/README.md#dictate-into-a-prompt) a prompt on
 your device. For [local conversations and spoken replies](desktop/README.md#local-voice-in-the-regular-app),
 build with `--with-voice`. You can [package a local build](desktop/README.md#local-development-packages)
@@ -63,8 +66,9 @@ also look up a topic with `axio help auth set`.
 
 Alphas are opt-in prereleases on the [releases page](https://github.com/umbral-au/axio/releases)
 for macOS on Apple silicon, Linux on x86-64 and Windows on x86-64. These
-steps install `0.1.0-alpha.2`. The older `0.1.0-alpha.1` has no Mac app,
-and its Mac command is unsigned.
+steps install `0.1.0-alpha.3`. If you use the app from `0.1.0-alpha.2`,
+update it, because [Stop could come too late](CHANGELOG.md) there. The
+older `0.1.0-alpha.1` has no Mac app, and its Mac command is unsigned.
 
 Check each download against the release's `SHA256SUMS`, which shows that
 the file is the one the release published, not who built it. From
@@ -79,7 +83,7 @@ nothing is installed: delete the files and run the steps again.
 On macOS:
 
 ```sh
-version=0.1.0-alpha.2
+version=0.1.0-alpha.3
 name="axio-$version-aarch64-apple-darwin.tar.gz"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -90,12 +94,11 @@ curl -fLO "$url/$name" &&
   mv "axio-$version/axio" ~/.local/bin/axio-alpha
 ```
 
-On Linux you need OpenSSL 3. From `0.1.0-alpha.3`, which is not out yet, the
-file needs glibc 2.35 or later and runs on Ubuntu 22.04 and Debian 12 too.
-`0.1.0-alpha.2` needs glibc 2.39, so it runs on Ubuntu 24.04 and Debian 13:
+On Linux you need OpenSSL 3, and the file needs glibc 2.35 or later. So it
+runs on Ubuntu 22.04 and Debian 12, and on later versions of both:
 
 ```sh
-version=0.1.0-alpha.2
+version=0.1.0-alpha.3
 name="axio-$version-x86_64-unknown-linux-gnu.tar.gz"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -124,7 +127,7 @@ On Windows, in PowerShell:
 ```powershell
 & {
     $ErrorActionPreference = "Stop"
-    $version = "0.1.0-alpha.2"
+    $version = "0.1.0-alpha.3"
     $name = "axio-$version-x86_64-pc-windows-msvc.zip"
     $url = "https://github.com/umbral-au/axio/releases/download/v$version"
     Invoke-WebRequest "$url/$name" -OutFile $name
@@ -167,7 +170,7 @@ You need a Mac with Apple silicon and macOS 15 or later. Download the app
 beside the same `SHA256SUMS`, check it and unpack it:
 
 ```sh
-version=0.1.0-alpha.2
+version=0.1.0-alpha.3
 name="axio-desktop-$version-aarch64-apple-darwin.zip"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -177,24 +180,18 @@ curl -fLO "$url/$name" &&
 ```
 
 Open the new `Axio Alpha` folder and move **Axio Alpha** to your
-Applications folder. It replaces no earlier Axio app or command and uses
-the `axio` inside it. To connect a model, run that `axio` in Terminal.
-To [sign in with ChatGPT](#sign-in-with-chatgpt):
-
-```sh
-"/Applications/Axio Alpha.app/Contents/Helpers/axio" auth login chatgpt
-```
-
-For an API key, end the command with `auth set PROVIDER` instead, such as
-`auth set openai`.
+Applications folder. It replaces an earlier Axio Alpha, but no other Axio
+app or command, and uses the `axio` inside it. To connect a model, open the
+app and [sign in with ChatGPT](desktop/README.md#sign-in-with-chatgpt) or
+[save an API key](desktop/README.md#save-a-providers-key).
 
 The app's settings and chats are in Axio's usual folders,
 `~/.config/axio` and `~/.local/share/axio`, apart from the folder that the
 alias above gives the command. So the app does not list chats you made
 with that alias, and you connect a model in each. [Axio Desktop](desktop/README.md)
-describes the newest source. The app in `0.1.0-alpha.2` has no dictation,
-pictures, web search, voice controls or sample project. For those,
-[build it from source](desktop/README.md#build-and-open).
+describes the newest source, which can have more than the download. The
+download has no spoken replies, voice conversations or sample project. For
+those, [build it from source](desktop/README.md#local-voice-in-the-regular-app).
 
 ### Update, go back or remove
 
@@ -209,7 +206,20 @@ may ask whether the signed `axio` may use a key that the unsigned
 
 **Go back.** Follow the install steps with the earlier version. Chats and
 settings stay in place, and what the earlier version does not know comes
-back when you update again. While you use `0.1.0-alpha.1`:
+back when you update again. While you use `0.1.0-alpha.2`:
+
+- If you press **Stop** in the app just after you allowed an action, the
+  action can still run.
+- Pictures you sent and web searches are missing from their chats, and the
+  model no longer sees the pictures. The replies stay.
+- The app forgets the names, pins and archive choices that you gave chats
+  more than seven days ago. Those do not come back.
+- The app has no dictation, and you connect a model
+  [in a terminal](#sign-in-with-chatgpt).
+- On Linux the command needs glibc 2.39, so Ubuntu 24.04 or Debian 13.
+
+While you use `0.1.0-alpha.1`, the same holds for the command, and there is
+no Mac app:
 
 - A message you sent while Axio was working is missing from that chat,
   and the model no longer sees it.

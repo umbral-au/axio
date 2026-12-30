@@ -1,6 +1,6 @@
 use super::*;
 use crate::changes::git_command;
-use crate::changes::worktrees::{list, same};
+use crate::changes::worktrees::{drive, list, same};
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -59,8 +59,11 @@ impl Fixture {
     pub fn at(&self, name: &str) -> PathBuf {
         self.0.join("two words").join(name)
     }
+    /// The same for Git, which refuses the verbatim prefix that a canonical
+    /// path has on Windows.
     pub fn arg(&self, name: &str) -> String {
-        self.at(name).to_str().unwrap().to_owned()
+        let path = self.at(name).to_str().unwrap().to_owned();
+        drive(&path).unwrap_or(path)
     }
     pub fn write(&self, tree: &str, name: &str, text: &str) {
         write(&self.at(tree), name, text);

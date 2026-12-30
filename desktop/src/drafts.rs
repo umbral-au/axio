@@ -20,6 +20,7 @@ pub mod dictionary;
 mod forget;
 mod last_choice;
 mod layout;
+pub mod notifications;
 mod place;
 mod preferences;
 pub use place::{Keep, Left, Place, Row};
@@ -732,6 +733,17 @@ impl Store {
     }
 
     fn document(&mut self, cap: u64) -> io::Result<Option<Value>> {
+        let doc = self.contents(cap)?;
+        if let Some(doc) = &doc
+            && (doc["version"] != 1 || doc["project"] != self.id())
+        {
+            return Err(reject());
+        }
+        Ok(doc)
+    }
+
+    // The same from any version of Axio.
+    fn contents(&mut self, cap: u64) -> io::Result<Option<Value>> {
         let file = match crate::disk::read(&self.path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             result => result?,
@@ -748,11 +760,7 @@ impl Store {
         }
         #[cfg(windows)]
         let raw = windows::protect(raw, false)?;
-        let doc: Value = serde_json::from_slice(&raw)?;
-        if doc["version"] != 1 || doc["project"] != self.id() {
-            return Err(reject());
-        }
-        Ok(Some(doc))
+        Ok(Some(serde_json::from_slice(&raw)?))
     }
 
     fn open(data: &Path, root: &Path, now: u64) -> io::Result<Self> {

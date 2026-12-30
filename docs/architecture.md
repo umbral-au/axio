@@ -110,6 +110,16 @@ and goes with the turn. A turn's folder that still cannot be followed stays
 for a week, and for as long as its engine works or its lock cannot be
 checked.
 
+While Desktop is open, it can [notify the user](../desktop/src/notify.rs)
+about a turn. The [watch](../desktop/src/notify/watch.rs) compares each
+chat's state with the last look and gets no text of a chat, so none can
+reach a notification. GPUI shows it. On macOS GPUI would ask for the
+permission with the first notification, so [Desktop asks
+itself](../desktop/src/Notify.m) after a press in Settings and shows
+nothing before the answer. It takes clicks from launch on, as one can have
+started it, and that asks for nothing. macOS ends a program that calls its
+notifications without being an app, so Desktop checks that first.
+
 [`axio runs`](../src/runs.rs) lists the turns that have not ended, oldest
 first. A turn is `starting` for up to a minute after Desktop sent it,
 `working` while its engine holds `lock`, `waiting` when the last question
@@ -592,6 +602,12 @@ if updating the recovery file fails. Retry links identify the latest
 unfinished turn by its run ID. Loading also requires an empty draft.
 Activity can filter on queue
 presence without indexing pending messages.
+
+A [page](../desktop/src/page.rs) such as Activity takes the place of the
+chat and its panes without changing them. While one is open the chat counts
+as not seen, so replies there stay unread and no question can be answered.
+A command that needs the chat closes the page first. One that would act on
+something the user could not see, such as sending, does no more than that.
 
 The work loop [sends the first follow-up](../desktop/src/work/queue.rs)
 of a chat after a turn that finished, on screen or not. A failed or

@@ -478,8 +478,13 @@ fn files_that_git_was_told_to_pass_over_are_compared() {
         f.write("fix", "reef.txt", "mine\n");
         assert_eq!(f.fix_git(&["status", "--porcelain"]), "", "not a test");
         assert_eq!(f.unsaved(), [(Kind::Hidden, 1, names(&["reef.txt"]))]);
+        f.write("fix", "a folder/tide.txt", "mine\n");
+        let (_, _, mut both) = f.unsaved().remove(0);
+        both.sort();
+        assert_eq!(both, ["a folder/tide.txt", "reef.txt"]);
         #[cfg(unix)]
         {
+            f.write("fix", "a folder/tide.txt", "two\n");
             let reef = f.fix().join("reef.txt");
             f.write("fix", "reef.txt", "one\n");
             f.saved();
@@ -592,13 +597,18 @@ fn another_worktree_inside_blocks() {
     let f = Folder::new();
     let inside = f.arg("fix/kept/inner");
     f.git(&["worktree", "add", "-q", "-b", "inner", "--", &inside]);
+    let inner = (Kind::Worktree, 1, names(&["kept/inner"]));
     let found = f.blocked();
-    assert!(
-        found
-            .iter()
-            .any(|(kind, n, _)| (*kind, *n) == (Kind::Worktree, 1)),
-        "{found:?}"
-    );
+    assert!(found.contains(&inner), "{found:?}");
+    // The same folder can be written in another case there.
+    #[cfg(windows)]
+    {
+        let record = f.main().join(".git/worktrees/inner/gitdir");
+        let place = fs::read_to_string(&record).unwrap();
+        fs::write(&record, place.replace("/fix/", "/FIX/")).unwrap();
+        let found = f.blocked();
+        assert!(found.contains(&inner), "{found:?}");
+    }
 }
 
 #[test]
@@ -791,6 +801,8 @@ fn another_folder_that_took_its_place_is_put_back() {
     f.assert_kept();
 }
 
+/// Windows moves no folder while a file in it is open.
+#[cfg(unix)]
 #[test]
 fn whatever_is_written_at_the_last_moment_is_in_the_trash() {
     for name in ["late.txt", "late.local", "target/late.txt", "reef.txt"] {

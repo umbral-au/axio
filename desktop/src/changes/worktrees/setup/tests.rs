@@ -27,9 +27,8 @@ impl Fixture {
         f.write("wave.txt", "one\n");
         f.git(&f.main(), &["add", "."]);
         f.git(&f.main(), &["commit", "-q", "-m", "fixture"]);
-        let fix = f.fix();
-        let add = ["worktree", "add", "-q", "-b", "fix"];
-        f.git(&f.main(), &[&add[..], &[fix.to_str().unwrap()]].concat());
+        let add = ["worktree", "add", "-q", "-b", "fix", "../fix"];
+        f.git(&f.main(), &add);
         f
     }
     fn main(&self) -> PathBuf {

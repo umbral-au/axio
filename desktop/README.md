@@ -4,8 +4,11 @@ Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
 It leaves installed commands alone. There is also a
 [Mac app to download](../README.md#axio-desktop-on-a-mac). Its version,
-`0.1.0-alpha.2`, is older than this guide and has no dictation, pictures,
-web search, voice controls or sample project.
+`0.1.0-alpha.3`, has no [spoken replies, voice
+conversations](#local-voice-in-the-regular-app) or sample project, and it
+can't [remove a worktree](#remove-a-worktree) or [set up new
+ones](#set-up-new-worktrees). This guide describes the newest source,
+which can have more.
 
 | To try | Start here |
 | --- | --- |
@@ -1648,9 +1651,16 @@ commenting stay on GitHub.
 
 If a `pre-push` hook would run, the review names it, because Git runs it
 with all your rights. That includes one in a folder set with
-`core.hooksPath` and one from your Git settings. If the hook, the branch
-or the remote changes after the review, Axio pushes nothing and asks you
-to look again.
+`core.hooksPath` and one from your Git settings. Git's own sign-in and SSH
+programs, such as those in `credential.helper` and `core.sshCommand`, run
+with your rights too, already when Axio reads the remote, as with any
+`git push`. The review doesn't name them.
+
+Right before the push, Axio looks once more. If the hook, the branch or
+the remote changed after the review, it pushes nothing and asks you to look
+again. The same goes if `gh` uses another account by then, or if GitHub
+says something else about the repository: whether it is public, its default
+branch or the one it was forked from.
 
 A push can take up to 10 minutes, and **Stop** ends it. After a stop or an
 error, Axio asks the remote whether the commits arrived, and GitHub
@@ -2318,22 +2328,36 @@ shows, and a screen reader hears them all:
 Once you have seen how a turn ended, a finished one shows nothing. Any
 other keeps its word in grey, without a mark.
 
-Open **Activity** (⇧⌘A) to see the latest agent turn in each open,
-unarchived chat across this window. The chats are in the order of the table
-above, so those that need you appear first. The sidebar shows the
-most urgent count, also for collapsed projects. Press ⌥⌘A (Ctrl+Alt+A)
-to cycle directly through pending proposals. This only opens a preview.
-Approving or declining still takes a separate action. Filter by **Running**,
-**Needs you**, **Unread**, **Failed** or **Queued**, or use the
+Open **Activity** (⇧⌘A) from the sidebar or from Commands to see the
+latest agent turn in each open, unarchived chat across this window. It is
+a page in place of the chat, with one list in groups: **Needs you**,
+**Can’t tell**, **Failed**, **Running**, **Waiting** and **Done**. A group
+without chats is left out, except that the page always says whether
+anything needs you. In each group, unread results come first and then the
+newest turns. A row names the chat, its project, the time of the turn and
+what else is known, never the text of a draft or a queued message.
+
+Move with the arrow keys, Home and End, and press Return to open a chat.
+You answer a question in its chat, not on the page. Press Escape or ⇧⌘A
+again to close the page. The chat, its draft and the open panes are as you
+left them, and the keyboard goes back to where it was. While the page is
+open, ⌘Return doesn’t send the draft behind it. It only closes the page.
+
+The sidebar shows the most urgent count, also for collapsed projects.
+Press ⌥⌘A (Ctrl+Alt+A) to cycle directly through pending proposals. This
+only opens a preview. Approving or declining still takes a separate action.
+
+To search, choose **Search…** on the page or press ⌘F there. Filter by
+**Running**, **Needs you**, **Unread**, **Failed** or **Queued**, or use the
 Activity commands in the command palette. Running includes turns
 waiting for review, but none that Axio can’t read. Failed shows chats
 whose latest turn failed, was blocked or finished with errors, even after
-you read the result.
-Stopping a turn or declining a request keeps it out of Failed.
+you read the result. Stopping a turn or declining a request keeps it out
+of Failed. Results are in the order of the table above.
 Search for a phrase in the project name or chat title, then press Return
-to open that chat. Changing filters keeps your search. The list stays
-in order as statuses update. It shows elapsed time and what a running
-turn does. After 15 seconds without an engine event it also shows how
+to open that chat. Changing filters keeps your search. These results stay
+in order as statuses update. Both lists show elapsed time and what a running
+turn does. After 15 seconds without an engine event they also show how
 long the turn has been quiet. A quiet turn may still be working.
 Press ⌥⌘U (Ctrl+Alt+U) to jump to the next unread reply, including
 in a collapsed project. Returning to the chat clears its unread mark.
@@ -2342,11 +2366,71 @@ Stop still asks for confirmation and checks the selected turn.
 The window title counts chats with unread results or pending reviews
 without including names or text. A collapsed project also shows how
 many unread turns failed or were blocked, and how many messages its other
-chats have queued. When the window is inactive,
-Axio asks the desktop to draw attention to new reviews and unread
-results. The signal depends on your window manager. Switch off **Signal
-background reviews and replies** in Settings to keep
-just the counts. Save preferences to carry that choice to new windows.
+chats have queued. When the window is inactive, Axio asks the desktop to
+draw attention to new reviews and unread results. The signal depends on
+your window manager. Switch off **Signal background reviews and replies**
+in Settings to keep just the counts. Save preferences to carry that choice
+to new windows.
+
+### Get a notification when an agent needs you
+
+The system can show a short notification while you look at another app or
+another chat. Choose when in **Settings**. All three are off at first:
+
+- **Tell me when an agent needs me**
+- **Tell me when an agent fails**, which includes one that was blocked or
+  finished with errors
+- **Tell me when an agent is done**
+
+Once you leave Axio while an agent works, or choose **Keep working** when
+you close it, Axio offers this once at the foot of the window.
+
+A notification says only that an agent needs you, failed or is done. It
+never names a project, chat, file or command and never quotes an agent,
+because it can lie on a locked screen. News from several agents within two
+seconds shares one, such as “2 agents need you”. You get none for the chat
+you are looking at, for a turn that somebody stopped, or twice for the same
+question or turn. When Axio starts, what a turn did before that is listed in
+**Activity** and not told, and what it does from then on is.
+
+Click a notification to open its chat. If the question was answered or the
+chat archived meanwhile, or the notification stands for several agents,
+**Activity** opens. A click never answers a question or changes a chat. It
+also ends nothing that you do in Axio: while Axio asks you something, or you
+dictate, search with Find or type in a list, such as a commit message, the
+click waits until you are done. If you click several, the last one counts.
+
+On a Mac, a notification goes away once you have answered or seen what it is
+about. One for several agents goes with the first of them. Closing Axio
+takes away the rest as far as the system allows: macOS gets a moment to do
+it, and the next start removes what an Axio that ended abruptly left behind,
+unless all three are off by then.
+
+macOS asks whether Axio may show notifications the first time you switch one
+on, and never at another time. If you say no, the row reads **Blocked: open
+System Settings** and choosing it takes you there. It also says so if you
+answer much later or take the permission back. Allow Axio under
+Notifications and come back. An app that you build yourself can count as a
+new one after each build, so macOS may have to ask again. The row then reads
+**Choose again to be asked**.
+
+On Linux, notifications go to your desktop's own service over the session
+bus. Axio can't take one back there, and cannot tell if no service listens.
+Without a session bus the rows read **Not available**, as they do on a Mac
+if Axio does not run as an app.
+
+On Windows, Axio can't show notifications yet. You can't switch one on
+there, and the rows always read **Not available**.
+
+Axio has to be open. Nothing is shown for agents that work on after you
+close it. With all three off, Axio looks at no chat for this and asks the
+system nothing. It only stays ready to receive a click.
+
+Your choice is saved at once in `desktop/notifications` in Axio's data
+folder. **Clear saved preferences** switches all three off. Axio never
+changes a file from a newer version, and replaces a damaged one only when
+you choose again. If your choice can't be saved, the row reads **On until
+Axio closes**.
 
 ## Keep agents working after you quit
 
@@ -2377,14 +2461,18 @@ While Axio is closed:
   recovery copy, the file on disk and the copy both stay, and opening the
   copy shows the conflict.
 - Queued messages are not sent.
-- Nothing appears on screen, and Axio does not keep the computer awake.
+- Nothing appears on screen, not even a
+  [notification](#get-a-notification-when-an-agent-needs-you), and Axio
+  does not keep the computer awake.
 
 The next launch opens **Activity** with every turn that went on or ended
-meanwhile: finished, waiting for your answer, stopped, or cut off. That
-includes one that ended while Axio was still asking you. A turn that was
-cut off during an action says that it may have partly run. Axio never
-runs it again by itself. Choose a turn to open its project and chat.
-Earlier messages in that chat appear once the turn ends.
+meanwhile: finished, waiting for your answer, stopped, or cut off. If the
+chat on screen already asks you something, Axio leaves it there and only
+says what happened. The list includes a turn that ended while Axio was
+still asking you. A turn that was cut off during an action says that it may
+have partly run. Axio never runs it again by itself. Choose a turn to open
+its project and chat. Earlier messages in that chat appear once the turn
+ends.
 
 If Axio crashes or is forced to quit, nobody has chosen what happens next.
 A turn that works without asking then finishes its reply and waits before
@@ -2608,8 +2696,8 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Toggle Files or Changes | ⌘1 or ⌘2 |
 | Switch Git worktrees | ⇧⌘X or Ctrl+Shift+X |
 | Send a prompt, or queue it while this chat works | ⌘Return |
-| See agent activity | ⇧⌘A |
-| Visit the next pending review | ⌥⌘A |
+| Open or close Activity | ⇧⌘A |
+| Visit the next chat that needs you | ⌥⌘A |
 | Visit the next unread reply | ⌥⌘U |
 | Open Settings | ⌘, |
 | Create a file | ⌥⌘N |

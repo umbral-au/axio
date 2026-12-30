@@ -293,7 +293,7 @@ impl Axio {
         let view = if file { &self.document } else { &self.editor };
         if self.confirming
             || self.input.is_some()
-            || self.picker.is_some()
+            || self.covered()
             || !self.destination(file).is_ok_and(|now| {
                 now.project == target.project && now.chat == target.chat && now.file == target.file
             })

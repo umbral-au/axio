@@ -178,14 +178,18 @@ impl Axio {
         self.arrivals.is_some() || self.returned.iter().any(|t| t.chat.agent.running())
     }
 
+    /// Whether projects from the last window are still on their way.
+    pub fn opening(&self) -> bool {
+        self.place.as_ref().is_some_and(drafts::Place::reopening)
+            || self.projects.iter().any(|p| p.loading)
+    }
+
     /// Says what happened while Axio was closed, once each turn was read and
     /// the projects are open. The list opens unless the user is busy.
     pub fn show_arrivals(&mut self, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(arrivals) = &self.arrivals else {
             return;
         };
-        let opening = self.place.as_ref().is_some_and(drafts::Place::reopening)
-            || self.projects.iter().any(|p| p.loading);
         let starting = |c: &Chat| {
             c.agent
                 .history
@@ -194,7 +198,7 @@ impl Axio {
         };
         let here = |c: &&Chat| arrivals.turns.contains(&c.agent.latest_id);
         let unread = changed || self.chats().filter(here).any(starting);
-        if opening || self.decision_pending(window) {
+        if self.opening() || self.decision_pending(window) {
             return;
         }
         if unread && arrivals.since.elapsed() < PATIENCE {
@@ -202,13 +206,17 @@ impl Axio {
         }
         let said = summary(self.chats().filter(here));
         self.arrivals = None;
-        let idle = self.picker.is_none()
+        // Somebody let agents work on without Axio.
+        self.tell_me.leaves(true);
+        let idle = !self.covered()
             && self.input.is_none()
             && self.find.is_none()
             && self.editor.text() == self.project().chat().note;
-        if idle {
+        // A page would hide a question that is on screen already.
+        let asks = self.project().chat().agent.pending_review().is_some();
+        if idle && !asks {
             self.tell(said);
-            self.open_picker(Command::ActivityList, window, cx);
+            self.toggle_page(page::Page::Activity, window, cx);
         } else {
             self.tell(format!("{said} Open Activity to see them."));
         }

@@ -127,6 +127,13 @@ pub struct Picker {
     restore: Option<gpui::FocusHandle>,
 }
 
+impl Picker {
+    /// Whether closing it would lose something the user types.
+    pub fn holds(&self, text: &str) -> bool {
+        self.commit || self.decline.is_some() || !text.is_empty()
+    }
+}
+
 pub fn line_column(input: &str) -> Option<(usize, usize)> {
     if input.len() > 48 || input.chars().any(char::is_control) {
         return None;
@@ -141,6 +148,21 @@ pub fn line_column(input: &str) -> Option<(usize, usize)> {
 pub fn turn_chat(returned: &[meanwhile::Returned], turn: u64) -> Option<&project::Chat> {
     let chats = returned.iter().map(|r| &r.chat);
     chats.into_iter().find(|c| c.agent.latest_id == turn)
+}
+
+/// Whether a chat has something for a list of what agents did.
+pub fn in_activity(chat: &project::Chat) -> bool {
+    !chat.archived && !(chat.agent.history.is_empty() && chat.follow_ups.is_empty())
+}
+
+/// A draft is the normal sidebar title for a new chat. Do not expose it in a
+/// window-wide list just because a queue exists.
+pub fn chat_title(chat: &project::Chat) -> String {
+    if chat.agent.history.is_empty() && chat.custom_title.is_empty() {
+        "Queued follow-ups".into()
+    } else {
+        chat.label()
+    }
 }
 
 impl Picker {
@@ -261,16 +283,10 @@ impl Picker {
         for (i, p) in projects.iter().enumerate().skip(1) {
             let label = ui::project_label(projects, i);
             for (n, chat) in p.work.chats.iter().enumerate() {
-                if chat.archived || (chat.agent.history.is_empty() && chat.follow_ups.is_empty()) {
+                if !in_activity(chat) {
                     continue;
                 }
-                // A draft is the normal sidebar title for a new chat. Do not
-                // expose it in a window-wide list just because a queue exists.
-                let title = if chat.agent.history.is_empty() && chat.custom_title.is_empty() {
-                    "Queued follow-ups".to_owned()
-                } else {
-                    chat.label()
-                };
+                let title = chat_title(chat);
                 let entry = Entry::new(format!("{label} · {title}"), "", Command::Chat(i, n));
                 rows.push((order(chat), entry));
             }
@@ -329,7 +345,7 @@ impl Picker {
             ("Keyboard shortcuts…", "", Shortcuts),
             ("Settings…", keys::hint("⌘,", "Ctrl+,"), Settings),
             (
-                "Next pending review",
+                "Next chat that needs you",
                 keys::hint("⌥⌘A", "Ctrl+Alt+A"),
                 NextReview,
             ),
@@ -352,6 +368,7 @@ impl Picker {
                 keys::hint("⇧⌘A", "Ctrl+Shift+A"),
                 ActivityList,
             ),
+            ("Activity: search", "", ActivityFilter(Filter::All)),
             (
                 "Activity: running agents",
                 "",
@@ -973,6 +990,9 @@ impl Axio {
             if self.quiet { "Off" } else { "On" },
             ToggleAttention,
         );
+        for kind in notify::KINDS {
+            add(kind.row(), self.tell_me.hint(kind), Notify(kind));
+        }
         #[cfg(unix)]
         add(
             "Load shell startup files in the terminal",
@@ -1185,7 +1205,10 @@ impl Axio {
             return;
         }
         let row = self.focused_row(window, cx);
-        let mut restore = self.finish_picker().or_else(|| window.focused(cx));
+        let mut restore = self
+            .finish_picker()
+            .or_else(|| self.page.as_ref()?.list.keyboard(window, cx))
+            .or_else(|| window.focused(cx));
         let jumping = matches!(kind, Command::GoToLine);
         let outline = matches!(kind, Command::GoToSymbol);
         if jumping || outline {
@@ -1200,7 +1223,7 @@ impl Axio {
         }
         let inserting = matches!(kind, Command::InsertPath);
         let files_only = inserting || matches!(kind, Command::QuickOpen);
-        let activity = matches!(kind, Command::ActivityList | Command::ActivityFilter(_));
+        let activity = matches!(kind, Command::ActivityFilter(_));
         let in_project = matches!(kind, Command::ProjectSearch);
         let creating = matches!(kind, Command::NewFile);
         let naming = files::Naming::from_command(&kind, self.index);
@@ -1459,7 +1482,7 @@ impl Axio {
             if let Some((run, r)) = self.project().chat().agent.pending_review() {
                 picker.entries.push(Entry::new(
                     "Decline with note…".into(),
-                    "Review",
+                    "Needs you",
                     Command::DeclineNote(run, r.request),
                 ));
             }

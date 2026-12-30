@@ -130,6 +130,15 @@ fn kept(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) {
         .unwrap();
 }
 
+fn page_stays(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.page.is_some(), "Activity closed by itself");
+            assert_eq!(app.project().root, root);
+        })
+        .unwrap();
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let root = handle
         .read_with(cx, |app, _| app.project().root.clone())
@@ -274,6 +283,22 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::SetUpAct(Act::Start));
     sent(handle, cx, &made, prompt).await;
 
+    // Nor is whoever went on to Activity, which stays as it is. The project
+    // still has the command from above.
+    let prompt = "Follow the pilot";
+    let made = send(handle, cx, &root, prompt).await;
+    under_way(handle, cx).await;
+    act(handle, cx, Command::ActivityList);
+    until(handle, cx, "the end", |app| {
+        app.setting_up.as_ref().is_some_and(|s| !s.running())
+    })
+    .await;
+    says(handle, cx, "you went on elsewhere").await;
+    kept(handle, cx, prompt);
+    page_stays(handle, cx, &root);
+    act(handle, cx, Command::SetUpAct(Act::Start));
+    sent(handle, cx, &made, prompt).await;
+
     // While it runs the window stays open and shows where to cancel. After a
     // cancel, a folder in which something was written stays.
     run_in_each(handle, cx, "sleep 30").await;
@@ -288,6 +313,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.picker.as_ref().is_some_and(|p| p.setting_up));
         })
         .unwrap();
+    act(handle, cx, Command::ActivityList);
     act(handle, cx, Command::SetUpAct(Act::Cancel));
     until(handle, cx, "the cancel", |app| {
         app.setting_up
@@ -298,6 +324,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     kept(handle, cx, prompt);
     assert!(made.join(".env.local").is_file());
     act(handle, cx, Command::SetUpAct(Act::Leave));
+    page_stays(handle, cx, &root);
+    act(handle, cx, Command::ActivityList);
 
     // One in which nothing was written goes again. The prompt never does.
     choices(handle, cx).await;

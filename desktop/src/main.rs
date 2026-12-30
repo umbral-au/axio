@@ -31,6 +31,8 @@ mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
+mod notify;
+mod page;
 mod picker;
 mod pictures;
 mod project;
@@ -369,6 +371,9 @@ enum Command {
     CloseOtherSaved,
     ToggleWrap,
     ToggleAttention,
+    // Switches one kind of notification on or off.
+    Notify(notify::Kind),
+    ChooseNotifications,
     #[cfg(unix)]
     ToggleStartup,
     CopyTo,
@@ -427,14 +432,18 @@ enum Field {
 struct Notice {
     text: String,
     problem: Option<String>,
+    // The text offers notifications, with a button beside it.
+    offers: bool,
 }
 impl Notice {
     // Typing and each action clear a confirmation. An error stays until the
     // user dismisses it, so it can still be read.
     fn settle(&mut self) {
         self.text.clear();
+        self.offers = false;
     }
     fn confirm(&mut self, text: String) {
+        self.offers = false;
         self.text = text;
     }
     fn failure(&mut self, text: String) {
@@ -529,6 +538,7 @@ struct Axio {
     grid_link: bool,
     sidebar_focus: gpui::FocusHandle,
     chat_browser: ui::Browser,
+    page: Option<page::Open>,
     file_browser: ui::Browser,
     dock_focus: gpui::FocusHandle,
     confirming: bool,
@@ -542,6 +552,7 @@ struct Axio {
     checking: Option<std::sync::Arc<picker::models::Check>>,
     watching: bool,
     badge: attention::Badge,
+    tell_me: notify::TellMe<notify::Os>,
 }
 
 impl Axio {
@@ -773,9 +784,14 @@ impl Axio {
             weak.update(cx, |app, cx| app.may_close(window, cx))
                 .unwrap_or(true)
         });
+        cx.on_release(|app, cx| {
+            let removals = app.clear_notifications(cx);
+            notify::leave(removals, cx);
+        })
+        .detach();
         // The platform may terminate the app without requesting a window
         // close. Capture the last keystroke synchronously while views exist.
-        cx.on_app_quit(|app, _| {
+        cx.on_app_quit(|app, cx| {
             app.cancel_voice();
             app.speech.model.stop();
             app.signing_in = None;
@@ -783,6 +799,7 @@ impl Axio {
             #[cfg(feature = "voice-local")]
             app.interrupt_reply();
             app.stop_agents();
+            let removals = app.clear_notifications(cx);
             if app.place.is_some()
                 || app
                     .projects
@@ -800,7 +817,7 @@ impl Axio {
                 app.close_shells();
                 shell::cancel();
             }
-            std::future::ready(())
+            notify::told(removals)
         })
         .detach();
         let sample = std::env::current_exe()
@@ -881,6 +898,7 @@ impl Axio {
             grid_link: false,
             sidebar_focus: cx.focus_handle(),
             chat_browser: ui::Browser::new(cx),
+            page: None,
             file_browser: ui::Browser::new(cx),
             dock_focus: cx.focus_handle(),
             confirming: false,
@@ -893,10 +911,12 @@ impl Axio {
             checking: None,
             watching: false,
             badge: attention::Badge::default(),
+            tell_me: notify::TellMe::new(notify::os(), notify::name()),
         };
         app.load_preferences();
         app.load_words();
         app.load_last_choice();
+        app.load_notifications(window, cx);
         let reopen = app.find_place(cx);
         app.pick_up_turns(cx);
         cx.background_executor()
@@ -1048,7 +1068,9 @@ impl Axio {
         cx.notify();
     }
     fn focus_surface(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.work().expanded {
+        if let Some(open) = &self.page {
+            window.focus(&open.list.focus, cx);
+        } else if self.work().expanded {
             window.focus(&self.terminal_focus, cx);
         } else if self.project().editing() {
             window.focus(&self.document.view.focus_handle(cx), cx);
@@ -1084,6 +1106,11 @@ impl Axio {
     // The regions on screen, in reading order.
     fn regions(&self, window: &Window) -> Vec<keys::Region> {
         use keys::Region::*;
+        if self.page.is_some() {
+            // It takes the place of the chat and of the panes.
+            let sidebar = self.sidebar.then_some(Sidebar);
+            return sidebar.into_iter().chain([Chat]).collect();
+        }
         let expanded = self.work().expanded;
         let dock = self.project().dock.is_some();
         let mut shown = Vec::new();
@@ -1134,11 +1161,13 @@ impl Axio {
         // One behind another may not draw, so start again here.
         self.asked = None;
         if window.is_window_active() {
+            self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);
             for i in 1..self.projects.len() {
                 self.refresh_branch(i, cx);
             }
         } else {
+            self.left_for_another_app();
             self.grid_link = false;
             self.grid_press = None;
             cx.notify();
@@ -1153,6 +1182,7 @@ impl Axio {
                 // Finish both lookups while the previous project still owns them.
                 self.close_find();
                 self.finish_picker();
+                self.page = None;
                 self.index = if let Some(i) = self
                     .projects
                     .iter()
@@ -1375,7 +1405,7 @@ impl Axio {
         (window.is_window_active() || cfg!(feature = "navigation-trial"))
             && !self.decision_pending(window)
             && self.input.is_none()
-            && self.picker.is_none()
+            && !self.covered()
             && !self.work().expanded
             && !(self.project().dock.is_some() && self.compact(window))
     }
@@ -1458,6 +1488,15 @@ impl Axio {
         } else {
             self.apply_voice(effect, draft.is_some(), Ended::Released, window, cx);
         }
+    }
+
+    // Whether the user dictates, or talks with Axio or listens to it.
+    fn speaks(&self) -> bool {
+        #[cfg(feature = "voice-local")]
+        if self.replies.busy() {
+            return true;
+        }
+        self.voice.loss().is_some()
     }
 
     fn cancel_voice(&mut self) {
@@ -1759,6 +1798,13 @@ impl Axio {
             return;
         }
         let cmd = self.pull_key(cmd, window, cx);
+        // The text of a chat is not on screen, so Find looks through the page.
+        let cmd = match cmd {
+            Command::ShowFind if self.page.is_some() && self.picker.is_none() => {
+                Command::ActivityFilter(picker::Filter::All)
+            }
+            cmd => cmd,
+        };
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         self.file_offer.take();
@@ -1915,7 +1961,7 @@ impl Axio {
             if *target != self.output_target(cx)
                 || self.index == 0
                 || !self.work().panel
-                || self.picker.is_some()
+                || self.covered()
                 || self.input.is_some()
                 || self.decision_pending(window)
                 || self
@@ -2000,7 +2046,7 @@ impl Axio {
         .filter(|s| !s.is_empty());
         let keep_settings = self.picker.as_ref().is_some_and(|p| p.settings)
             && match cmd {
-                Command::ToggleWrap | Command::ToggleAttention => true,
+                Command::ToggleWrap | Command::ToggleAttention | Command::Notify(_) => true,
                 #[cfg(unix)]
                 Command::ToggleStartup => true,
                 Command::ToggleDictationKey
@@ -2067,6 +2113,9 @@ impl Axio {
             if matches!(cmd, Command::CancelField | Command::Close) {
                 return;
             }
+        }
+        if !keep_settings && !keep_words && self.uncover(&cmd, window, cx) {
+            return;
         }
         if matches!(cmd, Command::LocationBack | Command::LocationForward)
             && !self
@@ -2283,8 +2332,8 @@ impl Axio {
             | Command::NewFile
             | Command::NewFolder
             | Command::ChangedLines
-            | Command::ActivityList
             | Command::ActivityFilter(_) => self.open_picker(cmd, window, cx),
+            Command::ActivityList => self.toggle_page(page::Page::Activity, window, cx),
             Command::Pick => self.pick(false, window, cx),
             Command::SavePreferences | Command::ClearPreferences => {
                 self.save_preferences(matches!(cmd, Command::ClearPreferences))
@@ -2908,6 +2957,8 @@ impl Axio {
                 }
             }
             Command::ToggleAttention => self.quiet = !self.quiet,
+            Command::Notify(kind) => self.press_notifications(kind, window, cx),
+            Command::ChooseNotifications => self.choose_notifications(window, cx),
             #[cfg(unix)]
             Command::ToggleStartup => {
                 self.bare_shell = !self.bare_shell;
@@ -3081,6 +3132,8 @@ fn main() -> std::process::ExitCode {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            // First, as the click that started Axio comes right after this.
+            notify::launch(cx);
             cx.bind_keys(keys::bindings());
             question::follow_keys(cx);
             ask::draw_questions(cx);
@@ -3148,7 +3201,7 @@ fn main() -> std::process::ExitCode {
                 ]),
                 Menu::new("Agent").items([
                     MenuItem::action("Activity…", ActivityList),
-                    MenuItem::action("Next Pending Review", NextReview),
+                    MenuItem::action("Next Chat That Needs You", NextReview),
                     MenuItem::action("Next Unread Reply", NextUnread),
                     MenuItem::action("Send Prompt…", AskAgent),
                     #[cfg(feature = "voice-local")]
@@ -3256,7 +3309,7 @@ mod tests {
         assert_eq!(error.problem.as_deref(), Some("Could not reload."));
         let mut confirmation = Notice {
             text: "Reply copied".into(),
-            problem: None,
+            ..Default::default()
         };
         confirmation.settle();
         assert!(confirmation.text.is_empty());

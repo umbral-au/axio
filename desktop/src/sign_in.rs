@@ -282,7 +282,7 @@ impl Axio {
         } else if self.index == 0
             || agent.running()
             || self.decision_pending(window)
-            || self.picker.is_some()
+            || self.covered()
             || self.input.is_some()
         {
             self.tell(

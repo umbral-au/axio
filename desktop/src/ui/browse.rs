@@ -27,6 +27,13 @@ impl Browser {
             .filter(|_| self.focus.contains_focused(window, cx))
     }
 
+    /// What to focus again once the list is back, if the keyboard is in it.
+    /// Its rows are new after a pause, but it knows which one was the last.
+    pub fn keyboard(&self, window: &Window, cx: &App) -> Option<gpui::FocusHandle> {
+        let here = self.focus.contains_focused(window, cx);
+        here.then(|| self.focus.clone())
+    }
+
     // The pointer can enter the next row before it leaves the previous one.
     pub fn hover(&self, path: &str, over: bool) {
         let mut row = self.hovered.borrow_mut();
@@ -116,7 +123,8 @@ impl Rows {
         if browser.revealed.replace(row) != row
             && let Some(index) = row
         {
-            if index == 0 {
+            // Above the first row only its heading can be.
+            if current == Some(0) {
                 browser.scroll.set_offset(Default::default());
             } else {
                 browser.scroll.scroll_to_item(index);

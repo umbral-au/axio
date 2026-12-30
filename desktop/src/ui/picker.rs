@@ -277,10 +277,10 @@ impl Axio {
                 format!("Line {}", hit.at.line)
             } else if let Some(row) = activity {
                 state = row.state;
-                heard = Some(format!("{}{}", e.label, row.heard));
                 if state.is_none() && row.detail.is_empty() {
                     e.hint.clone()
                 } else {
+                    heard = Some(format!("{}{}", e.label, row.heard));
                     row.detail
                 }
             } else {

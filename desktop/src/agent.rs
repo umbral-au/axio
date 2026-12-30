@@ -359,7 +359,7 @@ pub struct Answer {
     read_only: bool,
     // An action was refused, by the user or by a rule.
     refused: bool,
-    // The user asked for a stop, even if the turn completed first.
+    // Somebody asked for a stop, even if the turn completed first.
     stopped: bool,
     // Why a turn that did not complete ended, in one plain line.
     pub cause: &'static str,
@@ -1338,6 +1338,15 @@ impl Prepared {
     }
 }
 
+// How far a turn that this window did not start had come when it was followed.
+#[derive(Default)]
+struct Stood {
+    // How long its record was, and the last question in it.
+    record: u64,
+    request: u64,
+    ended: bool,
+}
+
 #[derive(Default)]
 pub struct Agent {
     pub latest_id: u64,
@@ -1357,6 +1366,7 @@ pub struct Agent {
     /// The provider the user agreed to send this folder's work to.
     pub consent: Option<String>,
     flight: Option<Flight>,
+    stood: Stood,
     // Whether the user is being asked about closing, and the turn that ended
     // since. They may not have seen its end when they answer.
     asked: bool,
@@ -1412,17 +1422,22 @@ impl Agent {
     pub fn elapsed(&self) -> String {
         elapsed(self.elapsed_seconds)
     }
-    /// What the latest turn is doing or how it failed, and its time. The word
-    /// for its state stands beside this, so it is not repeated here.
+    /// What the latest turn is doing or how it failed, and its time.
     pub fn activity(&self) -> String {
+        self.facts(true).join(" · ")
+    }
+
+    /// The same in parts, with or without the time. The word for its state
+    /// stands beside this, so it is not repeated here.
+    pub fn facts(&self, time: bool) -> Vec<String> {
+        let mut parts = Vec::new();
         let Some(last) = self.history.last() else {
-            return String::new();
+            return parts;
         };
         let works = self.running()
             && self.pending_review().is_none()
             && !self.unreadable()
             && !self.failing();
-        let mut parts = Vec::new();
         if works || matches!(last.label(), "Failed" | "Unknown") {
             parts.push(last.state().to_owned());
         }
@@ -1431,12 +1446,14 @@ impl Agent {
         } else if last.notice == UNSETTLED {
             parts.push("an action may have partly run".into());
         }
-        parts.push(self.elapsed());
+        if time {
+            parts.push(self.elapsed());
+        }
         let quiet = self.elapsed_seconds.saturating_sub(self.last_update);
         if works && quiet >= 15 {
             parts.push(format!("quiet {}", elapsed(quiet)));
         }
-        parts.join(" · ")
+        parts
     }
 
     /// Whether Axio cannot read the latest turn, whatever its engine does.
@@ -1465,6 +1482,18 @@ impl Agent {
     pub fn began(&self) -> Option<bool> {
         let said = self.history.last().is_some_and(|a| a.session.is_some());
         (said || !self.running()).then_some(said)
+    }
+
+    /// Whether somebody asked the latest turn to stop, even if it completed
+    /// first.
+    pub fn stopped(&self) -> bool {
+        self.history.last().is_some_and(|answer| answer.stopped)
+    }
+
+    /// Whether the latest turn had asked `request`, or without one had ended,
+    /// before this window followed it.
+    pub fn stood(&self, request: Option<u64>) -> bool {
+        request.map_or(self.stood.ended, |n| n <= self.stood.request)
     }
     pub fn pending_prompt(&self) -> Option<&str> {
         let answer = self.history.last()?;
@@ -1574,12 +1603,21 @@ impl Agent {
             self.session = about.session.clone().or_else(|| run.session());
         }
         let project = about.project.clone();
+        // Before anything is read. The engine first, as it ends after its
+        // last line.
+        let ended = run::Lock::of(dir, Some(about.started)).state() == run::State::Ended;
+        let record = run.recorded().unwrap_or_default();
         let reading = if about.known {
             reading(&run, Some(about.started))?.0
         } else {
             (mpsc::sync_channel(0).1, Arc::default())
         };
         self.follow(run, None, about, kept, reading);
+        self.stood = Stood {
+            record,
+            ended,
+            ..Default::default()
+        };
         Ok((project, continues))
     }
 
@@ -1594,6 +1632,7 @@ impl Agent {
         self.elapsed_seconds = other.elapsed_seconds;
         self.last_update = other.last_update;
         self.flight = other.flight;
+        self.stood = other.stood;
     }
 
     fn follow(
@@ -1639,6 +1678,7 @@ impl Agent {
         self.elapsed_seconds = 0;
         self.last_update = 0;
         self.flight = Some(flight);
+        self.stood = Stood::default();
         self.history.push(Answer {
             prompt: about.prompt,
             shown: about.shown,
@@ -2069,6 +2109,14 @@ impl Agent {
                     {
                         f.give_up(INVALID, answer);
                     }
+                    if f.read <= self.stood.record {
+                        self.stood.request = answer.last_request;
+                        self.stood.ended |= answer.outcome.is_some() || f.error.is_some();
+                    }
+                    // Another program can ask for the stop.
+                    if answer.review.is_some() || answer.outcome.is_some() {
+                        answer.stopped |= f.run.stopping();
+                    }
                     if f.goes_on.is_some() {
                         answer.open_review();
                         f.go_on(answer.last_request);
@@ -2096,6 +2144,11 @@ impl Agent {
                 }
                 Err(TryRecvError::Empty) => {
                     changed |= answer.see_answer(&f.run);
+                    // Nothing in the record says that another program asked
+                    // for a stop while the question was open.
+                    if answer.review.is_some() {
+                        answer.stopped |= f.run.stopping();
+                    }
                     break;
                 }
                 Err(TryRecvError::Disconnected) => {
@@ -2110,6 +2163,7 @@ impl Agent {
                     };
                     // The engine may have died after an answer let it act.
                     answer.see_answer(&f.run);
+                    answer.stopped |= f.run.stopping();
                     answer.review = None;
                     answer.notice.clear();
                     // A turn can finish before Stop reaches it. Any other

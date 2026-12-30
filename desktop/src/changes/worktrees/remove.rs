@@ -17,8 +17,8 @@ use super::made::Made;
 use super::task::identity;
 use super::trash::{Identity, Trash};
 use super::{
-    BRANCH, FOREIGN, Place, Worktree, absent, aside, main_of, quoted, record, registered,
-    repository,
+    BRANCH, FOREIGN, Place, Worktree, absent, aside, drive, main_of, quoted, record, registered,
+    repository, same, within,
 };
 use crate::changes::{Run, TIME, git, line};
 use sha2::{Digest, Sha256};
@@ -715,7 +715,8 @@ impl Look<'_> {
         let out = self.git(&["worktree", "list", "--porcelain", "-z"], UNLISTED)?;
         let mut fields = out.split(|b| *b == 0).peekable();
         let mut main = None;
-        let mut inside = Vec::new();
+        let mut inside = Reason::new(Kind::Worktree, []);
+        let own = self.row.path.components().count();
         let mut first = true;
         while let Some(field) = fields.next() {
             let Some(path) = field.strip_prefix(b"worktree ") else {
@@ -727,15 +728,11 @@ impl Look<'_> {
                 main = Some(path.clone());
             }
             first = false;
-            if let Ok(rest) = path.strip_prefix(&self.row.path)
-                && !rest.as_os_str().is_empty()
-            {
-                inside.push(rest.to_string_lossy().into_owned());
+            if within(&path, &self.row.path) && !same(&path, &self.row.path) {
+                inside.add(&key(&path.components().skip(own).collect::<PathBuf>()), 0);
             }
         }
-        if !inside.is_empty() {
-            self.reasons.push(Reason::new(Kind::Worktree, inside));
-        }
+        self.reasons.extend(Some(inside).filter(|r| r.count > 0));
         Ok(main)
     }
 
@@ -765,6 +762,9 @@ impl Look<'_> {
                 return Ok(Vec::new());
             }
             let file = file.to_str().ok_or(SETTINGS)?;
+            // Git for Windows opens no file by a verbatim path.
+            let plain = drive(file);
+            let file = plain.as_deref().unwrap_or(file);
             self.git(&["config", "--file", file, "--list", "-z"], SETTINGS)
         };
         let (here, there) = (all(own)?, all(shared)?);
@@ -993,7 +993,7 @@ impl Look<'_> {
             match name {
                 Some(name) => {
                     let _ = writeln!(input, "{name}");
-                    asked.push((name, &entry.oid));
+                    asked.push((&file.path, &entry.oid));
                 }
                 None => reason.add(&key(&file.path), 0),
             }
@@ -1006,9 +1006,9 @@ impl Look<'_> {
             if !run.ok || run.capped || found.lines().count() != asked.len() {
                 return Err(UNLISTED);
             }
-            for ((name, oid), now) in asked.iter().zip(found.lines()) {
+            for ((path, oid), now) in asked.iter().zip(found.lines()) {
                 if now != *oid {
-                    reason.add(name.as_bytes(), 0);
+                    reason.add(&key(path), 0);
                 }
             }
         }

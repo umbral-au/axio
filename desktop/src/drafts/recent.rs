@@ -340,7 +340,7 @@ impl Axio {
                 let visible = app.index == index;
                 let can_switch = !visible
                     || (!app.decision_pending(window)
-                        && app.picker.is_none()
+                        && !app.covered()
                         && app.input.is_none()
                         && !app.archived
                         && app.find.is_none()

@@ -311,7 +311,8 @@ before other work.
 After several merges in a row, wait until the newest commit has one
 complete run on Linux, Windows and the Mac, and merge nothing meanwhile.
 Until that run is green, `main` does not count as good, and no alpha is
-cut from it.
+published from it. For an alpha, the [release run](docs/alpha.md#release-a-draft)
+on the last merge's commit is that run, since it checks the same.
 
 On Linux and Windows a Desktop pull request starts from the outside
 packages that such a run built, if the machine's compilers and system
