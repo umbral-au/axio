@@ -1854,7 +1854,7 @@ impl Render for Axio {
                 cx.listener(|app, _: &$action, window, cx| app.act(Command::$cmd, window, cx))
             };
         }
-        find::hear(question::followed(row()), cx)
+        areas::hear(question::followed(row()), cx)
             .size_full()
             .key_context("Axio")
             // The editor can own keyboard focus while the pointer is over the grid.

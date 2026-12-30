@@ -569,7 +569,7 @@ impl Axio {
                 let editor = Editor::new(w, cx);
                 #[cfg(axio_appkit)]
                 {
-                    Self::reserve(&editor.view);
+                    Self::reserve(crate::areas::Text::Other, &editor.view);
                     editor.view.reserve_action::<crate::CancelField>();
                     editor.set_scale(self.text_size.factor());
                 }

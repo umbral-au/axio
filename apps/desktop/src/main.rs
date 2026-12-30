@@ -65,10 +65,6 @@ mod writing;
 
 use dictation::Ended;
 use editor::Editor;
-use find::{
-    CloseFind, FindNext, FindPrevious, FindSelection, MatchCase, ReplaceOne, ShowFind, ShowReplace,
-    WholeWord,
-};
 use gpui::{
     App, Bounds, Context, Focusable, KeyBinding, Menu, MenuItem, OsAction, PathPromptOptions,
     PromptButton, PromptLevel, QuitMode, Window, WindowBounds, WindowOptions, actions, point,
@@ -546,7 +542,10 @@ impl Axio {
     // Keys the app answers itself wherever a native view has the keyboard.
     // The key context decides whether Tab is bound where the view sits.
     #[cfg(axio_appkit)]
-    fn reserve(native: &gpui::NativeView) {
+    fn reserve(text: areas::Text, native: &gpui::NativeView) {
+        for area in areas::AREAS {
+            area.reserve(text, native);
+        }
         native.reserve_action::<JumpLatest>();
         native.reserve_action::<QuickOpen>();
         native.reserve_action::<SwitchWorktree>();
@@ -565,15 +564,8 @@ impl Axio {
         native.reserve_action::<ShowFiles>();
         native.reserve_action::<ShowChanges>();
         native.reserve_action::<FindChat>();
-        native.reserve_action::<ShowFind>();
-        native.reserve_action::<MatchCase>();
-        native.reserve_action::<WholeWord>();
         native.reserve_action::<AddOutput>();
         native.reserve_action::<OpenOutput>();
-        native.reserve_action::<FindSelection>();
-        native.reserve_action::<ShowReplace>();
-        native.reserve_action::<FindNext>();
-        native.reserve_action::<FindPrevious>();
         native.reserve_action::<StartChat>();
         native.reserve_action::<Undo>();
         native.reserve_action::<Redo>();
@@ -657,7 +649,6 @@ impl Axio {
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {
-            document.view.reserve_action::<CloseFind>();
             document.view.reserve_action::<MoveLinesUp>();
             document.view.reserve_action::<MoveLinesDown>();
             document.view.reserve_action::<DuplicateLines>();
@@ -667,7 +658,7 @@ impl Axio {
         let find_box = Editor::new(window, cx);
         find_box.set("", 6, 0, "", cx);
         #[cfg(axio_appkit)]
-        find_box.view.reserve_action::<CloseFind>();
+        find_box.view.reserve_action::<find::CloseFind>();
         for view in [&editor, &document, &field, &find_box] {
             #[cfg(axio_appkit)]
             let is_file = std::ptr::eq(view, &document);
@@ -676,7 +667,14 @@ impl Axio {
             #[cfg(axio_appkit)]
             let native = &view.view;
             #[cfg(axio_appkit)]
-            Self::reserve(native);
+            Self::reserve(
+                if is_file {
+                    areas::Text::File
+                } else {
+                    areas::Text::Other
+                },
+                native,
+            );
             #[cfg(axio_appkit)]
             if std::ptr::eq(view, &field) {
                 native.reserve_action::<SubmitField>();
@@ -742,7 +740,7 @@ impl Axio {
         }
         let transcript = transcript::Transcript::new(window, cx);
         #[cfg(axio_appkit)]
-        Self::reserve(&transcript.view);
+        Self::reserve(areas::Text::Other, &transcript.view);
         #[cfg(axio_appkit)]
         transcript.view.reserve_action::<ActivateLink>();
         let links = transcript.links.clone();
@@ -3016,11 +3014,11 @@ fn main() -> std::process::ExitCode {
                     MenuItem::os_action("Paste", Paste, OsAction::Paste),
                     MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
                     MenuItem::separator(),
-                    MenuItem::action("Find…", ShowFind),
-                    MenuItem::action("Use Selection for Find", FindSelection),
-                    MenuItem::action("Find and Replace…", ShowReplace),
-                    MenuItem::action("Find Next", FindNext),
-                    MenuItem::action("Find Previous", FindPrevious),
+                    MenuItem::action("Find…", find::ShowFind),
+                    MenuItem::action("Use Selection for Find", find::FindSelection),
+                    MenuItem::action("Find and Replace…", find::ShowReplace),
+                    MenuItem::action("Find Next", find::FindNext),
+                    MenuItem::action("Find Previous", find::FindPrevious),
                 ]),
                 Menu::new("Agent").items([
                     MenuItem::action("Activity…", ActivityList),

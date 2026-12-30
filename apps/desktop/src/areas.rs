@@ -1,6 +1,7 @@
 //! The parts of the app that answer for themselves. Each has a folder or a file of
 //! its own and one line in every list here.
 use super::*;
+use gpui::Div;
 use rules::{Open, Rules};
 
 /// What a command says about itself. The defaults fit most of them.
@@ -22,4 +23,41 @@ impl Command {
             _ => None,
         }
     }
+}
+
+/// What a part adds to the window.
+pub trait Area {
+    fn keys(&self) -> Vec<KeyBinding>;
+    /// What Keyboard shortcuts calls an action, or a place where keys work, if
+    /// the name does not say it.
+    fn title(&self, _: &str) -> Option<&'static str> {
+        None
+    }
+    /// Has the root of the window listen to its actions.
+    fn hear(&self, root: Div, cx: &mut Context<Axio>) -> Div;
+    /// Keys the app answers itself while a native text has the keyboard.
+    #[cfg(axio_appkit)]
+    fn reserve(&self, _: Text, _: &gpui::NativeView) {}
+}
+
+/// The native texts in which other keys work.
+#[cfg(axio_appkit)]
+#[derive(Clone, Copy, PartialEq)]
+pub enum Text {
+    File,
+    Other,
+}
+
+pub const AREAS: &[&dyn Area] = &[&find::Here];
+
+pub fn keys() -> Vec<KeyBinding> {
+    AREAS.iter().flat_map(|area| area.keys()).collect()
+}
+
+pub fn title(name: &str) -> Option<&'static str> {
+    AREAS.iter().find_map(|area| area.title(name))
+}
+
+pub fn hear(root: Div, cx: &mut Context<Axio>) -> Div {
+    AREAS.iter().fold(root, |root, area| area.hear(root, cx))
 }

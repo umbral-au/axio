@@ -451,10 +451,10 @@ type Pressed = (Option<Box<dyn Action>>, Command);
 
 fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
     macro_rules! list {
-        ($($command:expr $(, $key:ident)?;)+) => {
-            vec![$((list!(key $($key)?), $command),)+]
+        ($($command:expr $(, $($key:ident)::+)?;)+) => {
+            vec![$((list!(key $($($key)::+)?), $command),)+]
         };
-        (key $key:ident) => { Some(Box::new(crate::$key)) };
+        (key $($key:ident)::+) => { Some(Box::new(crate::$($key)::+)) };
         (key) => { None };
     }
     use crate::picker::{Filter, branches::Purpose, setup::Act};
@@ -515,18 +515,18 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::DictationWords;
         Command::Find(find::Command::Output);
         Command::Find(find::Command::SelectOutput);
-        Command::Find(find::Command::ShowReplace), ShowReplace;
-        Command::Find(find::Command::ReplaceOne), ReplaceOne;
+        Command::Find(find::Command::ShowReplace), find::ShowReplace;
+        Command::Find(find::Command::ReplaceOne), find::ReplaceOne;
         Command::Find(find::Command::ReplaceAll);
-        Command::Find(find::Command::Show), ShowFind;
-        Command::Find(find::Command::MatchCase), MatchCase;
-        Command::Find(find::Command::WholeWord), WholeWord;
-        Command::Find(find::Command::Selection), FindSelection;
+        Command::Find(find::Command::Show), find::ShowFind;
+        Command::Find(find::Command::MatchCase), find::MatchCase;
+        Command::Find(find::Command::WholeWord), find::WholeWord;
+        Command::Find(find::Command::Selection), find::FindSelection;
         Command::EditLines(project::lines::Action::Down, lines()), MoveLinesDown;
         Command::EditLines(project::lines::Action::Duplicate, lines()), DuplicateLines;
-        Command::Find(find::Command::Next), FindNext;
-        Command::Find(find::Command::Previous), FindPrevious;
-        Command::Find(find::Command::Close), CloseFind;
+        Command::Find(find::Command::Next), find::FindNext;
+        Command::Find(find::Command::Previous), find::FindPrevious;
+        Command::Find(find::Command::Close), find::CloseFind;
         Command::Terminal, ShowTerminal;
         Command::TallerTerminal, TallerTerminal;
         Command::ShorterTerminal, ShorterTerminal;

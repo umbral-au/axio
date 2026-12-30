@@ -1,4 +1,5 @@
 use super::*;
+use keys::{bind, shortcut};
 use rules::{Before, OnList, Rules};
 mod pages;
 pub use pages::History;
@@ -91,24 +92,89 @@ impl areas::Act for Command {
     }
 }
 
-/// The keys of Find, wherever the keyboard is.
-pub fn hear(root: gpui::Div, cx: &mut Context<Axio>) -> gpui::Div {
-    macro_rules! handle {
-        ($action:ty, $cmd:ident) => {
-            cx.listener(|app, _: &$action, window, cx| {
-                app.act(crate::Command::Find(Command::$cmd), window, cx)
-            })
-        };
+pub struct Here;
+
+impl areas::Area for Here {
+    fn keys(&self) -> Vec<KeyBinding> {
+        vec![
+            bind(
+                shortcut!("alt-f"),
+                ShowReplace,
+                Some("FileEditor || FindBar || ReplaceBar"),
+            ),
+            bind("escape", CloseFind, Some("ReplaceBar")),
+            bind("enter", ReplaceOne, Some("ReplaceBar")),
+            bind(shortcut!(terminal "f"), ShowFind, Some("TerminalGrid")),
+            bind("escape", CloseFind, Some("TerminalReader")),
+            bind(shortcut!("f"), ShowFind, Some("!Terminal")),
+            bind(
+                shortcut!("e"),
+                FindSelection,
+                Some("FileEditor || FileReview"),
+            ),
+            bind(shortcut!("g"), FindNext, Some("!Terminal")),
+            bind(shortcut!("shift-g"), FindPrevious, Some("!Terminal")),
+            bind("enter", FindNext, Some("FindBar")),
+            bind("shift-enter", FindPrevious, Some("FindBar")),
+            bind("escape", CloseFind, Some("FindBar || DocumentFind")),
+            bind(
+                shortcut!("shift-c"),
+                MatchCase,
+                Some("DocumentFind || ProjectFind"),
+            ),
+            bind(
+                shortcut!("shift-b"),
+                WholeWord,
+                Some("DocumentFind || ProjectFind"),
+            ),
+        ]
     }
-    root.on_action(handle!(ShowFind, Show))
-        .on_action(handle!(MatchCase, MatchCase))
-        .on_action(handle!(WholeWord, WholeWord))
-        .on_action(handle!(FindSelection, Selection))
-        .on_action(handle!(ShowReplace, ShowReplace))
-        .on_action(handle!(ReplaceOne, ReplaceOne))
-        .on_action(handle!(FindNext, Next))
-        .on_action(handle!(FindPrevious, Previous))
-        .on_action(handle!(CloseFind, Close))
+
+    fn title(&self, name: &str) -> Option<&'static str> {
+        Some(match name {
+            "ShowFind" => "Find",
+            "ShowReplace" => "Find and replace",
+            "FindBar" => "Find bar",
+            "FindBar || DocumentFind" => "Find in document",
+            "DocumentFind || ProjectFind" => "Find in file, review or project",
+            "ReplaceBar" => "Replace bar",
+            "FileEditor || FindBar || ReplaceBar" => "Editor, find or replace",
+            _ => return None,
+        })
+    }
+
+    fn hear(&self, root: gpui::Div, cx: &mut Context<Axio>) -> gpui::Div {
+        macro_rules! handle {
+            ($action:ty, $cmd:ident) => {
+                cx.listener(|app, _: &$action, window, cx| {
+                    app.act(crate::Command::Find(Command::$cmd), window, cx)
+                })
+            };
+        }
+        root.on_action(handle!(ShowFind, Show))
+            .on_action(handle!(MatchCase, MatchCase))
+            .on_action(handle!(WholeWord, WholeWord))
+            .on_action(handle!(FindSelection, Selection))
+            .on_action(handle!(ShowReplace, ShowReplace))
+            .on_action(handle!(ReplaceOne, ReplaceOne))
+            .on_action(handle!(FindNext, Next))
+            .on_action(handle!(FindPrevious, Previous))
+            .on_action(handle!(CloseFind, Close))
+    }
+
+    #[cfg(axio_appkit)]
+    fn reserve(&self, text: areas::Text, native: &gpui::NativeView) {
+        native.reserve_action::<ShowFind>();
+        native.reserve_action::<MatchCase>();
+        native.reserve_action::<WholeWord>();
+        native.reserve_action::<FindSelection>();
+        native.reserve_action::<ShowReplace>();
+        native.reserve_action::<FindNext>();
+        native.reserve_action::<FindPrevious>();
+        if text == areas::Text::File {
+            native.reserve_action::<CloseFind>();
+        }
+    }
 }
 
 pub fn message_count(text: &str, query: &str) -> usize {
@@ -392,7 +458,7 @@ impl Axio {
                 let field = Editor::new(window, cx);
                 #[cfg(axio_appkit)]
                 {
-                    Self::reserve(&field.view);
+                    Self::reserve(areas::Text::Other, &field.view);
                     field.set_scale(self.text_size.factor());
                 }
                 #[cfg(axio_appkit)]
@@ -419,7 +485,7 @@ impl Axio {
             let reader = Editor::new(window, cx);
             #[cfg(axio_appkit)]
             {
-                Self::reserve(&reader.view);
+                Self::reserve(areas::Text::Other, &reader.view);
                 reader.set_scale(self.text_size.factor());
             }
             #[cfg(axio_appkit)]

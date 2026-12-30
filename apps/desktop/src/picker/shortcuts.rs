@@ -2,16 +2,17 @@
 use super::*;
 
 fn title(name: &str) -> String {
+    if let Some(title) = areas::title(name) {
+        return title.into();
+    }
     match name {
         "Open" => "Open project",
         "NextReview" => "Next chat that needs you",
         "NextUnread" => "Next unread reply",
         "NextResult" => "Next project search result",
         "PreviousResult" => "Previous project search result",
-        "ShowReplace" => "Find and replace",
         "PreviewProjectReplace" => "Preview replacements",
         "ApplyProjectReplace" => "Review selected edits",
-        "ShowFind" => "Find",
         "AddOutput" => "Add terminal selection to draft",
         "OpenOutput" => "Open selected terminal location",
         "InsertPath" => "Insert file path",
@@ -58,6 +59,9 @@ fn title(name: &str) -> String {
 }
 
 fn scope(context: &str) -> &str {
+    if let Some(title) = areas::title(context) {
+        return title;
+    }
     match context {
         "" | "Axio" => "Window",
         "!Terminal" | "!TerminalGrid" => "Outside terminal",
@@ -71,13 +75,8 @@ fn scope(context: &str) -> &str {
         "ProjectFiles" => "Files list",
         "TerminalReader" => "Terminal reader",
         "TerminalGrid || TerminalReader || TerminalFind" => "Terminal or output search",
-        "FileEditor || FindBar || ReplaceBar" => "Editor, find or replace",
         "FileEditor || FileReview" => "Editor or review",
         "FileEditor" => "File editor",
-        "FindBar" => "Find bar",
-        "DocumentFind || ProjectFind" => "Find in file, review or project",
-        "FindBar || DocumentFind" => "Find in document",
-        "ReplaceBar" => "Replace bar",
         "Page" => "Page in place of the chat",
         "FollowUps" => "Follow-up picker",
         "ChatField" => "Chat field",
