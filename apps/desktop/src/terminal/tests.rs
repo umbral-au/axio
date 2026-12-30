@@ -1020,7 +1020,7 @@ fn console_is_independent_of_redirected_host_streams() {
 
     // Reproduce a host with EOF on stdin and separate output pipes even
     // when the developer runs the test from an interactive console.
-    let test = "terminal::tests::console_starts_in_disposable_project_resizes_and_exits";
+    let test = "terminal::session::tests::console_starts_in_disposable_project_resizes_and_exits";
     let host = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test, "--format=pretty"])
         .stdin(Stdio::piped())
