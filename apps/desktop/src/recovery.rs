@@ -1,7 +1,7 @@
 // Recovery is explicit and edits the destination in memory only.
 use super::*;
 
-struct Destination {
+pub(crate) struct Destination {
     project: usize,
     chat: usize,
     file: Option<String>,
@@ -208,7 +208,7 @@ impl Axio {
         }
     }
 
-    fn destination(&self, file: bool) -> Result<Destination, &'static str> {
+    pub(crate) fn destination(&self, file: bool) -> Result<Destination, &'static str> {
         let p = self.project();
         if file && (!p.editing() || p.review || p.current().is_none_or(project::Buffer::dirty)) {
             return Err("Open an unmodified file in the editor to recover a copy.");
@@ -273,7 +273,7 @@ impl Axio {
         .detach();
     }
 
-    fn apply_copy(
+    pub(crate) fn apply_copy(
         &mut self,
         target: Destination,
         text: &str,
@@ -307,6 +307,8 @@ impl Axio {
                 self.project_mut().dock = None;
             }
             self.focus_editor(window, cx);
+            // The box can have had the keyboard all along.
+            self.send_key.came();
             self.tell(keys::hint(
                 "Draft recovered. ⌘Z to undo.",
                 "Draft recovered. Ctrl+Z to undo.",

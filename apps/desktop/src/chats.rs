@@ -255,6 +255,8 @@ impl Axio {
                     self.display(window, cx);
                 }
                 self.switch_to_chat(window, cx);
+                // It can stand where another empty chat stood.
+                self.send_key.came();
             }
             Command::LoadSaved(i) => {
                 let p = &self.projects[i];
