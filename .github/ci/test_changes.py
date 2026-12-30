@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -233,6 +234,27 @@ class AreaTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas(path))
                 self.assertNotIn("variants", self.areas(path))
+
+    def test_a_new_window_trial_needs_desktop_alone(self):
+        # Its code, its place among the others and the script that starts it.
+        self.assertEqual(self.areas("desktop/tests/window/pictures.rs",
+                                    "desktop/tests/window/trial.rs",
+                                    "desktop/tests/window/trials.py"), {"desktop"})
+
+    def test_the_script_of_the_voice_trial_needs_the_second_variant(self):
+        files, _ = repository()
+        script = re.search(r"(?m)^ +python3 -B (tests/window/\w*voice\w*\.py) ",
+                           files["desktop/check.sh"])[1]
+        used = [f"desktop/{script}"]
+        # Whatever it uses of its own folder counts too.
+        for path in used:
+            for name in re.findall(r"(?m)^\s*(?:from|import) (\w+)", files[path]):
+                module = f"desktop/tests/window/{name}.py"
+                if module in files and module not in used:
+                    used.append(module)
+        for path in used:
+            with self.subTest(path=path):
+                self.assertEqual(self.areas(path), {"desktop", "variants"})
 
     def test_an_unknown_path_needs_everything(self):
         for path in ("rust-toolchain.toml", "new/file.rs", "src.rs", "desktop/Info.plist",
@@ -660,6 +682,16 @@ class MarkdownReadTests(unittest.TestCase):
         step = workflow.split("- name: Check repository privacy", 1)[1].split("- name:", 1)[0]
         self.assertNotIn("if:", step)
         self.assertIn("python3 -B -m unittest discover -s .github/ci", step)
+
+    def test_made_up_markdown_is_never_a_file_of_this_repository(self):
+        listed = repository()[1]
+        real = {Path(path).name.lower() for path in listed if path.lower().endswith(".md")}
+        for path in changes.MADE_UP:
+            text = (ROOT / path).read_text(encoding="utf-8")
+            named = {name.lower() for name in re.findall(r"[\w. -]*\.md\b", text, re.IGNORECASE)}
+            self.assertTrue(named)
+            self.assertEqual(named & real, set())
+            self.assertNotIn(".md", named)
 
     def test_no_skipped_rust_or_python_source_reads_markdown(self):
         # A documentation-only change skips the build and tests only while
