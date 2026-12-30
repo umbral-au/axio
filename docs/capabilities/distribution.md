@@ -403,7 +403,10 @@ see [target architecture](../target-architecture.md#distribution).
   refuses a missing, repeated, empty or unreleased section and a
   Breaking section that is not first. See
   `test_a_missing_unreleased_repeated_or_empty_section_is_refused` in
-  `scripts/test_release.py`. Nothing yet checks that every breaking
+  `scripts/test_release.py`. A run without a tag only says what a release
+  would refuse and creates no draft, as
+  `test_without_a_tag_it_says_what_a_release_would_refuse` there checks.
+  Nothing yet checks that every breaking
   change is listed under Breaking. · **Docs.** [Changelog](../../CHANGELOG.md), [Pull requests](../../CONTRIBUTING.md#pull-requests)
 
 ## DST-020 · What changed after an update
@@ -437,7 +440,11 @@ see [target architecture](../target-architecture.md#distribution).
 - **Stage.** 12 · **Status.** Partially implemented. The manual
   [rehearsal](../alpha.md) packages and checks unsigned builds on three
   hosted runners, with Axio Desktop on the Mac one, and runs every
-  Desktop test and window trial on all three. The renamed candidate must name its launcher in help.
+  Desktop test and window trial on all three. The release workflow without a
+  tag does the same, also checks the complete set and cannot write, as
+  `test_without_a_tag_the_release_is_a_rehearsal_that_only_reads` in
+  `.github/ci/test_workflows.py` checks. No hosted run has done so yet.
+  The renamed candidate must name its launcher in help.
   `the_alpha_launcher_keeps_help_and_setup_on_that_channel` and
   `setup_uses_the_alpha_launcher_in_the_terminal` cover command hints.
   `changing_providers_keeps_the_conversation_and_sends_only_the_next_prompt`

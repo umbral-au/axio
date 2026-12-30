@@ -4,15 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag for the draft prerelease, v followed by the version in Cargo.toml
+        description: Tag for the draft prerelease, v followed by the version in Cargo.toml. Leave it empty to rehearse without a draft
         type: string
-        required: true
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release
+  # A waiting run gives way to a newer one of its group.
+  group: ${{ inputs.tag && 'release' || 'rehearsal' }}
   cancel-in-progress: false
 
 jobs:
@@ -86,13 +87,11 @@ jobs:
       mac: true
       variants: true
 
-  release:
+  candidate:
     needs: [build, desktop]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +112,28 @@ jobs:
           path: candidate/
           if-no-files-found: error
           retention-days: 7
+
+  # A run without a tag is a rehearsal and ends before this job, the only one
+  # that may write. It checks again what it drafts.
+  release:
+    needs: candidate
+    if: github.ref == 'refs/heads/main' && inputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download this run's archives and build records
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: axio-*
+          path: candidate
+          merge-multiple: true
+      - name: Check each archive against its build record
+        run: python3 -B scripts/rehearse.py index candidate
       - name: Check the tag and release again and write the notes
         env:
           TAG: ${{ inputs.tag }}

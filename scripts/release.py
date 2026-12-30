@@ -83,7 +83,10 @@ def check_unused(tag, repository):
 
 
 def check(env, changelog, readme, out=None):
-    """Check the dispatch from GitHub's environment, then write the notes."""
+    """Check the dispatch from GitHub's environment, then write the notes.
+
+    Without a tag it is a rehearsal. That needs only the right branch and
+    commit, and says what a release would still refuse."""
     if env.get("GITHUB_REF") != "refs/heads/main":
         raise ValueError("Dispatch the release from main.")
     sha = env["GITHUB_SHA"]
@@ -93,13 +96,20 @@ def check(env, changelog, readme, out=None):
     if head != sha:
         raise ValueError("The checkout is not the dispatched commit.")
     tag = env["TAG"]
-    check_tag(tag)
+    if tag:
+        check_tag(tag)
     repository = env["GITHUB_REPOSITORY"]
     server = env.get("GITHUB_SERVER_URL", "https://github.com")
-    text = notes(changelog.read_text(encoding="utf-8"), VERSION,
-                 f"{server}/{repository}/blob/{sha}")
-    check_readme(readme.read_text(encoding="utf-8"), VERSION)
-    check_unused(tag, repository)
+    try:
+        text = notes(changelog.read_text(encoding="utf-8"), VERSION,
+                     f"{server}/{repository}/blob/{sha}")
+        check_readme(readme.read_text(encoding="utf-8"), VERSION)
+        check_unused(f"v{VERSION}", repository)
+    except ValueError as reason:
+        if tag:
+            raise
+        print(f"::notice title=A release would be refused::{reason}")
+        return
     if out:
         out.write_text(text, encoding="utf-8")
 
@@ -113,4 +123,5 @@ if __name__ == "__main__":
         check(os.environ, ROOT / "CHANGELOG.md", ROOT / "README.md", args.notes)
     except ValueError as error:
         raise SystemExit(f"Release refused. {error}")
-    print(f"Ready to release v{VERSION} from {os.environ['GITHUB_SHA']}.")
+    doing = "Ready to release" if os.environ["TAG"] else "Rehearsing"
+    print(f"{doing} v{VERSION} from {os.environ['GITHUB_SHA']}.")
