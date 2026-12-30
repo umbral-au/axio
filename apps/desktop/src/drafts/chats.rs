@@ -180,6 +180,7 @@ impl Project {
         self.organization.as_ref().map_or(0, |org| org.rows.len())
     }
 
+    #[cfg(any(test, feature = "window-trial"))]
     pub fn organized_keys(&self) -> Vec<String> {
         self.organization
             .iter()
