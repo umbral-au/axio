@@ -44,8 +44,6 @@ impl Axio {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
-        } else if picker.recent {
-            "Recent projects"
         } else if picker.moving_draft {
             "Move draft to another chat"
         } else if picker.queue {
@@ -295,17 +293,6 @@ impl Axio {
             | Command::Worktrees(worktrees::Command::ReviewRemoval(at)) = &e.command
             {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
-            } else if let Command::Chats(chats::Command::Resume(entry)) = &e.command
-                && picker.recent
-            {
-                (
-                    entry.path.parent().and_then(|p| p.to_str()).unwrap_or(""),
-                    entry
-                        .path
-                        .file_name()
-                        .and_then(|p| p.to_str())
-                        .unwrap_or(&e.label),
-                )
             } else if picker.files {
                 e.label.rsplit_once('/').unwrap_or(("", e.label.as_str()))
             } else {
