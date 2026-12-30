@@ -849,7 +849,8 @@ impl Answer {
         // Its record does not say who declined a step.
         self.refused |= !allow && self.other.is_some();
         if allow && let Some(asks) = &review.other {
-            self.other_mut().asked.remove(&asks.what);
+            let agreed = [Some(asks.what), review.command()];
+            self.other_mut().agreed = agreed.into_iter().flatten().collect();
         }
         if !allow && review.tried() {
             self.other_mut().late_no = true;
@@ -2018,7 +2019,8 @@ impl Agent {
             !self.waits(request) && !review.again() && !(review.changes() && unsaved(review))
         } else {
             // A web page can try to make the model run one of them.
-            !self.web_search()
+            !review.doubted()
+                && !self.web_search()
                 && self.held().is_none()
                 && !self.allowed.is_empty()
                 && review

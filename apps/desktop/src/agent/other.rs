@@ -50,6 +50,11 @@ pub struct Other {
     /// What was asked and not agreed to so far, whether the user said no or
     /// the agent took it back.
     pub(super) asked: BTreeSet<u64>,
+    /// The latest of them, if the answer was a yes. It counts as one only when
+    /// the next question comes, since the agent can still have taken it back.
+    pub(super) agreed: Vec<u64>,
+    // The number of the latest question that this version cannot show.
+    unshown: Option<u64>,
     // The number of the latest item.
     last: u64,
     // Text that found no more room.
@@ -501,7 +506,11 @@ impl Answer {
                 }
             }
             EventName::DesktopReview if self.ended.is_none() => self.other_review(v)?,
-            EventName::DesktopReview => return Err(()),
+            EventName::DesktopQuestion if self.ended.is_none() => {
+                let next = self.number(v)?;
+                self.other_mut().unshown = Some(next);
+            }
+            EventName::DesktopReview | EventName::DesktopQuestion => return Err(()),
             EventName::RequestWithdrawn => self.withdrawn(v["request"].as_u64().ok_or(())?),
             EventName::AgentNotice => self.other_mut().told(line(&v["text"])),
             EventName::AgentDelivery => {
@@ -557,13 +566,24 @@ impl Answer {
         }
     }
 
-    // Only one question is open at a time, and each has the next number.
-    fn other_review(&mut self, v: &Value) -> Result<(), ()> {
+    // Only one question is open at a time, and each has the next number,
+    // whatever it is about.
+    fn number(&mut self, v: &Value) -> Result<u64, ()> {
         let next = self.last_request.checked_add(1).ok_or(())?;
-        let other = self.other.as_ref().ok_or(())?;
-        if self.review.is_some() {
+        if self.review.is_some() || v["request"] != next {
             return Err(());
         }
+        self.last_request = next;
+        let other = self.other_mut();
+        for what in std::mem::take(&mut other.agreed) {
+            other.asked.remove(&what);
+        }
+        Ok(next)
+    }
+
+    fn other_review(&mut self, v: &Value) -> Result<(), ()> {
+        let next = self.number(v)?;
+        let other = self.other.as_ref().ok_or(())?;
         let mut review = Review::of_other(v, next, &self.root, other)?;
         if let Some(step) = self.tools.iter_mut().find(|step| {
             let call = review.call.as_ref();
@@ -574,17 +594,24 @@ impl Answer {
         if review.tried() {
             self.approved.extend(review.action());
         }
+        let command = review.command();
         if let Some(asks) = &mut review.other {
-            asks.again = !self.other_mut().asked.insert(asks.what);
+            let asked = &mut self.other_mut().asked;
+            asks.again = !asked.insert(asks.what);
+            asks.doubted = command.is_some_and(|it| !asked.insert(it));
         }
         self.review = Some(review);
-        self.last_request = next;
         Ok(())
     }
 
     // The agent went on without an answer. One that came too late did nothing.
     fn withdrawn(&mut self, request: u64) {
         if request != self.last_request {
+            return;
+        }
+        let other = self.other_mut();
+        other.agreed.clear();
+        if other.unshown == Some(request) {
             return;
         }
         let late = self.review.is_none();

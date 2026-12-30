@@ -59,11 +59,14 @@ pub struct Asks {
     pub(super) what: u64,
     /// The same was asked before in this turn, and nobody agreed.
     pub(super) again: bool,
+    /// The same for the command that the user can allow in this chat, which
+    /// also has to come from the same agent or helper.
+    pub(super) doubted: bool,
 }
 
 /// A command that the user allowed in this chat, with all that has to be the
 /// same for it to run again without a question.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Hash, PartialEq)]
 pub struct Allowed {
     text: String,
     // Where it runs, the agent's id and the helper's, for another agent.
@@ -247,6 +250,18 @@ impl Review {
         self.other.as_ref().is_some_and(|asks| asks.again)
     }
 
+    /// Whether that is so for the command that the user allowed in this chat.
+    pub(super) fn doubted(&self) -> bool {
+        self.other.as_ref().is_some_and(|asks| asks.doubted)
+    }
+
+    /// Stands for that command, if it is one.
+    pub(super) fn command(&self) -> Option<u64> {
+        let mut hasher = DefaultHasher::new();
+        self.allowed()?.hash(&mut hasher);
+        Some(hasher.finish())
+    }
+
     /// Whether a yes from the full view takes a second question.
     pub fn twice(&self) -> bool {
         let edit = |asks: &Asks| asks.wish == Wish::Edit;
@@ -408,6 +423,7 @@ impl Review {
                 note: v["note"] == true,
                 what: what(v),
                 again: false,
+                doubted: false,
             }),
         })
     }

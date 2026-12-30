@@ -1682,6 +1682,39 @@ fn withdrawn(request: u64) -> Value {
     json!({"type":"request.withdrawn","request":request})
 }
 
+#[test]
+fn a_yes_that_came_too_late_is_no_yes_when_the_same_comes_again() {
+    // The turn works without asking and gives the yes itself.
+    let mut turn = Turn::new(Mode::Alone);
+    turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+    turn.says(asks(1, json!({})));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    turn.says(withdrawn(1));
+    turn.says(asks(2, json!({"why":"again"})));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert_eq!(replied(&turn, 2), None);
+    // Once the user has seen it and agreed, it runs by itself again.
+    assert!(allow(&mut turn, false));
+    turn.says(asks(3, json!({})));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+
+    // The user allowed the command in this chat.
+    let mut turn = Turn::new(Mode::Review);
+    let root = turn.answer().root.canonicalize().unwrap();
+    let ask = |n| asks(n, json!({"folder":root,"repeat":true}));
+    turn.says(ask(1));
+    assert!(allow(&mut turn, true));
+    turn.says(ask(2));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    turn.says(withdrawn(2));
+    turn.says(ask(3));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert_eq!(replied(&turn, 3), None);
+    assert!(allow(&mut turn, false));
+    turn.says(ask(4));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+}
+
 // The turn's process reads the same examples.
 #[test]
 fn the_order_of_the_places_makes_no_new_request() {
@@ -1743,6 +1776,40 @@ fn an_answer_counts_only_as_the_turns_process_reads_it() {
         let waits = turn.chat.agent.pending_review().is_some();
         let (size, start) = (answer.len(), answer.chars().take(60).collect::<String>());
         assert_eq!(!waits, counts, "{size} bytes: {start}");
+    }
+}
+
+// This version cannot show a question to choose from yet, but it has a number
+// like every other one.
+#[test]
+fn a_question_that_cannot_be_shown_still_takes_a_number() {
+    let question = |n: u64| {
+        json!({"type":"desktop.question","request":n,"tool":"agent","questions":[
+            {"question":"Which tide?","options":[{"label":"Low"},{"label":"High"}]}]})
+    };
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(question(1));
+    turn.says(withdrawn(1));
+    turn.says(asks(2, json!({})));
+    assert!(!turn.broken());
+    assert!(turn.chat.agent.pending_review().is_some());
+    assert!(turn.answer().other.as_ref().unwrap().notices.is_empty());
+    assert!(allow(&mut turn, false));
+    // Another window can have answered this one.
+    turn.says(question(3));
+    turn.says(asks(4, json!({})));
+    assert!(!turn.broken() && turn.chat.agent.pending_review().is_some());
+
+    for events in [
+        vec![question(2)],
+        vec![asks(1, json!({})), question(2)],
+        vec![question(1), asks(1, json!({}))],
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        for event in &events {
+            turn.says(event.clone());
+        }
+        assert!(turn.broken(), "{events:?}");
     }
 }
 
