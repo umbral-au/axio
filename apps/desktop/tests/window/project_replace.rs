@@ -49,7 +49,7 @@ async fn preview(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.field.focused(w, cx));
             app.field.set("港", (11, "Replace with"), 1, "", cx);
             app.update_picker(0, w, cx);
-            let panel = app.picker.as_ref().unwrap().preview.as_ref().unwrap();
+            let panel = app.replacing().unwrap();
             assert_eq!(panel.summary(), "3 of 3 files");
             assert_eq!(panel.rows[0].after, "🌊 港 港");
         })
@@ -74,7 +74,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, review);
     let stale = handle
         .read_with(cx, |app, _| {
-            let panel = app.picker.as_ref().unwrap().preview.as_ref().unwrap();
+            let panel = app.replacing().unwrap();
             assert!(panel.confirming());
             panel.apply().unwrap()
         })
@@ -85,15 +85,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.field.set("different", (11, "Replace with"), 9, "", cx);
             app.act(stale.clone(), w, cx);
             app.update_picker(0, w, cx);
-            assert!(
-                !app.picker
-                    .as_ref()
-                    .unwrap()
-                    .preview
-                    .as_ref()
-                    .unwrap()
-                    .confirming()
-            );
+            assert!(!app.replacing().unwrap().confirming());
         })
         .unwrap();
     list_key(handle, cx, "escape");
@@ -114,7 +106,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "enter");
     let excluded = handle
         .read_with(cx, |app, _| {
-            let panel = app.picker.as_ref().unwrap().preview.as_ref().unwrap();
+            let panel = app.replacing().unwrap();
             assert_eq!(panel.summary(), "2 of 3 files");
             let last = panel.rows.last().unwrap();
             assert!(!last.included);
@@ -138,13 +130,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "escape");
     handle
         .read_with(cx, |app, _| {
-            let panel = app
-                .picker
-                .as_ref()
-                .expect("lost preview")
-                .preview
-                .as_ref()
-                .unwrap();
+            let panel = app.replacing().expect("lost preview");
             assert_eq!(panel.summary(), "2 of 3 files");
             assert_eq!(app.field.text(), "港");
         })
@@ -153,15 +139,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(stale, w, cx);
-            assert!(
-                app.picker
-                    .as_ref()
-                    .unwrap()
-                    .preview
-                    .as_ref()
-                    .unwrap()
-                    .confirming()
-            );
+            assert!(app.replacing().unwrap().confirming());
         })
         .unwrap();
     list_key(handle, cx, review);
@@ -249,7 +227,7 @@ async fn background_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, hint("cmd-enter", "ctrl-enter"));
     handle
         .read_with(cx, |app, _| {
-            let panel = app.picker.as_ref().unwrap().preview.as_ref().unwrap();
+            let panel = app.replacing().unwrap();
             assert_eq!(app.field.text(), "");
             assert_eq!(panel.summary(), "Apply 2 edits in 1 file?");
             assert_eq!(app.project().buffers[NAME].text, "old text");

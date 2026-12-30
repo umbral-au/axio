@@ -262,10 +262,7 @@ async fn keeps(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut Asy
 async fn in_picker(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let confirming = |cx: &mut AsyncApp| {
         handle
-            .read_with(cx, |app, _| {
-                let panel = app.picker.as_ref().and_then(|p| p.preview.as_ref());
-                panel.map(|panel| panel.confirming())
-            })
+            .read_with(cx, |app, _| app.replacing().map(|panel| panel.confirming()))
             .unwrap()
     };
     handle

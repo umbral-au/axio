@@ -1,4 +1,6 @@
 use super::*;
+use picker::{List, list::Fill};
+use std::borrow::Cow;
 
 #[derive(Clone)]
 pub enum Action {
@@ -11,8 +13,11 @@ pub enum Action {
     Undo(Arc<Batch>),
 }
 
+/// The lines that would change, as a list in the place of what was found.
 pub struct Panel {
     preview: Preview,
+    /// The list to go back to.
+    found: Found,
     revision: u64,
     token: Arc<()>,
     pub rows: Vec<Line>,
@@ -84,6 +89,37 @@ impl Panel {
     }
 }
 
+impl List for Panel {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        format!("Replace “{}”", self.query()).into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (11, "Replace with")
+    }
+
+    fn keys(&self) -> &'static str {
+        "Picker ProjectReplace"
+    }
+
+    fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
+        ""
+    }
+
+    fn fill(&self) -> Option<Fill> {
+        Some(|app, _, _| {
+            if let Some(picker) = &mut app.picker {
+                picker.update_preview(&app.field.text(), app.field.revision());
+            }
+        })
+    }
+
+    /// Return applies what was reviewed, and before that turns a file on or off.
+    fn choice(&self, rows: &Rows) -> Option<Command> {
+        self.apply().or_else(|| rows.command())
+    }
+}
+
 // Keep the first match visible on long lines. Never feed a shortened
 // preview back to the editor.
 fn snippet(text: &str, start: usize) -> String {
@@ -125,7 +161,7 @@ impl Picker {
     }
 
     pub fn update_preview(&mut self, value: &str, revision: u64) {
-        let Some(panel) = self.preview.as_mut() else {
+        let Some((panel, rows)) = self.shown_mut::<Panel>() else {
             return;
         };
         if panel.revision == revision && !panel.rows.is_empty() {
@@ -136,7 +172,7 @@ impl Picker {
         panel.token = Arc::new(());
         panel.error = None;
         panel.rows.clear();
-        self.rows.entries.clear();
+        rows.entries.clear();
         let valid = value.len() <= 1024 && !value.contains(newline) && !value.contains('\0');
         if !valid {
             panel.error = Some("Use one line of replacement text up to 1 KiB.");
@@ -166,7 +202,7 @@ impl Picker {
                 };
                 let path = format!("{}:{} · {} matched", f.name, row.number, row.matches.len());
                 let state = if f.included { "Included" } else { "Excluded" };
-                self.rows.entries.push(Entry::new(
+                rows.entries.push(Entry::new(
                     format!("{state} {path}. From {before} to {after}"),
                     "",
                     Command::ProjectSearch(search::Command::Edit(Action::Toggle(
@@ -183,8 +219,8 @@ impl Picker {
                 });
             }
         }
-        self.total = self.entries.len();
-        self.matches = (0..self.total).collect();
+        rows.total = rows.entries.len();
+        rows.matches = (0..rows.total).collect();
     }
 }
 
@@ -216,6 +252,12 @@ impl Axio {
         }
     }
 
+    /// The preview of a replacement, if it is open.
+    pub(crate) fn replacing(&self) -> Option<&Panel> {
+        let (panel, _) = self.picker.as_ref()?.shown::<Panel>()?;
+        Some(panel)
+    }
+
     /// Whether `cmd` only took back the question before the edits.
     pub fn leave_review(
         &mut self,
@@ -224,11 +266,7 @@ impl Axio {
         cx: &mut Context<Self>,
     ) -> bool {
         let asked = matches!(cmd, Command::CancelField)
-            && self
-                .picker
-                .as_ref()
-                .and_then(|p| p.preview.as_ref())
-                .is_some_and(|panel| panel.confirming());
+            && self.replacing().is_some_and(|panel| panel.confirming());
         if asked {
             self.cancel_project_review(window, cx);
         }
@@ -236,7 +274,7 @@ impl Axio {
     }
 
     fn cancel_project_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(panel) = self.picker.as_mut().and_then(|p| p.preview.as_mut()) {
+        if let Some((panel, _)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Panel>()) {
             panel.rows.clear();
             self.update_picker(0, window, cx);
             window.focus(&self.field.view.focus_handle(cx), cx);
@@ -331,8 +369,13 @@ impl Axio {
                     Ok(preview) if preview.root == app.projects[app.index].root => {
                         p.selected = 0;
                         p.scroll.scroll_to_item(0);
-                        p.preview = Some(Panel {
+                        let found = p
+                            .shown_mut::<Found>()
+                            .map(|(found, _)| std::mem::take(found));
+                        // The search has not closed, so its results stay.
+                        p.replace_list(Panel {
                             preview,
+                            found: found.unwrap_or_default(),
                             token: Arc::new(()),
                             revision: 0,
                             rows: vec![],
@@ -391,7 +434,7 @@ impl Axio {
         let Some(picker) = self.picker.as_mut() else {
             return;
         };
-        let Some(panel) = picker.preview.as_mut() else {
+        let Some((panel, rows)) = picker.shown_mut::<Panel>() else {
             return;
         };
         if !Arc::ptr_eq(token, &panel.token)
@@ -403,7 +446,8 @@ impl Axio {
         match action {
             Action::Back(_) => {
                 let query = panel.preview.query.clone();
-                picker.preview = None;
+                let found = std::mem::take(&mut panel.found);
+                picker.replace_list(found);
                 picker.query = None;
                 self.field.set(
                     &query,
@@ -420,7 +464,7 @@ impl Axio {
                 };
                 let f = &mut panel.preview.files[line.file];
                 f.included = !f.included;
-                picker.rows.selected = row;
+                rows.selected = row;
                 panel.rows.clear();
             }
             Action::All(_) => {
@@ -458,5 +502,50 @@ impl Axio {
         self.update_picker(0, window, cx);
         window.focus(&self.field.view.focus_handle(cx), cx);
         self.field.focus_text();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::fixture;
+
+    #[test]
+    fn return_applies_only_what_was_reviewed_with_the_same_words() {
+        let dir = fixture();
+        std::fs::write(dir.join("a.txt"), "reef\n").unwrap();
+        let p = Project::open(&dir).unwrap();
+        let options = find::Options::default();
+        let hits = Scan::new(&p).run("reef", options, || false).0;
+        let request = Request::new(&p, "reef", options, hits.iter().map(|h| &h.at)).unwrap();
+        let panel = Panel {
+            preview: request.read(|| false).unwrap(),
+            found: Found::default(),
+            revision: 0,
+            token: Arc::new(()),
+            rows: vec![],
+            error: None,
+            ready: None,
+        };
+        let mut picker = Picker::with(panel, Rows::default());
+        let runs = |picker: &Picker| match picker.choice() {
+            Some(Command::ProjectSearch(search::Command::Edit(action))) => action,
+            _ => panic!("Return runs something else"),
+        };
+        picker.update_preview("tide", 1);
+        assert!(matches!(runs(&picker), Action::Toggle(_, 0)));
+        let (panel, _) = picker.shown_mut::<Panel>().unwrap();
+        panel.ready = panel.preview.batch("tide").ok();
+        let reviewed = panel.token.clone();
+        picker.update_preview("tide", 1);
+        let Action::Apply(token) = runs(&picker) else {
+            panic!("Return doesn't apply what was reviewed");
+        };
+        assert!(Arc::ptr_eq(&token, &reviewed));
+        // Other words ask for another review.
+        picker.update_preview("tides", 2);
+        assert!(matches!(runs(&picker), Action::Toggle(_, 0)));
+        let (panel, _) = picker.shown::<Panel>().unwrap();
+        assert!(!Arc::ptr_eq(&panel.token, &reviewed));
     }
 }
