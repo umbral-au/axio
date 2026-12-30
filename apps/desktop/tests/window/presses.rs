@@ -120,6 +120,10 @@ async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         (false, Some("shift")),
         (false, Some("left")),
     ] {
+        // Only X11 doesn't mark the repeats.
+        if !marked && !x11(cx) {
+            continue;
+        }
         pick(handle, cx, Command::Commands, "Focus prompt");
         down(handle, cx, SENDS, false);
         draw(handle, cx);
@@ -148,6 +152,10 @@ async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 }
 
+fn x11(cx: &AsyncApp) -> bool {
+    cx.update(|cx| cx.compositor_name()) == "X11"
+}
+
 // Its row stays selected, so every repeat would switch once more.
 async fn switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let new_line = |cx: &mut AsyncApp| {
@@ -158,7 +166,8 @@ async fn switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let row = crate::keys::hint("Return key", "Enter key");
     pick(handle, cx, Command::Settings(settings::Command::Open), row);
     for wanted in [true, false] {
-        for repeats in [None, Some(false), Some(true), Some(false)] {
+        let unmarked = x11(cx).then_some(Some(false));
+        for repeats in [None, Some(true)].into_iter().chain(unmarked) {
             down(handle, cx, "enter", repeats == Some(true));
             draw(handle, cx);
             assert_eq!(new_line(cx), wanted, "after {repeats:?}");
@@ -209,7 +218,7 @@ async fn unseen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 // X11 says nothing about a key that is down when the window comes back.
 async fn another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    if !cfg!(target_os = "linux") {
+    if !x11(cx) {
         return;
     }
     let back = |cx: &mut AsyncApp| {
@@ -288,7 +297,7 @@ async fn button(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         up(handle, cx, key);
         assert!(!sent(handle, cx), "a {key} that repeats sent");
         wait(cx, 150).await;
-        if cfg!(target_os = "linux") {
+        if x11(cx) {
             handle
                 .update(cx, |app, w, cx| app.back_from_another_app(w, cx))
                 .unwrap();

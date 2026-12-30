@@ -1051,7 +1051,8 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         cx.background_executor()
             .timer(Duration::from_millis(150))
             .await;
-        for marked in [false, true] {
+        let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
+        for marked in [Some(true), x11.then_some(false)].into_iter().flatten() {
             down(handle, cx, "enter", marked);
             assert!(!checking(handle, cx), "a held Return sent the draft");
         }

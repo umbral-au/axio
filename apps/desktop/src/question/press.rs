@@ -200,10 +200,12 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
 
 /// Whether the Return that goes down now is a new press.
 pub fn went_down(event: &KeyDownEvent, cx: &App) -> Down {
-    if event.is_held {
-        return Down::Held;
-    }
-    match cx.try_global::<Press>() {
+    taken(event.is_held, cx.try_global())
+}
+
+fn taken(marked: bool, press: Option<&Press>) -> Down {
+    match press {
+        _ if marked => Down::Held,
         Some(press) if press.x11 => press.down,
         _ => Down::New,
     }
@@ -313,6 +315,38 @@ mod tests {
         Press {
             x11: true,
             ..Press::default()
+        }
+    }
+
+    #[test]
+    fn a_marked_repeat_neither_sends_nor_answers() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert_eq!(taken(true, None), Down::Held);
+        for x11 in [true, false] {
+            for (key, back) in [("enter", false), ("space", false), ("enter", true)] {
+                let what = format!("{key}, X11: {x11}, back: {back}");
+                let mut keys = Press {
+                    x11,
+                    ..Press::default()
+                };
+                keys.down(key, at(0));
+                keys.up(key, at(50));
+                if back {
+                    keys.comes_back(at(100));
+                }
+                // The first one that is seen here can be a repeat already.
+                for ms in [1000, 1030, 1060] {
+                    keys.down(key, at(ms));
+                    keys.repeated();
+                    assert_eq!(taken(true, Some(&keys)), Down::Held, "it sent: {what}");
+                }
+                keys.up(key, at(1070));
+                assert!(keys.tap.is_none(), "it answered: {what}");
+                assert!(!keys.pressed, "its button sent: {what}");
+                keys.down("enter", at(1500));
+                assert_eq!(taken(false, Some(&keys)), Down::New, "lost: {what}");
+            }
         }
     }
 
