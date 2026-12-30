@@ -132,7 +132,7 @@ fn marked_program(w: &Workspace, dir: &Path, name: &str) {
     );
 }
 
-fn none_asked(w: &Workspace, path: &Path, home: &Path) {
+fn none_asked(w: &Workspace, path: &Path, home: &Path, inside: &[&str]) {
     let output = quiet(w, &["agents", "--json"])
         .env("PATH", path)
         .env("HOME", home)
@@ -144,8 +144,17 @@ fn none_asked(w: &Workspace, path: &Path, home: &Path) {
     assert_eq!(shown.lines().count(), 2);
     for line in shown.lines() {
         let row: Value = serde_json::from_str(line).unwrap();
-        assert_eq!(row["state"], "not_installed", "{row}");
+        let inside = inside.contains(&row["id"].as_str().unwrap());
+        let state = if inside {
+            "inside_project"
+        } else {
+            "not_installed"
+        };
+        assert_eq!(row["state"], state, "{row}");
         assert_eq!(row["program"], Value::Null);
+        assert_eq!(row["version"], Value::Null);
+        let next = row["next"].as_str().unwrap();
+        assert_eq!(next.starts_with("Install"), !inside, "{next}");
     }
 }
 
@@ -156,7 +165,7 @@ fn nothing_that_the_project_brings_along_is_asked() {
     for name in ["claude", "codex"] {
         marked_program(&w, &own, name);
     }
-    none_asked(&w, &own, &w.0);
+    none_asked(&w, &own, &w.0, &["claude", "codex"]);
 }
 
 #[test]
@@ -164,7 +173,7 @@ fn listing_agents_skips_project_programs_even_at_home() {
     let w = Workspace::new();
     let own = w.work().join("bin");
     marked_program(&w, &own, "claude");
-    none_asked(&w, &own, &w.work());
+    none_asked(&w, &own, &w.work(), &["claude"]);
 }
 
 #[test]
@@ -172,8 +181,8 @@ fn listing_agents_skips_relative_search_paths() {
     let w = Workspace::new();
     marked_program(&w, &w.work().join("bin"), "codex");
     marked_program(&w, &w.0.join("bin"), "claude");
-    none_asked(&w, Path::new("bin"), &w.0);
-    none_asked(&w, &Path::new("..").join("bin"), &w.0);
+    none_asked(&w, Path::new("bin"), &w.0, &[]);
+    none_asked(&w, &Path::new("..").join("bin"), &w.0, &[]);
 }
 
 #[cfg(unix)]
@@ -184,7 +193,7 @@ fn listing_agents_skips_links_into_the_project() {
     let bin = w.0.join("bin");
     fs::create_dir(&bin).unwrap();
     std::os::unix::fs::symlink(w.work().join("claude"), bin.join("claude")).unwrap();
-    none_asked(&w, &bin, &w.0);
+    none_asked(&w, &bin, &w.0, &["claude"]);
 }
 
 #[cfg(unix)]
@@ -193,7 +202,7 @@ fn listing_agents_skips_a_link_the_project_supplies() {
     let w = Workspace::new();
     marked_program(&w, &w.0, "codex");
     std::os::unix::fs::symlink(w.0.join("codex"), w.work().join("codex")).unwrap();
-    none_asked(&w, &w.work(), &w.0);
+    none_asked(&w, &w.work(), &w.0, &["codex"]);
 }
 
 #[cfg(unix)]
@@ -203,7 +212,7 @@ fn listing_agents_skips_a_search_folder_linked_by_the_project() {
     marked_program(&w, &w.0.join("bin"), "codex");
     let link = w.work().join("bin");
     std::os::unix::fs::symlink(w.0.join("bin"), &link).unwrap();
-    none_asked(&w, &link, &w.0);
+    none_asked(&w, &link, &w.0, &["codex"]);
 }
 
 #[test]

@@ -141,8 +141,9 @@ run only if none of it can have run.
 Axio knows: whether it can run, its version, how the user is signed in but
 never as whom, and what to do next. It skips relative search paths, programs
 in the working folder and links supplied by that folder, even when listing
-from home. It asks only the programs themselves, in the home folder and for
-at most 10 seconds each, and reads none of their files.
+from home. An agent found only there has the state `inside_project`, so that
+nobody is told to install it. It asks only the programs themselves, in the
+home folder and for at most 10 seconds each, and reads none of their files.
 
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
