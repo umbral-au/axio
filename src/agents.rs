@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use crate::agent::filter::Filter;
 use crate::agent::program;
 use crate::agent::record::can;
-use crate::ask::json::line;
+use crate::json::line;
 use crate::report;
 
 pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {

@@ -299,17 +299,13 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     }
     match (key, json) {
         (Some((key, shape)), true) => {
-            out.extend(crate::ask::json::line(&setting(
-                &applied(&loaded),
-                key,
-                shape,
-            )));
+            out.extend(crate::json::line(&setting(&applied(&loaded), key, shape)));
         }
         (Some((key, shape)), false) => {
             out.extend(line(&setting(&applied(&loaded), key, shape), shape).into_bytes());
             out.push(b'\n');
         }
-        (None, true) => out.extend(crate::ask::json::line(&report_json(&loaded))),
+        (None, true) => out.extend(crate::json::line(&report_json(&loaded))),
         (None, false) => {
             for text in lines(&loaded) {
                 out.extend(text.into_bytes());

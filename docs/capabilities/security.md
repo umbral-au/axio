@@ -615,7 +615,7 @@ in the target architecture. The user-facing behaviour is in
   `a_sequence_left_open_on_a_terminal_ends_with_its_message`,
   `diagnostics_lose_escape_sequences_from_model_text`,
   `json_escapes_every_control_and_keeps_the_text` and
-  `a_redirected_answer_keeps_the_model_bytes`) and `src/ask/json.rs`
+  `a_redirected_answer_keeps_the_model_bytes`) and `src/json.rs`
   (`a_line_escapes_c1_and_bidirectional_controls_and_keeps_every_value`).
   · **Docs.** [Showing work](../interaction.md#showing-work),
   [Inline renderer](../architecture.md#inline-renderer),

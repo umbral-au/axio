@@ -306,7 +306,7 @@ fn list(turns: Vec<Seen>, as_json: bool) -> u8 {
                 if let Some(agent) = &row.agent {
                     object["agent"] = agent.as_str().into();
                 }
-                String::from_utf8(crate::ask::json::line(&object)).unwrap_or_default()
+                String::from_utf8(crate::json::line(&object)).unwrap_or_default()
             })
             .collect();
         return write_stdout(&lines);
