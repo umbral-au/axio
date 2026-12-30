@@ -3,6 +3,46 @@
 use super::*;
 use project::Target;
 
+#[derive(Clone)]
+pub enum Command {
+    QuickOpen,
+    New,
+    Create(usize, String),
+    NewFolder,
+    CreateFolder(usize, String),
+    Move,
+    MoveRow(String),
+    MoveTo(usize, project::Target, String),
+    Delete,
+    DeleteRow(String),
+    EditLines(project::lines::Action, project::lines::Target),
+    Toggle,
+    Editor,
+    Open(String),
+    OpenAt(String, usize, usize),
+    Folder(String),
+    Save,
+    SaveAll,
+    CloseOtherSaved,
+    ToggleWrap,
+    CopyTo,
+    GoToLine,
+    JumpTo(usize, String, usize, usize),
+    GoToSymbol,
+    JumpToSymbol(picker::SymbolJump),
+    LocationBack,
+    LocationForward,
+    Next,
+    Previous,
+    Close,
+    ResolveUnavailable(usize, String),
+    Reopen,
+    Review,
+    CombineEdits(usize, String),
+    Focus,
+    Reload,
+}
+
 // What the open path field is for. Only this field can start its command.
 #[derive(Clone, PartialEq)]
 pub enum Naming {
@@ -11,15 +51,17 @@ pub enum Naming {
 }
 
 impl Naming {
-    pub fn from_command(cmd: &Command, project: usize) -> Option<Self> {
+    pub fn from_command(cmd: &crate::Command, project: usize) -> Option<Self> {
         match cmd {
-            Command::NewFolder => Some(Self::Folder(project)),
-            Command::MoveTo(owner, target, _) => Some(Self::Move(*owner, target.clone())),
+            crate::Command::Files(Command::NewFolder) => Some(Self::Folder(project)),
+            crate::Command::Files(Command::MoveTo(owner, target, _)) => {
+                Some(Self::Move(*owner, target.clone()))
+            }
             _ => None,
         }
     }
 
-    pub fn choice(&self, path: &str) -> Option<(String, &'static str, Command)> {
+    pub fn choice(&self, path: &str) -> Option<(String, &'static str, crate::Command)> {
         if path.trim().is_empty() || path.ends_with('/') || path.chars().any(char::is_control) {
             return None;
         }
@@ -27,13 +69,13 @@ impl Naming {
             Self::Folder(owner) => Some((
                 format!("Create {path}"),
                 "Folder",
-                Command::CreateFolder(*owner, path.into()),
+                crate::Command::Files(Command::CreateFolder(*owner, path.into())),
             )),
             Self::Move(_, target) if target.path == path => None,
             Self::Move(owner, target) => Some((
                 format!("Move to {path}"),
                 "Asks first",
-                Command::MoveTo(*owner, target.clone(), path.into()),
+                crate::Command::Files(Command::MoveTo(*owner, target.clone(), path.into())),
             )),
         }
     }
@@ -52,13 +94,16 @@ impl Naming {
 impl Axio {
     // A click can arrive from an earlier paint. The field must still be open
     // for the same file and still hold the path that the row showed.
-    pub fn naming_current(&self, cmd: &Command) -> bool {
+    pub fn naming_current(&self, cmd: &crate::Command) -> bool {
         let (owner, path) = match cmd {
-            Command::CreateFolder(owner, path) | Command::MoveTo(owner, _, path) => (owner, path),
+            crate::Command::Files(Command::CreateFolder(owner, path))
+            | crate::Command::Files(Command::MoveTo(owner, _, path)) => (owner, path),
             _ => return true,
         };
         let expected = match cmd {
-            Command::MoveTo(_, target, _) => Naming::Move(*owner, target.clone()),
+            crate::Command::Files(Command::MoveTo(_, target, _)) => {
+                Naming::Move(*owner, target.clone())
+            }
             _ => Naming::Folder(*owner),
         };
         self.index == *owner
@@ -107,7 +152,8 @@ impl Axio {
         }
         match self.project().target(path) {
             Ok(target) => {
-                let cmd = Command::MoveTo(self.index, target, path.to_owned());
+                let cmd =
+                    crate::Command::Files(Command::MoveTo(self.index, target, path.to_owned()));
                 self.open_picker(cmd, window, cx);
             }
             Err(error) => self.fail(format!("Could not choose {path}. {error}")),
@@ -169,7 +215,7 @@ impl Axio {
             let accepted = matches!(answer.await, Ok(1));
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
-                let cmd = Command::MoveTo(owner, target, to);
+                let cmd = crate::Command::Files(Command::MoveTo(owner, target, to));
                 if accepted {
                     if app.naming_current(&cmd) && app.project().root == root {
                         app.move_file(cmd, window, cx);
@@ -186,8 +232,8 @@ impl Axio {
         .detach();
     }
 
-    fn move_file(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        let Command::MoveTo(owner, target, to) = cmd else {
+    fn move_file(&mut self, cmd: crate::Command, window: &mut Window, cx: &mut Context<Self>) {
+        let crate::Command::Files(Command::MoveTo(owner, target, to)) = cmd else {
             return;
         };
         self.capture();
@@ -289,13 +335,15 @@ mod tests {
         }
         let (label, _, cmd) = naming.choice("src/tide.rs").unwrap();
         assert_eq!(label, "Move to src/tide.rs");
-        assert!(matches!(&cmd, Command::MoveTo(1, t, to) if *t == target && to == "src/tide.rs"));
+        assert!(
+            matches!(&cmd, crate::Command::Files(Command::MoveTo(1, t, to)) if *t == target && to == "src/tide.rs")
+        );
         assert!(Naming::from_command(&cmd, 2) == Some(naming));
-        let folder = Naming::from_command(&Command::NewFolder, 2).unwrap();
+        let folder = Naming::from_command(&crate::Command::Files(Command::NewFolder), 2).unwrap();
         assert!(folder.choice("src/").is_none());
         assert!(matches!(
             folder.choice("src/夜"),
-            Some((_, _, Command::CreateFolder(2, path))) if path == "src/夜"
+            Some((_, _, crate::Command::Files(Command::CreateFolder(2, path)))) if path == "src/夜"
         ));
     }
 

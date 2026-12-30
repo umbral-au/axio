@@ -2,7 +2,7 @@
 use super::compare::compare;
 use super::labels::samples;
 use crate::rules::{Before, OnField, OnList, OnPage, Open};
-use crate::{Command, keys::Region, project::Dock};
+use crate::{Command, chats, keys::Region, project::Dock};
 
 const HEAD: &str = "\
 # What happens to open things before a command runs. Usually the list, the page,
@@ -67,7 +67,7 @@ fn states() -> Vec<State> {
 
 fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str); 10] {
     let own = match cmd {
-        Command::Project(i) => *i,
+        Command::Chats(chats::Command::Project(i)) => *i,
         _ => 1,
     };
     let rules = cmd.rules(&Open {

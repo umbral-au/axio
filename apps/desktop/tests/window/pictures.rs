@@ -4,6 +4,7 @@ use super::access::{answer, finish};
 use super::interaction::draw;
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, EntityInputHandler, WindowHandle};
 use crate::runner::press;
+use crate::{prompt, turns};
 use gpui::{ClipboardEntry, ClipboardItem, ClipboardString, Image, ImageFormat};
 use image::{Rgb, RgbImage};
 use std::io::Cursor;
@@ -189,13 +190,21 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         write("notes.png", b"Not a picture at all"),
         write("bay.png", &png(320, 180)),
     ];
-    act(handle, cx, Command::DropPaths(dropped));
+    act(
+        handle,
+        cx,
+        Command::Prompt(prompt::Command::DropPaths(dropped)),
+    );
     let sizes = ["1568 × 500", "640 × 360", "320 × 180"];
     assert_eq!(waiting(handle, cx, 3).await, sizes);
     told(handle, cx, "notes.png was not added").await;
     // No room for three more.
     let more = (1..4).map(|n| write(&format!("more{n}.png"), &png(20 + n, 9)));
-    act(handle, cx, Command::DropPaths(more.collect()));
+    act(
+        handle,
+        cx,
+        Command::Prompt(prompt::Command::DropPaths(more.collect())),
+    );
     told(handle, cx, "up to 5 pictures").await;
     assert_eq!(waiting(handle, cx, 3).await, sizes);
 
@@ -206,7 +215,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     in_view(handle, cx).await;
 
     // Words are needed, and the draft waits for them.
-    act(handle, cx, Command::Ask);
+    act(handle, cx, Command::Turns(turns::Command::Ask));
     told(handle, cx, "few words").await;
     handle
         .update(cx, |app, w, cx| {
@@ -214,15 +223,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().insert("Which bay is this?");
         })
         .unwrap();
-    act(handle, cx, Command::QueueFollowUp);
+    act(handle, cx, Command::Prompt(prompt::Command::QueueFollowUp));
     told(handle, cx, "queue").await;
     waiting(handle, cx, 2).await;
 
     // Cancel keeps everything. Then it goes, and the prompt is empty.
-    act(handle, cx, Command::Ask);
+    act(handle, cx, Command::Turns(turns::Command::Ask));
     answer(handle, cx, 0).await;
     waiting(handle, cx, 2).await;
-    act(handle, cx, Command::Ask);
+    act(handle, cx, Command::Turns(turns::Command::Ask));
     answer(handle, cx, 1).await;
     assert_eq!(finish(handle, cx).await, "Complete");
     draw(handle, cx);

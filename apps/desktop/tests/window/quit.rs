@@ -1,4 +1,5 @@
 use super::{AsyncApp, Axio, Command, Pixels, Size, WindowHandle, agents, interaction, notify};
+use crate::{files, prompt};
 
 pub(super) async fn interact(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) {
     interaction::decisions(handle, cx);
@@ -15,18 +16,22 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
             if option == "--test-quit" {
-                app.act(Command::NewFolder, w, cx);
+                app.act(Command::Files(files::Command::NewFolder), w, cx);
                 app.field.set("tide", (20, "New folder path"), 4, "", cx);
                 app.update_picker(0, w, cx);
                 app.choose(w, cx);
                 assert!(app.project().root.join("tide").is_dir());
-                app.act(Command::File("wave.txt".into()), w, cx);
+                app.act(
+                    Command::Files(files::Command::Open("wave.txt".into())),
+                    w,
+                    cx,
+                );
                 app.begin_recovery(&data, false, false, w, cx);
                 app.project_mut()
                     .enable_queues(&data, false, crate::drafts::now())
                     .unwrap();
                 app.editor.raw.borrow_mut().insert("later question");
-                app.act(Command::QueueFollowUp, w, cx);
+                app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
                 assert!(app.editor.text().is_empty());
                 app.document.raw.borrow_mut().insert("last edit");
                 app.editor.raw.borrow_mut().insert("last question");
@@ -50,7 +55,11 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
                         .is_some_and(|item| &*item.text == "later question")
                 }));
                 assert!(!app.work().running());
-                app.act(Command::File("wave.txt".into()), w, cx);
+                app.act(
+                    Command::Files(files::Command::Open("wave.txt".into())),
+                    w,
+                    cx,
+                );
                 assert!(app.document.text().contains("last edit"));
                 assert_eq!(app.editor.text(), "last question");
                 eprintln!("Quit recovery passed.");

@@ -117,7 +117,7 @@ impl State {
 /// What the latest turn of an open chat does, or how it ended.
 pub fn turn(chat: &Chat) -> Option<State> {
     let agent = &chat.agent;
-    if agent.pending_review().is_some() {
+    if agent.asks().is_some() {
         Some(NeedsYou)
     } else if agent.unreadable() {
         Some(CantTell)

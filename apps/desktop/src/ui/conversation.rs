@@ -58,20 +58,32 @@ fn hold(
             Left,
             cx.listener(move |app, _, window, cx| {
                 window.prevent_default();
-                app.act(Command::Voice(Input::Press(mode)), window, cx);
+                app.act(
+                    Command::Voice(voice::Command::Input(Input::Press(mode))),
+                    window,
+                    cx,
+                );
             }),
         )
         .on_mouse_up(
             Left,
             cx.listener(move |app, _, window, cx| {
-                app.act(Command::Voice(Input::Release(mode)), window, cx);
+                app.act(
+                    Command::Voice(voice::Command::Input(Input::Release(mode))),
+                    window,
+                    cx,
+                );
             }),
         )
         .on_mouse_up_out(
             Left,
             cx.listener(move |app, _, window, cx| {
                 if app.voice.pointer_held(mode) {
-                    app.act(Command::Voice(Input::Cancel), window, cx);
+                    app.act(
+                        Command::Voice(voice::Command::Input(Input::Cancel)),
+                        window,
+                        cx,
+                    );
                 }
             }),
         )
@@ -80,8 +92,12 @@ fn hold(
                 if event.is_keyboard() {
                     // Keyboard activation returns to the prompt, where
                     // the shortcut can finish the sample or Escape cancels.
-                    app.act(Command::Draft, window, cx);
-                    app.act(Command::Voice(Input::Toggle(mode)), window, cx);
+                    app.act(Command::Prompt(prompt::Command::Draft), window, cx);
+                    app.act(
+                        Command::Voice(voice::Command::Input(Input::Toggle(mode))),
+                        window,
+                        cx,
+                    );
                 }
             }),
         )
@@ -203,7 +219,7 @@ impl Axio {
                         "agent-mode",
                         if compact { "" } else { "Agent" },
                         Icon::Chat,
-                        Command::ToggleVoice,
+                        Command::Voice(voice::Command::Toggle),
                         cx,
                     )
                     .aria_label("Leave local voice and return to the agent composer"),
@@ -225,7 +241,7 @@ impl Axio {
                 } else {
                     Icon::Speaker
                 },
-                Command::ToggleReplies,
+                Command::Voice(voice::Command::ToggleReplies),
                 cx,
             )
             .on_mouse_down(Left, |_, window, _| window.prevent_default())
@@ -242,7 +258,7 @@ impl Axio {
                             "end-conversation",
                             if compact { "End" } else { "End conversation" },
                             Icon::Stop,
-                            Command::Voice(Input::Cancel),
+                            Command::Voice(voice::Command::Input(Input::Cancel)),
                             cx,
                         )
                         .on_mouse_down(Left, |_, window, _| window.prevent_default())
@@ -251,20 +267,26 @@ impl Axio {
                     .child(div().flex_1())
                     .when(self.replies.busy(), |s| {
                         s.child(
-                            button("speak-now", "Speak now", Icon::Wave, Command::SpeakNow, cx)
-                                .on_mouse_down(Left, |_, window, _| window.prevent_default())
-                                .when(!compact, |s| {
-                                    s.child(div().child(keys::question_hint(
-                                        "⇧⌘U",
-                                        "Ctrl+Shift+U",
-                                        "Ctrl+Shift+Y",
-                                    )))
-                                })
-                                .aria_label(keys::question_hint(
-                                    "Speak now · Command Shift U",
-                                    "Speak now · Control Shift U",
-                                    "Speak now · Control Shift Y",
-                                )),
+                            button(
+                                "speak-now",
+                                "Speak now",
+                                Icon::Wave,
+                                Command::Voice(voice::Command::SpeakNow),
+                                cx,
+                            )
+                            .on_mouse_down(Left, |_, window, _| window.prevent_default())
+                            .when(!compact, |s| {
+                                s.child(div().child(keys::question_hint(
+                                    "⇧⌘U",
+                                    "Ctrl+Shift+U",
+                                    "Ctrl+Shift+Y",
+                                )))
+                            })
+                            .aria_label(keys::question_hint(
+                                "Speak now · Command Shift U",
+                                "Speak now · Control Shift U",
+                                "Speak now · Control Shift Y",
+                            )),
                         )
                     })
                     .child(mute);
@@ -281,7 +303,7 @@ impl Axio {
                             "Start conversation"
                         },
                         Icon::Wave,
-                        Command::StartConversation,
+                        Command::Voice(voice::Command::StartConversation),
                         cx,
                     )
                     .aria_label("Start conversation")
@@ -330,7 +352,7 @@ impl Axio {
                             "Stop reply"
                         },
                         Icon::Stop,
-                        Command::Voice(Input::Cancel),
+                        Command::Voice(voice::Command::Input(Input::Cancel)),
                         cx,
                     )
                     .on_mouse_down(Left, |_, window, _| window.prevent_default())
@@ -340,13 +362,27 @@ impl Axio {
             .child(mute);
         controls
             .when(self.project().chat().agent.running(), |s| {
-                s.child(button("stop", "Stop", Icon::Stop, Command::Stop, cx))
+                s.child(button(
+                    "stop",
+                    "Stop",
+                    Icon::Stop,
+                    Command::Turns(turns::Command::Stop),
+                    cx,
+                ))
             })
             .when(
                 work::scripted()
                     && self.project().allows_turn(agent::Mode::ReadOnly)
                     && !self.project().chat().note.trim().is_empty(),
-                |s| s.child(button("fixture", "Run fixture", Icon::Up, Command::Ask, cx)),
+                |s| {
+                    s.child(button(
+                        "fixture",
+                        "Run fixture",
+                        Icon::Up,
+                        Command::Turns(turns::Command::Ask),
+                        cx,
+                    ))
+                },
             )
             .child(
                 button_in(
@@ -354,7 +390,7 @@ impl Axio {
                     "ask-text",
                     if compact { "" } else { "Ask text" },
                     if typed { Icon::Up } else { Icon::Chat },
-                    Command::Voice(Input::Typed),
+                    Command::Voice(voice::Command::Input(Input::Typed)),
                     cx,
                 )
                 .when(!compact && typed, |s| {
@@ -383,16 +419,32 @@ impl Axio {
         self.hold_to_dictate(view, cx)
             .key_context(format!("{context}{}", self.key_context()).as_str())
             .on_action(cx.listener(|app, _: &DemoDictate, window, cx| {
-                app.act(Command::Voice(Input::Toggle(Mode::Dictate)), window, cx);
+                app.act(
+                    Command::Voice(voice::Command::Input(Input::Toggle(Mode::Dictate))),
+                    window,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|app, _: &DemoQuestion, window, cx| {
-                app.act(Command::Voice(Input::Toggle(Mode::Question)), window, cx);
+                app.act(
+                    Command::Voice(voice::Command::Input(Input::Toggle(Mode::Question))),
+                    window,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|app, _: &DemoStatus, window, cx| {
-                app.act(Command::Voice(Input::Typed), window, cx);
+                app.act(
+                    Command::Voice(voice::Command::Input(Input::Typed)),
+                    window,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|app, _: &CancelVoice, window, cx| {
-                app.act(Command::Voice(Input::Cancel), window, cx);
+                app.act(
+                    Command::Voice(voice::Command::Input(Input::Cancel)),
+                    window,
+                    cx,
+                );
             }))
     }
 }

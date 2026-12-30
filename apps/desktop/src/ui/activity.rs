@@ -122,13 +122,19 @@ pub(crate) fn groups(
         }
     };
     for turn in returned {
-        let cmd = Command::Returned(turn.chat.agent.latest_id);
+        let cmd = Command::Activity(crate::activity::Command::Returned(
+            turn.chat.agent.latest_id,
+        ));
         add(&turn.chat, turn.project(), cmd);
     }
     for (i, p) in projects.iter().enumerate().skip(1) {
         let project = project_label(projects, i);
         for (n, chat) in p.work.chats.iter().enumerate() {
-            add(chat, project.clone(), Command::Chat(i, n));
+            add(
+                chat,
+                project.clone(),
+                Command::Chats(chats::Command::Show(i, n)),
+            );
         }
     }
     rows.sort_by_key(|(order, _)| *order);
@@ -205,7 +211,7 @@ impl Axio {
                         "page-new",
                         "New chat",
                         Icon::Note,
-                        Command::NewChat,
+                        Command::Chats(chats::Command::New),
                         cx,
                     )),
             );
@@ -227,8 +233,10 @@ impl Axio {
     fn activity_row(&self, line: Row, cx: &mut Context<Self>) -> Stateful<Div> {
         // Named by its chat, so the keyboard stays on it when it moves.
         let id = match line.cmd {
-            Command::Chat(i, n) => format!("activity-{i}-{n}"),
-            Command::Returned(turn) => format!("activity-turn-{turn}"),
+            Command::Chats(chats::Command::Show(i, n)) => format!("activity-{i}-{n}"),
+            Command::Activity(crate::activity::Command::Returned(turn)) => {
+                format!("activity-turn-{turn}")
+            }
             _ => unreachable!(),
         };
         let cmd = line.cmd;
@@ -357,7 +365,10 @@ mod tests {
         assert_eq!(row("only a queue").facts, "1 queued");
         assert_eq!(row("only a queue").time, "");
         assert!(row("asks").heard.starts_with("Open asks · needs you · "));
-        assert!(matches!(row("asks").cmd, Command::Chat(1, 9)));
+        assert!(matches!(
+            row("asks").cmd,
+            Command::Chats(chats::Command::Show(1, 9))
+        ));
     }
 
     #[test]
@@ -393,6 +404,8 @@ mod tests {
         assert_eq!(groups[0].0, Group::NeedsYou);
         let row = &groups[0].1[0];
         assert_eq!(row.project, "shore");
-        assert!(matches!(row.cmd, Command::Returned(id) if id == turn));
+        assert!(
+            matches!(row.cmd, Command::Activity(crate::activity::Command::Returned(id)) if id == turn)
+        );
     }
 }

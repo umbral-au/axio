@@ -1,6 +1,6 @@
 //! Keyboard decisions made before the directory scan or field change lands.
 use super::list_key;
-use crate::{Axio, Command, find, search};
+use crate::{Axio, Command, files, find, search};
 #[cfg(not(axio_appkit))]
 use gpui::EntityInputHandler;
 use gpui::{AsyncApp, Focusable, Pixels, Size, WindowHandle};
@@ -33,8 +33,12 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
     paths::run(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("domain.rs".into()), w, cx);
-            app.act(Command::QuickOpen, w, cx);
+            app.act(
+                Command::Files(files::Command::Open("domain.rs".into())),
+                w,
+                cx,
+            );
+            app.act(Command::Files(files::Command::QuickOpen), w, cx);
             app.field.set(
                 "main:2",
                 (7, "File name or path, optional line and column"),
@@ -162,14 +166,19 @@ fn combine(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let path = app.project().root.join("edits.txt");
             std::fs::write(&path, BASE).unwrap();
-            app.act(Command::File("edits.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("edits.txt".into())),
+                w,
+                cx,
+            );
             assert!(app.document.recover(app.document.revision(), DRAFT));
             let selection =
                 crate::project::Selection::surviving(DRAFT, DRAFT, span(DRAFT), false).unwrap();
             assert!(app.document.restore_location(selection));
             std::fs::write(&path, DISK).unwrap();
             assert!(app.project_mut().check_disk());
-            let command = Command::CombineEdits(app.index, "edits.txt".into());
+            let command =
+                Command::Files(files::Command::CombineEdits(app.index, "edits.txt".into()));
             app.act(command.clone(), w, cx);
             assert_eq!(
                 app.document.text(),
@@ -196,7 +205,7 @@ fn combine(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 Some(span(DRAFT)),
                 "undo lost the original selection"
             );
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), DISK);
             assert!(app.project().current().unwrap().conflict.is_some());
             app.act(Command::Dismiss, w, cx);
@@ -218,19 +227,19 @@ fn combine(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().current().unwrap().conflict.is_none());
             let newer = DISK.replace("top", "newer");
             std::fs::write(&path, &newer).unwrap();
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
             assert_eq!(app.document.text(), BOTH);
             app.act(Command::Dismiss, w, cx);
             app.act(command, w, cx);
             assert_eq!(app.document.text(), BOTH.replace("top", "newer"));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
                 BOTH.replace("top", "newer")
             );
-            app.act(Command::CloseFile, w, cx);
+            app.act(Command::Files(files::Command::Close), w, cx);
         })
         .unwrap();
     eprintln!("Separate edits passed. Selection, undo, redo and newer disk content survived.");
@@ -275,7 +284,11 @@ async fn refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let path = app.project().root.join("book.txt");
             std::fs::write(&path, &book).unwrap();
-            app.act(Command::File("book.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("book.txt".into())),
+                w,
+                cx,
+            );
             assert!(app.document.jump_to(2, 3));
             path
         })
@@ -306,22 +319,38 @@ async fn refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert_eq!((app.document.line(), app.document.column()), (22, 3));
             assert!(app.document.focused(w, cx));
-            app.act(Command::File("other.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("other.txt".into())),
+                w,
+                cx,
+            );
             assert_eq!(app.project().active.as_deref(), Some("other.txt"));
             std::fs::write(&path, &book).unwrap();
-            app.act(Command::File("book.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("book.txt".into())),
+                w,
+                cx,
+            );
             assert_eq!((app.document.line(), app.document.column()), (2, 3));
             assert_eq!(app.document.text(), book);
-            app.act(Command::LocationBack, w, cx);
+            app.act(Command::Files(files::Command::LocationBack), w, cx);
             assert_eq!(app.project().active.as_deref(), Some("other.txt"));
-            app.act(Command::LocationBack, w, cx);
+            app.act(Command::Files(files::Command::LocationBack), w, cx);
             assert_eq!(app.project().active.as_deref(), Some("book.txt"));
             assert_eq!((app.document.line(), app.document.column()), (2, 3));
             assert!(app.document.jump_to(2, 8));
-            app.act(Command::File("other.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("other.txt".into())),
+                w,
+                cx,
+            );
             let edited = book.replacen("Row 2 🦀\n", "Row 2 🦀\ninserted below\n", 1);
             std::fs::write(&path, &edited).unwrap();
-            app.act(Command::File("book.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("book.txt".into())),
+                w,
+                cx,
+            );
             assert_eq!(app.document.text(), edited);
             assert_eq!((app.document.line(), app.document.column()), (2, 8));
         })
@@ -332,13 +361,21 @@ async fn refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 fn reopen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("wave.txt".into()), w, cx);
-            app.act(Command::File("main.rs".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
+            app.act(
+                Command::Files(files::Command::Open("main.rs".into())),
+                w,
+                cx,
+            );
             assert!(app.document.restore_location(crate::project::Selection {
                 anchor: 4,
                 caret: 11
             }));
-            app.act(Command::CloseFile, w, cx);
+            app.act(Command::Files(files::Command::Close), w, cx);
             assert_eq!(app.project().active.as_deref(), Some("wave.txt"));
         })
         .unwrap();
@@ -348,9 +385,9 @@ fn reopen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.project().active.as_deref(), Some("main.rs"));
             assert_eq!(app.project().tabs, ["domain.rs", "main.rs", "wave.txt"]);
             assert_eq!(app.document.selection(), Some(4..11));
-            app.act(Command::LocationBack, w, cx);
+            app.act(Command::Files(files::Command::LocationBack), w, cx);
             assert_eq!(app.project().active.as_deref(), Some("wave.txt"));
-            app.act(Command::LocationForward, w, cx);
+            app.act(Command::Files(files::Command::LocationForward), w, cx);
             assert_eq!(app.document.selection(), Some(4..11));
         })
         .unwrap();
@@ -361,7 +398,7 @@ async fn stale_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use gpui::{AnyWindowHandle, MouseDownEvent, MouseUpEvent, PlatformInput};
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::QuickOpen, w, cx);
+            app.act(Command::Files(files::Command::QuickOpen), w, cx);
             app.field.set(
                 "main.rs:2",
                 (7, "File name or path, optional line and column"),
@@ -491,7 +528,11 @@ fn page(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("wave.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
             app.act(Command::Find(find::Command::Show), w, cx);
             assert_eq!(app.find.field.text(), "ocean");
             assert_eq!(
@@ -549,7 +590,11 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             #[cfg(not(axio_appkit))]
             app.document.raw.borrow_mut().history(false);
             assert_eq!(app.document.text(), "lagoon\nx\nlagoon\n");
-            app.act(Command::File("main.rs".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("main.rs".into())),
+                w,
+                cx,
+            );
             app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert_eq!(
                 app.find.replacement.as_ref().unwrap().text(),
@@ -569,7 +614,11 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.capture();
             assert!(app.open(&other, w, cx));
             app.display(w, cx);
-            app.act(Command::File("other.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("other.txt".into())),
+                w,
+                cx,
+            );
             app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert!(
                 app.find.replacement.as_ref().unwrap().text().is_empty(),

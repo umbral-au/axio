@@ -3,7 +3,10 @@
 //! what each command does differently.
 use crate::keys::Region;
 use crate::project::Dock;
-use crate::{Axio, Command, page, picker};
+use crate::{
+    Axio, Command, activity, changes, chats, files, page, picker, prompt, settings, terminal,
+    turns, voice, worktrees,
+};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -126,16 +129,25 @@ impl Command {
             keeps_find: keeps_find(self, open),
             field: if keeps_field(self) {
                 OnField::Stays
-            } else if matches!(self, Command::Chat(..) | Command::Restore(..)) {
+            } else if matches!(
+                self,
+                Command::Chats(chats::Command::Show(..))
+                    | Command::Chats(chats::Command::Restore(..))
+            ) {
                 OnField::KeepsSearch
             } else {
                 OnField::Clears
             },
-            keeps_manage: matches!(self, Command::Manage | Command::Pin),
+            keeps_manage: matches!(
+                self,
+                Command::Chats(chats::Command::Manage) | Command::Chats(chats::Command::Pin)
+            ),
             records_place: records_place(self),
             reveals_editor: matches!(
                 self,
-                Command::Editor | Command::FocusFile | Command::CloseFile
+                Command::Files(files::Command::Editor)
+                    | Command::Files(files::Command::Focus)
+                    | Command::Files(files::Command::Close)
             ),
             once: once(self),
         }
@@ -145,12 +157,18 @@ impl Command {
 /// Settings stay open to show the change, and so does a page below them.
 fn keeps_settings(cmd: &Command) -> bool {
     match cmd {
-        Command::ToggleWrap | Command::ToggleAttention | Command::Notify(_) => true,
+        Command::Files(files::Command::ToggleWrap)
+        | Command::Activity(activity::Command::ToggleAttention)
+        | Command::Activity(activity::Command::Notify(_)) => true,
         #[cfg(unix)]
-        Command::ToggleStartup => true,
-        Command::ToggleDictationKey | Command::ToggleDictationStyle | Command::NextSpelling => true,
+        Command::Terminal(terminal::Command::ToggleStartup) => true,
+        Command::Voice(voice::Command::ToggleKey)
+        | Command::Voice(voice::Command::ToggleStyle)
+        | Command::Voice(voice::Command::NextSpelling) => true,
         #[cfg(feature = "voice-local")]
-        Command::ToggleReplies | Command::ToggleInterruption | Command::ToggleShortReplies => true,
+        Command::Voice(voice::Command::ToggleReplies)
+        | Command::Voice(voice::Command::ToggleInterruption)
+        | Command::Voice(voice::Command::ToggleShortReplies) => true,
         _ => false,
     }
 }
@@ -159,10 +177,10 @@ fn keeps_settings(cmd: &Command) -> bool {
 fn keeps_words(cmd: &Command) -> bool {
     matches!(
         cmd,
-        Command::DictationWords
-            | Command::AddWord(_)
-            | Command::EditWord(_)
-            | Command::RemoveWord(_)
+        Command::Voice(voice::Command::Words)
+            | Command::Voice(voice::Command::AddWord(_))
+            | Command::Voice(voice::Command::EditWord(_))
+            | Command::Voice(voice::Command::RemoveWord(_))
     )
 }
 
@@ -171,47 +189,55 @@ fn keeps_list(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::Commands
-            | Command::DeclineNote(..)
-            | Command::ChangedLines
-            | Command::NewFile
-            | Command::CreateFile(..)
-            | Command::NewFolder
-            | Command::CreateFolder(..)
-            | Command::MoveTo(..)
-            | Command::JumpTo(..)
-            | Command::GoToLine
-            | Command::GoToSymbol
-            | Command::JumpToSymbol(_)
-            | Command::Settings
+            | Command::Turns(turns::Command::DeclineNote(..))
+            | Command::Changes(changes::Command::Lines)
+            | Command::Files(files::Command::New)
+            | Command::Files(files::Command::Create(..))
+            | Command::Files(files::Command::NewFolder)
+            | Command::Files(files::Command::CreateFolder(..))
+            | Command::Files(files::Command::MoveTo(..))
+            | Command::Files(files::Command::JumpTo(..))
+            | Command::Files(files::Command::GoToLine)
+            | Command::Files(files::Command::GoToSymbol)
+            | Command::Files(files::Command::JumpToSymbol(_))
+            | Command::Settings(settings::Command::Open)
             | Command::Shortcuts
-            | Command::FollowUps
-            | Command::MoveDraft
-            | Command::MoveDraftTo(_)
+            | Command::Prompt(prompt::Command::FollowUps)
+            | Command::Prompt(prompt::Command::MoveDraft)
+            | Command::Prompt(prompt::Command::MoveDraftTo(_))
             | Command::ProjectEdit(_)
-            | Command::RemoveFollowUp(_)
-            | Command::SwitchWorktree
-            | Command::RemoveWorktree
-            | Command::SetUpWorktrees
-            | Command::ChangeSetUp(_)
-            | Command::SetUpAct(_)
-            | Command::RenameTerminal(_)
-            | Command::CommitStaged
-            | Command::Branches(_)
-            | Command::RecentProjects
-            | Command::QuickOpen
-            | Command::InsertPath
-            | Command::PlacePath(_)
-            | Command::ActivityList
-            | Command::ActivityFilter(_)
+            | Command::Prompt(prompt::Command::RemoveFollowUp(_))
+            | Command::Worktrees(worktrees::Command::Switch)
+            | Command::Worktrees(worktrees::Command::Remove)
+            | Command::Worktrees(worktrees::Command::SetUp)
+            | Command::Worktrees(worktrees::Command::ChangeSetUp(_))
+            | Command::Worktrees(worktrees::Command::SetUpAct(_))
+            | Command::Terminal(terminal::Command::Rename(_))
+            | Command::Changes(changes::Command::CommitStaged)
+            | Command::Worktrees(worktrees::Command::Branches(_))
+            | Command::Chats(chats::Command::RecentProjects)
+            | Command::Files(files::Command::QuickOpen)
+            | Command::Prompt(prompt::Command::InsertPath)
+            | Command::Prompt(prompt::Command::PlacePath(_))
+            | Command::Activity(activity::Command::List)
+            | Command::Activity(activity::Command::Filter(_))
     )
 }
 
 fn uncovers(cmd: &Command, open: &Open) -> OnPage {
     match cmd {
-        Command::Close | Command::Ask | Command::CloseFile => OnPage::Ends,
-        Command::Terminal if open.terminal => OnPage::Focuses(Region::Terminal),
-        Command::Files if open.dock == Some(Dock::Files) => OnPage::Focuses(Region::Dock),
-        Command::Changes if open.dock == Some(Dock::Changes) => OnPage::Focuses(Region::Dock),
+        Command::Close
+        | Command::Turns(turns::Command::Ask)
+        | Command::Files(files::Command::Close) => OnPage::Ends,
+        Command::Terminal(terminal::Command::Toggle) if open.terminal => {
+            OnPage::Focuses(Region::Terminal)
+        }
+        Command::Files(files::Command::Toggle) if open.dock == Some(Dock::Files) => {
+            OnPage::Focuses(Region::Dock)
+        }
+        Command::Changes(changes::Command::Toggle) if open.dock == Some(Dock::Changes) => {
+            OnPage::Focuses(Region::Dock)
+        }
         _ => OnPage::Closes,
     }
 }
@@ -221,9 +247,11 @@ fn uncovers(cmd: &Command, open: &Open) -> OnPage {
 fn quiet(cmd: &Command) -> bool {
     cmd.changes_text_size()
         || match cmd {
-            Command::Voice(_) => true,
+            Command::Voice(voice::Command::Input(_)) => true,
             #[cfg(feature = "voice-local")]
-            Command::ToggleReplies | Command::StartConversation | Command::SpeakNow => true,
+            Command::Voice(voice::Command::ToggleReplies)
+            | Command::Voice(voice::Command::StartConversation)
+            | Command::Voice(voice::Command::SpeakNow) => true,
             _ => false,
         }
 }
@@ -232,31 +260,34 @@ fn quiet(cmd: &Command) -> bool {
 fn stops_reply(cmd: &Command) -> bool {
     matches!(
         cmd,
-        Command::Chat(..)
-            | Command::NewChat
-            | Command::NewChatHere
-            | Command::Archive
-            | Command::DeleteChat
+        Command::Chats(chats::Command::Show(..))
+            | Command::Chats(chats::Command::New)
+            | Command::Chats(chats::Command::NewHere)
+            | Command::Chats(chats::Command::Archive)
+            | Command::Chats(chats::Command::Delete)
             | Command::Sample
-            | Command::Project(_)
-            | Command::CloseProject
-            | Command::RemoveProject
-            | Command::DraftRecovery
-            | Command::ChatOrganization
-            | Command::FollowUpRecovery
-            | Command::Pick
-            | Command::Restore(..)
+            | Command::Chats(chats::Command::Project(_))
+            | Command::Chats(chats::Command::CloseProject)
+            | Command::Chats(chats::Command::RemoveProject)
+            | Command::Prompt(prompt::Command::DraftRecovery)
+            | Command::Chats(chats::Command::ChatOrganization)
+            | Command::Prompt(prompt::Command::FollowUpRecovery)
+            | Command::Chats(chats::Command::Pick)
+            | Command::Chats(chats::Command::Restore(..))
             | Command::CloseWindow
-            | Command::Ask
-            | Command::Stop
+            | Command::Turns(turns::Command::Ask)
+            | Command::Turns(turns::Command::Stop)
     )
 }
 
 fn keeps_find(cmd: &Command, open: &Open) -> bool {
     match cmd {
-        Command::Sidebar | Command::EditLines(..) => true,
-        Command::AddOutput(_) | Command::OpenOutput(_) => open.reader,
-        Command::Save | Command::SaveAll => open.editing && !open.review,
+        Command::Sidebar | Command::Files(files::Command::EditLines(..)) => true,
+        Command::Terminal(terminal::Command::AddOutput(_))
+        | Command::Terminal(terminal::Command::OpenOutput(_)) => open.reader,
+        Command::Files(files::Command::Save) | Command::Files(files::Command::SaveAll) => {
+            open.editing && !open.review
+        }
         _ => false,
     }
 }
@@ -265,44 +296,44 @@ fn keeps_find(cmd: &Command, open: &Open) -> bool {
 fn keeps_field(cmd: &Command) -> bool {
     matches!(
         cmd,
-        Command::Ask
-            | Command::SearchSaved
-            | Command::SearchMessages
-            | Command::SavedPage(..)
-            | Command::ApplyTitle
-            | Command::Search
+        Command::Turns(turns::Command::Ask)
+            | Command::Chats(chats::Command::SearchSaved)
+            | Command::Chats(chats::Command::SearchMessages)
+            | Command::Chats(chats::Command::SavedPage(..))
+            | Command::Chats(chats::Command::ApplyTitle)
+            | Command::Chats(chats::Command::Search)
             | Command::CancelField
-            | Command::Rename
+            | Command::Chats(chats::Command::Rename)
     )
 }
 
 fn records_place(cmd: &Command) -> bool {
     matches!(
         cmd,
-        Command::File(_)
-            | Command::ReopenFile
-            | Command::FileAt(..)
-            | Command::OpenOutput(_)
-            | Command::OpenOutputAt(..)
-            | Command::JumpTo(..)
-            | Command::JumpToSymbol(_)
-            | Command::CreateFile(..)
-            | Command::OpenChange(..)
+        Command::Files(files::Command::Open(_))
+            | Command::Files(files::Command::Reopen)
+            | Command::Files(files::Command::OpenAt(..))
+            | Command::Terminal(terminal::Command::OpenOutput(_))
+            | Command::Terminal(terminal::Command::OpenOutputAt(..))
+            | Command::Files(files::Command::JumpTo(..))
+            | Command::Files(files::Command::JumpToSymbol(_))
+            | Command::Files(files::Command::Create(..))
+            | Command::Changes(changes::Command::Open(..))
     )
 }
 
 fn once(cmd: &Command) -> bool {
     matches!(
         cmd,
-        Command::DecideAction(..)
-            | Command::AllowInChat(..)
-            | Command::ReviewAction(..)
-            | Command::Stop
+        Command::Turns(turns::Command::DecideAction(..))
+            | Command::Turns(turns::Command::AllowInChat(..))
+            | Command::Turns(turns::Command::ReviewAction(..))
+            | Command::Turns(turns::Command::Stop)
             | Command::ProjectEdit(picker::search::replace::Action::Apply(_))
-            | Command::NewTerminal(..)
-            | Command::CloseTerminal(_)
-            | Command::Restart(_)
-            | Command::Interrupt(_)
-            | Command::PullRequest(_)
+            | Command::Terminal(terminal::Command::New(..))
+            | Command::Terminal(terminal::Command::Close(_))
+            | Command::Terminal(terminal::Command::Restart(_))
+            | Command::Terminal(terminal::Command::Interrupt(_))
+            | Command::Changes(changes::Command::PullRequest(_))
     )
 }

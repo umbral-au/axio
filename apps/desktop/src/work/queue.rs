@@ -346,8 +346,8 @@ impl Axio {
         }
         if chat.agent.consent.is_none() && !chat.has_draft() {
             // Sending a draft is what asks about this chat and its provider.
-            self.act(Command::NextFollowUp, window, cx);
-            return self.act(Command::Ask, window, cx);
+            self.act(Command::Prompt(prompt::Command::NextFollowUp), window, cx);
+            return self.act(Command::Turns(turns::Command::Ask), window, cx);
         }
         chat.flow = Flow::Due;
         self.watch_work(window, cx);

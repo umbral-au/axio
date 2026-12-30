@@ -1,4 +1,5 @@
 use super::{AsyncApp, Axio, Command, WindowHandle, history};
+use crate::{chats, files};
 
 pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
     handle
@@ -7,12 +8,12 @@ pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut Async
             assert_eq!(app.recent.len(), 1);
             let entry = app.recent[0].clone();
             assert!(app.project().root.as_os_str().is_empty());
-            app.act(Command::RecentProjects, w, cx);
+            app.act(Command::Chats(chats::Command::RecentProjects), w, cx);
             let list = app.picker.as_ref().unwrap();
             assert_eq!(list.matches.len(), 1);
             assert!(matches!(
                 list.entries[list.matches[0]].command,
-                Command::Resume(_)
+                Command::Chats(chats::Command::Resume(_))
             ));
             app.choose(w, cx);
             assert_eq!(app.project().root, entry.path);
@@ -24,7 +25,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut Async
                 assert!(!app.work().busy());
             } else {
                 // A delayed history response must coexist with a newly focused file.
-                app.act(Command::File("resume.rs".into()), w, cx);
+                app.act(
+                    Command::Files(files::Command::Open("resume.rs".into())),
+                    w,
+                    cx,
+                );
                 app.document.raw.borrow_mut().insert("let answer = 42;");
                 assert!(app.document.focused(w, cx));
             }
@@ -52,10 +57,14 @@ pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut Async
     handle
         .update(cx, |app, w, cx| {
             let entry = app.recent[0].clone();
-            app.act(Command::ForgetRecent(entry.clone()), w, cx);
+            app.act(
+                Command::Chats(chats::Command::ForgetRecent(entry.clone())),
+                w,
+                cx,
+            );
             assert!(app.recent.is_empty());
-            app.act(Command::Project(0), w, cx);
-            app.act(Command::Resume(entry), w, cx);
+            app.act(Command::Chats(chats::Command::Project(0)), w, cx);
+            app.act(Command::Chats(chats::Command::Resume(entry)), w, cx);
             assert_eq!(app.index, 0, "a stale click reopened a forgotten project");
         })
         .unwrap();

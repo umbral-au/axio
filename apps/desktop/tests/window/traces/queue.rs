@@ -3,7 +3,7 @@ use crate::agent::Mode;
 use crate::window_trial::access::{answer, until};
 use crate::window_trial::interaction::draw;
 use crate::work::queue::Flow;
-use crate::{Axio, Command, Project, drafts};
+use crate::{Axio, Command, Project, chats, drafts, models, prompt, turns};
 use gpui::{AsyncApp, WindowHandle};
 use std::{fs, path::Path, sync::Arc};
 
@@ -59,19 +59,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                         .put(vec![crate::pictures::load(&picture).unwrap()]);
                     chat.agent.set_web_search(true);
                 }
-                app.act(Command::Ask, w, cx);
-                app.act(Command::Ask, w, cx);
+                app.act(Command::Turns(turns::Command::Ask), w, cx);
+                app.act(Command::Turns(turns::Command::Ask), w, cx);
             } else {
-                app.act(Command::QueueFollowUp, w, cx);
+                app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
                 if case == "recall" {
-                    app.act(Command::NextFollowUp, w, cx);
+                    app.act(Command::Prompt(prompt::Command::NextFollowUp), w, cx);
                     return;
                 }
                 if case == "edit queued" {
                     // Save B before the worker and the catalogue can race each other.
                     app.project().flush_recovery(false).unwrap();
                 }
-                app.act(Command::SendQueued, w, cx);
+                app.act(Command::Prompt(prompt::Command::SendQueued), w, cx);
             }
         })
         .unwrap();
@@ -96,9 +96,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                 };
                 match case {
                     "wrong grant" | "right grant" | "direct switch" => {
-                        app.act(Command::Chat(1, 1), w, cx)
+                        app.act(Command::Chats(chats::Command::Show(1, 1)), w, cx)
                     }
-                    "another project" => app.act(Command::Chat(2, 0), w, cx),
+                    "another project" => app.act(Command::Chats(chats::Command::Show(2, 0)), w, cx),
                     "change provider" | "change model" | "direct model" => {
                         let spec = if case != "change provider" {
                             "bay:red"
@@ -111,29 +111,31 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                         )
                         .unwrap();
                         let pick = crate::choice::Pick::Model(Arc::new(list), Some(spec.into()));
-                        app.act(Command::Choose(pick), w, cx);
+                        app.act(Command::Models(models::Command::Choose(pick)), w, cx);
                     }
-                    "change access" | "direct access" | "dialog" => app.act(Command::Access, w, cx),
+                    "change access" | "direct access" | "dialog" => {
+                        app.act(Command::Turns(turns::Command::Access), w, cx)
+                    }
                     "archive" => {
-                        app.act(Command::Archive, w, cx);
+                        app.act(Command::Chats(chats::Command::Archive), w, cx);
                         assert_eq!(
                             app.notice.text,
                             "Finish queued follow-ups before archiving this chat."
                         );
                     }
-                    "close" => app.act(Command::CloseProject, w, cx),
+                    "close" => app.act(Command::Chats(chats::Command::CloseProject), w, cx),
                     "checking" => {
-                        app.act(Command::Chat(1, 1), w, cx);
-                        app.act(Command::Stop, w, cx);
+                        app.act(Command::Chats(chats::Command::Show(1, 1)), w, cx);
+                        app.act(Command::Turns(turns::Command::Stop), w, cx);
                         assert!(app.projects[1].work.chats[0].moves_on());
-                        app.act(Command::Chat(1, 0), w, cx);
-                        app.act(Command::Stop, w, cx);
-                        app.act(Command::Stop, w, cx);
+                        app.act(Command::Chats(chats::Command::Show(1, 0)), w, cx);
+                        app.act(Command::Turns(turns::Command::Stop), w, cx);
+                        app.act(Command::Turns(turns::Command::Stop), w, cx);
                         assert!(app.project().chat().queue_paused());
                     }
-                    "pause" => app.act(Command::Stop, w, cx),
+                    "pause" => app.act(Command::Turns(turns::Command::Stop), w, cx),
                     "edit queued" => {
-                        app.act(Command::NextFollowUp, w, cx);
+                        app.act(Command::Prompt(prompt::Command::NextFollowUp), w, cx);
                         app.editor.raw.borrow_mut().insert(" revised");
                     }
                     "direct edit" => app.editor.raw.borrow_mut().insert(" revised"),
@@ -206,14 +208,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             handle
                 .update(cx, |app, w, cx| {
                     if case == "direct blocked" {
-                        app.act(Command::Chat(1, 1), w, cx);
-                        app.act(Command::QueueFollowUp, w, cx);
+                        app.act(Command::Chats(chats::Command::Show(1, 1)), w, cx);
+                        app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
                         assert_eq!(app.project().chat().queue_state(), "Waiting to send");
                     } else {
                         app.editor.raw.borrow_mut().insert("A follow-up");
-                        app.act(Command::Ask, w, cx);
+                        app.act(Command::Turns(turns::Command::Ask), w, cx);
                         assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
-                        app.act(Command::Chat(1, 1), w, cx);
+                        app.act(Command::Chats(chats::Command::Show(1, 1)), w, cx);
                     }
                 })
                 .unwrap();

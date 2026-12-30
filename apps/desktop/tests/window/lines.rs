@@ -1,7 +1,7 @@
 //! Exercise the same file shortcuts in AppKit and the portable editor.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::find;
-use crate::{keys::hint, project::Selection};
+use crate::{files, keys::hint, project::Selection};
 
 pub(super) fn history(app: &Axio, redo: bool) {
     #[cfg(axio_appkit)]
@@ -27,7 +27,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let path = app.project().root.join("lines.rs");
             std::fs::write(&path, SOURCE).unwrap();
-            app.act(Command::File("lines.rs".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("lines.rs".into())),
+                w,
+                cx,
+            );
             let at = Selection::surviving(SOURCE, SOURCE, span(SOURCE), false).unwrap();
             assert!(app.document.restore_location(at));
             path
@@ -74,7 +78,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             assert!(app.project().review);
         })
         .unwrap();
@@ -82,7 +86,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.project().review);
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             check(app, DOUBLE);
             history(app, false);
             check(app, SOURCE);

@@ -6,13 +6,14 @@ use super::interaction::draw;
 use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::changes::worktrees::remove::MISSING;
+use crate::worktrees;
 
 const SAVED: &str = "Remove Git’s record of saved?";
 const UNSAVED: &str = "Git’s record of work holds work that isn’t saved";
 
 /// Opens the list and chooses the worktree on `branch`.
 async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) {
-    act(handle, cx, Command::SwitchWorktree);
+    act(handle, cx, Command::Worktrees(worktrees::Command::Switch));
     until(handle, cx, "the list", |app| {
         app.picker.as_ref().is_some_and(|p| p.loading.is_none())
     })

@@ -4,7 +4,7 @@ use super::clicks::draw;
 use super::list_key;
 use crate::{
     AskAgent, Axio, CloseProject, CloseWindow, Command, Commands, NextReview, Quit, StartChat,
-    StopAgent, agent::Mode, decision,
+    StopAgent, agent::Mode, decision, files, settings, turns,
 };
 use gpui::{
     AnyWindowHandle, AsyncApp, Context, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window,
@@ -65,7 +65,7 @@ fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             focus_prompt(app, w, cx);
-            app.act(Command::Access, w, cx);
+            app.act(Command::Turns(turns::Command::Access), w, cx);
             assert!(app.confirming, "nothing was asked");
             assert!(w.has_active_prompt(), "the system asked");
         })
@@ -84,7 +84,7 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             focus_prompt(app, w, cx);
-            app.act(Command::Settings, w, cx);
+            app.act(Command::Settings(settings::Command::Open), w, cx);
             app.field
                 .set("what this chat may do", (8, "Search commands"), 21, "", cx);
             app.update_picker(0, w, cx);
@@ -175,7 +175,11 @@ async fn deletes(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let path = app.project().root.join("wreck.txt");
             std::fs::write(&path, "old wreck\n").unwrap();
-            app.act(Command::File("wreck.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wreck.txt".into())),
+                w,
+                cx,
+            );
             let edited = "edit old wreck\n";
             assert!(app.document.recover(app.document.revision(), edited));
             path
@@ -186,8 +190,11 @@ async fn deletes(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let file = |_: &Axio, path: &std::path::Path| path.exists();
     type Kept = fn(&Axio, &std::path::Path) -> bool;
     let questions: [(fn() -> Command, Kept); 2] = [
-        (|| Command::Reload, edits),
-        (|| Command::DeleteRow("wreck.txt".into()), file),
+        (|| Command::Files(files::Command::Reload), edits),
+        (
+            || Command::Files(files::Command::DeleteRow("wreck.txt".into())),
+            file,
+        ),
     ];
     for (n, (command, kept)) in questions.into_iter().enumerate() {
         for key in ["space", "enter", "escape", "tab"] {

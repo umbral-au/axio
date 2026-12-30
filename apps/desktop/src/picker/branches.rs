@@ -58,7 +58,11 @@ impl Choice {
             branch,
         });
         let hint = at.branch.as_ref().map_or("HEAD", |b| &b.head[..10]);
-        let mut entry = Entry::new(at.label().to_owned(), hint, Command::PickBase(at.clone()));
+        let mut entry = Entry::new(
+            at.label().to_owned(),
+            hint,
+            Command::Worktrees(crate::worktrees::Command::PickBase(at.clone())),
+        );
         entry.searchable = outline::folded(at.label());
         entry
     }
@@ -126,7 +130,7 @@ impl Axio {
         if p.loading.is_some()
             || p.query.as_ref() != Some(&outline::folded(&self.field.text()))
             || !p.matches.iter().any(
-                |&i| matches!(&p.entries[i].command, Command::PickBase(b) if Arc::ptr_eq(b, &at)),
+                |&i| matches!(&p.entries[i].command, Command::Worktrees(crate::worktrees::Command::PickBase(b)) if Arc::ptr_eq(b, &at)),
             )
         {
             return;
@@ -161,7 +165,7 @@ impl Axio {
         if self.project().comparing {
             self.tell("Finish the current comparison first.");
         } else {
-            self.prepare(&Command::Compare);
+            self.prepare(&Command::Changes(changes::Command::Compare));
             let project = self.project_mut();
             project.work.expanded = false;
             project.dock = Some(Dock::Changes);
@@ -335,7 +339,7 @@ impl Axio {
                 match result {
                     Ok(made) if current && !app.decision_pending(w) => {
                         app.dismiss_picker(w, cx);
-                        app.prepare(&Command::Pick);
+                        app.prepare(&Command::Chats(chats::Command::Pick));
                         app.end_composition();
                         let open = app.open(&made.folder, w, cx);
                         if open {

@@ -7,6 +7,7 @@ use super::launch::write;
 use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::picker::setup::{Act, Change};
+use crate::{activity, chats, worktrees};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -33,7 +34,7 @@ async fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, typed: &str, label:
 }
 
 async fn choices(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    act(handle, cx, Command::SetUpWorktrees);
+    act(handle, cx, Command::Worktrees(worktrees::Command::SetUp));
     until(handle, cx, "the choices", |app| {
         let list = app.picker.as_ref();
         list.is_some_and(|p| p.setup.is_some() && p.loading.is_none())
@@ -50,9 +51,9 @@ async fn run_in_each(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: &st
 
 /// Sends a prompt from the first chat and returns the folder it is meant for.
 async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path, prompt: &str) -> PathBuf {
-    act(handle, cx, Command::Chat(1, 0));
+    act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
     write(handle, cx, prompt);
-    act(handle, cx, Command::SendInWorktree);
+    act(handle, cx, Command::Worktrees(worktrees::Command::Send));
     until(handle, cx, "the review", |app| app.confirming).await;
     draw(handle, cx);
     answer(handle, cx, 3).await;
@@ -101,7 +102,7 @@ async fn sent(handle: WindowHandle<Axio>, cx: &mut AsyncApp, folder: &Path, prom
 
 /// What the list of worktrees says about the one on `branch`.
 async fn hint(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) -> String {
-    act(handle, cx, Command::SwitchWorktree);
+    act(handle, cx, Command::Worktrees(worktrees::Command::Switch));
     until(handle, cx, "the list", |app| {
         let list = app.picker.as_ref();
         list.is_some_and(|p| p.worktrees && p.loading.is_none())
@@ -174,7 +175,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert!(made.join(".env.local").is_file());
-    act(handle, cx, Command::SetUpAct(Act::Hide));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Hide)),
+    );
     let listed = hint(handle, cx, "count-the-gulls").await;
     assert!(listed.contains("Set-up not finished"), "{listed}");
     let listed = hint(handle, cx, "chart-the-cove").await;
@@ -186,7 +191,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         }
     };
     handle.update(cx, writes(true)).unwrap();
-    act(handle, cx, Command::SetUpAct(Act::Start));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+    );
     says(handle, cx, "Wait for Git to finish").await;
     kept(handle, cx, prompt);
     handle.update(cx, writes(false)).unwrap();
@@ -194,11 +203,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let script = PathBuf::from(std::env::var_os("AXIO_DEV_SCRIPT").unwrap());
     let replies = std::fs::read(&script).unwrap();
     std::fs::write(&script, "no replies").unwrap();
-    act(handle, cx, Command::SetUpAct(Act::Start));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+    );
     says(handle, cx, "did not start on count-the-gulls").await;
     kept(handle, cx, prompt);
     std::fs::write(&script, replies).unwrap();
-    act(handle, cx, Command::SetUpAct(Act::Start));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+    );
     sent(handle, cx, &made, prompt).await;
     let listed = hint(handle, cx, "count-the-gulls").await;
     assert!(!listed.contains("Set-up"), "{listed}");
@@ -208,7 +225,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let prompt = "Watch the seals";
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
-    act(handle, cx, Command::NewChat);
+    act(handle, cx, Command::Chats(chats::Command::New));
     until(handle, cx, "the end", |app| {
         app.setting_up.as_ref().is_some_and(|s| !s.running())
     })
@@ -223,12 +240,16 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     kept(handle, cx, prompt);
     // The next one may not take its place before the user has decided.
     write(handle, cx, "Mark the reef");
-    act(handle, cx, Command::SendInWorktree);
+    act(handle, cx, Command::Worktrees(worktrees::Command::Send));
     says(handle, cx, "An earlier set-up waits").await;
     super::access::clear_draft(handle, cx);
     // Another branch there is not what the user agreed to.
     git(&made, &["switch", "-q", "-c", "elsewhere"]);
-    act(handle, cx, Command::SetUpAct(Act::Start));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+    );
     says(handle, cx, "on another branch now").await;
     kept(handle, cx, prompt);
     assert!(
@@ -267,8 +288,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.projects[there].git_writing = true;
         })
         .unwrap();
-    act(handle, cx, Command::Chat(1, 0));
-    act(handle, cx, Command::SetUpAct(Act::Start));
+    act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+    );
     says(handle, cx, "Another turn is running there").await;
     kept(handle, cx, prompt);
     handle
@@ -281,7 +306,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(rights, (false, false), "it kept a right");
         })
         .unwrap();
-    act(handle, cx, Command::SetUpAct(Act::Start));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+    );
     sent(handle, cx, &made, prompt).await;
 
     // Nor is whoever went on to Activity, which stays as it is. The project
@@ -289,7 +318,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let prompt = "Follow the pilot";
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
-    act(handle, cx, Command::ActivityList);
+    act(handle, cx, Command::Activity(activity::Command::List));
     until(handle, cx, "the end", |app| {
         app.setting_up.as_ref().is_some_and(|s| !s.running())
     })
@@ -297,7 +326,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     says(handle, cx, "you went on elsewhere").await;
     kept(handle, cx, prompt);
     page_stays(handle, cx, &root);
-    act(handle, cx, Command::SetUpAct(Act::Start));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+    );
     sent(handle, cx, &made, prompt).await;
 
     // While it runs the window stays open and shows where to cancel. After a
@@ -306,7 +339,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let prompt = "Mend the nets";
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
-    act(handle, cx, Command::SetUpAct(Act::Hide));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Hide)),
+    );
     handle
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_none());
@@ -314,8 +351,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.picker.as_ref().is_some_and(|p| p.setting_up));
         })
         .unwrap();
-    act(handle, cx, Command::ActivityList);
-    act(handle, cx, Command::SetUpAct(Act::Cancel));
+    act(handle, cx, Command::Activity(activity::Command::List));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel)),
+    );
     until(handle, cx, "the cancel", |app| {
         app.setting_up
             .as_ref()
@@ -324,26 +365,36 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     .await;
     kept(handle, cx, prompt);
     assert!(made.join(".env.local").is_file());
-    act(handle, cx, Command::SetUpAct(Act::Leave));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Leave)),
+    );
     page_stays(handle, cx, &root);
-    act(handle, cx, Command::ActivityList);
+    act(handle, cx, Command::Activity(activity::Command::List));
 
     // One in which nothing was written goes again. The prompt never does.
     choices(handle, cx).await;
     act(
         handle,
         cx,
-        Command::ChangeSetUp(Change::Skip(".env.local".into())),
+        Command::Worktrees(worktrees::Command::ChangeSetUp(Change::Skip(
+            ".env.local".into(),
+        ))),
     );
     says(handle, cx, "no longer get .env.local").await;
     act(handle, cx, Command::CancelField);
-    act(handle, cx, Command::Chat(1, 0));
+    act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
     super::access::clear_draft(handle, cx);
     let prompt = "Paint the buoys";
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
     assert!(made.is_dir());
-    act(handle, cx, Command::SetUpAct(Act::Cancel));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel)),
+    );
     until(handle, cx, "the folder to go", |app| {
         app.setting_up.is_none()
     })

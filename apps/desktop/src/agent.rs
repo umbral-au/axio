@@ -1442,10 +1442,8 @@ impl Agent {
         let Some(last) = self.history.last() else {
             return parts;
         };
-        let works = self.running()
-            && self.pending_review().is_none()
-            && !self.unreadable()
-            && !self.failing();
+        let works =
+            self.running() && self.asks().is_none() && !self.unreadable() && !self.failing();
         if works || matches!(last.label(), "Failed" | "Unknown") {
             parts.push(last.state().to_owned());
         }
@@ -1839,7 +1837,7 @@ impl Agent {
 
     /// What the running turn does about its next action, in a few words.
     pub fn stance(&self) -> &'static str {
-        if self.pending_review().is_some() {
+        if self.asks().is_some() {
             "waiting for your answer"
         } else if self.held().is_some() {
             "waits before its next change"
@@ -1977,6 +1975,12 @@ impl Agent {
     pub fn pending_review(&self) -> Option<(u64, &Review)> {
         let id = self.target().filter(|_| self.reviewing())?;
         Some((id, self.history.last()?.review.as_ref()?))
+    }
+
+    /// The turn and the number of what waits for the user.
+    pub fn asks(&self) -> Option<(u64, u64)> {
+        self.pending_review()
+            .map(|(run, review)| (run, review.request))
     }
 
     pub fn show_review(&mut self, id: u64, request: u64, open: bool) {

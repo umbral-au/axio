@@ -1,6 +1,8 @@
 //! Click a control that goes away, then use the keyboard. Both text renderers.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, output::click, settle};
-use crate::{changes::Scope, keys::hint, runner::prepare_viewport};
+use crate::{
+    changes, changes::Scope, chats, files, keys::hint, runner::prepare_viewport, terminal,
+};
 use crate::{find, search};
 use gpui::{AnyWindowHandle, App, Bounds, ElementId, Pixels, Size, Window, px, size};
 use std::{
@@ -132,7 +134,7 @@ impl Trial {
         let text = format!("tide {}\n", self.edits);
         self.handle
             .update(cx, |app, w, cx| {
-                app.act(Command::File(FILE.into()), w, cx);
+                app.act(Command::Files(files::Command::Open(FILE.into())), w, cx);
                 assert!(app.document.recover(app.document.revision(), &text));
                 app.capture();
                 assert!(app.project().current().unwrap().dirty());
@@ -191,7 +193,11 @@ async fn keeps(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut Asy
             .unwrap()
     };
     widen(handle, available, cx).await;
-    act(handle, cx, Command::CompareScope(Scope::Staged));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::Staged)),
+    );
     compared(handle, cx).await;
     let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
     handle
@@ -246,7 +252,7 @@ async fn keeps(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut Asy
     list_key(handle, cx, "escape");
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Terminal, w, cx);
+            app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
             app.work_mut().terminals = Default::default();
         })
         .unwrap();
@@ -295,7 +301,7 @@ pub async fn run(
     let root = handle
         .update(cx, |app, w, cx| {
             if app.index != original {
-                app.act(Command::Project(original), w, cx);
+                app.act(Command::Chats(chats::Command::Project(original)), w, cx);
             }
             app.project().root.clone()
         })
@@ -319,7 +325,11 @@ pub async fn run(
 
     // Changes. Refresh is not drawn while it compares.
     trial.edit(cx);
-    act(handle, cx, Command::CompareScope(Scope::Staged));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::Staged)),
+    );
     compared(handle, cx).await;
     press(handle, cx, "refresh-changes");
     trial.answers(cx, "Refresh while it compares");
@@ -334,7 +344,11 @@ pub async fn run(
         ("task-worktree", "New worktree…"),
     ] {
         trial.edit(cx);
-        act(handle, cx, Command::CompareScope(Scope::Staged));
+        act(
+            handle,
+            cx,
+            Command::Changes(changes::Command::CompareScope(Scope::Staged)),
+        );
         compared(handle, cx).await;
         press(handle, cx, id);
         settle(handle, cx).await;
@@ -349,7 +363,11 @@ pub async fn run(
         trial.saves(cx, name);
     }
     trial.edit(cx);
-    act(handle, cx, Command::CompareScope(Scope::Untracked));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::Untracked)),
+    );
     compared(handle, cx).await;
     let row = handle
         .read_with(cx, |app, _| {
@@ -365,7 +383,11 @@ pub async fn run(
             .update(cx, |app, w, cx| {
                 let snapshot = app.project().snapshot.as_ref().unwrap().as_ref().unwrap();
                 let row = snapshot.files.iter().position(|f| f.path == OTHER);
-                app.act(Command::Patch(row.unwrap()), w, cx);
+                app.act(
+                    Command::Changes(changes::Command::Patch(row.unwrap())),
+                    w,
+                    cx,
+                );
                 app.project().show_patch();
             })
             .unwrap();
@@ -401,12 +423,12 @@ pub async fn run(
         git(&root, &["rm", "-qf", "--cached", OTHER]);
     }
     trial.edit(cx);
-    act(handle, cx, Command::Changes);
+    act(handle, cx, Command::Changes(changes::Command::Toggle));
     compared(handle, cx).await;
     press(handle, cx, "return-file");
     trial.saves(cx, "Back to file");
     trial.edit(cx);
-    act(handle, cx, Command::Changes);
+    act(handle, cx, Command::Changes(changes::Command::Toggle));
     compared(handle, cx).await;
     press(handle, cx, "close-dock");
     trial.saves(cx, "Closing Changes");
@@ -426,7 +448,7 @@ pub async fn run(
     handle
         .update(cx, |app, w, cx| {
             let path = root.join(FILE);
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             std::fs::write(&path, "one\ntwo\nthree\nfour\nfive\n").unwrap();
             app.reload_file(w, cx);
             assert!(app.document.recover(app.document.revision(), draft));
@@ -440,10 +462,14 @@ pub async fn run(
     let saved = std::fs::read_to_string(root.join(FILE)).unwrap();
     if saved != "ONE\ntwo\nthree\nfour\nTIDE\n" {
         trial.fail(cx, "Combine separate edits", "not saved");
-        act(handle, cx, Command::Save);
+        act(handle, cx, Command::Files(files::Command::Save));
     }
     trial.answers(cx, "Combine separate edits");
-    act(handle, cx, Command::File(OTHER.into()));
+    act(
+        handle,
+        cx,
+        Command::Files(files::Command::Open(OTHER.into())),
+    );
     draw(handle, cx);
     press(handle, cx, "close-file");
     trial.edit(cx);
@@ -502,7 +528,11 @@ pub async fn run(
     // A narrow window shows Changes instead of the chat.
     trial.edit(cx);
     prepare_viewport(handle.into(), size(px(730.), available.height), cx).await;
-    act(handle, cx, Command::CompareScope(Scope::Staged));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::Staged)),
+    );
     compared(handle, cx).await;
     handle
         .update(cx, |app, w, _| assert!(app.compact(w)))
@@ -517,8 +547,8 @@ pub async fn run(
     handle
         .update(cx, |app, w, cx| {
             for name in [FILE, OTHER] {
-                app.act(Command::File(name.into()), w, cx);
-                app.act(Command::CloseFile, w, cx);
+                app.act(Command::Files(files::Command::Open(name.into())), w, cx);
+                app.act(Command::Files(files::Command::Close), w, cx);
                 std::fs::remove_file(root.join(name)).unwrap();
             }
             app.sidebar_width = sidebar;
