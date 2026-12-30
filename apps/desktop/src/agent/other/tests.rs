@@ -2589,7 +2589,7 @@ fn between_words() -> Turn {
 #[test]
 fn thinking_ends_as_soon_as_stop_is_requested() {
     let mut turn = between_words();
-    turn.chat.agent.stop();
+    turn.chat.agent.stop().unwrap();
     assert!(turn.chat.agent.running());
     assert!(!turn.shown().ends_with("\nThinking"));
 }
