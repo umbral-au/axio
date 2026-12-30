@@ -101,7 +101,7 @@ fn both_agents_are_listed_with_what_they_need_next() {
 #[test]
 fn an_old_or_silent_program_is_not_ready() {
     let w = Workspace::new();
-    program(&w, "claude", "echo 2.1.9", IN);
+    program(&w, "claude", "echo '2.1.9 (Claude Code)'", IN);
     // One command never ends.
     program(
         &w,
@@ -148,8 +148,18 @@ fn all_is_asked_side_by_side() {
         )
     };
     let codex = "echo Logged in using ChatGPT";
-    program(&w, "claude", &wait("1", "echo 9.8.7"), &wait("2", IN));
-    program(&w, "codex", &wait("3", "echo 9.8.7"), &wait("4", codex));
+    program(
+        &w,
+        "claude",
+        &wait("1", "echo '9.8.7 (Claude Code)'"),
+        &wait("2", IN),
+    );
+    program(
+        &w,
+        "codex",
+        &wait("3", "echo codex-cli 9.8.7"),
+        &wait("4", codex),
+    );
     let states: Vec<Value> = agents(&w).iter().map(|it| it["state"].clone()).collect();
     assert_eq!(states, ["ready", "ready"]);
 }
@@ -166,8 +176,50 @@ fn only_the_form_for_desktop_is_there() {
 #[test]
 fn a_program_whose_version_check_failed_is_not_ready() {
     let w = Workspace::new();
-    program(&w, "claude", "echo 9.8.7; exit 1", IN);
+    program(&w, "claude", "echo '9.8.7 (Claude Code)'; exit 1", IN);
     let found = agents(&w);
     assert_eq!(found[0]["state"], "unknown");
     assert_eq!(found[0]["version"], Value::Null);
+}
+
+#[test]
+fn a_version_comes_from_the_agents_own_line_on_standard_output() {
+    let w = Workspace::new();
+    program(&w, "claude", "echo '9.8.7 (Claude Code)' >&2", IN);
+    program(
+        &w,
+        "codex",
+        "echo '9.8.7 (Claude Code)'",
+        "echo Logged in using ChatGPT",
+    );
+    for row in agents(&w) {
+        assert_eq!(row["state"], "unknown", "{row}");
+        assert_eq!(row["version"], Value::Null);
+    }
+
+    program(
+        &w,
+        "claude",
+        "echo 'made with 22.4.1' >&2; echo '0.9.0 (Claude Code)'",
+        IN,
+    );
+    program(
+        &w,
+        "codex",
+        "echo 'built with 22.4.1'; echo codex-cli 0.1.0",
+        "echo Logged in using ChatGPT",
+    );
+    let rows = agents(&w);
+    assert_eq!(rows[0]["version"], "0.9.0");
+    assert_eq!(rows[1]["version"], "0.1.0");
+    assert!(rows.iter().all(|row| row["state"] == "too_old"));
+}
+
+#[test]
+fn a_silent_version_check_says_what_timed_out() {
+    let w = Workspace::new();
+    program(&w, "claude", "exec /bin/sleep 10", IN);
+    let row = &agents(&w)[0];
+    assert_eq!(row["state"], "unknown");
+    assert!(row["next"].as_str().unwrap().contains("version in time"));
 }

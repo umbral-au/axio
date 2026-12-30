@@ -154,7 +154,7 @@ impl Agent {
         Ok(launch)
     }
 
-    /// Prints its version, for [`version`].
+    /// Prints its version, for [`Self::read_version`].
     pub fn version_command(self) -> Launch {
         self.command(vec!["--version".into()])
     }
@@ -195,6 +195,30 @@ impl Agent {
             Self::ClaudeCode => "claude auth login",
             Self::Codex => "codex login",
         }
+    }
+
+    /// A single version line from this program. A runtime or a launcher
+    /// may also print its own version number.
+    pub fn read_version(self, printed: &str) -> Option<String> {
+        let printed = clean(printed);
+        let mut lines = printed
+            .lines()
+            .map(str::trim)
+            .filter_map(|line| match self {
+                Self::ClaudeCode => line.strip_suffix(" (Claude Code)"),
+                Self::Codex => line.strip_prefix("codex-cli "),
+            });
+        let word = lines.next()?;
+        if lines.next().is_some() || word.contains(char::is_whitespace) {
+            return None;
+        }
+        let value = version(word)?;
+        let base = value.split(['-', '+']).next()?;
+        let mut numbers = base.split('.');
+        for _ in 0..3 {
+            numbers.next()?.parse::<u64>().ok()?;
+        }
+        numbers.next().is_none().then_some(value)
     }
 
     /// The oldest version that keeps what the driver promises.

@@ -6,7 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use axio_agents::{Launch, Variable};
+use axio_agents::{Agent, Launch, SignIn, Variable};
 use axio_runtime::process::{Cleanup, End, Spec};
 use axio_runtime::{Cancel, Runtime};
 
@@ -98,33 +98,48 @@ pub(crate) fn spec(program: &Program, launch: &Launch, folder: &Path) -> Spec {
     launch.arguments.iter().fold(spec, Spec::arg)
 }
 
-/// Runs `program` for one line of text about itself, such as its version,
-/// and gives whether it ended well and what it printed, and what is left of
-/// it. It has as long as an agent has to start, but at most 10 seconds.
-pub(crate) fn ask(
-    runtime: &Runtime,
-    program: &Program,
-    launch: &Launch,
-    folder: &Path,
-    stop: &Cancel,
-) -> (Option<(bool, String)>, Cleanup) {
-    let spec = spec(program, launch, folder).timeout(start_limit().min(Duration::from_secs(10)));
-    let Ok(outcome) = runtime.run_process(spec, stop) else {
-        return (None, Cleanup::Done);
-    };
-    let printed = [outcome.output.head(), outcome.output.tail()].concat();
-    let printed = String::from_utf8_lossy(&printed).into_owned();
-    let said = (outcome.end == End::Exited(0), printed);
-    let said = matches!(outcome.end, End::Exited(_)).then_some(said);
-    (said, outcome.cleanup)
+fn probe(program: &Program, launch: &Launch, folder: &Path) -> Spec {
+    spec(program, launch, folder).timeout(start_limit().min(Duration::from_secs(10)))
 }
 
-/// An error can name a version too. Only use a successful answer.
-pub(crate) fn version(printed: Option<(bool, String)>) -> Option<String> {
-    let (true, text) = printed? else {
-        return None;
+pub(crate) enum VersionError {
+    Unreadable,
+    TimedOut,
+}
+
+pub(crate) fn version(
+    runtime: &Runtime,
+    program: &Program,
+    agent: Agent,
+    folder: &Path,
+    stop: &Cancel,
+) -> (Result<String, VersionError>, Cleanup) {
+    let spec = probe(program, &agent.version_command(), folder).stdout_only();
+    let Ok(outcome) = runtime.run_process(spec, stop) else {
+        return (Err(VersionError::Unreadable), Cleanup::Done);
     };
-    axio_agents::version(&text)
+    let read = match outcome.end {
+        End::Exited(0) if !outcome.output.is_cut() => std::str::from_utf8(outcome.output.head())
+            .ok()
+            .and_then(|line| agent.read_version(line))
+            .ok_or(VersionError::Unreadable),
+        End::TimedOut => Err(VersionError::TimedOut),
+        _ => Err(VersionError::Unreadable),
+    };
+    (read, outcome.cleanup)
+}
+
+/// Sign-in status can come on either stream, even when the command fails.
+pub(crate) fn status(runtime: &Runtime, program: &Program, agent: Agent, folder: &Path) -> SignIn {
+    let spec = probe(program, &agent.sign_in_status_command(), folder);
+    let Ok(outcome) = runtime.run_process(spec, &Cancel::new()) else {
+        return SignIn::Unknown;
+    };
+    let End::Exited(code) = outcome.end else {
+        return SignIn::Unknown;
+    };
+    let printed = [outcome.output.head(), outcome.output.tail()].concat();
+    agent.sign_in(code == 0, &String::from_utf8_lossy(&printed))
 }
 
 fn environment(

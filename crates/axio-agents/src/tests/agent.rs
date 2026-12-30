@@ -254,6 +254,29 @@ fn versions_are_read_from_what_programs_print() {
 }
 
 #[test]
+fn a_launch_needs_one_version_line_from_the_chosen_agent() {
+    for (agent, printed) in [
+        (Agent::ClaudeCode, "2.1.314 (Claude Code)"),
+        (Agent::Codex, "codex-cli 0.180.0"),
+    ] {
+        let answer = format!("made with 22.4.1\r\n{printed}\r\n");
+        assert_eq!(
+            agent.read_version(&answer).as_deref(),
+            Some(agent.lowest_version())
+        );
+        assert!(agent.read_version(&format!("{answer}{printed}")).is_none());
+        for wrong in [
+            "22.4.1",
+            "built with 22.4.1",
+            "codex-cli 9.2",
+            "9.foo (Claude Code)",
+        ] {
+            assert!(agent.read_version(wrong).is_none(), "{wrong}");
+        }
+    }
+}
+
+#[test]
 fn an_older_version_than_the_lowest_is_too_old() {
     for agent in Agent::ALL {
         let lowest = agent.lowest_version();

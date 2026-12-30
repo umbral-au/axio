@@ -298,11 +298,9 @@ impl Turn {
         let starter = runtime.clone();
         let (tell, version) = mpsc::channel();
         let quit = Cancel::new();
-        let (command, project, stop) =
-            (known.version_command(), self.project.clone(), quit.clone());
+        let (project, stop) = (self.project.clone(), quit.clone());
         thread::spawn(move || {
-            let (printed, left) = program::ask(&runtime, &program, &command, &project, &stop);
-            let _ = tell.send((program::version(printed), left));
+            let _ = tell.send(program::version(&runtime, &program, known, &project, &stop));
         });
         self.checking = true;
         let checked = self.wait_for(&version, ready_by);
@@ -311,7 +309,10 @@ impl Turn {
         self.checking = left != process::Cleanup::Done;
         // If the probe ended, refusing this version leaves no process to stop.
         self.starting = self.checking;
-        let version = version.and_then(|it| self.filter.name(&it));
+        if matches!(version, Err(program::VersionError::TimedOut)) {
+            return Err(Over::new(Cause::StartTimeout));
+        }
+        let version = version.ok().and_then(|it| self.filter.name(&it));
         let lowest = known.lowest_version();
         // An older one may not know the options that keep the user's choice.
         let Some(read) = version.as_deref() else {
@@ -863,6 +864,9 @@ impl Turn {
             Cause::NotInstalled => format!("Axio did not find {name} on this computer."),
             Cause::TooOld => format!("This version of {name} is too old."),
             Cause::NotSignedIn => format!("{name} is not signed in."),
+            Cause::StartTimeout if self.version.is_none() => {
+                format!("{name} did not report its version in time.")
+            }
             Cause::StartTimeout => format!("{name} did not answer in time after it was started."),
             Cause::Silent => format!("{name} said nothing for too long."),
             Cause::Crashed => format!("{name} ended in the middle of the turn."),

@@ -768,12 +768,12 @@ fn a_failed_version_command_cannot_start_a_dialogue() {
     put_script(
         &file(&w.0.join("bin"), "claude"),
         r#"#!/bin/sh
-if [ "$1" = --version ]; then echo 'claude 9.8.7'; exit 1; fi
+if [ "$1" = --version ]; then echo '9.8.7 (Claude Code)'; exit 1; fi
 echo ran > launched
 "#,
         r#"@echo off
 if "%~1"=="--version" (
-    echo claude 9.8.7
+    echo 9.8.7 ^(Claude Code^)
     exit /b 1
 )
 echo ran > launched
@@ -911,4 +911,41 @@ fn crash_and_resume(greeted: bool, script: &[Value]) {
     let mut next = begin(&w, "turn-2", &about, &[]);
     let events = next.end();
     assert_eq!(result(&events)["outcome"], "completed", "{}", next.errors());
+}
+
+#[test]
+fn a_version_on_standard_error_cannot_start_a_turn() {
+    let w = Workspace::new();
+    put_script(
+        &file(&w.0.join("bin"), "claude"),
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '9.8.7 (Claude Code)' >&2; exit 0; fi\necho ran > launched\n",
+        "@echo off\nif not \"%~1\"==\"--version\" goto launch\n1>&2 echo 9.8.7 (Claude Code)\nexit /b 0\n:launch\necho ran > launched\n",
+    );
+    let mut turn = begin(&w, "turn-1", &about(&w, "claude", "read"), &[]);
+    let events = turn.end();
+    assert!(!w.work().join("launched").exists());
+    failed(&events, "protocol");
+    assert_eq!(delivered(&events), ["not_arrived"]);
+}
+
+#[test]
+fn a_silent_version_check_cannot_suggest_an_update() {
+    let w = Workspace::new();
+    install(&w, "claude", &[]);
+    keep_the_version(&w);
+    let mut turn = begin(
+        &w,
+        "turn-1",
+        &about(&w, "claude", "read"),
+        &[("AXIO_DEV_AGENT_START_MS", "700")],
+    );
+    let events = turn.end();
+    let end = failed(&events, "start_timeout");
+    assert!(
+        end["error"].as_str().unwrap().contains("version in time"),
+        "{end}"
+    );
+    assert!(!end["next"].as_str().unwrap().contains("update"));
+    assert_eq!(delivered(&events), ["not_arrived"]);
+    gone(&w);
 }

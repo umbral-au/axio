@@ -66,7 +66,9 @@ change outside the project, since agents update that way. The agent
 gets the user's environment without any `AXIO_*` variable and without those
 its driver names, which would tie it to an outer conversation. The 60
 seconds to answer include the version check, which has at most 10 seconds.
-Only a successful check with a readable, supported version starts the
+The command must succeed and print one version line for the chosen
+agent on standard output, such as `codex-cli 0.180.0` or
+`2.1.314 (Claude Code)`. A number in a diagnostic cannot start the
 dialogue. An older agent might lack the options that enforce the user's
 choice.
 Model and effort ids can contain ASCII letters, digits and `._:/@-[]`.

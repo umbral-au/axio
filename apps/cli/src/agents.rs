@@ -23,7 +23,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::thread;
 
-use axio_agents::{Access, Account, Agent, Launch, Setup, SignIn};
+use axio_agents::{Access, Account, Agent, Setup, SignIn};
 use axio_runtime::{Cancel, Config, Runtime};
 use serde_json::{Value, json};
 
@@ -62,11 +62,12 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let inside = matches!(found, Err(program::Missing::InsideProject));
     let program = found.ok().filter(|it| it.path.to_str().is_some());
     let (version, sign_in) = match &program {
-        None => (None, SignIn::Unknown),
+        None => (Err(program::VersionError::Unreadable), SignIn::Unknown),
         Some(program) => ask(runtime, agent, program),
     };
     let filter = Filter::new();
-    let version = version.and_then(|it| filter.name(&it));
+    let timed_out = matches!(version, Err(program::VersionError::TimedOut));
+    let version = version.ok().and_then(|it| filter.name(&it));
     let lowest = agent.lowest_version();
     let old = version.as_deref().map(|it| agent.is_too_old(it));
     let (state, next) = match (&program, old, &sign_in) {
@@ -80,6 +81,13 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
             "not_installed",
             Some(format!(
                 "Install {} so that `{command}` runs in a terminal.",
+                agent.name()
+            )),
+        ),
+        _ if timed_out => (
+            "unknown",
+            Some(format!(
+                "{} did not report its version in time. Try `{command} --version` in a terminal.",
                 agent.name()
             )),
         ),
@@ -140,19 +148,22 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
 
 /// Asks both at once, as each may take its time. They run in the home
 /// folder, so that no project's settings have a part in it.
-fn ask(runtime: &Runtime, agent: Agent, program: &program::Program) -> (Option<String>, SignIn) {
+fn ask(
+    runtime: &Runtime,
+    agent: Agent,
+    program: &program::Program,
+) -> (Result<String, program::VersionError>, SignIn) {
     let home = std::env::home_dir().filter(|home| home.is_dir());
     let folder = home.unwrap_or_else(std::env::temp_dir);
-    let run = |launch: Launch| program::ask(runtime, program, &launch, &folder, &Cancel::new()).0;
     thread::scope(|scope| {
-        let version = scope.spawn(|| run(agent.version_command()));
-        let status = run(agent.sign_in_status_command());
-        let version = version.join().ok().flatten();
+        let version =
+            scope.spawn(|| program::version(runtime, program, agent, &folder, &Cancel::new()).0);
+        let status = program::status(runtime, program, agent, &folder);
         (
-            program::version(version),
-            status.map_or(SignIn::Unknown, |(well, printed)| {
-                agent.sign_in(well, &printed)
-            }),
+            version
+                .join()
+                .unwrap_or(Err(program::VersionError::Unreadable)),
+            status,
         )
     })
 }
