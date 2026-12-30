@@ -10,8 +10,6 @@ pub mod branches;
 #[path = "changes/lines.rs"]
 mod changed_lines;
 mod decline;
-#[path = "voice/dictionary.rs"]
-mod dictionary;
 #[path = "worktrees/launch.rs"]
 mod launch;
 pub mod list;
@@ -34,7 +32,7 @@ mod transfer;
 pub mod worktrees;
 pub use transfer::DraftTarget;
 
-const ROW_LIMIT: usize = 80;
+pub(crate) const ROW_LIMIT: usize = 80;
 
 pub struct Entry {
     pub label: String,
@@ -101,7 +99,6 @@ pub struct Picker {
     destination: Option<paths::Destination>,
     pub activity: Option<Filter>,
     pub settings: bool,
-    pub dictionary: Option<Vec<dictation::text::Entry>>,
     /// What new worktrees get, to choose from.
     pub setup: Option<setup::Chooser>,
     /// The steps of the newest set-up are shown above the list.
@@ -142,10 +139,6 @@ impl Picker {
 }
 
 impl Picker {
-    pub fn is_dictionary(&self) -> bool {
-        self.dictionary.is_some()
-    }
-
     fn follow_ups(chat: &project::Chat) -> Self {
         let mut picker = Self {
             queue: true,
@@ -520,11 +513,6 @@ impl Picker {
     }
 
     fn search(&mut self, query: &str) {
-        if let Some(words) = self.dictionary.take() {
-            self.search_dictionary(&words, query);
-            self.dictionary = Some(words);
-            return;
-        }
         if let Some(chooser) = self.setup.take() {
             self.search_setup(&chooser, query);
             self.setup = Some(chooser);
@@ -968,8 +956,6 @@ impl Axio {
             Picker::shortcuts()
         } else if matches!(kind, Command::Settings(settings::Command::Open)) {
             self.settings()
-        } else if matches!(kind, Command::Voice(voice::Command::Words)) {
-            Picker::dictionary(&self.writing.words)
         } else if activity {
             Picker::activity(&self.projects, &self.returned)
         } else if files_only {
@@ -1338,7 +1324,6 @@ impl Axio {
                 .unwrap_or_default()
                 .to_owned();
         }
-        let words = picker.is_dictionary();
         self.picker = Some(picker);
         if jumping {
             initial = format!("{}:{}", self.document.line(), self.document.column());
@@ -1390,8 +1375,6 @@ impl Axio {
                 (20, "New folder path")
             } else if naming.is_some() {
                 (21, "New path for this file")
-            } else if words {
-                (31, "Dictation words")
             } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
                 (34, "What new worktrees get")
             } else if matches!(

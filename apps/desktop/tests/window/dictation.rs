@@ -78,7 +78,8 @@ fn own_words(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 cx,
             );
             app.choose(w, cx);
-            assert!(app.picker.as_ref().is_some_and(|p| p.is_dictionary()));
+            let list = app.picker.as_ref().unwrap();
+            assert!(list.shown::<voice::dictionary::Words>().is_some());
             assert!(app.writing.words.len() == 1 && app.field.text().is_empty());
             app.act(Command::CancelField, w, cx);
             assert!(app.picker.is_none());

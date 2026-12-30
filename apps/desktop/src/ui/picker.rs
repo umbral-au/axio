@@ -43,8 +43,6 @@ impl Axio {
             "Jump to changed line"
         } else if let Some(purpose) = picker.branches {
             purpose.title()
-        } else if picker.is_dictionary() {
-            "Dictation words"
         } else if picker.terminal_name.is_some() {
             "Rename terminal"
         } else if picker.commit {
@@ -100,7 +98,6 @@ impl Axio {
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
             }
-            _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
             _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
@@ -138,8 +135,6 @@ impl Axio {
             } else {
                 "Enter a line or a line and column, such as 42 or 42:8."
             }
-        } else if picker.is_dictionary() {
-            "Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze."
         } else if picker.terminal_name.is_some() {
             "Use up to 24 visible characters on one line."
         } else if picker.commit {
@@ -525,7 +520,6 @@ impl Axio {
                             .when(
                                 self.index != 0
                                     && picker.terminal_name.is_none()
-                                    && !picker.is_dictionary()
                                     && !picker.commit
                                     && picker.task.is_none()
                                     && picker.branches.is_none()
