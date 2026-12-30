@@ -82,6 +82,11 @@ impl Answer {
                 if from < placed {
                     out.push(Piece::Steps(from..placed));
                 }
+                // That line stands already, and what comes now goes below it.
+                if unlisted.is_some_and(|first| *first <= after) {
+                    unlisted = None;
+                    out.push(Piece::Unlisted(self.unlisted.len()));
+                }
                 out.push(piece);
             }
             let from = placed;
