@@ -345,6 +345,18 @@ class CheckTests(unittest.TestCase):
                     run, _ = self.check(*option, system="Darwin", native=(source,), **setting)
                     self.assertNotEqual(run.returncode, 0, setting)
 
+    def test_every_native_program_runs_although_one_fails(self):
+        for option, fail in (((), "Quit.m"), (("--speech",), "ConversationTrial.swift"),
+                             (("--voice-local",), "ConversationTrial.swift")):
+            with self.subTest(option=option):
+                _, passing = self.check(*option, system="Darwin")
+                run, calls = self.check(*option, system="Darwin", FAIL_NATIVE=Path(fail).stem)
+                # A Mac can lack what a speech trial needs, and the rest works there.
+                end = len(passing) if option else passing.index("xcrun tests/TranscriptView.m") + 1
+                self.assertEqual(calls, passing[:end])
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(f"Failed: native tests/{fail}\n", run.stderr)
+
     def test_a_hosted_mac_shows_every_fault_and_still_fails(self):
         run, passing = self.check(system="Darwin")
         self.assertEqual(run.returncode, 0, run.stderr)
