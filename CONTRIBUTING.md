@@ -103,11 +103,11 @@ A new worktree needs no setup. It builds into its own ignored `target`
 folder; do not share one build folder between checkouts (see
 [local checks](#local-checks)). Let the tool that created it handle
 cleanup. Once its work is handed off or its pull request merges, run
-`cargo clean` in the worktree: each checkout's build output can take
-gigabytes, and as ignored local files it can stop the tool from
-removing the worktree. For a manual worktree, follow the
-[merge checks](#merging) and confirm no one is using it and no local
-work remains, including ignored files, before running
+`cargo clean` in the worktree and in its `desktop` folder: each
+checkout's build output can take gigabytes, and as ignored local files
+it can stop the tool from removing the worktree. For a manual worktree,
+follow the [merge checks](#merging) and confirm no one is using it and no
+local work remains, including ignored files, before running
 `git worktree remove ../axio-fix-help`.
 
 ### Local checks
@@ -120,7 +120,9 @@ for local speech changes. For Rust editor changes, also run
 [desktop checks](desktop/README.md#check-the-build) describe how to run
 that test on a virtual X server. The [Linux audio checks](desktop/README.md#windows-and-linux-local-voice-trial)
 use generated speech and a dummy output driver. Run the voice controls
-trial with `./desktop/check.sh --voice-window`. The
+trial with `./desktop/check.sh --voice-window`. All of them build in the
+ignored `desktop/target`, keep it for the next run and refuse a build
+folder outside the checkout, as described below. The
 [dictation crate](desktop/dictation/src/lib.rs) has tests with made-up
 sound. No check downloads the speech model. For packaging changes run
 `python3 -B -m unittest discover -s desktop/tests` and
