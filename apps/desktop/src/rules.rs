@@ -139,7 +139,7 @@ impl Command {
         open.over
             && matches!(
                 self,
-                Command::Models(models::Command::Choose(_))
+                Command::Models(models::Command::Choose(_) | models::Command::CheckAgents)
                     | Command::Settings(settings::Command::SignIn | settings::Command::ApiKey(_))
                     | Command::Worktrees(worktrees::Command::ChangeSetUp(_))
             )

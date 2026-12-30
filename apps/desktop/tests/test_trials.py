@@ -94,7 +94,7 @@ class TrialsTests(unittest.TestCase):
                 self.assertRegex(name, r"\A[a-z]+(_[a-z]+)*\.py\Z")
             for flag in re.findall(r"\b[A-Z]+_ONLY\b", path.read_text(encoding="utf-8")):
                 flags.setdefault(flag, set()).add(name)
-        self.assertEqual(flags, {"UNIX_ONLY": {"pull_requests.py", "sign_in.py", "worktree_setup.py"},
+        self.assertEqual(flags, {"UNIX_ONLY": {"agent_choice.py", "pull_requests.py", "sign_in.py", "worktree_setup.py"},
                                  "LINUX_ONLY": {"traces.py"}})
 
     def test_every_trial_the_app_knows_belongs_to_a_name(self):

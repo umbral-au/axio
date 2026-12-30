@@ -173,7 +173,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        p.chat_mut().agent.choice = self.last_choice.clone();
+        p.chat_mut().agent.choice = self.agents.last.clone();
         let slot = self
             .projects
             .iter()
@@ -245,6 +245,17 @@ impl Axio {
             self.fail("Could not save which projects are open. Check the data folder.");
         } else {
             place.failed = failed;
+        }
+    }
+
+    /// Says that a project is gone, once it is out of the list too. The next
+    /// launch goes by the list, and would open it again.
+    pub(super) fn tell_removed(&mut self) {
+        self.save_place();
+        if self.place.as_ref().is_some_and(|place| place.failed) {
+            self.fail("Project removed from this window. The next launch may open it again, because the list of open projects could not be saved. Check the data folder.");
+        } else {
+            self.tell("Project removed from this window.");
         }
     }
 

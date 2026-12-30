@@ -162,6 +162,8 @@ Model: as usual
 Access: as usual
 WebSearch: as usual
 Choose: as usual
+CheckAgents: list stays
+SignInAgent: as usual
 NewChat: reply stops
 NewChatHere: reply stops
 Chat: reply stops; field clears, its search goes on
@@ -284,3 +286,4 @@ ChangeSetUp
 ApiKey
 SignIn
 Choose
+CheckAgents

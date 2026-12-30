@@ -578,6 +578,7 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_separate_git_directory_lists_its_linked_checkouts_too`,
   `listing_at_home_finds_the_same_program_as_a_turn`,
   `a_repository_at_home_does_not_hide_an_installed_agent`,
+  `a_worktree_of_the_home_repository_can_use_the_persons_programs`,
   `a_version_comes_from_the_agents_own_line_on_standard_output`,
   `a_version_on_standard_error_cannot_start_a_turn`,
   `a_failed_version_command_cannot_start_a_dialogue` and
@@ -586,6 +587,7 @@ ORC-029 is about coding agents that are not Axio's own.
   made-up managers only; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
   `a_codex_warning_reaches_the_turn_as_a_notice_only`,
+  `axio_reports_the_omitted_warnings_in_its_own_notice`,
   `settings_warnings_are_quoted_once_without_configuration_details`,
   `an_agent_that_ends_before_it_got_the_message_is_told_as_such` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
@@ -617,6 +619,13 @@ ORC-029 is about coding agents that are not Axio's own.
   changes neither the draft nor an open file and runs nothing in the
   terminal. A question still waits after a restart. See
   `a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped`
-  in `apps/desktop/src/meanwhile.rs`. Desktop cannot start such a turn
+  in `apps/desktop/src/meanwhile.rs`. Only the window trial offers the
+  list from statement 1. See `apps/desktop/tests/window/agent_choice.rs`
+  for sign-in with an editable command and using the list during a slow
+  check, `apps/desktop/src/models/agents/tests.rs` for the launcher's
+  time to answer and its advice when it cannot find the program,
+  `apps/desktop/src/models/agents/list/tests.rs` for selection during a
+  refresh, and `apps/desktop/src/storage/last_choice.rs` for the saved
+  choice. Desktop cannot start such a turn
   yet, so statement 9 remains open along with statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)

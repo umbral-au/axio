@@ -215,9 +215,14 @@ pub(super) fn scan(
         query.to_owned(),
         cancel.clone(),
     );
-    read_output(cmd, &args, None, Some(&cancel), move |out| {
-        scan_pages(BufReader::new(out), &key, &expected, (&text, &below), &flag)
-    })
+    read_output(
+        cmd,
+        &args,
+        None,
+        Some(&cancel),
+        super::command::TIMEOUT,
+        move |out| scan_pages(BufReader::new(out), &key, &expected, (&text, &below), &flag),
+    )
     .map_err(|e| e.unwrap_or(CHANGED))
 }
 

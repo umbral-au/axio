@@ -353,6 +353,21 @@ pub fn came_back(cx: &mut App) {
 }
 
 #[cfg(test)]
+pub(crate) fn simulated_presses(x11: bool) -> impl FnMut(&str, bool) -> Down {
+    let mut press = Press {
+        x11,
+        ..Press::default()
+    };
+    move |key, came_back| {
+        if came_back {
+            press.comes_back(Instant::now());
+        }
+        press.down(key, Instant::now());
+        taken(false, Some(&press))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -259,6 +259,7 @@ impl Agent {
     pub fn offers_web_search(&self) -> bool {
         let model = self.choice.model.as_deref();
         self.access != Some(Mode::Alone)
+            && self.choice.agent.is_none()
             && !self.running()
             && (self.web || model.is_none_or(crate::choice::searches))
     }
@@ -268,13 +269,14 @@ impl Agent {
         self.configured |= self.web;
     }
 
-    /// Records a model or reasoning choice. Returns true if it switched web
-    /// search off because the new model pays for it in another way.
+    /// Records a model or reasoning choice. Search ends when another
+    /// agent takes over or the new model pays for it in another way.
     #[must_use]
     pub fn chose_model(&mut self, before: &crate::choice::Choice) -> bool {
         self.configured = true;
         let plan = before.on_plan();
-        plan.is_some() && plan != self.choice.on_plan() && std::mem::take(&mut self.web)
+        let moved = self.choice.agent.is_some() || plan.is_some() && plan != self.choice.on_plan();
+        moved && std::mem::take(&mut self.web)
     }
 
     /// How many commands run in this chat without a question, in words.

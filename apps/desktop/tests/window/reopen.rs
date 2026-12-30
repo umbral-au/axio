@@ -33,11 +33,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     #[cfg(target_os = "macos")]
     {
-        unsafe extern "C" {
-            fn axio_trial_request_tree();
-        }
-        // The trial runs on the main thread after the window opens.
-        unsafe { axio_trial_request_tree() };
+        super::request_tree();
         let send = accessible(handle, cx, "Send · type a prompt first");
         assert_eq!(send["role"], "Label");
     }

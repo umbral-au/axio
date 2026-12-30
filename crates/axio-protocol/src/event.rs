@@ -1,6 +1,9 @@
 //! A name identifies an event without interpreting its fields. Keep the
 //! original word when a newer sender has introduced an event.
 
+/// Older records identified this notice by its text alone.
+pub const MORE_WARNINGS: &str = "Codex sent more warnings.";
+
 macro_rules! events {
     ($($name:ident => $word:literal),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]

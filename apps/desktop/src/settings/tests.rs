@@ -69,6 +69,35 @@ fn chat_settings_show_the_chats_own_choices_and_match_across_sections() {
 }
 
 #[test]
+fn settings_name_the_selected_agent_without_offering_axios_reasoning() {
+    agents::tests::OFFERED.set(true);
+    let rows = |agent: &agent::Agent| {
+        let mut section = Section::new("Chat");
+        section.chat(agent, false);
+        section
+            .rows
+            .into_iter()
+            .filter(|row| matches!(row.command, Command::Models(_)))
+            .map(|row| (row.label, row.value))
+            .collect::<Vec<_>>()
+    };
+    let mut agent = agent::Agent::default();
+    agent.choice.model = Some("openai:reef".into());
+    assert_eq!(
+        rows(&agent),
+        [
+            ("Chat model…".into(), "openai:reef".into()),
+            ("Chat reasoning…".into(), "Default".into()),
+        ]
+    );
+    agent.choice.agent = Some(agents::Other {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+    });
+    assert_eq!(rows(&agent), [("Chat model…".into(), "Claude Code".into())]);
+}
+
+#[test]
 fn resetting_asks_first() {
     let mut general = Section::new("General");
     general.reset();

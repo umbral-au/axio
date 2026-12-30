@@ -95,6 +95,27 @@ pub(super) fn terminal_line(
     gpui::StyledText::new(s).with_highlights(styles)
 }
 
+impl Terminals {
+    // A key held since a list opened a new shell must not submit the
+    // command that was just typed there.
+    fn accepts_key(&mut self, id: u64, event: &gpui::KeyDownEvent, down: question::Down) -> bool {
+        let key = event.keystroke.key.as_str();
+        // An uncertain press must not run a command Axio put at the prompt.
+        if key == "enter" && down == question::Down::Unsure && self.command_waiting() {
+            self.last_key = None;
+            return false;
+        }
+        if event.is_held || key == "enter" && down == question::Down::Held {
+            return self
+                .last_key
+                .as_ref()
+                .is_some_and(|(tab, last)| *tab == id && last == key);
+        }
+        self.last_key = Some((id, key.to_owned()));
+        true
+    }
+}
+
 impl Axio {
     pub(crate) fn terminal_panel(
         &self,
@@ -564,7 +585,16 @@ impl Axio {
                     }
                 }),
             )
-            .on_key_down(cx.listener(|app, e: &gpui::KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(move |app, e: &gpui::KeyDownEvent, window, cx| {
+                if !live(app)
+                    || !app
+                        .work_mut()
+                        .terminals
+                        .accepts_key(id, e, question::went_down(e, cx))
+                {
+                    cx.stop_propagation();
+                    return;
+                }
                 if let Some(t) = app.work_mut().shell_mut()
                     && !t.mark.borrow().text.is_empty()
                 {
@@ -683,5 +713,103 @@ impl Axio {
             .child(title)
             .child(content)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+fn key_event(key: &'static str, is_held: bool) -> gpui::KeyDownEvent {
+    gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse(key).unwrap(),
+        is_held,
+        prefer_character_input: false,
+    }
+}
+
+#[test]
+fn a_repeat_belongs_to_the_terminal_that_got_the_press() {
+    let mut tabs = Terminals::default();
+    let id = 1;
+    let mut keys = question::simulated_presses(true);
+    assert_eq!(
+        keys("enter", false),
+        question::Down::New,
+        "the list got the press"
+    );
+    let mut input = |id, key, is_held| {
+        let pressed = keys(key, false);
+        tabs.accepts_key(id, &key_event(key, is_held), pressed)
+    };
+    assert!(
+        !input(id, "enter", true),
+        "a marked repeat came from the list"
+    );
+    assert!(
+        !input(id, "enter", false),
+        "an unmarked repeat came from the list"
+    );
+    assert!(input(id, "left", false));
+    assert!(input(id, "left", true));
+    assert!(!input(id, "enter", true));
+    assert!(!input(id, "enter", false), "an arrow let a repeat through");
+    // Return came up in another window. Typing a command means the next
+    // Return is a new press, even when no release reached this window.
+    assert!(input(id, "l", false));
+    assert!(input(id, "s", false));
+    assert!(
+        input(id, "enter", false),
+        "the terminal lost the next Return"
+    );
+    assert!(input(id, "enter", true));
+    assert!(!input(id + 1, "enter", true));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_command_axio_typed_waits_for_a_new_return_even_after_an_edit() {
+    let dir = crate::project::fixture();
+    let mut tabs = Terminals::default();
+    tabs.fixture(Terminal::launch(&dir, &dir, 12, 80).unwrap());
+    let id = tabs.current().unwrap();
+    let mut keys = question::simulated_presses(true);
+    tabs.put_command(b"echo reef").unwrap();
+
+    // A letter typed before switching windows says nothing about the
+    // Return that was already down when this window came back.
+    assert!(tabs.accepts_key(id, &key_event("a", false), keys("a", false)));
+    tabs.sent(b"a", false);
+    let back = keys("enter", true);
+    assert_eq!(back, question::Down::Unsure);
+    let enter = key_event("enter", false);
+    assert!(!tabs.accepts_key(id, &enter, back));
+    assert!(!tabs.accepts_key(id, &enter, keys("enter", false)));
+    assert!(tabs.accepts_key(id, &key_event("b", false), keys("b", false)));
+    assert!(tabs.accepts_key(id, &enter, keys("enter", false)));
+    tabs.sent(b"\r", false);
+    assert!(tabs.accepts_key(id, &enter, keys("enter", true)));
+}
+
+#[test]
+fn returning_to_a_command_typed_by_hand_on_x11_takes_one_return() {
+    let mut tabs = Terminals::default();
+    let mut keys = question::simulated_presses(true);
+    assert!(tabs.accepts_key(1, &key_event("a", false), keys("a", false)));
+    let back = keys("enter", true);
+    assert_eq!(back, question::Down::Unsure);
+    assert!(tabs.accepts_key(1, &key_event("enter", false), back));
+}
+
+#[test]
+fn typing_in_the_terminal_after_coming_back_allows_one_return() {
+    for x11 in [true, false] {
+        let mut tabs = Terminals::default();
+        let mut keys = question::simulated_presses(x11);
+        keys("enter", false); // The release went to the other window.
+        for (key, back) in [("a", true), ("enter", false)] {
+            let down = keys(key, back);
+            assert!(
+                tabs.accepts_key(1, &key_event(key, false), down),
+                "lost {key} after coming back, X11: {x11}"
+            );
+        }
     }
 }

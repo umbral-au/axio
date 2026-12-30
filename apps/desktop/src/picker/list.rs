@@ -94,6 +94,15 @@ pub trait List: Any {
     fn lists_files(&self) -> bool {
         false
     }
+    /// The lines above the row in this place, or below the last one, for a list
+    /// whose rows stand in groups.
+    fn above(&self, _: &Rows, _: usize) -> Option<Div> {
+        None
+    }
+    /// How high it may grow, in pixels.
+    fn height(&self) -> f32 {
+        486.
+    }
     /// Gives `to` back with what the list adds there.
     fn add(&self, _: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
         to
@@ -122,6 +131,19 @@ impl Rows {
     /// Whether a person went to a row since these rows were shown.
     pub fn moved(&self) -> bool {
         self.moved
+    }
+
+    /// Makes room for other rows. None of them gets the id of an earlier one,
+    /// or a mouse button that is down would choose what came in its place.
+    pub fn renew(&mut self) {
+        self.past += self.entries.len();
+        self.entries.clear();
+        self.query = None;
+    }
+
+    /// What the row of this entry is called on screen.
+    pub fn id(&self, entry: usize) -> usize {
+        self.past + entry
     }
 
     /// Stays on the row a person went to, now that there are other rows.
@@ -233,7 +255,7 @@ impl Axio {
         if caret.is_none() && !text.is_empty() {
             self.field.select_all();
         }
-        self.type_in_list(window, cx);
+        self.type_in_field(window, cx);
     }
 
     pub(crate) fn show_choice(
@@ -264,13 +286,14 @@ impl Axio {
         });
     }
 
-    pub(super) fn type_in_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Gives the field of a list or of the chats the keyboard.
+    pub(crate) fn type_in_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Route keys immediately, even before the native field attaches on the next frame.
         window.focus(&self.field.view.focus_handle(cx), cx);
         let this = cx.weak_entity();
         window.on_next_frame(move |window, cx| {
             let _ = this.update(cx, |app, cx| {
-                if app.picker.is_some() && app.field.focused(window, cx) {
+                if app.field.focused(window, cx) {
                     app.field.focus_text();
                 }
             });

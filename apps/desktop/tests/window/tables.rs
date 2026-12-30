@@ -9,7 +9,7 @@ use crate::{
     Field, VoiceMessage, activity, changes, chats, commits, decision, files, find, models, prompt,
     search, settings, terminal, theme, turns, voice, worktrees,
 };
-use gpui::{Action, App, Context, Focusable, Window};
+use gpui::{Action, App, Context, Window};
 use std::time::{Duration, Instant};
 
 const EARLIER: &str = "An earlier message";
@@ -725,9 +725,6 @@ const STATES: &[(&str, Prepare)] = &[
     ("The chat search has words in it", |app, w, cx| {
         app.act(Command::Chats(chats::Command::Search), w, cx);
         app.field.set("tide", (4, "Search chats"), 4, "", cx);
-        // The next frame would do this.
-        w.focus(&app.field.view.focus_handle(cx), cx);
-        app.field.focus_text();
     }),
 ];
 

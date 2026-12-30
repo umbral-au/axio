@@ -47,7 +47,7 @@ impl Axio {
     }
 
     fn reset_now(&mut self, window: &mut Window) {
-        let mut done = self.remember_choice(&Default::default());
+        let mut done = self.forget_choice();
         self.forget_notifications();
         done &= drafts::notifications::save(None, true).is_ok();
         if !done {

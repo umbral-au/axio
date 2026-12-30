@@ -44,6 +44,8 @@ pub struct Rows {
     pub matches: Vec<usize>,
     pub selected: usize,
     moved: bool,
+    /// How many rows stood here before these, in a list that renews them all.
+    past: usize,
     pub total: usize,
     pub partial: bool,
     pub scroll: gpui::ScrollHandle,
@@ -109,7 +111,12 @@ impl Picker {
 
     pub(crate) fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
-        self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
+        let next = match forward {
+            true if self.selected >= n => 0,
+            true => self.selected + 1,
+            false => self.selected + n - 1,
+        };
+        self.highlight(next % n);
     }
 
     fn highlight(&mut self, row: usize) {
@@ -254,12 +261,21 @@ impl Axio {
     }
 
     pub fn select_entry(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_for_zoom(&command, window, cx);
+        self.act(command, window, cx);
+    }
+
+    pub(crate) fn dismiss_for_zoom(
+        &mut self,
+        command: &Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Picking a zoom command closes the list. A keyboard shortcut while
         // filtering any picker keeps the field, selection and query.
         if command.changes_text_size() {
             self.dismiss_picker(window, cx);
         }
-        self.act(command, window, cx);
     }
 
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
