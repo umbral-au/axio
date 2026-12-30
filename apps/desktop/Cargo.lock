@@ -530,6 +530,7 @@ dependencies = [
  "axio-files",
  "axio-git",
  "axio-protocol",
+ "axio-worktrees",
  "dictation",
  "gpui",
  "gpui_platform",
@@ -568,6 +569,18 @@ dependencies = [
 [[package]]
 name = "axio-protocol"
 version = "0.1.0-alpha.3"
+
+[[package]]
+name = "axio-worktrees"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-files",
+ "axio-git",
+ "axio-protocol",
+ "libc",
+ "sha2",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "backtrace"

@@ -15,12 +15,11 @@
 //! is left to a terminal. Nothing here runs a hook.
 use super::made::Made;
 use super::task::identity;
-use super::trash::{Identity, Trash};
 use super::{
     BRANCH, FOREIGN, Place, Worktree, absent, aside, drive, main_of, quoted, record, registered,
     repository, same, within,
 };
-use crate::changes::{Run, TIME, git, line};
+use axio_git::run::{Run, TIME, git, line};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
@@ -42,6 +41,25 @@ pub const MISSING: Option<&str> = if cfg!(windows) {
 } else {
     None
 };
+
+/// Where Axio keeps its own data. A worktree that holds it is never removed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OwnData {
+    At(PathBuf),
+    /// Nobody can say, so a removal goes on without this one check.
+    Unavailable,
+}
+
+/// Finds Axio's own data. It is asked anew at every check, since a link can
+/// lead somewhere else by then.
+pub type FindData<'a> = &'a dyn Fn() -> OwnData;
+
+/// The disk of a folder and its number there. A move keeps both.
+pub type Identity = (u64, u64);
+
+/// Moves a folder to the Trash in one move, if it is still the one that
+/// `Identity` stands for, or says what happened to it instead.
+pub type Take<'a> = &'a dyn Fn(&Path, Identity) -> Result<(), String>;
 
 struct Limits {
     time: Duration,
@@ -357,7 +375,7 @@ impl Plan {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "trial"))]
     pub fn sample(verdict: Verdict) -> Self {
         Self {
             row: Worktree {
@@ -383,11 +401,16 @@ impl Plan {
 }
 
 /// Finds out what removing a listed worktree would lose. It only reads.
-pub fn prepare(root: &Path, selected: &Worktree) -> Result<Plan, &'static str> {
-    check(root, selected, &LIMITS)
+pub fn prepare(root: &Path, selected: &Worktree, data: FindData) -> Result<Plan, &'static str> {
+    check(root, selected, data, &LIMITS)
 }
 
-fn check(root: &Path, selected: &Worktree, limits: &Limits) -> Result<Plan, &'static str> {
+fn check(
+    root: &Path,
+    selected: &Worktree,
+    data: FindData,
+    limits: &Limits,
+) -> Result<Plan, &'static str> {
     if selected.gone {
         let common = repository(root, Instant::now() + TIME)?.common;
         return left_over(&common, selected, limits);
@@ -397,8 +420,10 @@ fn check(root: &Path, selected: &Worktree, limits: &Limits) -> Result<Plan, &'st
     if place.admin == place.common {
         return Err(MAIN);
     }
-    let data = crate::drafts::data_root();
-    if place.common.starts_with(&real) || data.is_some_and(|data| data.starts_with(&real)) {
+    let data = data();
+    if place.common.starts_with(&real)
+        || matches!(data, OwnData::At(data) if data.starts_with(&real))
+    {
         return Err(HOLDS);
     }
     look(&real, &place, selected, limits)
@@ -456,19 +481,21 @@ fn look(
     })
 }
 
-/// Moves the worktree of a confirmed plan to `trash` and removes Git's record
+/// Moves the worktree of a confirmed plan to the Trash and removes Git's record
 /// of it. Work that is only there goes just if `lose` says that the user
 /// agreed to exactly that.
-pub fn remove(plan: &Plan, lose: bool, trash: &Trash) -> Result<(), String> {
-    carry_out(plan, lose, trash, &mut |_| {})
+pub fn remove(plan: &Plan, lose: bool, data: FindData, take: Take) -> Result<(), String> {
+    carry_out(plan, lose, data, take, &mut |_| {})
 }
 
 /// Removes a new worktree again if it still holds just what Git checked out,
 /// and nothing else can use it. `None` means that it stays.
-pub fn undo(made: &Made, trash: &Trash) -> Option<Result<(), String>> {
-    let plan = prepare(&made.folder, &made.row).ok().filter(untouched)?;
+pub fn undo(made: &Made, data: FindData, take: Take) -> Option<Result<(), String>> {
+    let plan = prepare(&made.folder, &made.row, data)
+        .ok()
+        .filter(untouched)?;
     made.stands().ok()?;
-    let done = remove(&plan, false, trash);
+    let done = remove(&plan, false, data, take);
     // After an error the folder is either as it was, or in the Trash.
     (done.is_ok() || made.stands().is_err()).then_some(done)
 }
@@ -492,7 +519,8 @@ enum Step {
 fn carry_out(
     plan: &Plan,
     lose: bool,
-    trash: &Trash,
+    data: FindData,
+    take: Take,
     at: &mut dyn FnMut(Step),
 ) -> Result<(), String> {
     match &plan.verdict {
@@ -503,7 +531,7 @@ fn carry_out(
     let row = &plan.row;
     let now = match row.gone {
         true => left_over(&plan.common, row, &LIMITS),
-        false => check(&row.path, row, &LIMITS),
+        false => check(&row.path, row, data, &LIMITS),
     };
     if now? != *plan {
         return Err(REVIEW.into());
@@ -511,7 +539,7 @@ fn carry_out(
     at(Step::Checked);
     if !row.gone {
         unused(plan)?;
-        trash.take(&row.path, plan.folder)?;
+        take(&row.path, plan.folder)?;
         at(Step::Moved);
         return forget(plan, at).map_err(|why| format!("The folder is in the Trash. {why}"));
     }
@@ -1044,7 +1072,10 @@ impl Look<'_> {
         if !file.regular || !meta.is_file() || meta.len() != file.bytes {
             return Ok(false);
         }
-        let (Ok(mut a), Ok(mut b)) = (crate::disk::read(&here), crate::disk::read(&there)) else {
+        let (Ok(mut a), Ok(mut b)) = (
+            axio_files::disk::read(&here),
+            axio_files::disk::read(&there),
+        ) else {
             return Ok(false);
         };
         let (mut one, mut two) = (vec![0; 128 * 1024], vec![0; 128 * 1024]);
@@ -1143,7 +1174,7 @@ impl Look<'_> {
             "rebase-apply/autostash",
         ] {
             let mut id = String::new();
-            let read = crate::disk::read(&admin.join(file))
+            let read = axio_files::disk::read(&admin.join(file))
                 .and_then(|file| file.take(80).read_to_string(&mut id));
             let id = id.trim();
             if read.is_ok()
@@ -1304,7 +1335,7 @@ fn walk(
                 return Err(SLOW);
             }
             let path = folder.join(name);
-            if meta.is_dir() && crate::disk::plain(&meta) {
+            if meta.is_dir() && axio_files::disk::plain(&meta) {
                 if disk(&meta) != home {
                     return Err(MOUNT);
                 }
@@ -1320,7 +1351,7 @@ fn walk(
                 path,
                 bytes: meta.len(),
                 regular: meta.is_file(),
-                link: !crate::disk::plain(&meta),
+                link: !axio_files::disk::plain(&meta),
                 #[cfg(unix)]
                 runs: Some(meta.mode() & 0o100 != 0),
                 #[cfg(windows)]
@@ -1349,7 +1380,7 @@ fn again(root: &Path, folder: &Path) -> bool {
         });
     }
     let mut head = Vec::new();
-    crate::disk::read(&root.join(folder).join("CACHEDIR.TAG"))
+    axio_files::disk::read(&root.join(folder).join("CACHEDIR.TAG"))
         .and_then(|file| file.take(TAG.len() as u64).read_to_end(&mut head))
         .is_ok_and(|_| head == TAG)
 }
@@ -1408,7 +1439,7 @@ fn written(name: &[u8]) -> String {
         for c in part.valid().chars() {
             match c {
                 '\\' if cfg!(unix) => text.push_str(r"\\"),
-                c if crate::agent::review_text::hidden(c) => text.extend(c.escape_default()),
+                c if axio_protocol::review_text::hidden(c) => text.extend(c.escape_default()),
                 c => text.push(c),
             }
         }

@@ -230,6 +230,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "axio-worktrees"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-files",
+ "axio-git",
+ "axio-protocol",
+ "libc",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

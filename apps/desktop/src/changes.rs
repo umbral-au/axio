@@ -22,7 +22,7 @@ pub mod worktrees;
 pub use axio_git::changes::{
     Change, Kind, Location, PREVIEW_WIDTH, Reference, Scope, Snapshot, branches, history,
 };
-use axio_git::changes::{LISTING, commit, compare, link, stage, storage, write};
+use axio_git::changes::{LISTING, commit, compare, stage, write};
 #[cfg(test)]
 pub(crate) use axio_git::changes::{PREVIEW_LINES, Pages, numbered};
 #[cfg(test)]
@@ -32,7 +32,7 @@ pub(crate) use axio_git::lines::line_edits;
 pub(crate) use axio_git::run::git_command;
 #[cfg(all(test, windows))]
 pub(crate) use axio_git::run::starter;
-use axio_git::run::{Run, TIME, git, line};
+use axio_git::run::{TIME, git};
 pub use commands::Here;
 pub(crate) use message::CommitMessage;
 pub use navigation::{CommentTarget, PatchTarget};

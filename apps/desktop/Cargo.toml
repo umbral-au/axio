@@ -18,6 +18,7 @@ voice-local = ["dep:libloading"]
 axio-files = { path = "../../crates/axio-files" }
 axio-git = { path = "../../crates/axio-git" }
 axio-protocol = { path = "../../crates/axio-protocol" }
+axio-worktrees = { path = "../../crates/axio-worktrees" }
 dictation = { path = "dictation" }
 libloading = { version = "0.8.9", optional = true }
 serde_json = "1"
@@ -43,6 +44,7 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 axio-git = { path = "../../crates/axio-git", features = ["trial"] }
+axio-worktrees = { path = "../../crates/axio-worktrees", features = ["trial"] }
 
 [profile.dev]
 debug = 0

@@ -1,10 +1,13 @@
-use super::super::remove::tests::{Files, command, files, folder::Folder, git};
-use super::super::{list, remove, verify};
+use super::super::remove::tests::{Files, command, files, folder::Folder, git, prepare};
+use super::super::{list, verify};
 use super::*;
-use crate::changes::inspect;
-use crate::changes::link::LOST;
+use axio_git::changes::{Scope, Snapshot, compare, link::LOST};
 use std::fs;
 use std::path::PathBuf;
+
+fn inspect(folder: &Path) -> Result<Snapshot, &'static str> {
+    compare(folder, Scope::Tracked, None, None)
+}
 
 /// Everything but Git's own link in the folder.
 fn own(folder: &Path) -> Files {
@@ -60,9 +63,6 @@ fn a_folder_that_came_back_says_what_is_missing() {
     assert!(!lost(&f.fix()) && !lost(&f.main()) && !lost(&f.at("nowhere")));
     let (folder, _) = back(&f, "fix");
     let before = files(&folder);
-    // It opens like any folder, and nothing of it changes.
-    let project = crate::project::Project::open(&folder).unwrap();
-    assert_eq!(project.root, folder);
     assert_eq!(inspect(&folder).err(), Some(LOST));
     assert!(list(&folder).is_err() && !f.listed("fix"));
     assert!(files(&folder) == before);
@@ -87,7 +87,7 @@ fn the_steps_bring_the_worktree_back_with_all_files() {
         if name != "fix" {
             // The branch does not have the name of its folder.
             fs::create_dir(f.at("aside")).unwrap();
-            let plan = remove::prepare(&f.main(), &f.row(name)).unwrap();
+            let plan = prepare(&f.main(), &f.row(name)).unwrap();
             assert_eq!(f.remove(&plan, true), Ok(()));
             fs::rename(f.trashed().last().unwrap(), f.at(place)).unwrap();
             let way = follow(&f, &f.at(place));
@@ -101,7 +101,7 @@ fn the_steps_bring_the_worktree_back_with_all_files() {
         assert_eq!(git(&folder, &["status", "--porcelain"]), status);
         // It is a worktree like any other, also for the next removal.
         let row = f.row(place);
-        let plan = remove::prepare(&f.main(), &row).unwrap();
+        let plan = prepare(&f.main(), &row).unwrap();
         assert_eq!(f.remove(&plan, true), Ok(()));
         assert!(!f.listed(place));
     }
@@ -194,7 +194,7 @@ fn without_a_note_only_the_name_can_tell() {
     assert!(way.text.contains("gets the branch fix again"), "{way:?}");
     // Here it can't.
     let f = Folder::named("other name");
-    let plan = remove::prepare(&f.main(), &f.row("other name")).unwrap();
+    let plan = prepare(&f.main(), &f.row("other name")).unwrap();
     assert_eq!(f.remove(&plan, true), Ok(()));
     fs::rename(&f.trashed()[0], f.at("other name")).unwrap();
     fs::remove_dir_all(f.main().join(".git/axio-worktrees")).unwrap();

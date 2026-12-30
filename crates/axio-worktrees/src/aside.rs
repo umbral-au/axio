@@ -69,7 +69,7 @@ pub(super) fn note(common: &Path, record: &Path, row: &Worktree) {
         let path = common.join(FOLDER).join(format!("{WAS}{name}"));
         let _ = fs::remove_file(&path);
         let text = format!("{}\n{}\n", row.head, row.branch);
-        let file = crate::disk::create(&path);
+        let file = axio_files::disk::create(&path);
         let _ = file.and_then(|mut file| file.write_all(text.as_bytes()));
     }
 }
@@ -78,7 +78,7 @@ pub(super) fn note(common: &Path, record: &Path, row: &Worktree) {
 /// record of this name had when Axio removed it.
 pub(super) fn was(common: &Path, name: &str) -> Option<(String, String)> {
     let folder = common.join(FOLDER);
-    let file = real(&folder).then(|| crate::disk::read(&folder.join(format!("{WAS}{name}"))));
+    let file = real(&folder).then(|| axio_files::disk::read(&folder.join(format!("{WAS}{name}"))));
     let mut text = String::new();
     let most = BRANCH as u64 + 80;
     file?.ok()?.take(most).read_to_string(&mut text).ok()?;
@@ -109,7 +109,7 @@ fn into(from: &Path, folder: &Path, state: &str, name: &str) -> io::Result<PathB
             1 => format!("{state}{name}"),
             n => format!("{state}{name}-{n}"),
         });
-        match crate::disk::move_new(from, &to) {
+        match axio_files::disk::move_new(from, &to) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             moved => return moved.map(|()| to),
         }

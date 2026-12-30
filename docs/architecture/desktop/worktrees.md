@@ -2,7 +2,7 @@
 
 For the steps in the window, see [the worktree guide](../../../apps/desktop/docs/worktrees.md).
 
-[Task creation](../../../apps/desktop/src/worktrees/repository/task.rs) runs only
+[Task creation](../../../crates/axio-worktrees/src/task.rs) runs only
 after the user confirms a new branch, resolved commit and sibling
 folder. It repeats the plan before writing, verifies the new Git
 registration and fills the worktree separately. A Git lock marks an
@@ -19,7 +19,7 @@ them back to the folder they were made for and compares the main folder
 with those already open. The sidebar, the keyboard and the lists take
 their order and names from there. Nothing saved holds the relation.
 
-[Removing a worktree](../../../apps/desktop/src/worktrees/repository/remove.rs) starts
+[Removing a worktree](../../../crates/axio-worktrees/src/remove.rs) starts
 with a plan that only reads. It accounts for every file on disk against
 Git's index, its status and the main folder, and for every commit that
 the worktree's own records reach. The plan ends in a verdict and a digest
@@ -41,7 +41,7 @@ the digest are the same. It never deletes a file in the folder:
    that look worked, blocks nothing and finds what the user agreed to,
    and if nothing is at the old place. Commits count by their full IDs,
    and everything in the record but the index by its bytes.
-3. The record goes [aside](../../../apps/desktop/src/worktrees/repository/aside.rs) with
+3. The record goes [aside](../../../crates/axio-worktrees/src/aside.rs) with
    one rename, into Axio's own folder beside Git's records. There Axio
    compares its bytes with the last look. If they differ it renames the
    record back, and otherwise it marks it as done and deletes it. `git
@@ -60,7 +60,7 @@ under the same checks.
 
 Before a record goes, Axio notes its branch and commit in the same place.
 If the folder comes back, its `.git` file names a record that is missing.
-Axio [says so](../../../apps/desktop/src/worktrees/repository/lost.rs) and shows a
+Axio [says so](../../../crates/axio-worktrees/src/lost.rs) and shows a
 command that makes it a worktree again: Git registers a new worktree
 without files, and its `.git` file goes to the folder. The command never
 checks out a file, so none in the folder changes.
@@ -75,7 +75,7 @@ in place of the Trash, and an assertion stops one that forgets to.
 Axio makes the empty folder of a new worktree itself and fails if it
 exists. Only then does Git fill it, so a folder that somebody else made
 never counts as Axio's. Creating a worktree returns a
-[record](../../../apps/desktop/src/worktrees/repository/made.rs) of it: the identity and
+[record](../../../crates/axio-worktrees/src/made.rs) of it: the identity and
 birth time of the folder and of Git's entry, the branch, the commit and
 the project's own Axio settings, there and in the main folder. A set-up
 compares it before each step and before the waiting prompt goes out. What
