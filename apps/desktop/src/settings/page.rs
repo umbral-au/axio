@@ -1,7 +1,6 @@
 //! A search field of its own survives a picker opened over the page.
 use super::*;
 use crate::page::{Open, Page};
-use std::time::Instant;
 use voice::dictate::Outside;
 
 pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
@@ -12,11 +11,9 @@ pub(crate) struct SettingsPage {
     pub file_row: Option<(String, bool)>,
     pub search: Editor,
     pub setup: String,
-    /// When a row got the keyboard without a key that moves there. The second
-    /// of two quick presses was not meant for that row.
-    came: Option<Instant>,
-    /// A list or a question is over the page.
-    under: bool,
+    /// Since when a row has the keyboard, unless a key that moves there gave
+    /// it. The second of two quick presses was not meant for that row.
+    came: question::Since,
     outside: Outside,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
@@ -90,19 +87,12 @@ impl SettingsPage {
             file_row: app.focused_row(window, cx),
             search,
             setup: "Checking…".into(),
-            came: None,
-            under: false,
+            came: Default::default(),
             outside: app.read_outside(),
             _changes: watch,
             _read: read,
         }
     }
-}
-
-/// Whether a press of Space or Return that `began` then was meant for the row
-/// that has the keyboard. How long it lasts makes no difference.
-fn meant(began: Instant, came: Option<Instant>) -> bool {
-    came.is_none_or(|came| began.saturating_duration_since(came) >= question::READ)
 }
 
 fn setup_value(setup: &drafts::setup::Setup) -> String {
@@ -165,11 +155,8 @@ impl Axio {
     /// Whether the Space or Return that came up last chose the setting that has
     /// the keyboard.
     pub(super) fn chose_a_setting(&self, cx: &App) -> bool {
-        let state = self.settings_page().filter(|state| !state.under);
-        let began = question::tapped_at(cx);
-        began
-            .zip(state)
-            .is_some_and(|(began, state)| meant(began, state.came))
+        self.settings_page()
+            .is_some_and(|state| state.came.chosen(cx))
     }
 
     /// Whatever was over the page gives the keyboard back to where it was, and
@@ -180,24 +167,21 @@ impl Axio {
             page: Page::Settings(state),
             ..
         }) = &mut self.page
-            && std::mem::replace(&mut state.under, under)
-            && !under
         {
-            state.came = Some(Instant::now());
+            state.came.covered(under);
         }
     }
 
     /// A key that is down when the window comes to the front was not pressed
     /// on a setting, but X11 doesn't mark its repeats.
-    pub(crate) fn settings_start_again(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn settings_start_again(&mut self) {
         self.look_outside();
         if let Some(Open {
             page: Page::Settings(state),
             ..
         }) = &mut self.page
         {
-            state.came = Some(Instant::now());
-            question::wait_for_press(cx);
+            state.came = question::Since::now();
         }
     }
 
@@ -266,14 +250,14 @@ impl Axio {
             return;
         };
         state.section = title;
-        state.came = Some(Instant::now());
+        state.came = question::Since::now();
         state.search.set("", SEARCH, 0, "", cx);
         list.scroll.set_offset(Default::default());
         window.focus(&list.focus, cx);
         cx.notify();
     }
 
-    pub(super) fn focus_settings_results(
+    pub(crate) fn focus_settings_results(
         &mut self,
         by_return: bool,
         window: &mut Window,
@@ -296,7 +280,11 @@ impl Axio {
             .iter()
             .find_map(|s| s.results(state.section, &query).first().map(|row| row.id()))
         {
-            state.came = by_return.then(Instant::now);
+            state.came = if by_return {
+                question::Since::now()
+            } else {
+                Default::default()
+            };
             list.focus_row(id);
             window.focus(&list.focus, cx);
             cx.notify();
@@ -307,19 +295,6 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
-    #[test]
-    fn a_press_counts_from_when_it_went_down() {
-        let came = Instant::now();
-        for (began, counts) in [(0, false), (500, false), (699, false), (700, true)] {
-            let began = came + Duration::from_millis(began);
-            assert_eq!(meant(began, Some(came)), counts);
-            assert!(meant(began, None));
-        }
-        let before = came.checked_sub(Duration::from_millis(5)).unwrap_or(came);
-        assert!(!meant(before, Some(came)));
-    }
 
     #[test]
     fn only_counts_and_the_presence_of_a_command_are_shown() {

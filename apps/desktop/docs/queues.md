@@ -5,8 +5,8 @@ To check how the current turn is going, see [Agent turns](agent-turns.md).
 ## Queue follow-ups
 
 While a turn runs, write the next prompt and choose **Queue**, or press
-⌘Return or Ctrl+Enter, which queues while this chat works. Axio
-sends it when the turn finishes, then sends the rest in order, one per
+[the key that sends](chats.md#choose-what-return-does), which queues while
+this chat works. Axio sends it when the turn finishes, then sends the rest in order, one per
 turn. This goes on while you work in another chat or project, and your
 current draft stays where it is. Each message uses the model and
 permission set for its chat at that moment.

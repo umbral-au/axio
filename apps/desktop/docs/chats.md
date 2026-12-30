@@ -35,8 +35,8 @@ commands and Git hooks.
 The conversation shows retries, compaction, token counts and estimated
 cost when the engine reports them. Estimates are not a billing record.
 
-Click **Send** or press **⌘Return**. The first time in a chat, review the
-project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
+Click **Send** or press **Return** (Enter on Windows and Linux). The first
+time in a chat, review the project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
 The provider may receive the prompt, previous conversation, instructions
 and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
@@ -56,6 +56,43 @@ model**, Axio looks up which model that is when you send or open the
 list of models, and shows no number before that or if the look fails.
 It only shows what the provider or the agent reported. Without a count
 or the size of the model’s window, it leaves the label out.
+
+### Choose what Return does
+
+Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
+On Windows and Linux that is Enter, and Shift+Enter or Alt+Enter. In an
+open list Return picks the entry, once for each press. A Return that you
+still hold from before picks nothing and follows no link in the
+conversation. While you compose a word, as in Japanese, it only finishes
+that word. Line breaks that you paste or dictate stay in the text.
+
+Return does nothing in an empty box and while you hold it down. It also
+does nothing in the first 0.7 seconds after the keyboard came to the
+box, for example from a question that closed or another app, or after
+another chat, a recovered draft, dictated words, a picture or the name of
+a dropped file came into it, or failed to. So a key meant for something
+else sends nothing. If there is a message, Axio says so, and you can
+press the key again. On Linux with X11, Axio can't tell a key that you
+still hold from before you came back. The first Enter after that sends
+nothing and asks you to press it again, unless you typed, deleted or
+moved the cursor in between. Shift, Ctrl, Alt and Caps Lock alone don't
+count. If you let go of Shift and Enter in the same moment, X11 may not
+tell Axio about Enter. The next one is then ignored once, unless you
+typed something first. After you held Enter there, a message goes only
+0.7 seconds later, because the Enter key of the number pad could still be
+down. If you hold both and let go of one, the other can still send after
+that, for example if your system waits longer before a key repeats. The
+**Send** and **Queue** buttons take Enter and Space the same way.
+
+While Axio still adds a file that you dropped, records you or writes down
+what you said, neither key sends, and Axio says what it waits for.
+
+To type new lines with Return instead, choose **Settings → General →
+Return key**, then save your preferences to keep that for new windows.
+⌘Return or Ctrl+Enter sends either way, once for each press, but not
+while you compose a word or write an agent an answer in your own words.
+Return in other fields, files and the scratchpad stays as it is. If an earlier version of Axio saves its
+preferences, it drops this choice, and Return sends again.
 
 ### Add unsaved text to your question
 
@@ -160,15 +197,20 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Settings. That sends nothing.
 
-Every question that Axio asks opens inside the window. The keyboard starts
-on the button that does nothing, so Return, Space or a key you hold down
-gives, sends, closes and deletes nothing. Tab moves to the other answers,
-and a short press of Space or Return chooses one. A click or a key counts
-for one of them once the question has been on screen for a moment. Coming
-back to the window starts that moment again, with the keyboard back on
-the button that does nothing. A double click chooses none, so it cannot
-answer two questions in a row. If a question opens while you type or
-paste, that doesn't answer it. Escape always cancels.
+Every question that Axio asks opens inside the window. The keyboard
+starts on the button that does nothing, so Return, Space or a key you
+hold down gives, sends, closes and deletes nothing. Tab moves to the
+other answers, and a short press of Space or Return chooses one. Keys and
+clicks count for them once the question has been on screen for a moment.
+Coming back to the window starts that moment again, with the keyboard
+back on the button that does nothing. A Tab that you hold down moves once.
+On Linux with X11, the first Tab after you come back can be one that you
+still hold, so it moves nothing, and neither does one within 0.1 seconds
+of the last. A Tab that moved nothing, and the next one after it, start
+the moment again, so you can see which answer has the keyboard. A double
+click chooses none, so it cannot answer two questions in a row. If a
+question opens while you type or paste, that doesn't answer it. Escape
+always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -201,7 +243,9 @@ With **Review actions**:
 - A click counts once the text has been on screen for a moment. Coming
   back to the window or answering another question over it starts that
   moment again. A double click, a key you hold down or a press that began
-  on the question before approves nothing.
+  on the question before approves nothing. While a request waits, Tab
+  moves once for each press, and one that moved nothing starts the moment
+  again, as does the next.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.

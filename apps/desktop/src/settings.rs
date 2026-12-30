@@ -17,6 +17,7 @@ pub enum Command {
     SavePreferences,
     ClearPreferences,
     KeepPlace,
+    ReturnKey,
     Open,
     Visit(String),
     Section(&'static str),
@@ -27,10 +28,11 @@ pub enum Command {
 }
 
 impl areas::Act for Command {
-    fn rules(&self, _: &rules::Open) -> Rules {
+    fn rules(&self, open: &rules::Open) -> Rules {
         Rules {
             list: match self {
                 Command::Open | Command::Visit(_) => OnList::Stays,
+                Command::ReturnKey if open.settings => OnList::Refreshes,
                 _ => OnList::Closes,
             },
             page: match self {
@@ -39,6 +41,7 @@ impl areas::Act for Command {
                 | Command::Section(_)
                 | Command::SavePreferences
                 | Command::ClearPreferences => OnPage::Stays,
+                Command::ReturnKey if open.settings => OnPage::Stays,
                 _ => OnPage::Closes,
             },
             ..Rules::default()
@@ -84,7 +87,7 @@ impl areas::Area for Here {
             app.focus_settings_results(false, window, cx);
         }))
         .on_action(cx.listener(|app, _: &EnterSettingsResults, window, cx| {
-            app.focus_settings_results(true, window, cx);
+            app.once(prompt::send_key::Once::Settings, window, cx);
         }))
     }
 
@@ -107,6 +110,7 @@ impl Axio {
                 self.save_preferences(matches!(cmd, Command::ClearPreferences))
             }
             Command::KeepPlace => self.keep_place(window, cx),
+            Command::ReturnKey => self.toggle_return_key(),
             Command::ApiKey(provider) => self.api_key(provider, None, window, cx),
             Command::MissingKey => self.missing_key(window, cx),
             Command::SignIn => self.sign_in(None, window, cx),

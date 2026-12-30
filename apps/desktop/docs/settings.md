@@ -31,7 +31,8 @@ In a narrow window the sections sit above the rows. Changing line wrapping
 or a voice switch keeps your search and shows the new value. Escape closes
 a list above Settings first, then returns you to the same chat, draft and
 place in the conversation. If the Send shortcut closes Settings or
-Activity, release it and wait 700 milliseconds before sending.
+Activity, release it and wait 700 milliseconds before sending. Axio says
+so if you press it sooner.
 
 - **Chat** shows which chat the model, reasoning, permissions and web
   search apply to. You can change them between turns.
@@ -45,13 +46,15 @@ Activity, release it and wait 700 milliseconds before sending.
 - **Sign-in and keys** opens the account and provider dialogs below.
   Choose **Check…** to see the current status in the dialog. Opening
   Settings alone does not read your keys.
-- **General** has keyboard shortcuts, preferences for new windows and
-  the choice to reopen projects and chats on launch.
+- **General** has keyboard shortcuts, what Return does in the message
+  box, preferences for new windows and the choice to reopen projects and
+  chats on launch.
 
 In **General**, use **Save window, editor and dictation preferences**
 (**Save window, editor and voice preferences** in voice builds) to keep
-pane sizes, sidebar visibility, text size, wrapping, background signals,
-terminal startup files and dictation choices for new windows. Voice builds
+pane sizes, sidebar visibility, text size, wrapping, what Return does in
+the message box, background signals, terminal startup files and dictation
+choices for new windows. Voice builds
 also save mute, reply length and whether to wait through playback.
 **Clear saved preferences** returns new windows to defaults and forgets
 the last model and notification choices. Neither action changes microphone

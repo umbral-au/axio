@@ -508,6 +508,14 @@ impl Axio {
             "View",
             Command::Shortcuts,
         );
+        self.add_return_key(&mut |label, value, command| {
+            section.add(
+                label,
+                "Choose whether it sends your message or makes a new line. Save preferences to use it in new windows.",
+                value,
+                command,
+            );
+        });
         section.keep_preferences();
         section.add(
             "Open where I left off…",

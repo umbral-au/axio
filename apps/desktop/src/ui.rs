@@ -65,6 +65,8 @@ impl Render for Axio {
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
+        self.send_key
+            .keyboard(self.editor.focused(window, cx), self.waits_for_more());
         if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
@@ -642,17 +644,10 @@ impl Render for Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
-                app.choose(window, cx);
+                app.once(prompt::send_key::Once::Choose, window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
-                app.update_picker(0, window, cx);
-                if let Some(cmd) = app
-                    .picker
-                    .as_ref()
-                    .and_then(crate::picker::Picker::prioritize)
-                {
-                    app.act(cmd, window, cx);
-                }
+                app.once(prompt::send_key::Once::MakeNext, window, cx);
             }))
             .on_action(cx.listener(|app, _: &RemoveFollowUp, window, cx| {
                 app.update_picker(0, window, cx);
@@ -670,18 +665,7 @@ impl Render for Axio {
             }))
             .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
             .on_action(handle!(CancelField, Command::CancelField))
-            .capture_key_up(|event, _, cx| {
-                if event.keystroke.key == "enter" {
-                    page::send_released(cx);
-                }
-            })
-            // AppKit can keep the Return release while Command is down.
-            .on_modifiers_changed(|event, _, cx| {
-                if cfg!(target_os = "macos") && !event.modifiers.platform {
-                    page::send_released(cx);
-                }
-            })
-            .on_action(cx.listener(Self::ask_from_key))
+            .map(|view| Self::hear_ask(view, cx))
             .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
             .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
             .on_action(handle!(Save, Command::Files(files::Command::Save)))
@@ -740,11 +724,11 @@ impl Render for Axio {
             .on_action(handle!(Reload, Command::Files(files::Command::Reload)))
             .on_action(handle!(FocusChat, Command::Prompt(prompt::Command::Draft)))
             .on_action(handle!(FocusFile, Command::Files(files::Command::Focus)))
-            .on_action(cx.listener(|app, _: &FocusNext, window, cx| {
-                app.act(Command::Step(true), window, cx)
-            }))
+            .on_action(
+                cx.listener(|app, _: &FocusNext, window, cx| app.step_with_tab(true, window, cx)),
+            )
             .on_action(cx.listener(|app, _: &FocusPrevious, window, cx| {
-                app.act(Command::Step(false), window, cx)
+                app.step_with_tab(false, window, cx)
             }))
             .on_action(cx.listener(|app, _: &NextRegion, window, cx| {
                 app.act(Command::Region(true), window, cx)

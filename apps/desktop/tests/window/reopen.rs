@@ -70,15 +70,20 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(option, "--test-save");
     let window = AnyWindowHandle::from(handle);
     let key = |cx: &mut AsyncApp, name: &'static str| {
+        crate::runner::as_a_person(name);
         window
             .update(cx, |_, w, cx| {
                 w.draw(cx).clear(cx);
+                let keystroke = Keystroke::parse(name).unwrap();
                 assert!(
-                    w.dispatch_keystroke(Keystroke::parse(name).unwrap(), cx),
+                    w.dispatch_keystroke(keystroke.clone(), cx),
                     "Unhandled key {name}"
                 );
+                let up = gpui::KeyUpEvent { keystroke };
+                w.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
             })
             .unwrap();
+        crate::runner::came_up(name);
     };
     let draft = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.editor.text()).unwrap();
     let undo = crate::keys::hint("cmd-z", "ctrl-z");
@@ -425,6 +430,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     settings_page::from_commands(handle, cx);
     settings_page::second_presses(handle, cx).await;
+    settings_page::held_from_elsewhere(handle, cx).await;
     settings_page::from_another_app(handle, cx).await;
     settings_page::from_a_section(handle, cx);
     key(cx, actual);
@@ -456,8 +462,6 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 e.command,
                 Command::Chats(chats::Command::RemoveProject) | Command::Turns(turns::Command::Ask)
             )));
-            app.layout.sidebar_width = px(386.);
-            app.layout.terminal_height = Some(px(170.));
         })
         .unwrap();
     for query in [
@@ -533,6 +537,13 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     eprintln!("Shortcuts passed. Enter in Help ran no action and Escape returned to the prompt.");
+    // From here on the side pane covers the prompt.
+    handle
+        .update(cx, |app, _, _| {
+            app.layout.sidebar_width = px(386.);
+            app.layout.terminal_height = Some(px(170.));
+        })
+        .unwrap();
     let act = |cx: &mut AsyncApp, cmd| {
         handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();

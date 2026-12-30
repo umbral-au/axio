@@ -13,6 +13,10 @@ pub use navigation::paths::drawn_controls;
 pub use navigation::paths::prompt_controls;
 pub use navigation::precision::measure_find;
 pub use navigation::project_replace::controls as replace_controls;
+#[cfg(feature = "window-trial")]
+pub use navigation::rights::{down, timed, up};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> bool {
     let app = cx.clone();
@@ -122,12 +126,66 @@ fn a_late_assertion_fails_the_trial_without_unwinding_into_the_event_loop() {
     );
 }
 
+thread_local! {
+    static CAME_UP: [Cell<Option<Instant>>; 2] = const { [Cell::new(None), Cell::new(None)] };
+    static DOWN: Cell<bool> = const { Cell::new(false) };
+    static REPEATED: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Waits before Space or Return until 0.1 s after the last of the two came up,
+/// and before Tab after the last Tab. Nobody presses faster, so the app takes
+/// such a press for a repeat, also with another key in between.
+///
+/// On Linux, Return after one that was held waits for 0.7 s. It could be the
+/// second Enter key of the keyboard.
+pub fn as_a_person(key: &str) {
+    let Some(kind) = decides(key) else { return };
+    let wait = |ms, since: Option<Instant>| {
+        since.map_or(Duration::ZERO, |at| {
+            Duration::from_millis(ms).saturating_sub(at.elapsed())
+        })
+    };
+    let short = wait(100, CAME_UP.with(|it| it[kind].get()));
+    let held = REPEATED.get().filter(|_| returns(key) && !DOWN.get());
+    std::thread::sleep(short.max(wait(700, held)));
+}
+
+pub fn went_down(key: &str) {
+    if returns(key) && DOWN.replace(true) && cfg!(target_os = "linux") {
+        REPEATED.set(Some(Instant::now()));
+    }
+}
+
+pub fn came_up(key: &str) {
+    if let Some(kind) = decides(key) {
+        CAME_UP.with(|it| it[kind].set(Some(Instant::now())));
+    }
+    if returns(key) {
+        DOWN.set(false);
+    }
+}
+
+// Modifiers can stand before the key.
+fn decides(key: &str) -> Option<usize> {
+    if key.ends_with("tab") {
+        Some(1)
+    } else {
+        (key.ends_with("space") || returns(key)).then_some(0)
+    }
+}
+
+fn returns(key: &str) -> bool {
+    key.ends_with("enter")
+}
+
 pub(super) fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str) {
+    as_a_person(name);
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             let keystroke = Keystroke::parse(name).unwrap();
             w.dispatch_keystroke(keystroke.clone(), cx);
             w.dispatch_event(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx);
+            came_up(name);
             w.draw(cx).clear(cx);
         })
         .unwrap();
@@ -140,7 +198,6 @@ pub(super) async fn prepare_viewport(
     target: Size<Pixels>,
     cx: &mut AsyncApp,
 ) {
-    use std::time::{Duration, Instant};
     let fits = |actual: Size<Pixels>| {
         (actual.width - target.width).abs() <= px(1.)
             && (actual.height - target.height).abs() <= px(1.)

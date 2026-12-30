@@ -476,6 +476,139 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
     assert!(slips.is_empty(), "{slips:#?}");
 }
 
+// A key that went down somewhere else changes no setting, however late it comes
+// up, and moves nobody out of the search.
+pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::runner::{down, up};
+    let label = "Wrap editor lines";
+    let act = |cx: &mut AsyncApp, command| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(command, w, cx);
+                cx.notify();
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    let pause = async |cx: &mut AsyncApp, ms| {
+        let time = std::time::Duration::from_millis(ms);
+        cx.background_executor().timer(time).await;
+    };
+    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let on_the_row = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.settings_open() && !app.decision_pending(w));
+                let list = &app.page.as_ref().unwrap().list;
+                assert!(list.focused_index(w, cx).is_some());
+            })
+            .unwrap();
+    };
+    let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
+    let visit = || Command::Settings(settings::Command::Visit(label.into()));
+    for from in ["Commands", "a question", "Activity"] {
+        for key in ["enter", "space"] {
+            for marked in [true, false] {
+                // Only X11 doesn't mark the repeats.
+                if !marked && !x11 {
+                    continue;
+                }
+                let before = wraps(cx);
+                let mut asked = None;
+                match from {
+                    "Commands" => {
+                        act(cx, Command::Commands);
+                        handle
+                            .update(cx, |app, w, cx| {
+                                app.field
+                                    .set(label, (8, "Search commands"), label.len(), "", cx);
+                                app.update_picker(0, w, cx);
+                            })
+                            .unwrap();
+                    }
+                    "Activity" => act(cx, Command::Activity(activity::Command::List)),
+                    _ => {
+                        act(cx, visit());
+                        let ask =
+                            |_: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+                                let answers = vec![("Go", ())];
+                                crate::decision::ask("High tide?", "", answers, w, cx)
+                            };
+                        asked = Some(handle.update(cx, ask).unwrap());
+                    }
+                }
+                draw(handle, cx);
+                down(handle, cx, key, false);
+                draw(handle, cx);
+                match from {
+                    "a question" => list_key(handle, cx, "escape"),
+                    // Return has chosen the row itself.
+                    "Commands" if key == "enter" => (),
+                    _ => act(cx, visit()),
+                }
+                drop(asked);
+                draw(handle, cx);
+                on_the_row(cx);
+                // So only when it went down tells.
+                pause(cx, 750).await;
+                for _ in 0..3 {
+                    down(handle, cx, key, marked);
+                    draw(handle, cx);
+                }
+                up(handle, cx, key);
+                draw(handle, cx);
+                let what = format!("{key} from {from}, marked {marked}");
+                assert_eq!(wraps(cx), before, "a held {what} changed it");
+                on_the_row(cx);
+                for wanted in [!before, before] {
+                    pause(cx, 150).await;
+                    list_key(handle, cx, key);
+                    draw(handle, cx);
+                    assert_eq!(wraps(cx), wanted, "the next was lost after {what}");
+                }
+                list_key(handle, cx, "escape");
+            }
+        }
+    }
+    // The Return that opened the page stays in the search.
+    for marked in [true, false] {
+        if !marked && !x11 {
+            continue;
+        }
+        act(cx, Command::Commands);
+        handle
+            .update(cx, |app, w, cx| {
+                let query = "Settings…";
+                app.field
+                    .set(query, (8, "Search commands"), query.len(), "", cx);
+                app.update_picker(0, w, cx);
+            })
+            .unwrap();
+        draw(handle, cx);
+        down(handle, cx, "enter", false);
+        draw(handle, cx);
+        let searches = |cx: &mut AsyncApp| {
+            handle
+                .update(cx, |app, w, cx| {
+                    assert!(app.settings_open());
+                    app.settings_page().unwrap().search.focused(w, cx)
+                })
+                .unwrap()
+        };
+        assert!(searches(cx));
+        for _ in 0..3 {
+            down(handle, cx, "enter", marked);
+            draw(handle, cx);
+            assert!(searches(cx), "a held Return left it, marked {marked}");
+        }
+        up(handle, cx, "enter");
+        list_key(handle, cx, "enter");
+        draw(handle, cx);
+        assert!(!searches(cx), "the next Return was lost");
+        list_key(handle, cx, "escape");
+    }
+}
+
 // The click that brings the window to the front was meant for the window. Not
 // every system marks it, and a press can come in before the window is told.
 pub(super) async fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -525,7 +658,11 @@ pub(super) async fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncA
     for (key, after) in [("enter", short), ("space", crate::question::READ)] {
         pause(cx, crate::question::READ).await;
         handle
-            .update(cx, |app, w, cx| app.switched_window(w, cx))
+            .update(cx, |app, w, cx| {
+                app.switched_window(w, cx);
+                // The trial's own window is never the active one.
+                app.back_from_another_app(w, cx);
+            })
             .unwrap();
         pause(cx, after).await;
         hold(handle, cx, key, 0);

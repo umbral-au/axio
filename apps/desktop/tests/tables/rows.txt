@@ -120,6 +120,7 @@ ChatGPT sign-in… (Sign-in and keys) = VisitSetting
 OpenAI key… (Sign-in and keys) = VisitSetting
 Anthropic key… (Sign-in and keys) = VisitSetting
 OpenCode Go key… (Sign-in and keys) = VisitSetting
+{Return|Enter} key (General) = VisitSetting
 Save window, editor and dictation preferences (General) = VisitSetting
 Clear saved preferences (General) = VisitSetting
 Open where I left off… (General) = VisitSetting
@@ -168,6 +169,7 @@ Anthropic key… (Check…) = ApiKey
 OpenCode Go key… (Check…) = ApiKey
 [General]
 Keyboard shortcuts… (View) = Shortcuts
+{Return|Enter} key (Sends) = ReturnKey
 Save window, editor and dictation preferences (New windows) = SavePreferences
 Clear saved preferences (New windows) = ClearPreferences
 Open where I left off… (Off) = KeepPlace

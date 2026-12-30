@@ -25,9 +25,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   distinction between saving and clearing. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands and checks its spoken label.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
-  focus, settings values, quick second presses, a click from another window,
-  returning to the chat and the file selected before Settings opened. [Send tests](../../../apps/desktop/src/page.rs) check
-  held and repeated send keys when returning from a page.
+  focus, settings values, quick second presses, keys held since Commands, a
+  question or another page, a click from another window, returning to the
+  chat and the file selected before Settings opened. [Press tests](../../../apps/desktop/src/question/press/since.rs) and
+  [more presses](../../../apps/desktop/tests/window/presses.rs) check held
+  and repeated send keys when returning from a page.
   [Agent questions and approvals](../../../apps/desktop/tests/window/other_agents.rs)
   wait behind the page. The [dictation trial](../../../apps/desktop/tests/window/dictation.rs)
   checks that typing doesn't look for the speech model again. [Notification](../../../apps/desktop/tests/window/notify.rs)

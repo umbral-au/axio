@@ -787,7 +787,9 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                         // One that never comes up would be held in every line after it.
                         for stroke in binding.keystrokes() {
                             let keystroke = stroke.inner().clone();
+                            crate::runner::as_a_person(&keystroke.key);
                             w.dispatch_keystroke(keystroke.clone(), cx);
+                            crate::runner::came_up(&keystroke.key);
                             let up = gpui::KeyUpEvent { keystroke };
                             w.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
                         }
