@@ -169,14 +169,7 @@ impl Axio {
                 },
             )
             .child(if a.running() {
-                button_in(
-                    DANGER,
-                    "stop",
-                    "Stop",
-                    Icon::Stop,
-                    Command::Turns(turns::Command::Stop),
-                    cx,
-                )
+                stop_button(DANGER, "stop", "Stop", cx)
             } else if work.active_count() > 1 {
                 button_in(
                     RUNNING,
@@ -219,6 +212,9 @@ impl Axio {
                     Command::Turns(turns::Command::Ask),
                     cx,
                 )
+                .on_mouse_down(gpui::MouseButton::Left, |event, _, cx| {
+                    turns::stop::mouse_down(false, event, cx);
+                })
                 .aria_label(format!(
                     "{}, {}",
                     if a.consent.is_some() {
@@ -506,16 +502,7 @@ impl Axio {
             .h(px(35.))
             .px(px(5.))
             .gap(px(4.))
-            .child(
-                button(
-                    "stop",
-                    "",
-                    Icon::Stop,
-                    Command::Turns(turns::Command::Stop),
-                    cx,
-                )
-                .aria_label("Stop turn"),
-            )
+            .child(stop_button(None, "stop", "", cx).aria_label("Stop turn"))
             .when(r.open, |s| {
                 s.child(
                     button(

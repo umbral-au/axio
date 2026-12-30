@@ -12,7 +12,7 @@ impl Axio {
             self.project().root.display(),
             self.project().chat().label()
         );
-        let decision = decision::ask(
+        let decision = decision::ask_to_stop(
             "Stop this turn?",
             &detail,
             vec![("Stop turn", ())],
@@ -33,13 +33,15 @@ impl Axio {
         .detach();
     }
 
-    // Stops the turn on screen and says so if that did not work.
-    fn stop_turn(&mut self, id: u64) {
+    /// Stops the turn on screen. If that did not work it says so and returns
+    /// false.
+    pub fn stop_turn(&mut self, id: u64) -> bool {
         let stopped = self.project_mut().chat_mut().stop_turn(id);
         self.heard();
         if let Ok(Some(late)) = stopped {
             self.tell(late);
         }
+        matches!(stopped, Ok(None))
     }
 
     pub fn review_action(

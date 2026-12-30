@@ -621,6 +621,7 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::Turns(turns::Command::ForgetAllowed);
         Command::Turns(turns::Command::DeclineNote(0, 0));
         Command::Turns(turns::Command::Stop), StopAgent;
+        Command::Turns(turns::Command::StopNow);
         Command::Turns(turns::Command::Access);
         Command::Chats(chats::Command::New), StartChat;
         Command::Chats(chats::Command::NewHere);

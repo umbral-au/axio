@@ -275,16 +275,7 @@ impl Axio {
                 .h(px(35.))
                 .px(px(5.))
                 .gap(px(4.))
-                .child(
-                    button(
-                        "stop",
-                        "",
-                        Icon::Stop,
-                        Command::Turns(turns::Command::Stop),
-                        cx,
-                    )
-                    .aria_label("Stop turn"),
-                )
+                .child(stop_button(None, "stop", "", cx).aria_label("Stop turn"))
                 .when(shown, |s| {
                     let refuse = face(own("no-answer"), "Don’t answer", None, None);
                     s.child(answer(refuse, false, cx))
