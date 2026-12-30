@@ -1,4 +1,4 @@
-use super::super::tests::{left_behind, whole_turn};
+use super::super::tests::{end_engines, left_behind, whole_turn};
 use super::super::{Agent, Mode, tests::harbour as who};
 #[cfg(unix)]
 use super::left::WEEK;
@@ -10,7 +10,10 @@ use serde_json::json;
 use std::process::Command;
 use std::{
     fs::TryLockError,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Instant, UNIX_EPOCH},
 };
 
@@ -750,6 +753,43 @@ fn a_window_that_goes_keeps_the_folder_of_a_turn_it_cannot_check() {
 }
 
 #[test]
+fn a_window_that_goes_waits_until_the_engine_has_stopped() {
+    let data = fixture();
+    let start = &whole_turn("bay", "")[..1];
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, start);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    let (stop, ended) = (dir.join("stop"), Arc::new(AtomicBool::new(false)));
+    let ends = ended.clone();
+    let engine = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !stop.exists() {
+            assert!(Instant::now() < end, "nobody asked it to stop");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // It ends its commands and saves the chat first.
+        std::thread::sleep(Duration::from_millis(100));
+        ends.store(true, Ordering::Release);
+        engine.unlock().unwrap();
+    });
+    drop(agent);
+    assert!(ended.load(Ordering::Acquire), "the window did not wait");
+    engine.join().unwrap();
+
+    // One that hangs does not hold the window for ever, and keeps its folder.
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, start);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    let grace = Duration::from_millis(100);
+    agent.flight.as_mut().unwrap().grace = grace;
+    let left = Instant::now();
+    drop(agent);
+    assert!(left.elapsed() >= grace);
+    assert!(dir.join("record").exists() && dir.join("stop").exists());
+    end_engines([engine]);
+}
+
+#[test]
 fn a_turn_that_can_never_be_checked_can_be_left() {
     let data = fixture();
     let call = json!({"type":"tool_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make\"}"});
@@ -910,7 +950,7 @@ fn the_longest_change_fits_in_the_record_with_every_byte_escaped() {
     let preview = "\"\\".repeat(512 * 1024);
     let ask = |preview: &str| json!({"type":"desktop.review","request":1,"tool":"edit_file","path":"a","preview":preview});
     assert!(ask(&preview).to_string().len() > 2 * preview.len());
-    let (dir, _engine) = asking(&data, Mode::Review, &ask(&preview));
+    let (dir, engine) = asking(&data, Mode::Review, &ask(&preview));
     let mut agent = Agent::default();
     agent.attach(&dir).unwrap();
     wait(&mut agent, "the question", |a| {
@@ -920,13 +960,14 @@ fn the_longest_change_fits_in_the_record_with_every_byte_escaped() {
     assert!(agent.pending_review().unwrap().1.preview == preview);
 
     // A longer one has to come from another version.
-    let (dir, _engine) = asking(&data, Mode::Review, &ask(&format!("{preview}+")));
+    let (dir, other) = asking(&data, Mode::Review, &ask(&format!("{preview}+")));
     let mut agent = Agent::default();
     agent.attach(&dir).unwrap();
     wait(&mut agent, "a problem", |a| {
         a.last().status == "From another version of Axio"
     });
     assert!(agent.pending_review().is_none());
+    end_engines([engine, other]);
 }
 
 #[test]
@@ -938,7 +979,7 @@ fn only_a_turn_that_works_alone_can_ask_about_part_of_a_change() {
         (Mode::Alone, true),
     ] {
         let data = fixture();
-        let (dir, _engine) = asking(&data, mode, &part);
+        let (dir, engine) = asking(&data, mode, &part);
         if kept {
             fs::write(dir.join("keep"), choice(0)).unwrap();
         }
@@ -949,12 +990,14 @@ fn only_a_turn_that_works_alone_can_ask_about_part_of_a_change() {
                 a.last().status == "From another version of Axio"
             });
             assert!(agent.pending_review().is_none());
+            end_engines([engine]);
             continue;
         }
         wait(&mut agent, "the question", |a| a.pending_review().is_some());
         assert_eq!(agent.approve_unasked(|_| false), kept);
         assert_eq!(dir.join("answer-1").exists(), kept);
         assert_eq!(agent.held().is_some(), !kept);
+        end_engines([engine]);
     }
 }
 

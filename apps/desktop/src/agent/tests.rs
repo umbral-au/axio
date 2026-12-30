@@ -53,6 +53,14 @@ pub(crate) fn left_by_other(
     behind(data, mode, session, Some(harbour()), events)
 }
 
+/// Ends the engines of such turns. A chat that goes while its engine is at
+/// work waits for it as long as an engine may take to stop.
+pub(crate) fn end_engines(engines: impl IntoIterator<Item = std::fs::File>) {
+    for engine in engines {
+        engine.unlock().unwrap();
+    }
+}
+
 /// An agent that nobody has.
 pub(crate) fn harbour() -> run::Who {
     run::Who {
