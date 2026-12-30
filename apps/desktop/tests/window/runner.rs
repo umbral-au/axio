@@ -1,5 +1,6 @@
 //! Dispatch only to hidden, disposable application windows.
 mod dictation;
+pub mod front;
 mod navigation;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};

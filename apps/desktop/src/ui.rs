@@ -38,12 +38,24 @@ pub(crate) use theme::*;
 
 // Nobody reads a question in a window behind another one.
 pub(crate) fn in_front(window: &Window) -> bool {
-    #[cfg(feature = "window-trial")]
+    #[cfg(feature = "navigation-trial")]
     // A trial's window is hidden, so it says which case it plays.
-    let front = |_: &Window| window_trial::interaction::FRONT.get();
-    #[cfg(not(feature = "window-trial"))]
+    let front = |_: &Window| runner::front::FRONT.get();
+    #[cfg(not(feature = "navigation-trial"))]
     let front = Window::is_window_active;
     front(window)
+}
+
+/// Runs `then` when the window comes to the front or goes behind another one.
+pub(crate) fn watch_front<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    then: fn(&mut V, &mut Window, &mut Context<V>),
+) {
+    // A trial plays that too.
+    #[cfg(feature = "navigation-trial")]
+    let then = runner::front::plays(then, cx);
+    cx.observe_window_activation(window, then).detach();
 }
 
 struct ResizeSidebar;
