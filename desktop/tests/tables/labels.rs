@@ -8,6 +8,7 @@ use crate::{Command, changes::Scope, notify::Kind, project::lines, turn_files};
 #[cfg(test)]
 use sample::*;
 
+#[cfg(test)]
 macro_rules! sample {
     ([$($same:tt)+]) => { $($same)+ };
     ([$($pattern:tt)+] $sample:expr) => { $sample };

@@ -130,7 +130,7 @@ EVERYTHING = {"engine", "desktop", "variants", "mac", "windows"}
 MOSTLY_BOTH = {f"desktop/{name}.rs" for name in (
     "src/drafts/preferences", "src/keys", "src/main", "src/picker", "src/picker/models",
     "src/picker/paths", "src/project", "src/transcript", "src/ui", "src/work", "src/work/queue",
-    "src/workspace", "tests/window/trial")}
+    "src/workspace", "tests/tables/keys", "tests/tables/labels", "tests/window/trial")}
 
 
 def repository():

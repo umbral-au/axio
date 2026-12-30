@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 
+import tables
 from voice_trials import app, verify
 
 original = b"lagoon\nx\nlagoon\n"
@@ -733,6 +734,9 @@ def history_of_chats():
     verify(resume)
     if b"Recent project passed." not in resume.stdout or before != {p.name:p.read_bytes() for p in (data / "sessions").glob("*.jsonl")}:
         sys.exit("Resuming a saved chat failed or changed a session.")
+
+
+trial("tables")(lambda: tables.run(root, bin_dir / app.name, env))
 
 
 if __name__ == "__main__":

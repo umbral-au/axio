@@ -4,7 +4,7 @@ use std::path::Path;
 /// A test never writes a table. To make a new one on purpose, set
 /// `AXIO_TABLES_OUT` to a folder, look at the file it puts there and copy it.
 pub fn compare(name: &str, stored: &str, now: &str) {
-    let found = differences(stored, now);
+    let found = differences(&here(stored), now);
     if found.is_empty() {
         return;
     }
@@ -14,6 +14,35 @@ pub fn compare(name: &str, stored: &str, now: &str) {
     panic!(
         "tests/tables/{name} differs. Change it only if a person should see something else.\n{found}"
     );
+}
+
+// What a table says about this build. `{⌘S|Ctrl+S}` is what a Mac shows and what
+// the others do. A line that only some builds have ends with their name.
+fn here(stored: &str) -> String {
+    let mut out = String::new();
+    for line in stored.lines() {
+        let mut rest = match line.rsplit_once("  @") {
+            Some((line, "unix")) if cfg!(unix) => line,
+            Some((line, "windows")) if cfg!(windows) => line,
+            Some((line, "voice")) if cfg!(feature = "voice-local") => line,
+            Some((_, "unix" | "windows" | "voice")) => continue,
+            _ => line,
+        };
+        while let Some((before, inner)) = rest.split_once('{') {
+            let (choice, after) = inner.split_once('}').unwrap();
+            let (mac, other) = choice.split_once('|').unwrap();
+            out += before;
+            out += if cfg!(target_os = "macos") {
+                mac
+            } else {
+                other
+            };
+            rest = after;
+        }
+        out += rest;
+        out.push('\n');
+    }
+    out
 }
 
 // The lines that only one side has, under the heading they belong to.
@@ -68,5 +97,22 @@ fn a_difference_names_its_heading_and_both_lines() {
     assert_eq!(
         differences("[one]\na\nb\n", "[one]\nb\na\n"),
         "[one]\n  stored  a\n  now     a\n"
+    );
+}
+
+#[test]
+fn a_table_says_what_each_build_has() {
+    let other = if cfg!(windows) { "unix" } else { "windows" };
+    let own = if cfg!(windows) { "windows" } else { "unix" };
+    let key = if cfg!(target_os = "macos") {
+        "⌘S"
+    } else {
+        "Ctrl+S"
+    };
+    assert_eq!(
+        here(&format!(
+            "Save ({{⌘S|Ctrl+S}})\nHere  @{own}\nThere  @{other}\n"
+        )),
+        format!("Save ({key})\nHere\n")
     );
 }

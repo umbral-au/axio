@@ -112,7 +112,10 @@ fn table(all: Vec<KeyBinding>) -> String {
         out += &format!("\n[{place}]\n");
         for (((key, _), found), usual) in keys.iter().zip(actions(place)).zip(&frame) {
             if *place == PLACES[0] || found != *usual {
-                out += &format!("{key:<20} {}\n", if found.is_empty() { "-" } else { &found });
+                out += &format!(
+                    "{key:<20} {}\n",
+                    if found.is_empty() { "-" } else { &found }
+                );
             }
         }
     }
@@ -126,7 +129,11 @@ fn every_place_that_a_key_asks_for_is_in_the_table() {
     for binding in bindings() {
         if let Some(asked) = binding.predicate() {
             for word in words(&asked.to_string()) {
-                assert!(listed.contains(&word), "{} asks for {word}", written(&binding));
+                assert!(
+                    listed.contains(&word),
+                    "{} asks for {word}",
+                    written(&binding)
+                );
             }
         }
     }
