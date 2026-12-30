@@ -179,7 +179,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   growing reply leaves earlier text, a selection and the reading
   position alone, that the view follows new text only from the end,
   and that Tab walks links in order and Return follows one. A
-  [sidebar test](../../../apps/desktop/src/ui/sidebar.rs) gives chats with the
+  [sidebar test](../../../apps/desktop/src/chats/sidebar.rs) gives chats with the
   same title distinct names for assistive technology. The agent tests
   also cover the target each tool step names and which targets link to
   project files, the cause a failed turn gives, removal of synthetic
