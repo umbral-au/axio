@@ -9,7 +9,8 @@ After you confirm, each launch opens the projects you had open, in the
 same order and with the same one on screen. Each returns to its open
 saved chat, tabs, layout and unsent drafts. The other chats you had open
 are listed in the sidebar as you left them. A mark and a word show how the
-last turn ended here until you have read it. Click one to open it. There is
+last turn ended here until you have read it. Click one to open it. The chat
+on screen is among them if Axio could not read it. There is
 nothing to set up per project. It is off until you choose it.
 
 If you close Axio while this is off and would lose drafts or edits in a
@@ -32,7 +33,8 @@ each one. For up to 64 open chats per project it holds a hash of the
 session ID, how the last turn ended, whether you had read it and when the
 chat was last open. The draft in an open saved chat records the same hash. Axio checks the list
 every two seconds and saves it when it changes, and again when you quit.
-A crash can lose the latest changes.
+A project that you remove leaves it at once. A crash can lose the latest
+other changes.
 A project leaves the list when you close it, or after seven days without
 opening. So does a chat that you have not opened for seven days. The list has the same
 [storage protections](#opt-in-to-project-recovery) as recovery copies,

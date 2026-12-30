@@ -274,9 +274,10 @@ impl Axio {
                 self.document.forget(&file);
             }
         }
-        self.tell(if remove_from.is_some() {
-            "Project removed from this window.".into()
-        } else if home != i {
+        if remove_from.is_some() {
+            return self.tell_removed();
+        }
+        self.tell(if home != i {
             "Worktree closed. Its folder and branch stay on disk.".into()
         } else if let more @ 1.. = which.len() - 1 {
             let s = if more == 1 { "" } else { "s" };

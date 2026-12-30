@@ -561,7 +561,9 @@ earlier pages keeps the same recall order.
 loaded conversations. Return opens the first matching active chat. If a
 question matches, Find selects the text in the conversation. To search
 the current project's saved prompts, type a phrase and choose **Search
-saved**. The phrase travels to the bundled CLI over a pipe. Results
+saved**. The phrase travels to the bundled CLI over a pipe. What you
+press right after you open this field, or the one for a chat's name,
+never reaches your message. Results
 include questions on any branch, even when the title differs. Replies
 are excluded. Open a ready result to jump to the first matching question
 on the active branch. Find can then step through replies too.
