@@ -312,7 +312,8 @@ impl Axio {
                 Command::Voice(voice::Command::Toggle),
             );
         }
-        self.add_dictation_key(&mut |label, value, command| {
+        let outside = self.outside();
+        self.add_dictation_key(outside.space_taken, &mut |label, value, command| {
             section.add(
                 label,
                 "Choose the key to hold while you dictate.",
@@ -345,7 +346,7 @@ impl Axio {
         section.add(
             "Speech model…",
             "Check or download the model for dictation on this device.",
-            &self.model_hint(),
+            &dictate::model_hint(outside.model),
             Command::Voice(voice::Command::Model),
         );
         #[cfg(feature = "voice-local")]
@@ -376,7 +377,7 @@ impl Axio {
                 },
                 Command::Voice(voice::Command::ToggleShortReplies),
             );
-            if speech::interruption_available() {
+            if outside.can_interrupt {
                 section.add(
                     "Speak to interrupt replies",
                     "Start speaking to interrupt a reply that is playing.",
@@ -422,7 +423,7 @@ impl Axio {
                 if remembered { "Remembered" } else { "Off" },
                 Command::Chats(chats::Command::RememberProject(self.index)),
             );
-            let kept = match p.organized_keys().len() {
+            let kept = match p.organized_chats() {
                 _ if p.organization_unavailable => "Unavailable".into(),
                 0 => "None saved".into(),
                 1 => "1 chat".into(),

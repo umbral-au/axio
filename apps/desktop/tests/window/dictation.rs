@@ -236,6 +236,67 @@ async fn remove_model(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     .await;
 }
 
+// Settings asks what is outside the app when it opens, when the window comes
+// back and when a download ends. Drawing it asks nobody.
+async fn settings_look_once(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::settings;
+    let file = crate::drafts::speech::path(&crate::drafts::data_dir().unwrap())
+        .join(crate::speech_model::MODEL.file);
+    let shown = |app: &Axio| {
+        let sections = app.setting_sections();
+        let mut rows = sections.into_iter().flat_map(|s| s.rows);
+        rows.find(|row| row.label == "Speech model…").unwrap().value
+    };
+    let open = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::Settings(settings::Command::Open), w, cx);
+            })
+            .unwrap();
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+    };
+    let typed = |cx: &mut AsyncApp| {
+        list_key(handle, cx, "q");
+        handle.read_with(cx, |app, _| shown(app)).unwrap()
+    };
+    let (none, here) = ("Not downloaded", "On this device");
+    open(cx);
+    assert_eq!(typed(cx), none);
+    std::fs::write(&file, "tide").unwrap();
+    assert_eq!(typed(cx), none, "typing looked for the model");
+    let back = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| app.switched_window(w, cx))
+            .unwrap();
+    };
+    back(cx);
+    assert_eq!(typed(cx), here);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(typed(cx), here, "typing looked for the model");
+    list_key(handle, cx, "escape");
+    open(cx);
+    assert_eq!(typed(cx), none);
+    // The page opens again while the model arrives, and while it goes.
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Voice(voice::Command::FetchModel(true)), w, cx);
+            assert!(app.page.is_none());
+        })
+        .unwrap();
+    open(cx);
+    until(handle, cx, "arrival in Settings", |app| shown(app) == here).await;
+    handle
+        .update(cx, |app, w, cx| app.remove_model(w, cx))
+        .unwrap();
+    until(handle, cx, "removal in Settings", |app| shown(app) == none).await;
+    list_key(handle, cx, "escape");
+    handle
+        .update(cx, |app, _, _| app.voice_message = None)
+        .unwrap();
+}
+
 // The key works in the ordinary prompt, without choosing voice first.
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let project = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap()).join("hold");
@@ -361,5 +422,6 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     remove_model(handle, cx).await;
+    settings_look_once(handle, cx).await;
     eprintln!("Dictation key passed.");
 }

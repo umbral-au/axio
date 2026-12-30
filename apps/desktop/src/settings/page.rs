@@ -16,6 +16,7 @@ pub(crate) struct SettingsPage {
     came: Option<Instant>,
     /// A list or a question is over the page.
     under: bool,
+    outside: Outside,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
 }
@@ -90,8 +91,31 @@ impl SettingsPage {
             setup: "Checking…".into(),
             came: None,
             under: false,
+            outside: Outside::look(app),
             _changes: watch,
             _read: read,
+        }
+    }
+}
+
+/// What some rows say about things outside the app. The answers take the system
+/// or the disk a moment, so the page keeps them instead of asking on each draw.
+#[derive(Clone, Copy)]
+pub(super) struct Outside {
+    /// The system acts on Ctrl+Space before Axio can see it.
+    pub space_taken: bool,
+    pub model: speech_model::Status,
+    #[cfg(feature = "voice-local")]
+    pub can_interrupt: bool,
+}
+
+impl Outside {
+    fn look(app: &Axio) -> Self {
+        Self {
+            space_taken: app.space_taken(),
+            model: app.speech.model.status(),
+            #[cfg(feature = "voice-local")]
+            can_interrupt: speech::interruption_available(),
         }
     }
 }
@@ -133,6 +157,32 @@ impl Axio {
         self.picker.is_none() && self.settings_page().is_some()
     }
 
+    /// For Commands without the page, this looks once for their whole list.
+    pub(super) fn outside(&self) -> Outside {
+        let mut known = match self.settings_page() {
+            Some(state) => state.outside,
+            None => Outside::look(self),
+        };
+        // This only reads how much has arrived so far.
+        if matches!(known.model, speech_model::Status::Arriving(_)) {
+            known.model = self.speech.model.status();
+        }
+        known
+    }
+
+    /// Something outside the app may have changed.
+    pub(crate) fn look_outside(&mut self) {
+        let now = self.settings_page().map(|_| Outside::look(self));
+        if let Some(Open {
+            page: Page::Settings(state),
+            ..
+        }) = &mut self.page
+            && let Some(now) = now
+        {
+            state.outside = now;
+        }
+    }
+
     /// Whether the Space or Return that came up last chose the setting that has
     /// the keyboard.
     pub(super) fn chose_a_setting(&self, cx: &App) -> bool {
@@ -161,6 +211,7 @@ impl Axio {
     /// A key that is down when the window comes to the front was not pressed
     /// on a setting, but X11 doesn't mark its repeats.
     pub(crate) fn settings_start_again(&mut self, cx: &mut Context<Self>) {
+        self.look_outside();
         if let Some(Open {
             page: Page::Settings(state),
             ..

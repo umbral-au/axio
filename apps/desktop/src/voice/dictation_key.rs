@@ -212,13 +212,18 @@ impl Axio {
         }
     }
 
-    pub fn add_dictation_key(&self, add: &mut impl FnMut(&str, &str, Command)) {
+    /// Whether the chosen key is one that the system takes first. macOS needs
+    /// 2 ms to answer.
+    pub fn space_taken(&self) -> bool {
+        self.uses_space() && taken_by_system()
+    }
+
+    pub fn add_dictation_key(&self, taken: bool, add: &mut impl FnMut(&str, &str, Command)) {
         if ALONE {
             add(
                 "Dictation key",
-                // Settings asks on every draw, and macOS takes 2 ms to answer.
                 match self.uses_space() {
-                    true if taken_by_system() => "Ctrl+Space, used by macOS",
+                    true if taken => "Ctrl+Space, used by macOS",
                     true => "Ctrl+Space",
                     false => keys::hint("Right Option", "Right Ctrl"),
                 },
@@ -230,6 +235,7 @@ impl Axio {
     pub fn toggle_dictation_key(&mut self) {
         self.space_key = !self.space_key;
         self.space.reset();
+        self.look_outside();
         let key = self.dictation_key();
         if self.space_key && taken_by_system() {
             self.tell("macOS already uses Ctrl+Space, often to switch the input source, so Axio may not receive it. Change it in System Settings → Keyboard → Keyboard Shortcuts, or use right Option.");
