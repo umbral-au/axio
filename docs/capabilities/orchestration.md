@@ -604,7 +604,9 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped`
   in `apps/desktop/src/meanwhile.rs`. Only the window trial offers the
   list from statement 1. See `apps/desktop/tests/window/agent_choice.rs`
-  for sign-in with an editable command and checking again,
+  for sign-in with an editable command and using the list during a slow
+  check, `apps/desktop/src/models/agents/tests.rs` for the launcher's
+  time to answer and its advice when it cannot find the program,
   `apps/desktop/src/models/agents/list/tests.rs` for selection during a
   refresh, and `apps/desktop/src/storage/last_choice.rs` for the saved
   choice. Desktop cannot start such a turn

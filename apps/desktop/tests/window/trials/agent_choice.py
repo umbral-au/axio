@@ -26,6 +26,10 @@ def run(ctx):
         program.write_text(f"""#!/bin/sh
 here=${{0%/*}}
 echo "{name} $*" >> "$here/../asked"
+if [ "$1" = "--version" ] && [ -e "$here/../wait" ]; then
+    : > "$here/../waiting"
+    while [ -e "$here/../wait" ]; do /bin/sleep 0.05; done
+fi
 case "$1" in
 --version) echo "{version}";;
 *) {signed_in};;

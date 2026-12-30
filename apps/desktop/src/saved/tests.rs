@@ -189,6 +189,7 @@ mod scripts {
             &["-c", "exec 1>&-; sleep 1; echo finished >completed"],
             None,
             Some(&cancel),
+            super::super::command::TIMEOUT,
             move |mut out| {
                 assert_eq!(out.read(&mut [0]).unwrap(), 0);
                 signal.store(true, Ordering::Relaxed);

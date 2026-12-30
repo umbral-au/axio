@@ -70,15 +70,6 @@ fn hears(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
     super::accessible(handle, cx, label);
 }
 
-async fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    act(handle, cx, Command::Models(models::Command::Open));
-    until(handle, cx, "the agents", |app| {
-        app.picker.is_some() && !app.agents.checking
-    })
-    .await;
-    draw(handle, cx);
-}
-
 /// Every button beside the message box stays inside it at this size.
 fn fits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
     let old = handle
@@ -220,8 +211,50 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     .await;
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
 
+    // A slow program cannot keep the user in the list or block the
+    // other rows. Reopening it still waits for that same answer.
+    let wait = programs.with_file_name("wait");
+    std::fs::write(&wait, "").unwrap();
+    act(handle, cx, Command::Models(models::Command::Open));
+    until(handle, cx, "the slow version check", |app| {
+        app.picker.is_some() && programs.with_file_name("waiting").exists()
+    })
+    .await;
+    draw(handle, cx);
+    assert_eq!(heads(handle, cx)[1], pair("Claude Code", "Checking…"));
+    let first = handle.read_with(cx, |app, _| on(app).to_owned()).unwrap();
+    list_key(handle, cx, "down");
+    assert!(handle.read_with(cx, |app, _| on(app) != first).unwrap());
+    for key in ["c", "l", "a", "u", "d", "e"] {
+        list_key(handle, cx, key);
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.field.text(), "claude");
+            app.update_picker(0, w, cx);
+            assert!(app.agents.checking);
+        })
+        .unwrap();
+    select(handle, cx, "Its own default, Claude Code");
+    list_key(handle, cx, "escape");
+    assert!(
+        handle
+            .read_with(cx, |app, _| app.picker.is_none() && app.agents.checking)
+            .unwrap()
+    );
+    act(handle, cx, Command::Models(models::Command::Open));
+    until(handle, cx, "the list while waiting", |app| {
+        app.picker.is_some()
+    })
+    .await;
+    std::fs::remove_file(wait).unwrap();
+    until(handle, cx, "the slow program’s answer", |app| {
+        !app.agents.checking
+    })
+    .await;
+    draw(handle, cx);
+
     // The result of Check again replaces its own row, with no selection.
-    open(handle, cx).await;
     assert_eq!(heads(handle, cx)[2], pair("Codex", "Not signed in"));
     std::fs::write(programs.with_file_name("signed-in"), "").unwrap();
     pick(handle, cx, "Check again, Codex");

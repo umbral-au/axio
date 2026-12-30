@@ -281,6 +281,7 @@ impl Everyone {
             State::NotSignedIn
             | State::NotInstalled
             | State::InsideProject
+            | State::Launcher
             | State::TooOld
             | State::CantTell => {}
         }

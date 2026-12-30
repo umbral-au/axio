@@ -8,7 +8,7 @@ mod matches;
 mod pages;
 mod transcript;
 
-pub(crate) use command::{base, run};
+pub(crate) use command::{base, run, run_for};
 pub use matches::{Hit, Match, Scope, Search};
 #[cfg(test)]
 pub(crate) use pages::page;

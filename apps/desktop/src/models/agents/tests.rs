@@ -220,6 +220,13 @@ mod programs {
     }
 
     #[test]
+    fn a_slow_launcher_can_finish_before_the_list_gives_up() {
+        let row = line("reef", "Reef", "ready");
+        let says = format!("sleep 21; echo '{row}'");
+        assert_eq!(asked(&says).unwrap(), [found("reef", "Reef", "ready")]);
+    }
+
+    #[test]
     fn a_cli_that_fails_or_says_far_too_much_gives_no_list() {
         assert_eq!(
             asked("exit 1"),
@@ -263,4 +270,26 @@ fn a_late_answer_and_an_old_sign_in_row_cannot_follow_a_project_switch() {
     agents.finish(&again, &b, Ok(vec![found("codex", "Codex", "ready")]));
     assert!(!agents.checking && agents.found.is_empty());
     assert!(agents.begin(&b).is_some());
+}
+
+#[test]
+fn the_list_gives_the_programs_next_step_even_without_a_version() {
+    for (state, next) in [
+        (
+            "launcher",
+            "Install the Reef program instead of the launcher.",
+        ),
+        (
+            "unknown",
+            "The link to Reef could not be followed. Put its own folder on the search path.",
+        ),
+    ] {
+        let mut doc = line("reef", "Reef", state);
+        doc["version"] = Value::Null;
+        doc["program"] = Value::Null;
+        doc["next"] = json!(next);
+        let found = Found::read(&doc.to_string()).unwrap();
+        assert_eq!(found.note().as_deref(), Some(next));
+        assert!(!found.can_try());
+    }
 }
