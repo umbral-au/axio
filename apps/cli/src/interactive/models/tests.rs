@@ -1,7 +1,7 @@
 use axio_term::{Key, KeyCode};
 
 use super::{Action, Picker, resolve};
-use crate::models::rows::tests::sample;
+use crate::models::rows::sample::sample;
 use crate::models::rows::{plan_row, with_active};
 
 #[test]

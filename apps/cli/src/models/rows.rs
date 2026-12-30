@@ -9,7 +9,9 @@ use axio_runtime::reasoning::Level;
 use axio_runtime::settings::Endpoint;
 
 #[cfg(test)]
-pub(crate) mod tests;
+pub(crate) mod sample;
+#[cfg(test)]
+mod tests;
 
 /// One model the session can choose.
 #[derive(Clone, Debug, Eq, PartialEq)]
