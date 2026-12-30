@@ -27,7 +27,7 @@ SAME_ON_A_MAC = {
     "apps/desktop/src/project.rs",
     "apps/desktop/src/project/manage.rs",
     "apps/desktop/src/recovery.rs",
-    "apps/desktop/src/saved.rs",
+    "apps/desktop/src/saved/command.rs",
     "apps/desktop/src/speech_model.rs",
     "apps/desktop/src/storage/drafts.rs",
     "apps/desktop/src/storage/store.rs",
