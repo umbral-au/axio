@@ -94,9 +94,8 @@ fn executable(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Starts `program` in `folder` as the agent's driver says, with this
-/// process's own environment except for what is Axio's and what the
-/// driver keeps from it.
+/// Apply the driver's arguments and environment changes to the program
+/// and search path chosen together.
 pub(crate) fn spec(program: &Program, launch: &Launch, folder: &Path) -> Spec {
     let spec = Spec::new(&program.path, folder).envs(environment(
         std::env::vars_os(),
