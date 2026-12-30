@@ -128,7 +128,7 @@ esac
         self.work.git(&["rev-parse", "HEAD"])
     }
     fn look(&self) -> Result<Looked, Trouble> {
-        look(&self.tools, &self.work.0, None, &Stop::default())
+        look(&self.tools, &self.work.0, None, &Stop::default(), &|| None)
     }
     fn plan(&self) -> Plan {
         self.look().unwrap().plan.unwrap()
@@ -140,7 +140,9 @@ esac
         }
     }
     fn carry_out(&self, plan: &Plan, words: Option<&Words>) -> Result<Done, Trouble> {
-        carry_out(&self.tools, plan, words, &Stop::default())
+        carry_out(&self.tools, plan, words, &Stop::default(), &|_| {
+            Own::default()
+        })
     }
     /// Starts it, waits until the push has got as far as `started`, and stops.
     fn stopped(&self, plan: &Plan, words: Option<&Words>) -> String {
@@ -149,7 +151,7 @@ esac
     fn stopping(&self, plan: &Plan, words: Option<&Words>) -> Result<Done, Trouble> {
         let stop = Stop::default();
         std::thread::scope(|s| {
-            let work = s.spawn(|| carry_out(&self.tools, plan, words, &stop));
+            let work = s.spawn(|| carry_out(&self.tools, plan, words, &stop, &|_| Own::default()));
             let end = Instant::now() + Duration::from_secs(20);
             while !self.file("started").exists() {
                 assert!(Instant::now() < end && !work.is_finished());
@@ -237,7 +239,7 @@ fn says_whether_gh_is_absent_signed_out_or_ready() {
     fs::create_dir(&few).unwrap();
     script(&few.join("git"), "exec /usr/bin/git \"$@\"\n");
     let tools = Tools::new(few, &sea.out.0);
-    let said = look(&tools, &sea.work.0, None, &Stop::default()).unwrap_err();
+    let said = look(&tools, &sea.work.0, None, &Stop::default(), &|| None).unwrap_err();
     assert_eq!(said, Trouble::Missing);
     // A gh that the project brings along is never started.
     let own = sea.work.0.join("bin");
@@ -388,7 +390,13 @@ fn asks_for_the_remote_only_when_nothing_names_one() {
     assert_eq!(sea.look().unwrap_err(), both);
     let look = |branch: &str| {
         let chosen = (branch.to_owned(), "north".to_owned());
-        look(&sea.tools, &sea.work.0, Some(&chosen), &Stop::default())
+        look(
+            &sea.tools,
+            &sea.work.0,
+            Some(&chosen),
+            &Stop::default(),
+            &|| None,
+        )
     };
     assert_eq!(look("tide-fix").unwrap().place.remote, "north");
     assert_eq!(
@@ -1335,7 +1343,7 @@ fn a_stopped_look_ends_gh_and_what_it_started() {
         person.now();
         Instant::now()
     });
-    let looked = look(&sea.tools, &sea.work.0, None, &stop);
+    let looked = look(&sea.tools, &sea.work.0, None, &stop, &|| None);
     assert_eq!(looked.unwrap_err(), Trouble::Stopped);
     assert!(click.join().unwrap().elapsed() < Duration::from_secs(10));
     let text = fs::read_to_string(sea.file("waits")).unwrap();
@@ -1421,4 +1429,18 @@ fn words_are_checked_before_they_are_sent() {
     assert_eq!(with("tide", &"x ".repeat(30_001)), Err(LONG));
     assert_eq!(with("tide", "left\u{202e}right"), Err(HIDDEN));
     assert_eq!(with("tide", "password=synthetic"), Err(SECRET));
+}
+
+#[test]
+fn files_of_axio_itself_are_not_counted_among_what_stays() {
+    let sea = Sea::new();
+    sea.work.write("new.txt", "new\n");
+    sea.work.write("state/history.txt", "one\n");
+    let left = |data: Option<PathBuf>| {
+        let stop = Stop::default();
+        let looked = look(&sea.tools, &sea.work.0, None, &stop, &|| data.clone());
+        looked.unwrap().plan.unwrap().left
+    };
+    assert_eq!(left(None), (2, false));
+    assert_eq!(left(Some(sea.work.0.join("state"))), (1, false));
 }

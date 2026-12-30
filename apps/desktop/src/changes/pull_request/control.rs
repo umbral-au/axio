@@ -4,6 +4,7 @@
 use super::pace::{Pace, Read};
 use super::{Done, Seen, carry_out, check_words, glance, look, plural, programs, read};
 use super::{Glance, Looked, Place, Plan, Pull, State, Stop, Trouble, Words};
+use crate::changes::own::own;
 use crate::editor::Editor;
 use crate::{Axio, Command, Dock, Project};
 use gpui::{App, Context, Focusable, Window};
@@ -458,9 +459,15 @@ impl Axio {
         let says = "Asking GitHub about this branch…";
         let (count, stop) = self.pulls.begin(&folder, says);
         let root = folder.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { look(&programs::current(), &root, chosen.as_ref(), &stop) });
+        let task = cx.background_executor().spawn(async move {
+            look(
+                &programs::current(),
+                &root,
+                chosen.as_ref(),
+                &stop,
+                &crate::drafts::data_root,
+            )
+        });
         let typed = self.typed();
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
@@ -682,7 +689,7 @@ impl Axio {
         let root = folder.clone();
         let asked = words.clone();
         let task = cx.background_executor().spawn(async move {
-            let done = carry_out(&programs::current(), &plan, asked.as_ref(), &stop)?;
+            let done = carry_out(&programs::current(), &plan, asked.as_ref(), &stop, &own)?;
             let known = match &done {
                 Done::All { pull, .. } => Some(pull.head.as_str()),
                 Done::Pushed { .. } => None,

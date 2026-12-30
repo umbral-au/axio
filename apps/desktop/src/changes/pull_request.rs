@@ -20,8 +20,8 @@ pub use gh::sample;
 pub use gh::{Pull, State, Words};
 pub use run::{Stop, Tools};
 
-use super::own::own;
-use super::{TIME, git, line, write};
+use super::write::{self, Own};
+use super::{TIME, compare, git, line};
 use axio_files::secrets::sensitive;
 use axio_protocol::review_text;
 use gh::Gh;
@@ -390,12 +390,14 @@ fn current(root: &Path) -> Result<Local, Trouble> {
 
 /// Asks this repository, `gh` and GitHub what a push or a new pull request
 /// would do. Changes nothing anywhere. `chosen` is a branch and the remote that
-/// the person chose for it.
+/// the person chose for it. `data` says where Axio keeps its own files, which
+/// are not counted.
 pub fn look(
     tools: &Tools,
     root: &Path,
     chosen: Option<&(String, String)>,
     stop: &Stop,
+    data: &dyn Fn() -> Option<PathBuf>,
 ) -> Result<Looked, Trouble> {
     let here = current(root)?;
     let root = &here.root;
@@ -418,7 +420,7 @@ pub fn look(
             here.branch
         )))
     } else {
-        plan(tools, &here, &to, &place, pull.as_ref(), stop)
+        plan(tools, &here, &to, &place, pull.as_ref(), stop, data)
     };
     Ok(Looked {
         place,
@@ -435,6 +437,7 @@ fn plan(
     place: &Place,
     pull: Option<&Pull>,
     stop: &Stop,
+    data: &dyn Fn() -> Option<PathBuf>,
 ) -> Result<Plan, Trouble> {
     let Local { root, branch, head } = here;
     let pull = pull.filter(|pull| pull.state.open()).cloned();
@@ -494,7 +497,7 @@ fn plan(
         commits: leaves,
         floor: old.is_some(),
         listed,
-        left: left(root)?,
+        left: left(root, data)?,
         hook: hook(tools, root)?,
         pull,
         words: propose(commits(root, &own, PROPOSED)?),
@@ -525,8 +528,8 @@ fn commit(root: &Path, name: &str) -> Option<String> {
     Some(line(&run.out)).filter(|id| run.ok && oid(id))
 }
 
-fn left(root: &Path) -> Result<(usize, bool), Trouble> {
-    let changes = super::inspect_scope(root, super::Scope::All)?;
+fn left(root: &Path, data: &dyn Fn() -> Option<PathBuf>) -> Result<(usize, bool), Trouble> {
+    let changes = compare(root, super::Scope::All, None, data().as_deref())?;
     let unlisted = changes.withheld + changes.unsupported + changes.hidden + changes.beyond;
     let mut names: Vec<_> = changes.files.iter().map(|file| &file.path).collect();
     names.dedup();
@@ -733,12 +736,15 @@ impl Done {
 }
 
 /// Does what the person agreed to: pushes, and opens a pull request if `words`
-/// has one. Looks for an open one first, so there are never two.
+/// has one. Looks for an open one first, so there are never two. `own` says
+/// what Git may use when it notes in the settings of the repository where the
+/// branch went.
 pub fn carry_out(
     tools: &Tools,
     plan: &Plan,
     words: Option<&Words>,
     stop: &Stop,
+    own: &dyn Fn(&Path) -> Own,
 ) -> Result<Done, Trouble> {
     if let Some(words) = words {
         check_words(words)?;
@@ -780,7 +786,7 @@ pub fn carry_out(
         return Err(CHANGED.into());
     }
     if plan.pushes {
-        push(tools, plan, stop)?;
+        push(tools, plan, stop, own)?;
     }
     let to = head.full();
     let pushed = match plan.commits {
@@ -909,7 +915,12 @@ fn tips<const N: usize>(
 
 // Pushes the one reviewed commit to the one reviewed branch. Git itself
 // refuses if the remote has other commits, since nothing here forces it.
-fn push(tools: &Tools, plan: &Plan, stop: &Stop) -> Result<(), Trouble> {
+fn push(
+    tools: &Tools,
+    plan: &Plan,
+    stop: &Stop,
+    own: &dyn Fn(&Path) -> Own,
+) -> Result<(), Trouble> {
     // A branch can be called like the ID, but not like this.
     let to = format!("{}^0:refs/heads/{}", plan.head, plan.branch);
     let mut cmd = tools.git(&plan.root);
@@ -949,7 +960,7 @@ fn push(tools: &Tools, plan: &Plan, stop: &Stop) -> Result<(), Trouble> {
             None => return Err(UNKNOWN.into()),
         }
     }
-    follow(plan);
+    follow(plan, own);
     Ok(())
 }
 
@@ -1023,7 +1034,7 @@ fn refused(err: &str) -> Trouble {
 
 // Makes a later git pull and git push in a terminal find the same branch. In a
 // fork's checkout the branch may follow another remote on purpose.
-fn follow(plan: &Plan) {
+fn follow(plan: &Plan, own: &dyn Fn(&Path) -> Own) {
     let key = |name: &str| format!("branch.{}.{name}", plan.branch);
     let args = ["config", "--get", &key("remote")];
     let now = git(&plan.root, &args, None, 4096, Instant::now() + TIME);
@@ -1033,7 +1044,7 @@ fn follow(plan: &Plan) {
     if now.is_empty() || now == "." || now == plan.place.remote {
         let name = format!("refs/heads/{}", plan.branch);
         let set =
-            |key: &str, value: &str| write::run(&plan.root, &["config", key, value], None, &own);
+            |key: &str, value: &str| write::run(&plan.root, &["config", key, value], None, own);
         // The push is done, and Git says itself when a branch has no upstream.
         let _ = set(&key("remote"), &plan.place.remote).and_then(|()| set(&key("merge"), &name));
     }
