@@ -25,6 +25,9 @@ def run(ctx):
             if time.monotonic() > end:
                 sys.exit(f"Waited too long for {what}.")
             time.sleep(0.05)
+    def at_work():
+        return len(subprocess.run([ctx.engine.resolve(), "runs", "--json"], env=found, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, check=True, timeout=15).stdout.splitlines())
     held = []
     def agents_trial(start, *options):
         trial = subprocess.Popen([ctx.bin_dir / app.name, "--window-trial", start, "--test-agents", *options],
@@ -66,9 +69,7 @@ def run(ctx):
             program.rename(program.with_name("older-" + program.name))
         os.replace(newer, program)
     # Its last file comes before its end, for which a slow computer can need seconds.
-    wait_until("the end of the agent that works alone", lambda: len(subprocess.run(
-        [ctx.engine.resolve(), "runs", "--json"], env=found, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, check=True, timeout=15).stdout.splitlines()) == 1)
+    wait_until("the end of the agent that works alone", lambda: at_work() == 1)
     if made() != ["reef/early.txt", "reef/late.txt"]:
         sys.exit("An agent acted while its question was open.")
     agents_trial("-", "--next")
@@ -97,6 +98,8 @@ def run(ctx):
     agents_trial("-", "--after")
     if len(runs("stop")) != 1:
         sys.exit("The platform ended the app and left an agent at work.")
+    # The app only asks it to stop, and the next start says how it stands by then.
+    wait_until("the end of the agent that was told to stop", lambda: at_work() == 0)
     agents_trial("-", "--after", "--again")
     if made() != ["reef/early.txt", "reef/late.txt", "shore/last.txt", "shore/made.txt",
                   "shore/more.txt", "shore/second.txt", "shore/third.txt"]:
