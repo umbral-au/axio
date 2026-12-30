@@ -51,7 +51,7 @@ compaction summaries. Every request carries both before the prompt.
 
 ## Instructions and compaction
 
-**Instructions.** [The loader](../../crates/axio-runtime/src/instructions/mod.rs)
+**Instructions.** [The loader](../../crates/axio-settings/src/instructions/mod.rs)
 reads `AGENTS.md`, an open format, from two places. The personal file
 is `AGENTS.md` in `AXIO_DIR` when that is set, otherwise in
 `$XDG_CONFIG_HOME/axio` or `~/.config/axio` on Linux and macOS and
@@ -385,7 +385,7 @@ log and never in a summary request.
 
 ## Settings and trust
 
-[The runtime's settings module](../../crates/axio-runtime/src/settings/mod.rs)
+[The runtime's settings module](../../crates/axio-settings/src/settings/mod.rs)
 checks settings files against one schema and combines them in layers.
 [The CLI](../../crates/axio-settings/src/lib.rs) adds the environment and flags and
 decides whether a project's files apply.
@@ -434,7 +434,7 @@ Projects cannot supply either file.
 `axio config unset --user NAME` edit `model`, `reasoning` and
 `turn.max_steps`. The command checks the provider name and any custom
 endpoint's model list offline. It shares the model picker's lock and
-[private file replacement](../../crates/axio-runtime/src/settings/save.rs).
+[private file replacement](../../crates/axio-settings/src/settings/save.rs).
 It preserves unrelated keys, refuses ambiguous step limits and reloads
 the layers to show the effective value. A running session keeps its
 current settings. These edits leave project files and trust decisions alone.
@@ -642,7 +642,7 @@ could not be kept or trusted.
   folder's settings apply. Everywhere, a refusal by a project's rule
   names its file.
 
-**Verification.** [Unit tests](../../crates/axio-runtime/src/settings/tests.rs)
+**Verification.** [Unit tests](../../crates/axio-settings/src/settings/tests.rs)
 cover precedence across every layer, key-by-key merging, rule lists and
 their origins, the home folder, user-only keys and what applies before
 trust, after it and once declined. They check project rules against every kind of call to
