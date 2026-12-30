@@ -3,7 +3,7 @@
 // never finds one that the person who runs it has.
 use super::access::until;
 use super::interaction::draw;
-use super::pictures::{act, says, told};
+use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::{agents, models, terminal};
 use gpui::{AnyWindowHandle, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
@@ -149,12 +149,16 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The command to sign in waits at the prompt of a new tab.
     select(handle, cx, "Sign in with Codex’s own program…");
     enter(handle, cx, Some(false));
-    told(
+    // Dismissing the notice would move focus back to the message box.
+    says(
         handle,
         cx,
         "Press Return in the terminal to sign in to Codex",
     )
     .await;
+    handle
+        .update(cx, |app, w, _| assert!(app.terminal_focus.is_focused(w)))
+        .unwrap();
     // The terminal can echo input even before the shell has a prompt.
     until(handle, cx, "the command at the shell prompt", |app| {
         let shell = app.work().shell().unwrap();
