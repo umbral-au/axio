@@ -8,7 +8,7 @@
 //! search the web, that is every block of the reply.
 
 use axio_core::{ItemId, Stop, Stream};
-use axio_wire::sse;
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse};
 use serde_json::Value;
 
 mod events;
@@ -146,11 +146,6 @@ impl Waiting {
         &self.id
     }
 }
-
-/// The most consumed body bytes of one response.
-const BODY_LIMIT: usize = 4 * 1024 * 1024;
-/// The same for a reply that could search the web.
-const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Reads one response stream into a turn. Feed it the body's chunks as
 /// they arrive, and stop reading once it returns the reply.

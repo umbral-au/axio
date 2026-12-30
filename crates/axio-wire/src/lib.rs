@@ -18,3 +18,8 @@ pub enum Busy {
     /// An error of the provider's own, such as an internal server error.
     Server,
 }
+
+/// The most consumed body bytes of one response.
+pub const BODY_LIMIT: usize = 4 * 1024 * 1024;
+/// The same for a reply that could search the web.
+pub const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;

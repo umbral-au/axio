@@ -10,7 +10,7 @@
 use std::ops::ControlFlow;
 
 use axio_core::{Stop, Stream};
-use axio_wire::sse;
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse};
 use serde_json::Value;
 
 pub mod chat;
@@ -143,11 +143,6 @@ pub struct Reply {
     /// its Core item started.
     pub searches: Vec<Value>,
 }
-
-/// The most consumed body bytes of one response.
-const BODY_LIMIT: usize = 4 * 1024 * 1024;
-/// The same for a reply that could search the web.
-const SEARCH_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Reads one response stream into a turn. Feed it the body's chunks as
 /// they arrive, and stop reading once it returns the reply.
