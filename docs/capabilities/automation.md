@@ -1432,8 +1432,9 @@ permission modes keep working names until the first terminal release.
   catalogue and result stream. [Terminal tests](../../desktop/src/terminal/tests.rs)
   cover keys and shutdown. The window trial checks quit before a recovery
   tick, composed input on Unix and focus changes. [Archive tests](../../desktop/tests/test_package.py)
-  check contents and launchers. [CI](../../.github/workflows/ci.yml) runs
-  the window and development package checks on desktop changes.
+  check contents and launchers. The [Desktop workflow](../../.github/workflows/desktop.yml) runs
+  the window and development package checks on desktop changes, after
+  each merge and before a release.
   For 24–28, [window trials](../../desktop/tests/window/trial.rs)
   start without a project, resume both kinds of shortcut, keep file focus
   during delayed history loading, reject forgotten entries and hold a

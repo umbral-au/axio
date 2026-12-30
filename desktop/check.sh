@@ -11,20 +11,38 @@ export RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$scratch/target}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 unset RUSTUP_TOOLCHAIN
+# With AXIO_KEEP_GOING=1, as on GitHub, one run shows every fault: a failed
+# check is noted, the rest still run, and `finish` fails. A failed build always
+# ends the run, since the checks after it need the result.
+keep_going=${AXIO_KEEP_GOING:-}
+unset AXIO_KEEP_GOING
+failed=()
+check() {
+    local status=0
+    "$@" || status=$?
+    if ((status == 0)); then return; fi
+    if [[ $keep_going != 1 ]]; then exit "$status"; fi
+    failed+=("$*")
+}
+finish() {
+    if ((${#failed[@]} == 0)); then exit 0; fi
+    printf 'Failed: %s\n' "${failed[@]}" >&2
+    exit 1
+}
 if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
     if [[ $(uname -s) == MINGW* || $(uname -s) == MSYS* ]]; then
         export CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
     fi
     if [[ $1 == --voice-window ]]; then
-        cargo clippy --locked --offline --all-targets --features window-trial,voice-integrated --no-deps -- -D warnings
+        check cargo clippy --locked --offline --all-targets --features window-trial,voice-integrated --no-deps -- -D warnings
         cargo build --locked --offline --features window-trial,voice-integrated
     else
         if [[ $(uname -s) == Darwin ]]; then
-            cargo clippy --locked --offline --all-targets --features navigation-trial --no-deps -- -D warnings
+            check cargo clippy --locked --offline --all-targets --features navigation-trial --no-deps -- -D warnings
             cargo build --locked --offline --features navigation-trial
             cp "$CARGO_TARGET_DIR/debug/axio-desktop" "$scratch/appkit-trial"
         fi
-        cargo clippy --locked --offline --all-targets --features window-trial --no-deps -- -D warnings
+        check cargo clippy --locked --offline --all-targets --features window-trial --no-deps -- -D warnings
         cargo build --locked --offline --features window-trial
         (
             export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
@@ -414,8 +432,14 @@ wait_until("the agent that works alone", lambda: "reef/late.txt" in made())
 if made() != ["reef/early.txt", "reef/late.txt"]:
     sys.exit("An agent acted while its question was open.")
 agents_trial("-", "--next")
-time.sleep(2)
-if "shore/second.txt" not in made() or "shore/third.txt" in made() or runs("keep"):
+# It has to come to its next change and ask, or nothing is shown here.
+wait_until("the question after the crash", lambda: any(
+    b'"desktop.review"' in line and b"third.txt" in line
+    for record in runs("record") for line in record.read_bytes().splitlines()))
+time.sleep(1)
+if runs("keep"):
+    sys.exit("A crash counted as a choice to let the agent work on.")
+if "shore/second.txt" not in made() or "shore/third.txt" in made():
     sys.exit("An agent changed a file after a crash.")
 agents_trial(agents / "shore", "--crashed")
 if len(runs("keep")) != 1:
@@ -631,7 +655,7 @@ if b"Recent project passed." not in resume.stdout or before != {p.name:p.read_by
     sys.exit("Resuming a saved chat failed or changed a session.")
 
 PY
-    exit 0
+    finish
 fi
 if [[ ${1:-} == --models ]]; then
     : "${AXIO_WHISPER_CLI:?Set the local recognition executable}"
@@ -667,9 +691,9 @@ if [[ ${1:-} == --speech ]]; then
     check_speech
     exit 0
 fi
-cargo fmt --all -- --check
-cargo clippy --locked --offline --all-targets -p dictation -- -D warnings
-cargo test --locked --offline -p dictation
+check cargo fmt --all -- --check
+check cargo clippy --locked --offline --all-targets -p dictation -- -D warnings
+check cargo test --no-fail-fast --locked --offline -p dictation
 if [[ $(uname -s) != Darwin ]]; then
     # Git Bash launches native Rust tools with Windows paths.
     suffix=""
@@ -686,10 +710,11 @@ if [[ $(uname -s) != Darwin ]]; then
         modes+=(voice-local)
     fi
     for mode in "${modes[@]}"; do
+        # Bash 3.2 on macOS, where a test runs this, calls an empty list unset.
         features=()
         if [[ $mode != default ]]; then features=(--features "$mode"); fi
-        cargo clippy --locked --offline --all-targets --no-deps "${features[@]}" -- -D warnings
-        cargo test --locked --offline "${features[@]}" -- --include-ignored
+        check cargo clippy --locked --offline --all-targets --no-deps ${features[@]+"${features[@]}"} -- -D warnings
+        check cargo test --no-fail-fast --locked --offline ${features[@]+"${features[@]}"} -- --include-ignored
     done
     if [[ ${1:-} == --voice-local ]]; then
         ./build.sh --voice-local
@@ -697,38 +722,42 @@ if [[ $(uname -s) != Darwin ]]; then
             : "${AXIO_SPEEXDSP:?Set an absolute SpeexDSP library path}"
             : "${AXIO_ESPEAK_NG:?Set an absolute eSpeak NG path}"
             : "${AXIO_SDL2:?Set an absolute SDL2 library path}"
-            SDL_AUDIODRIVER=dummy cargo test --locked --offline --features audio-fixtures local::duplex::fixture -- --nocapture
+            SDL_AUDIODRIVER=dummy check cargo test --no-fail-fast --locked --offline --features audio-fixtures local::duplex::fixture -- --nocapture
         fi
     fi
-    exit 0
+    finish
 fi
-xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TextViewUndo.m -o "$scratch/TextViewUndo"
-"$scratch/TextViewUndo"
-xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/Quit.m -o "$scratch/Quit"
-"$scratch/Quit" | grep -F 'System Quit passed.'
-xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TextViewReview.m -o "$scratch/TextViewReview"
-"$scratch/TextViewReview"
-xcrun clang -fobjc-arc -Wall -Werror -framework AppKit tests/TranscriptView.m -o "$scratch/TranscriptView"
-"$scratch/TranscriptView"
+appkit() {
+    xcrun clang -fobjc-arc -Wall -Werror -framework AppKit "tests/$1.m" -o "$scratch/$1" &&
+        "$scratch/$1"
+}
+quit() {
+    appkit Quit | grep -F 'System Quit passed.'
+}
+check appkit TextViewUndo
+check quit
+check appkit TextViewReview
+check appkit TranscriptView
 # Only the Mac app is released, so only its dependencies need licences.
-python3 -B ../scripts/notices.py axio-desktop axio >/dev/null
-cargo clippy --locked --offline --all-targets --no-deps -- -D warnings
+check python3 -B ../scripts/notices.py axio-desktop axio >/dev/null
+check cargo clippy --locked --offline --all-targets --no-deps -- -D warnings
 ./build.sh
 export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"
 "$AXIO_TEST_ENGINE" --version
-cargo test --locked --offline -- --include-ignored
+check cargo test --no-fail-fast --locked --offline -- --include-ignored
 
 # Exercise the same text services and local adapter used by the other hosts.
-cargo clippy --locked --offline --all-targets --no-deps --features portable-ui,voice-local -- -D warnings
-cargo test --locked --offline --features portable-ui,voice-local -- --include-ignored
+check cargo clippy --locked --offline --all-targets --no-deps --features portable-ui,voice-local -- -D warnings
+check cargo test --no-fail-fast --locked --offline --features portable-ui,voice-local -- --include-ignored
 
 # Explicit because this gate needs the macOS 26 SDK and installed English
 # voices. It never opens the input device or downloads an asset.
 if [[ ${1:-} == --voice-local ]]; then
     check_speech
-    cargo clippy --locked --offline --all-targets --features voice-local --no-deps -- -D warnings
+    check cargo clippy --locked --offline --all-targets --features voice-local --no-deps -- -D warnings
     ./build.sh --voice-local
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio Trial.app/Contents/Helpers/axio"
-    cargo test --locked --offline --features voice-local -- --include-ignored
+    check cargo test --no-fail-fast --locked --offline --features voice-local -- --include-ignored
 fi
+finish
