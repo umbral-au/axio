@@ -233,7 +233,7 @@ const CHECKING: &str = "Checking the model…";
 const REPLACED: &str = "Checking the model… Your earlier send was cancelled. Nothing was sent.";
 
 #[derive(PartialEq)]
-pub(super) enum Purpose {
+pub(crate) enum Purpose {
     Send(Message),
     // Reviews this prompt for a new worktree.
     Worktree(Message),
@@ -249,7 +249,7 @@ pub struct Check {
 }
 
 impl Check {
-    pub(super) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
+    pub(crate) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
         Self {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),
@@ -267,7 +267,7 @@ impl Check {
             && self.purpose == other.purpose
     }
 
-    pub(super) fn owns(&self, chat: &crate::project::Chat) -> bool {
+    pub(crate) fn owns(&self, chat: &crate::project::Chat) -> bool {
         Arc::ptr_eq(&chat.queue_version, &self.owner)
     }
 
@@ -290,7 +290,7 @@ impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
     // Stop and approvals stay available, since the CLI can take seconds.
-    pub(super) fn list_models(
+    pub(crate) fn list_models(
         &mut self,
         purpose: Purpose,
         window: &mut Window,
@@ -337,7 +337,7 @@ impl Axio {
         .detach();
     }
 
-    pub(super) fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
+    pub(crate) fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
         if let Some(reason) = check.left(self.project().chat()) {
             return Some(reason);
         }

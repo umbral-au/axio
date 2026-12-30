@@ -34,8 +34,6 @@ impl Axio {
             }
         } else if picker.commit {
             "Commit staged changes"
-        } else if picker.task.is_some() {
-            "New branch name"
         } else if picker.removal {
             "Remove Git worktree"
         } else if picker.worktrees {
@@ -86,16 +84,6 @@ impl Axio {
                 "Local only"
             }
             .into(),
-            _ if picker.task.is_some() => if picker.loading.is_some() {
-                if self.creating_worktree {
-                    "Creating worktree…"
-                } else {
-                    "Checking worktree…"
-                }
-            } else {
-                ""
-            }
-            .into(),
             _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
@@ -115,8 +103,6 @@ impl Axio {
             }
         } else if picker.commit {
             "Enter a one-line commit message. You’ll review the files before committing."
-        } else if picker.task.is_some() {
-            "Name the new branch. Git will use the same name for a folder beside this project."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
@@ -498,7 +484,6 @@ impl Axio {
                             .when(
                                 self.index != 0
                                     && !picker.commit
-                                    && picker.task.is_none()
                                     && !picker.queue
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
@@ -555,19 +540,6 @@ impl Axio {
                             .filter(|(rev, _)| *rev == self.field.revision()),
                         |s, (_, error)| s.child(muted(error.clone()).text_color(STATUS_WARNING_FG)),
                     )
-                    .when_some(picker.task.as_ref(), |s, base| {
-                        let error = picker
-                            .task_error
-                            .as_ref()
-                            .filter(|(name, _)| name == &self.field.text());
-                        let hint = error.map_or_else(
-                            || format!("Start from {}", base.label()),
-                            |(_, m)| m.to_string(),
-                        );
-                        s.child(
-                            muted(hint).when(error.is_some(), |s| s.text_color(STATUS_WARNING_FG)),
-                        )
-                    })
                     .map(|s| add(Place::Note, s, cx))
                     .child(
                         column()

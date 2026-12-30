@@ -6,8 +6,6 @@ pub(crate) use crate::files::quick::{files, line_column};
 pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
 mod decline;
-#[path = "worktrees/launch.rs"]
-pub(crate) mod launch;
 pub mod list;
 pub mod models;
 mod outline;
@@ -19,8 +17,6 @@ mod setting_rows;
 mod shortcuts;
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
-#[path = "worktrees/task.rs"]
-mod task;
 mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
@@ -75,12 +71,8 @@ pub struct Picker {
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
     pub removal: bool,
-    pub task: Option<Arc<branches::Choice>>,
-    // The prompt that waits for this task's name.
-    launch: Option<Arc<launch::Launch>>,
     pub commit: bool,
     pub commit_error: Option<(u64, String)>,
-    pub task_error: Option<(String, &'static str)>,
     pub decline: Option<(u64, u64)>,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
@@ -514,23 +506,6 @@ impl Picker {
                 self.matches.push(0);
             }
             self.total = self.matches.len();
-            return;
-        }
-        if let Some(base) = &self.task {
-            self.rows.entries.clear();
-            if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
-                self.rows.entries.push(Entry::new(
-                    format!("Review new worktree from {}…", base.label()),
-                    "Confirm first",
-                    Command::Worktrees(crate::worktrees::Command::ReviewTask(
-                        base.clone(),
-                        query.to_owned(),
-                    )),
-                ));
-            }
-            self.selected = 0;
-            self.total = self.entries.len();
-            self.matches = (0..self.total).collect();
             return;
         }
         if self.decline.is_some() {

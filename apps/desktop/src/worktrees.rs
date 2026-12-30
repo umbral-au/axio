@@ -4,8 +4,10 @@ use rules::{OnList, OnPage, Rules};
 
 pub(crate) mod branches;
 pub(crate) mod group;
+mod launch;
 pub(crate) mod setup;
 pub(crate) mod steps;
+mod task;
 
 #[derive(Clone)]
 pub enum Command {
