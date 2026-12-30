@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use super::resume::crc32c;
 use super::{Workspace, axio_in, start, text};
 
+#[path = "sessions/turns.rs"]
+mod turns;
+
 /// A log line by the documented rule, following `parent`.
 fn record(seq: u64, parent: Option<u64>, kind: &str, body: Value) -> String {
     let parent = parent.map_or("null".to_string(), |parent| parent.to_string());

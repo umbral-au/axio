@@ -221,12 +221,11 @@ enum Field {
     Rename,
 }
 
-// The line at the foot of the window.
 #[derive(Default)]
 struct Notice {
     text: String,
     problem: Option<String>,
-    // The text offers notifications, with a button beside it.
+    copied: Option<ui::messages::Copied>,
     offers: bool,
 }
 impl Notice {
@@ -234,10 +233,11 @@ impl Notice {
     // user dismisses it, so it can still be read.
     fn settle(&mut self) {
         self.text.clear();
+        self.copied = None;
         self.offers = false;
     }
     fn confirm(&mut self, text: String) {
-        self.offers = false;
+        self.settle();
         self.text = text;
     }
     fn failure(&mut self, text: String) {

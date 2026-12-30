@@ -4,7 +4,7 @@ pub use crate::chats::SavedRead;
 /// Everything about the turns that the conversation shows.
 pub(crate) fn hash_answers(agent: &agent::Agent, state: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
-    (agent.starting(), agent.silent()).hash(state);
+    agent.silent().hash(state);
     for answer in &agent.history {
         (answer.prompt.len(), answer.text.len(), answer.status).hash(state);
         (&answer.cause, answer.details, answer.joined).hash(state);
@@ -17,12 +17,25 @@ pub(crate) fn hash_answers(agent: &agent::Agent, state: &mut impl std::hash::Has
 impl Axio {
     pub fn follow_reply(&mut self) {
         self.project_mut().chat_mut().reading = None;
-        self.transcript.follow();
+        // A direct send asks to follow before its first draw. Queued and
+        // resumed turns arrive through sync alone. Answering a question
+        // continues the turn already on screen.
+        let here = self.reader.as_ref().is_some_and(|(project, chat, _)| {
+            (*project, *chat) == (self.index, self.project().selected)
+        });
+        let turn = self.project().chat().agent.latest_id;
+        let sent = here && self.transcript.events.new_turn(turn);
+        self.transcript.follow(if sent { turn } else { 0 });
     }
 
     // Hand the chat on screen to the conversation view when it has changed.
     pub fn sync_transcript(&mut self) {
-        self.show_chat(false)
+        self.show_chat(false);
+        let agent = &self.project().chat().agent;
+        self.transcript.time(
+            agent.running().then(|| agent.reply_time()),
+            agent.thinking_below(),
+        );
     }
     // `hold` keeps every row above a change in view where it is.
     fn show_chat(&mut self, hold: bool) {
@@ -89,7 +102,7 @@ impl Axio {
             let turns = &chat.agent.history;
             self.transcript.events.reply(
                 owner.is_some() && owner == self.reader,
-                turns.len(),
+                chat.agent.latest_id,
                 turns.last().map_or("", |turn| turn.text.as_str()),
             );
             // The view still belongs to the previous chat until set(). Project
@@ -188,8 +201,9 @@ impl Axio {
                     }
                     return;
                 }
-                (Some("copy"), Some(i), None) => {
-                    return self.act(Command::Chats(chats::Command::CopyAnswer(i)), window, cx);
+                (Some("copy"), Some(turn), None) => {
+                    let command = chats::Command::CopyAnswer(turn as u64);
+                    return self.act(Command::Chats(command), window, cx);
                 }
                 (Some("doctor"), None, None) => {
                     return self.act(Command::Terminal(terminal::Command::Doctor), window, cx);
@@ -234,10 +248,11 @@ impl Axio {
                     cx.notify();
                     return;
                 }
-                (Some("code"), Some(i), Some(n)) => chat
+                (Some("code"), Some(turn), Some(n)) => chat
                     .agent
                     .history
-                    .get(i)
+                    .iter()
+                    .find(|answer| answer.id == turn as u64)
                     .and_then(|answer| transcript::code_in(answer, n)),
                 (Some("saved-code"), Some(i), Some(n)) => {
                     if chat.saved_code_link(i, n) != href {
@@ -253,6 +268,8 @@ impl Axio {
             if let Some(code) = code {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
                 self.tell("Code copied");
+                let turn = a.filter(|_| name == Some("code")).map(|turn| turn as u64);
+                self.mark_copied(href.to_owned(), turn);
                 cx.notify();
             }
             return;

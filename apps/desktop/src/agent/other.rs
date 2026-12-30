@@ -62,8 +62,9 @@ pub struct Other {
     unshown: Option<u64>,
     // The number of the latest item.
     last: u64,
-    // Text that found no more room.
-    cut: bool,
+    // The saved chat has more of the turn: text that found no more room here,
+    // or an action that belongs to no step.
+    pub(super) cut: bool,
     failure: Option<Failure>,
 }
 
@@ -110,7 +111,7 @@ pub enum Delivery {
 /// A word from the user to an agent at work.
 #[derive(Clone, Debug, Hash)]
 pub struct Word {
-    number: u64,
+    pub(super) number: u64,
     /// The question that it answers, which `text` then has as well.
     pub answers: Option<u64>,
     pub text: String,
@@ -819,7 +820,9 @@ impl Answer {
         self.stop = stop(&v["stop"]).or(self.stop);
         self.messages = Vec::new();
         // The turn has a result, so what belonged to no step is settled too.
+        let before = self.approved.len();
         self.approved.retain(|call| call.parse::<u64>().is_ok());
+        self.other_mut().cut |= self.approved.len() < before;
         let declined = self.tools.iter().any(|step| step.result == "Declined");
         let ended = v["cleanup"] == status::COMPLETE;
         let outcome = match v["outcome"].as_str() {

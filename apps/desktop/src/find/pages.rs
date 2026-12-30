@@ -157,6 +157,7 @@ impl Axio {
             self.tell("Wait for the chat to finish loading or responding to search all pages.");
             return;
         }
+        let below = p.chat().below().into_iter().map(str::to_owned).collect();
         let known = self.find.pages.counts.clone();
         if let Some(counts) = &known {
             match advance(counts, cursor.page, local, forward) {
@@ -186,7 +187,7 @@ impl Axio {
                     &root,
                     &session,
                     &start,
-                    &needle,
+                    (&needle, below),
                     flag.clone(),
                 )?),
             };
@@ -246,9 +247,7 @@ impl Axio {
                         );
                         return;
                     }
-                    chat.transcript = Some(history.parts);
-                    chat.saved_cursor = Some(history.cursor);
-                    chat.earlier_parts = 0;
+                    chat.put_page(history);
                     app.sync_transcript();
                 }
                 app.find.pages.counts = Some(counts);

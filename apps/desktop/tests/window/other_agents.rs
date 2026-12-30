@@ -159,6 +159,51 @@ async fn how_full(
     room(handle, target, cx).await;
 }
 
+// A confirmation that fits the header takes no room from a question in a short
+// window, and the time it has been on screen goes on.
+async fn confirming(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    place: gpui::ElementId,
+    heights: &[u16],
+) {
+    let before = gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, _| w.viewport_size())
+        .unwrap();
+    let mut seen = 0;
+    for &height in heights {
+        let short = gpui::size(before.width, gpui::px(height.into()));
+        prepare_viewport(handle.into(), short, cx).await;
+        let Some(at) = drawn(handle, cx, &place) else {
+            continue;
+        };
+        seen += 1;
+        ready(handle, cx).await;
+        for text in ["Draft saved", ""] {
+            handle
+                .update(cx, |app, _, cx| {
+                    if text.is_empty() {
+                        app.notice.settle();
+                    } else {
+                        app.tell(text);
+                    }
+                    cx.notify();
+                })
+                .unwrap();
+            let now = drawn(handle, cx, &place);
+            assert_eq!(now, Some(at), "{text:?} moved {place:?} at {height}");
+            handle
+                .read_with(cx, |app, _| {
+                    let read = app.asked.as_ref().is_some_and(|it| it.ready);
+                    assert!(read, "{text:?} started the time again at {height}");
+                })
+                .unwrap();
+        }
+    }
+    assert!(seen > 0, "{place:?} had no room at any height");
+    prepare_viewport(handle.into(), before, cx).await;
+}
+
 pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
     room(handle, target, cx).await;
     let mut turn = Turn::new(handle, cx);
@@ -201,6 +246,13 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
         !handle.read_with(cx, |app, _| opened(app)).unwrap(),
         "the question had no room beside its buttons"
     );
+    let id = handle
+        .read_with(cx, |app, _| {
+            app.project().chat().agent.pending_review().unwrap().0
+        })
+        .unwrap();
+    let approve = gpui::ElementId::Name(format!("approve-{id}-1").into());
+    confirming(handle, cx, approve, &[470, 480, 490, 500, 510, 520, 530]).await;
     ready(handle, cx).await;
     click(cx);
     assert_eq!(turn.answer(1), Some(json!({"request":1,"allow":true})));
@@ -228,11 +280,6 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     press_approve(handle, cx, false, 1);
     assert_eq!((turn.answer(2), turn.answer(3)), (None, None));
     assert_eq!(waits(handle, cx), Some(3), "an old press allowed it");
-    let id = handle
-        .read_with(cx, |app, _| {
-            app.project().chat().agent.pending_review().unwrap().0
-        })
-        .unwrap();
     act(
         handle,
         cx,
@@ -392,6 +439,7 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
     let left = refusal(cx, 0);
     press(handle, cx, id("no-answer", run, 0));
     assert_eq!(turn.answer(6), None, "refused before anybody read it");
+    confirming(handle, cx, "choices".into(), &[500, 540, 580, 620, 660]).await;
     ready(handle, cx).await;
     press_again(handle, cx, id("no-answer", run, 0));
     assert_eq!(turn.answer(6), None, "a double click refused to answer");

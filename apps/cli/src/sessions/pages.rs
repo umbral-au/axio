@@ -1,9 +1,11 @@
 // Bound the wire format and the desktop's rendering work independently of
 // the total log size. Redact complete messages before taking any slices.
 use super::{
-    Part, Scope, Store, chain, export_parts, json, messages, output_redactor, report, write_stdout,
+    Body, Item, Log, Part, Redactor, Scope, Store, chain, export_parts, json, messages,
+    output_redactor, report, write_stdout,
 };
 use axio_runtime::files::digest;
+use std::collections::HashMap;
 
 const MAX_PARTS: usize = 200;
 const MAX_TEXT: usize = 128 * 1024;
@@ -86,6 +88,72 @@ fn piece_at(
         index += 1;
     }
     Some((index, offset))
+}
+
+/// The turn that each piece is from, by the name of the folder it ran in, or
+/// `None` if no prompt of the chat names one, as in all chats from before they
+/// did. `starts` is where each message starts, as `export_parts` gives it.
+///
+/// A host leaves out a turn that it shows from its folder, so a name has to
+/// belong to exactly one prompt. One that doesn't is left out, never guessed,
+/// and so are both names if a turn of another agent ended under a second one.
+fn turns<'a>(
+    log: &'a Log,
+    starts: &[(usize, usize)],
+    pieces: &[Piece<'_>],
+    redactor: &Redactor,
+) -> Option<Vec<Option<&'a str>>> {
+    // Those of branches that were left count too.
+    let mut named: HashMap<&str, usize> = HashMap::new();
+    let mut count = |name| *named.entry(name).or_default() += 1;
+    // The name of the question that each record follows, by its number. A
+    // branch that was left can stand between a turn and its end.
+    let mut asked: Vec<Option<&str>> = vec![None];
+    for record in &log.records {
+        let above = record.parent.and_then(|seq| *asked.get(seq as usize)?);
+        asked.push(match &record.body {
+            Body::Prompt { run, .. } => run.as_deref().inspect(|run| count(run)),
+            Body::TurnEnded(end) => above.inspect(|run| {
+                if *run != end.run {
+                    count(run);
+                    count(&end.run);
+                }
+            }),
+            _ => above,
+        });
+    }
+    if named.is_empty() {
+        return None;
+    }
+    let messages = chain(log).into_iter().filter(|record| {
+        matches!(
+            record.body,
+            Body::Prompt { .. } | Body::Item(Item::Steer { .. } | Item::Message { .. }, _)
+        )
+    });
+    let mut prompts = messages
+        .zip(starts)
+        .filter_map(|(record, (part, _))| match &record.body {
+            Body::Prompt { run, .. } => {
+                let run = run.as_deref().filter(|run| {
+                    !run.is_empty() && named[run] == 1 && redactor.redact(run) == **run
+                });
+                Some((*part, run))
+            }
+            _ => None,
+        })
+        .peekable();
+    let (mut part, mut turn) = (0, None);
+    let turns = pieces.iter().map(|piece| {
+        if !piece.continued {
+            if let Some((_, run)) = prompts.next_if(|(at, _)| *at == part) {
+                turn = run;
+            }
+            part += 1;
+        }
+        turn
+    });
+    Some(turns.collect())
 }
 
 // Pack from the end so the first screen gets the most recent full page.
@@ -200,11 +268,18 @@ pub(super) fn export(
     if expected.is_some_and(|s| s != revision) {
         return report(1, CHANGED);
     }
+    let turns = turns(&log, &starts, &pieces, &redactor);
     let pages = ranges(&pieces);
     let frame = |page: usize| {
-        let entries: Vec<_> = pieces[pages[page].clone()]
-            .iter()
-            .map(Piece::json)
+        let entries: Vec<_> = pages[page]
+            .clone()
+            .map(|at| {
+                let mut part = pieces[at].json();
+                if let Some(turns) = &turns {
+                    part["turn"] = turns[at].into();
+                }
+                part
+            })
             .collect();
         json!({"version":1,"id":id,"damaged":false,"parts":entries,"snapshot":revision,
                "page":page+1,"pages":pages.len()})

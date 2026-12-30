@@ -273,7 +273,7 @@ fn bundled_engine_reads_a_chat_beyond_the_old_pipe_limit() {
         isolated(),
         "lagoon",
         &view.cursor,
-        "🦀 Tail",
+        ("🦀 Tail", Vec::new()),
         Default::default(),
     )
     .unwrap();
@@ -377,4 +377,142 @@ fn bundled_engine_lists_and_exports_a_scripted_chat() {
     };
     assert!(listing(&elsewhere, None, 0).unwrap().rows.is_empty());
     assert!(transcript_by(&elsewhere, &saved[0].id, None, 0).is_err());
+}
+
+#[test]
+fn a_page_names_the_turn_of_each_part_it_can() {
+    let read = |parts: serde_json::Value| {
+        let page = serde_json::json!({"version":1,"id":"a","damaged":false,"page":1,"pages":1,
+            "snapshot":format!("4-{}", "a".repeat(64)),"recall":[],"parts":parts});
+        decode_page(&page.to_string(), "a", None, None)
+            .unwrap()
+            .turns
+    };
+    let part =
+        |turn: serde_json::Value| serde_json::json!({"kind":"reply","text":"Low.","turn":turn});
+    let run = "0193f1c2a7b4-9f3c5d7e1a2b4c6d";
+    assert_eq!(
+        read(serde_json::json!([
+            part(run.into()),
+            {"kind":"interrupted","turn":run},
+            part(serde_json::Value::Null),
+        ])),
+        [Some(run.to_owned()), Some(run.to_owned()), None]
+    );
+    // Whatever else stands there is no name, and the page still shows.
+    for wrong in [
+        serde_json::json!(""),
+        serde_json::json!("../notes"),
+        serde_json::json!("a b"),
+        serde_json::json!("a".repeat(65)),
+        serde_json::json!(7),
+        serde_json::json!([run]),
+    ] {
+        assert_eq!(
+            read(serde_json::json!([part(run.into()), part(wrong)])),
+            [Some(run.to_owned()), None]
+        );
+    }
+    // The pages of a chat from before say nothing of turns.
+    let before = serde_json::json!([{"kind":"question","text":"Go on."}]);
+    assert_eq!(read(before), [None]);
+}
+
+#[test]
+fn find_does_not_count_a_turn_that_stands_below_every_page() {
+    let c = Cursor {
+        page: 2,
+        pages: 2,
+        snapshot: format!("4-{}", "a".repeat(64)),
+    };
+    let frame = |page: usize, parts: serde_json::Value| {
+        let frame = serde_json::json!({"id":"test","snapshot":c.snapshot,"page":page,"pages":2,
+            "version":1,"damaged":false,"parts":parts});
+        format!("{frame}\n")
+    };
+    let part = |turn: Option<&str>, text: &str| serde_json::json!({"kind":"question","text":text,"turn":turn});
+    let both = frame(
+        1,
+        serde_json::json!([part(None, "tide"), part(Some("ours"), "tide, tide")]),
+    ) + &frame(
+        2,
+        serde_json::json!([part(Some("ours"), "tide"), part(Some("theirs"), "tide")]),
+    );
+    let count = |below: &[String]| {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        scan_pages(both.as_bytes(), "test", &c, ("tide", below), &cancel)
+    };
+    assert_eq!(count(&[]), Ok(vec![3, 2]));
+    assert_eq!(count(&["ours".into()]), Ok(vec![1, 1]));
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn bundled_engine_names_the_turns_that_stand_below_its_page() {
+    use crate::agent::{Mode, tests::*};
+    let (dir, data) = (fixture(), fixture());
+    let script = data.join("script.json");
+    let engine = || {
+        let mut cmd = fixture_command(&dir, &data, &script);
+        cmd.env("AXIO_DEV_AUTH_FIXTURE", "1");
+        cmd
+    };
+    let says = |text: &str| {
+        let replies = serde_json::json!({"replies":[[{"text":text},{"pause_ms":300}]]});
+        std::fs::write(&script, replies.to_string()).unwrap();
+    };
+    let isolated = || {
+        let mut cmd = std::process::Command::new(engine().get_program());
+        cmd.current_dir(&*dir)
+            .env_clear()
+            .env("HOME", &*data)
+            .env("AXIO_DIR", &*data)
+            .env("AXIO_DEV_SCRIPT", &script)
+            .env("AXIO_DEV_AUTH_FIXTURE", "1")
+            .env("PATH", "/usr/bin:/bin");
+        cmd
+    };
+    let mut chat = crate::chats::Chat::default();
+    let turn = |chat: &mut crate::chats::Chat, reply: &str, stop: bool| {
+        says(reply);
+        let agent = &mut chat.agent;
+        agent
+            .start(engine(), Mode::ReadOnly, String::new(), "go on")
+            .unwrap();
+        while stop && agent.history.last().unwrap().text.is_empty() {
+            agent.pump();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if stop {
+            assert!(agent.stop_target(agent.target().unwrap()));
+        }
+        finish(agent);
+    };
+    turn(&mut chat, "First.", false);
+    turn(&mut chat, "Stopped.", true);
+    // The same question from a terminal, and then once more from here.
+    says("From a terminal.");
+    let session = chat.agent.session.clone().unwrap();
+    let terminal = isolated()
+        .args(["ask", "--session", &session, "go on"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(terminal.status.success(), "{terminal:?}");
+    turn(&mut chat, "Last.", false);
+
+    let page = transcript_by(&isolated, &session, None, 0).unwrap();
+    let ran: Vec<_> = chat.agent.history.iter().map(|it| it.run.clone()).collect();
+    let named: std::collections::BTreeSet<_> = page.turns.iter().flatten().cloned().collect();
+    assert_eq!(named, ran.into_iter().collect());
+    assert_eq!(page.turns.iter().filter(|turn| turn.is_none()).count(), 2);
+    chat.put_page(page);
+    let above: Vec<_> = chat.saved_parts().map(|(_, part)| part).collect();
+    assert_eq!(
+        above,
+        [
+            &Part::Question("go on".into()),
+            &Part::Reply("From a terminal.".into()),
+        ]
+    );
 }
