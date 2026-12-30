@@ -10,7 +10,6 @@ pub mod notify;
 pub mod other_agents;
 pub mod pictures;
 pub mod place;
-mod presses;
 pub mod pull_requests;
 mod quit;
 mod reopen;
@@ -38,7 +37,6 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         match option {
             "--test-traces" => traces::run(handle, cx).await,
             "--test-interaction" => quit::interact(handle, target, cx).await,
-            "--test-presses" => presses::run(handle, cx).await,
             #[cfg(feature = "voice-local")]
             "--test-voice-settings" => voice_settings(handle, cx).await,
             "--test-quit" | "--test-after-quit" => quit::run(handle, option, cx).await,

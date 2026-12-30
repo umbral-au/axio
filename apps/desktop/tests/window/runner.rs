@@ -2,11 +2,14 @@
 mod dictation;
 pub mod front;
 mod navigation;
+mod presses;
+pub mod stand_in;
 use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
+pub use navigation::clicks::drawn;
 pub use navigation::clicks::watch;
 #[cfg(feature = "window-trial")]
-pub use navigation::clicks::{answers, drawn, press};
+pub use navigation::clicks::{answers, press};
 pub use navigation::output::{grid_controls, snapshot_controls, terminal_panes, terminal_tabs};
 #[cfg(feature = "window-trial")]
 pub use navigation::paths::drawn_controls;
@@ -76,6 +79,16 @@ async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Async
         return checked(async {
             prepare_viewport(handle.into(), target, cx).await;
             dictation::run(handle, cx).await;
+            eprintln!("Window script completed.");
+        })
+        .await;
+    }
+    if std::env::args_os()
+        .nth(3)
+        .is_some_and(|option| option == "--test-presses")
+    {
+        return checked(async {
+            presses::run(handle, target, cx).await;
             eprintln!("Window script completed.");
         })
         .await;

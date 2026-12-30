@@ -1,6 +1,7 @@
 // These trials dispatch only to the disposable workspace.
 use super::list_key;
 pub use crate::runner::front::{FRONT, LOOKED};
+use crate::runner::stand_in::mouse;
 use crate::theme::TextSize;
 use crate::{Axio, Command, changes, chats, decision, files, find, prompt, terminal};
 use gpui::{
@@ -10,9 +11,9 @@ use gpui::{
 
 /// What a question was answered with, once it was. Nothing is the button that
 /// does nothing.
-pub(super) type Answer = std::pin::Pin<Box<dyn Future<Output = Option<usize>>>>;
+pub type Answer = std::pin::Pin<Box<dyn Future<Output = Option<usize>>>>;
 
-pub(super) fn question(
+pub fn question(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     keep: &'static str,
@@ -27,7 +28,7 @@ pub(super) fn question(
     handle.update(cx, ask).unwrap()
 }
 
-pub(super) fn answered(answer: &mut Answer) -> Option<Option<usize>> {
+pub fn answered(answer: &mut Answer) -> Option<Option<usize>> {
     use std::task::{Context, Poll, Waker};
     match answer
         .as_mut()
@@ -744,7 +745,7 @@ pub async fn close_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 type Rects = Vec<Bounds<Pixels>>;
 thread_local! {
-    pub(super) static BUTTONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static BUTTONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static SCROLL: std::cell::Cell<(Pixels,Pixels)> = const { std::cell::Cell::new((px(0.),px(0.))) };
     static DECISION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static PAGE: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
@@ -935,31 +936,6 @@ pub fn measure_review(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
 pub fn press_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool, count: usize) {
     let position = REVIEW.with_borrow(|items| items.last().unwrap().center());
     mouse(handle, cx, position, down, count);
-}
-
-pub(super) fn mouse(
-    handle: WindowHandle<Axio>,
-    cx: &mut AsyncApp,
-    position: gpui::Point<Pixels>,
-    down: bool,
-    count: usize,
-) {
-    let event = if down {
-        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
-            position,
-            click_count: count,
-            ..Default::default()
-        })
-    } else {
-        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
-            position,
-            click_count: count,
-            ..Default::default()
-        })
-    };
-    AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
-        .unwrap();
 }
 
 /// A key goes down, stays down for `repeats` more presses and comes up.

@@ -1,16 +1,13 @@
 //! Which press answers a question: one that began once the question could be
 //! answered, if it stayed so since. The same for an agent's action, for its
 //! question with choices and for a question of Axio's own.
-use super::agents::ready;
-use super::interaction::{self, BUTTONS, FRONT, LOOKED, draw, mouse};
-use super::other_agents::{Turn, act, room, until};
-use super::{AsyncApp, Axio, Command, Pixels, WindowHandle, list_key};
-use crate::question::READ;
-use crate::runner::{drawn, front};
-use crate::{terminal, theme::TextSize, turns};
+use super::navigation::clicks::draw;
+use super::stand_in::{Turn, act, mouse, ready, room, until};
+use super::{drawn, front::FRONT, list_key};
+use crate::{Axio, Command, terminal, theme::TextSize, turns};
 use gpui::{
-    AnyWindowHandle, Context, ElementId, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Point,
-    Window, point, px,
+    AnyWindowHandle, AsyncApp, Context, ElementId, KeyDownEvent, KeyUpEvent, Keystroke, Pixels,
+    PlatformInput, Point, Size, Window, WindowHandle, point, px,
 };
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -33,7 +30,7 @@ struct Presses {
     wrong: Vec<String>,
 }
 
-pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) {
     let mut presses = Presses {
         handle,
         turn: Turn::new(handle, cx),
@@ -41,7 +38,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         said: 0,
         wrong: Vec::new(),
     };
-    room(handle, gpui::size(px(1180.), px(900.)), cx).await;
+    room(handle, target, cx).await;
     for kind in KINDS {
         presses.moves(kind, cx).await;
         presses.stays(kind, cx).await;
@@ -51,13 +48,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     presses.allows(cx).await;
     presses.chooses(cx).await;
-    let Presses {
-        turn, mut wrong, ..
-    } = presses;
-    turn.end(handle, cx);
-    LOOKED.set(false);
-    dialog(handle, &mut wrong, cx);
-    LOOKED.set(true);
+    presses.turn.end(handle, cx);
+    let wrong = presses.wrong;
+    #[cfg(feature = "window-trial")]
+    let wrong = dialog(handle, wrong, cx);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     eprintln!("Presses passed.");
 }
@@ -143,7 +137,10 @@ impl Presses {
     // Down and up at the same moment, as from a screen reader.
     fn click(&self, cx: &mut AsyncApp, id: &ElementId) {
         let place = self.place(cx, id);
-        interaction::click(self.handle, cx, place, 1);
+        for down in [true, false] {
+            mouse(self.handle, cx, place, down, 1);
+        }
+        draw(self.handle, cx);
     }
 
     // The window goes behind another one and comes back, and is drawn only then.
@@ -200,7 +197,7 @@ impl Presses {
             (
                 "a row for the draft",
                 |app, _, cx| {
-                    app.editor.raw.borrow_mut().insert("later");
+                    app.editor.set("later", (3, "Agent prompt"), 5, "", cx);
                     app.capture();
                     cx.notify();
                 },
@@ -335,6 +332,14 @@ impl Presses {
         }
     }
 
+    // The answer to Axio's own question arrives a little later.
+    async fn closes(&self, cx: &mut AsyncApp) {
+        until(self.handle, cx, "the end of Axio's own question", |app| {
+            !app.confirming
+        })
+        .await;
+    }
+
     // The button beside it asks a second question, which must not open by a
     // press that began too soon either.
     async fn allows(&mut self, cx: &mut AsyncApp) {
@@ -355,14 +360,14 @@ impl Presses {
         let early = open(cx);
         if early {
             list_key(self.handle, cx, "escape");
-            interaction::wait_for_answer(self.handle, cx).await;
+            self.closes(cx).await;
         }
         ready(self.handle, cx).await;
         self.click(cx, &id);
         let proper = open(cx);
         if proper {
             list_key(self.handle, cx, "escape");
-            interaction::wait_for_answer(self.handle, cx).await;
+            self.closes(cx).await;
         }
         self.expect(what, early, false);
         self.expect(&format!("{what}, then a proper press"), proper, true);
@@ -404,8 +409,14 @@ impl Presses {
     }
 }
 
-// Axio's own question, drawn in the front window as somebody sees it.
-fn dialog(handle: WindowHandle<Axio>, wrong: &mut Vec<String>, cx: &mut AsyncApp) {
+// Axio's own question, drawn in the front window as somebody sees it. The other
+// program has the system's for one that deletes nothing and gives no rights.
+#[cfg(feature = "window-trial")]
+fn dialog(handle: WindowHandle<Axio>, mut wrong: Vec<String>, cx: &mut AsyncApp) -> Vec<String> {
+    use super::front::{self, LOOKED};
+    use crate::question::READ;
+    use crate::window_trial::interaction::{self, BUTTONS};
+    LOOKED.set(false);
     let read = || std::thread::sleep(READ);
     let ask = |cx: &mut AsyncApp| {
         let answers = vec![("Discard and close", 1)];
@@ -500,4 +511,6 @@ fn dialog(handle: WindowHandle<Axio>, wrong: &mut Vec<String>, cx: &mut AsyncApp
         interaction::click(handle, cx, place, 1);
         expect("a click after that", &mut answer, Some(Some(1)));
     }
+    LOOKED.set(true);
+    wrong
 }

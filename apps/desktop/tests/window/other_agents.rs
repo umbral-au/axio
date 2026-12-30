@@ -1,103 +1,12 @@
-// A made-up turn of another agent, whose record this trial writes itself. It
-// starts no program and reaches no provider.
-use super::agents::{asks, ready};
-use super::interaction::{FRONT, draw, hold, mouse, press_approve, wait_for_answer};
+//! What somebody sees and answers in a turn of another agent.
+use super::agents::asks;
+use super::interaction::{FRONT, draw, hold, press_approve, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::runner::{drawn, prepare_viewport, press};
+use crate::runner::stand_in::{Turn, act, mouse, ready, room, until};
+use crate::runner::{drawn, press};
 use crate::turns;
-use serde_json::{Value, json};
-use std::fs::File;
-use std::io::Write;
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
-
-pub(super) struct Turn {
-    dir: PathBuf,
-    record: File,
-    engine: File,
-}
-
-impl Turn {
-    pub(super) fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
-        let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
-        let mut folders = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
-        folders.recursive(true).create(&dir).unwrap();
-        let root = handle
-            .read_with(cx, |app, _| app.project().root.clone())
-            .unwrap();
-        let file = |name: &str, text: String| {
-            let mut file = crate::disk::create(&dir.join(name)).unwrap();
-            file.write_all(text.as_bytes()).unwrap();
-            file
-        };
-        let about = json!({"format":2,"mode":"review","prompt":"look at the tide","project":root,
-            "session":null,"used":"","started":1,"message":"0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11",
-            "agent":{"id":"harbour-1","kind":"acp","name":"Harbour","program":"/opt/harbour",
-                "command":["harbour"],"model":null,"effort":null}});
-        file("about", about.to_string());
-        let started = json!({"type":"turn.started","session":"local-two","version":1});
-        let record = file("record", format!("{started}\n"));
-        let engine = file("lock", "held\n".into());
-        engine.lock().unwrap();
-        handle
-            .update(cx, |app, w, cx| {
-                app.project_mut().dock = None;
-                app.project_mut().chat_mut().agent.attach(&dir).unwrap();
-                app.watch_work(w, cx);
-            })
-            .unwrap();
-        Self {
-            dir,
-            record,
-            engine,
-        }
-    }
-
-    pub(super) fn says(&mut self, event: Value) {
-        writeln!(self.record, "{event}").unwrap();
-    }
-
-    pub(super) fn answer(&self, request: u64) -> Option<Value> {
-        let bytes = std::fs::read(self.dir.join(format!("answer-{request}"))).ok()?;
-        Some(serde_json::from_slice(&bytes).unwrap())
-    }
-
-    pub(super) fn end(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-        handle
-            .update(cx, |app, _, _| {
-                app.project_mut().chat_mut().agent = Default::default();
-            })
-            .unwrap();
-        self.engine.unlock().unwrap();
-        std::fs::remove_dir_all(&self.dir).unwrap();
-        draw(handle, cx);
-    }
-}
-
-pub(super) fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
-    handle
-        .update(cx, |app, w, cx| app.act(command, w, cx))
-        .unwrap();
-    draw(handle, cx);
-}
-
-pub(super) async fn until(
-    handle: WindowHandle<Axio>,
-    cx: &mut AsyncApp,
-    what: &str,
-    done: impl Fn(&Axio) -> bool,
-) {
-    let end = Instant::now() + Duration::from_secs(8);
-    while !handle.read_with(cx, |app, _| done(app)).unwrap() {
-        assert!(Instant::now() < end, "{what} did not come");
-        cx.background_executor()
-            .timer(Duration::from_millis(5))
-            .await;
-    }
-    draw(handle, cx);
-}
+use serde_json::json;
+use std::time::Duration;
 
 fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
     handle
@@ -106,28 +15,6 @@ fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
             Some(review.request)
         })
         .unwrap()
-}
-
-// The trials before leave a small window with everything open, in which no
-// question has room beside its buttons.
-pub(super) async fn room(
-    handle: WindowHandle<Axio>,
-    target: gpui::Size<gpui::Pixels>,
-    cx: &mut AsyncApp,
-) {
-    prepare_viewport(handle.into(), target, cx).await;
-    handle
-        .update(cx, |app, _, cx| {
-            (app.find.surface, app.find.replacement) = (None, None);
-            app.manage = false;
-            app.work_mut().panel = false;
-            app.notice.problem = None;
-            app.notice.settle();
-            app.set_text_size(crate::theme::TextSize::read(100).unwrap());
-            cx.notify();
-        })
-        .unwrap();
-    draw(handle, cx);
 }
 
 pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {

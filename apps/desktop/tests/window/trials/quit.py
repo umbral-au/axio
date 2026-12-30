@@ -7,8 +7,14 @@ ORDER = 3
 
 
 def run(ctx):
-    for mode in ["--test-interaction", "--test-presses", "--test-quit", "--test-after-quit"]:
-        run = run_trial([app.resolve(), "--window-trial", ctx.other, mode], cwd=ctx.root,
+    runs = [(app, "--test-interaction"), (app, "--test-presses"),
+            # The questions also stand beside the Mac's own text.
+            (ctx.root / "appkit-trial", "--test-presses"),
+            (app, "--test-quit"), (app, "--test-after-quit")]
+    for program, mode in runs:
+        if program != app and sys.platform != "darwin":
+            continue
+        run = run_trial([program.resolve(), "--window-trial", ctx.other, mode], cwd=ctx.root,
                         # A question has to stand for 0.7 s before an answer counts.
                         env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=90)
         verify(run)
