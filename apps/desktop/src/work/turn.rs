@@ -288,11 +288,7 @@ impl Axio {
         check_recipient(agent, plan, &project.root, mode)?;
         let own = match plan {
             Some(choice::Plan::Other(other)) => {
-                let mut cmd = std::process::Command::new(&path);
-                cmd.current_dir(&project.root).arg("agent");
-                if let Some(path) = agents::search_path() {
-                    cmd.env("PATH", path);
-                }
+                let cmd = agent::other_command(&path, &project.root);
                 return agent.prepare_other(cmd, mode, other.who(), message);
             }
             Some(choice::Plan::Own(own)) => Some(own),

@@ -47,7 +47,7 @@ use report::{
     spent, unreviewable, wait, without_notes,
 };
 pub use run::{Who, expire, left};
-pub use start::command;
+pub use start::{command, other_command};
 
 pub(crate) mod redact;
 pub(super) use axio_protocol::review_text;

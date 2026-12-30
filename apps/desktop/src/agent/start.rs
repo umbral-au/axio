@@ -1,6 +1,16 @@
 //! Prepare the folder before starting the engine, or follow an existing turn.
 use super::*;
 
+/// Run the same engine in the same folder that listed the agents.
+pub fn other_command(exe: &Path, root: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.current_dir(root).arg("agent");
+    if let Some(path) = crate::agents::search_path() {
+        cmd.env("PATH", path);
+    }
+    cmd
+}
+
 pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Command {
     let mut cmd = Command::new(exe);
     cmd.current_dir(root)
