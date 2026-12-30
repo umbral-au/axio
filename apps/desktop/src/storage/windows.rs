@@ -1,6 +1,6 @@
 use super::*;
 use crate::disk;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use windows_sys::Win32::{
     Foundation::LocalFree, Security::Cryptography::*, Storage::FileSystem::*,
@@ -8,7 +8,7 @@ use windows_sys::Win32::{
 
 // Windows locks byte ranges on files, not directories. Deny deletion of the
 // directory and lease until the store is dropped. Never truncate a prior lease.
-pub(super) fn lock(dir: &Path) -> io::Result<(File, File)> {
+pub(crate) fn lock(dir: &Path) -> io::Result<(File, File)> {
     let directory = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -35,7 +35,7 @@ pub(super) fn lock(dir: &Path) -> io::Result<(File, File)> {
 
 // DPAPI binds recovery to the interactive user even on an inherited, shared
 // ACL. Never request a system dialog or fall back to plaintext.
-pub(super) fn protect(mut bytes: Vec<u8>, encrypt: bool) -> io::Result<Vec<u8>> {
+pub(crate) fn protect(mut bytes: Vec<u8>, encrypt: bool) -> io::Result<Vec<u8>> {
     use std::ptr::{null, null_mut};
     let input = CRYPT_INTEGER_BLOB {
         cbData: bytes.len().try_into().map_err(|_| reject())?,

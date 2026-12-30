@@ -9,6 +9,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
+pub(crate) mod windows;
+
 pub(crate) const TTL: u64 = 7 * 24 * 3600;
 
 pub(crate) fn now() -> u64 {

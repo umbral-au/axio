@@ -3,6 +3,8 @@
 use crate::places::reject;
 pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
+#[cfg(windows)]
+use crate::storage::windows;
 use crate::storage::{Location, TTL, apart, safe_file, session_key};
 pub(crate) use crate::storage::{now, private};
 pub(crate) use axio_files::digest::fingerprint;
@@ -12,8 +14,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-#[cfg(windows)]
-mod windows;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
