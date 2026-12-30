@@ -3,7 +3,6 @@ mod review;
 mod turn;
 use super::*;
 pub use crate::process::{default_interrupt, own_session};
-pub use crate::terminal::OutputTarget;
 use crate::{
     pictures::Message,
     project::{Buffer, Chat},

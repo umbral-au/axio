@@ -16,7 +16,7 @@ use crate::chats::sidebar;
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
 use terminal::grid_size;
-pub(super) use terminal::{TerminalPress, terminal_cell};
+use terminal::terminal_cell;
 use turn::question_width;
 pub(super) fn dock_width(
     wanted: Option<gpui::Pixels>,

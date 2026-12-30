@@ -40,9 +40,9 @@ pub enum Command {
     Close(u64),
     Interrupt(u64),
     Restart(u64),
-    AddOutput(crate::work::OutputTarget),
-    OpenOutput(crate::work::OutputTarget),
-    OpenOutputAt(crate::work::OutputTarget, String),
+    AddOutput(OutputTarget),
+    OpenOutput(OutputTarget),
+    OpenOutputAt(OutputTarget, String),
     Doctor,
     #[cfg(unix)]
     ToggleStartup,

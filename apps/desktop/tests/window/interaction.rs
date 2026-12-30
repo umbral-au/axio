@@ -134,7 +134,7 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     let line = handle
         .read_with(cx, |app, cx| {
-            crate::ui::terminal_cell(cx, app.text_size.factor()).height
+            crate::terminal::terminal_cell(cx, app.text_size.factor()).height
         })
         .unwrap();
     let tiny = ScrollDelta::Pixels(point(px(0.), line * 0.125));

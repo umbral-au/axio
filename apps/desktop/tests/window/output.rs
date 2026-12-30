@@ -505,7 +505,7 @@ fn diagnostic_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl F
     let point = |cx: &AsyncApp, x: f32| {
         handle
             .read_with(cx, |app, cx| {
-                let cell = crate::ui::terminal_cell(cx, app.text_size.factor());
+                let cell = crate::terminal::terminal_cell(cx, app.text_size.factor());
                 app.grid_origin.get() + gpui::point(cell.width * x, cell.height * 0.45)
             })
             .unwrap()
