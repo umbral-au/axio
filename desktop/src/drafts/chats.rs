@@ -356,10 +356,6 @@ impl Project {
             .filter(|s| !s.is_empty())
             .unwrap_or(&row.title)
     }
-    pub fn saved_rows(&self, query: &str) -> Vec<&Saved> {
-        self.visible_saved(query, false)
-    }
-
     pub fn visible_saved(&self, query: &str, archived: bool) -> Vec<&Saved> {
         let page = self.saved_page(query).or(self.catalog.as_ref());
         self.saved_from(page, query, archived)

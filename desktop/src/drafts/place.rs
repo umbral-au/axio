@@ -232,6 +232,12 @@ fn chats(p: &Project, now: u64) -> Vec<Left> {
     all
 }
 
+/// Whether the next window opens no more projects than these.
+pub(super) fn full(projects: &[Project]) -> bool {
+    let kept = |p: &&Project| p.absent.is_some() || p.keep.is_some();
+    projects.iter().filter(kept).count() >= LIMIT
+}
+
 pub(super) fn rows(projects: &[Project], index: usize, now: u64) -> Vec<Row> {
     let mut rows: Vec<_> = projects
         .iter()
@@ -256,10 +262,12 @@ pub(super) fn rows(projects: &[Project], index: usize, now: u64) -> Vec<Row> {
     rows
 }
 
+type Found = (crate::project::Files, Option<crate::group::Linked>);
+
 // Runs on its own thread, because a dead network share can block a read for
 // minutes. Reading the kept files here first means the window later finds
 // them in the system's cache, or never opens a folder that is too slow.
-pub(super) fn probe(data: &Path, root: &Path) -> io::Result<crate::project::Files> {
+pub(super) fn probe(data: &Path, root: &Path) -> io::Result<Found> {
     if root.canonicalize()? != root {
         return Err(reject());
     }
@@ -285,7 +293,7 @@ pub(super) fn probe(data: &Path, root: &Path) -> io::Result<crate::project::File
     for name in names {
         let _ = project::regular(root, &name).and_then(|path| project::read_text(&path));
     }
-    Ok(files)
+    Ok((files, crate::group::Linked::read(root)))
 }
 
 // Copies of projects that aren't open have no path here, only a folder named
@@ -387,6 +395,15 @@ impl Axio {
         !stopped
     }
 
+    /// Adds to the question about a new worktree that it would be left out of
+    /// the next window.
+    pub fn note_limit(&self, mut question: String) -> String {
+        if self.place.is_some() && full(&self.projects) {
+            question.push_str(&format!("\n\nAxio opens at most {LIMIT} projects and worktrees again after it closes, and that many are open. This one will not open again by itself. Close another one first to change that."));
+        }
+        question
+    }
+
     pub fn absent_projects(&self) -> usize {
         let restoring = self.place.as_ref().is_none_or(|place| place.restoring);
         self.projects
@@ -422,9 +439,9 @@ impl Axio {
             while !left.is_empty() && started.elapsed() < WAIT {
                 if let Ok((i, answer)) = answers.try_recv() {
                     left.retain(|(slot, _)| *slot != i);
-                    if let Ok(files) = answer
+                    if let Ok(found) = answer
                         && this
-                            .update_in(cx, |app, window, cx| app.fill(i, files, window, cx))
+                            .update_in(cx, |app, window, cx| app.fill(i, found, window, cx))
                             .is_err()
                     {
                         return;
@@ -473,7 +490,7 @@ impl Axio {
     fn fill(
         &mut self,
         slot: usize,
-        files: crate::project::Files,
+        (files, linked): Found,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -481,6 +498,7 @@ impl Axio {
             return;
         };
         let mut p = Project::with_files(row.path, files);
+        p.linked = linked;
         p.check_recovery();
         self.add_project(p, window, cx);
         // Never take the window from someone who has started something else.
@@ -518,7 +536,11 @@ impl Axio {
             self.projects.push(p);
             None
         } else {
-            std::mem::replace(&mut self.projects[slot], p).absent
+            let kept = std::mem::replace(&mut self.projects[slot], p);
+            // Folders answer in any order. Their first chats keep the order
+            // of the last window.
+            self.projects[slot].chat_mut().added = kept.chat().added;
+            kept.absent
         };
         if let Some(row) = &row {
             self.projects[slot].left.clone_from(&row.chats);

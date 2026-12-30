@@ -1046,9 +1046,10 @@ permission modes keep working names until the first terminal release.
       exclude files and review the edit count before applying. Check all
       selected drafts and files again. Keep changes in unsaved tabs with
       per-file undo and a way to reverse the latest batch.
-  47. Switch existing local Git worktrees as separate projects. Confirm
-      before opening another folder and recheck its repository, branch
-      and commit. Keep drafts, tabs and running work in their project.
+  47. Switch existing local Git worktrees, each with its own state.
+      Confirm before opening another folder and recheck its repository,
+      branch and commit. Keep drafts, tabs and running work in their
+      folder.
   48. Quote an added or removed line in the current draft with its
       comparison, file and line number. Refuse stale choices, preserve
       Undo and require a separate send.
@@ -1158,6 +1159,35 @@ permission modes keep working names until the first terminal release.
       never show it and never pass it as an argument or a variable. Offer
       it when a prompt or a finished turn lacks the key, and keep the
       draft. Say when the provider's variable comes first.
+  72. List a project and its open worktrees under one heading, in one
+      order for the screen and the keyboard. Name a worktree's chat by
+      its branch there, by project and branch in Commands, in Activity
+      and in the question about agents at work, and show the branch
+      beside the prompt before sending. Keep a row for a worktree with
+      unsaved edits, an open terminal or copies to recover. Start new
+      chats in the main folder unless asked otherwise. Only one in the
+      same folder may do what the chat on screen may, and an unused chat
+      without a row keeps no permission. Close the project with its
+      worktrees after one question, or none of them. Read the relation
+      from Git's records without starting Git, save nothing about it and
+      open no folder because of it. Without its main folder, or with
+      records that belong to another one, a worktree is a project of its
+      own. Each folder keeps its own files, terminals, drafts and one
+      writer at a time.
+- **Verification for 72.** [Group tests](../../desktop/src/group.rs) read
+  records that Git wrote, for named, detached and nested worktrees and a
+  submodule, and refuse copied, moved and altered ones and links to a
+  name with hidden characters. They cover the order of the list, unused
+  chats and what they may do, saved chats and writers in two folders.
+  [Agent tests](../../desktop/src/agent/tests.rs) let the engine write in
+  both at once. [Recovery tests](../../desktop/src/drafts/tests.rs)
+  close a group whole or not at all, without stopping the worker that
+  saves drafts, and [place tests](../../desktop/src/drafts/place/tests.rs)
+  restore one from a list that says nothing about it and know when the
+  next window is full. [Picker tests](../../desktop/src/picker.rs) cover
+  the names. The [window trial](../../desktop/tests/window/worktrees.rs)
+  walks and folds the list, starts chats in both folders, checks that no
+  permission comes back with an unused one and closes them.
   74. Show the pull request of a project's branch and its state through the
       person's own signed-in `gh`. Refuse a remote whose addresses for
       reading and pushing name different repositories. Open only the page
