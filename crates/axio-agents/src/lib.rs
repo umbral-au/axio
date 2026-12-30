@@ -14,7 +14,8 @@
 //! 1. Give [`Setup::folder`] with its links resolved, since a driver
 //!    compares paths only by their text.
 //! 2. Start a dialogue only if the version command succeeds and returns
-//!    a [`version`] that meets [`Agent::lowest_version`]. Run [`Agent::launch`]
+//!    a version on stdout that [`Agent::read_version`] recognises and meets
+//!    [`Agent::lowest_version`]. Run [`Agent::launch`]
 //!    in that folder with the checked search path. Remove Axio's own
 //!    variables and those in [`Launch::remove`], apply [`Launch::set`] and
 //!    preserve the person's other variables for sign-in. The program leads

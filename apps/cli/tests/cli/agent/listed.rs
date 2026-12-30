@@ -514,3 +514,57 @@ fn a_relative_link_outside_works_from_a_windows_drive_root() {
     let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
     assert_eq!(row["version"], "9.8.7", "{row}");
 }
+
+#[test]
+fn worktrees_of_a_bare_repository_skip_each_others_programs() {
+    let w = Workspace::new();
+    w.put("work/.git", "gitdir: ../repo.git/worktrees/one\n");
+    w.put("repo.git/worktrees/one/gitdir", "../../../work/.git\n");
+    w.put("repo.git/worktrees/two/gitdir", "../../../two/.git\n");
+    w.put("two/.git", "gitdir: ../repo.git/worktrees/two\n");
+    let bin = w.0.join("two/bin");
+    marked_program(&w, &bin, "claude");
+    none_asked(&w, &bin, &w.0, &["claude"]);
+    // The parent of a bare repository is not a checkout.
+    install(&w, "claude", &[]);
+    let shown = ok(&quiet(&w, &["agents", "--json"]).output().unwrap());
+    let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    assert_eq!(row["version"], "9.8.7");
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn the_same_project_with_other_capitals_is_still_skipped() {
+    let w = Workspace::new();
+    let bin = w.work().join("bin");
+    marked_program(&w, &bin, "claude");
+    let other = w.0.join("WoRk/bin");
+    if other.is_dir() {
+        none_asked(&w, &other, &w.0, &["claude"]);
+    } else {
+        none_asked(&w, &other, &w.0, &[]);
+    }
+}
+
+#[test]
+fn a_separate_git_directory_lists_its_linked_checkouts_too() {
+    let w = Workspace::new();
+    w.put("work/.git", "gitdir: ../store\n");
+    w.put("store/worktrees/two/gitdir", "../../../two/.git\n");
+    w.put("two/.git", "gitdir: ../store/worktrees/two\n");
+    let bin = w.0.join("two/bin");
+    marked_program(&w, &bin, "codex");
+    none_asked(&w, &bin, &w.0, &["codex"]);
+}
+
+#[test]
+fn opening_a_repository_above_home_still_skips_its_worktrees() {
+    let w = Workspace::new();
+    let home = w.work().join("home");
+    fs::create_dir(&home).unwrap();
+    w.put("work/.git/worktrees/two/gitdir", "../../../../two/.git\n");
+    w.put("two/.git", "gitdir: ../work/.git/worktrees/two\n");
+    let bin = w.0.join("two/bin");
+    marked_program(&w, &bin, "claude");
+    none_asked(&w, &bin, &home, &["claude"]);
+}

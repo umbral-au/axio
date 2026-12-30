@@ -52,7 +52,8 @@ that the project brings along, and refuses it if it is not the one the user
 agreed to. Listing and sending use the same search. Both skip empty and
 relative entries. They skip the project, every enclosing repository up to
 but excluding one that contains the home folder, and the main and linked
-checkouts of those repositories. When the opened folder is the home
+checkouts of those repositories. Axio also checks the worktree list in a
+bare repository or a separate Git directory. When the opened folder is the home
 folder itself, the person's own programs there are available. Axio
 checks each step of up to 16 links and skips broken links.
 
@@ -165,8 +166,9 @@ run only if none of it can have run.
 [`axio agents --json`](../../apps/cli/src/agents.rs) writes one line for each agent that
 Axio knows: whether it can run, its version, how the user is signed in but
 never as whom, and what to do next. It uses the same search as a turn, including
-the exception for the home folder itself. An agent found only there has the state `inside_project`, so that
-nobody is told to install it. It asks only the programs themselves, in the
+the exception for the home folder itself. An agent found only in an
+excluded folder has the state `inside_project`, so nobody is told to
+install it. It asks only the programs themselves, in the
 home folder and for at most 10 seconds each, and reads none of their files.
 
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a

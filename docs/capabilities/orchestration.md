@@ -566,6 +566,8 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_worktree_also_skips_the_main_checkouts_programs`,
   `nested_repositories_skip_the_outer_repositorys_programs_too`,
   `main_and_linked_checkouts_skip_each_others_programs`,
+  `worktrees_of_a_bare_repository_skip_each_others_programs`,
+  `a_separate_git_directory_lists_its_linked_checkouts_too`,
   `listing_at_home_finds_the_same_program_as_a_turn`,
   `a_repository_at_home_does_not_hide_an_installed_agent`,
   `a_version_comes_from_the_agents_own_line_on_standard_output`,
