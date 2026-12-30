@@ -17,6 +17,8 @@ const WORK: usize = 1 << 25;
 const SEARCH: usize = WORK / 4;
 /// The reach once the steps are used up, which keeps the rest linear.
 const NARROW: usize = 16;
+/// Unchanged lines that a patch keeps around a change.
+const CONTEXT: usize = 3;
 
 type Part = (Range<usize>, Range<usize>);
 
@@ -337,11 +339,60 @@ impl Search {
     }
 }
 
+pub(super) fn diff(old: &str, new: &str) -> (usize, usize, String) {
+    let a: Vec<&str> = old.split_inclusive('\n').collect();
+    let b: Vec<&str> = new.split_inclusive('\n').collect();
+    let ops = line_edits(&a, &b);
+    let added = ops.iter().filter(|(t, _)| *t == b'+').count();
+    let removed = ops.iter().filter(|(t, _)| *t == b'-').count();
+    let changed: Vec<usize> = (0..ops.len()).filter(|&i| ops[i].0 != b' ').collect();
+    let mut patch = String::new();
+    let mut k = 0;
+    let (mut inserted, mut deleted) = (0, 0);
+    while k < changed.len() {
+        let first = changed[k];
+        let mut last = first;
+        while k + 1 < changed.len() && changed[k + 1] - last <= 2 * CONTEXT + 1 {
+            k += 1;
+            last = changed[k];
+        }
+        k += 1;
+        let lo = first.saturating_sub(CONTEXT);
+        let hi = (last + CONTEXT + 1).min(ops.len());
+        let count =
+            |range: &[(u8, &str)], skip: u8| range.iter().filter(|(t, _)| *t != skip).count();
+        // Hunk ranges never overlap. Count each edit only once.
+        let (old_at, new_at) = (lo - inserted, lo - deleted);
+        let (old_n, new_n) = (count(&ops[lo..hi], b'+'), count(&ops[lo..hi], b'-'));
+        inserted += hi - lo - old_n;
+        deleted += hi - lo - new_n;
+        let from = |at: usize, n: usize| if n == 0 { at } else { at + 1 };
+        patch += &format!(
+            "@@ -{},{old_n} +{},{new_n} @@\n",
+            from(old_at, old_n),
+            from(new_at, new_n)
+        );
+        for (tag, text) in &ops[lo..hi] {
+            patch.push(*tag as char);
+            match text.strip_suffix('\n') {
+                Some(body) => {
+                    patch += body;
+                    patch.push('\n');
+                }
+                None => {
+                    patch += text;
+                    patch += "\n\\ No newline at end of file\n";
+                }
+            }
+        }
+    }
+    (added, removed, patch)
+}
+
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::diff;
     use super::super::tests::Repo;
-    use super::{WORK, compare};
+    use super::{WORK, compare, diff};
 
     pub(in crate::changes) struct Dice(pub u64);
     impl Dice {
@@ -568,5 +619,29 @@ pub(super) mod tests {
             };
             assert!(side(b'+').eq(&a) && side(b'-').eq(&b), "{name}");
         }
+    }
+
+    #[test]
+    fn diff_keeps_context_splits_hunks_and_marks_missing_newlines() {
+        let old: String = (1..=20).map(|n| format!("{n}\n")).collect();
+        let new: String = (1..=20)
+            .map(|n| match n {
+                2 => "two\n".to_owned(),
+                18 => "eighteen\n".to_owned(),
+                _ => format!("{n}\n"),
+            })
+            .collect();
+        let (added, removed, patch) = diff(&old, &new);
+        assert_eq!((added, removed), (2, 2));
+        assert_eq!(
+            patch,
+            "@@ -1,5 +1,5 @@\n 1\n-2\n+two\n 3\n 4\n 5\n\
+             @@ -15,6 +15,6 @@\n 15\n 16\n 17\n-18\n+eighteen\n 19\n 20\n"
+        );
+        assert_eq!(
+            diff("a\nb", "a\nc").2,
+            "@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+c\n\\ No newline at end of file\n"
+        );
+        assert_eq!(diff("same\n", "same\n"), (0, 0, String::new()));
     }
 }
