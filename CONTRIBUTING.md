@@ -300,6 +300,12 @@ test's `SAME_ON_A_MAC` if not, or to its `EXCEPTIONS` with the reason why it
 is not risky. [The other](.github/ci/test_changes.py) fails when code
 for local voice is in a file that no list names.
 
+Source files have [at most 1,000 lines](.github/ci/test_lengths.py). Tests may
+have more. The files that were longer before are in
+[a list](.github/ci/long_files.txt) with their length, which only goes down.
+If you make one shorter, run `python3 -B .github/ci/lengths.py` and commit the
+list. If a long file moves or the list has a merge conflict, add `--anew`.
+
 A label only adds checks. `full` starts the missing ones at once and
 counts for later pushes too.
 

@@ -81,7 +81,8 @@ Libraries in `crates/` must not depend on packages in `apps/`. Only the CLI
 links `axio-tui`. The CLI and Desktop must not link each other. Desktop
 must not link `axio-engine` or `axio-runtime`. It starts
 the bundled `axio` for each [agent turn](architecture/desktop/agent-turns.md)
-so a turn can outlive the window.
+so a turn can outlive the window. [A test](../.github/ci/test_layers.py) checks
+these rules, also by way of other packages.
 
 ## Inside Axio
 
