@@ -20,7 +20,7 @@ mod run;
 pub use run::{expire, left};
 
 pub(crate) mod redact;
-#[path = "../../src/ask/review_text.rs"]
+#[path = "../../apps/cli/src/ask/review_text.rs"]
 pub(super) mod review_text;
 pub use redact::redact;
 use review_text::{DECLINED, INVISIBLE, NOTED, PREVIEW_LIMIT, TOO_LONG};

@@ -1382,15 +1382,15 @@ fn ask_never_reads_a_terminal() {
 /// The runtime's loopback server, which replays one recorded reply per
 /// connection. These tests use only part of it.
 #[allow(dead_code)]
-#[path = "../crates/axio-runtime/src/provider/tests/server.rs"]
+#[path = "../../../crates/axio-runtime/src/provider/tests/server.rs"]
 pub(crate) mod server;
 
 use server::{Reply, Server};
 
-const READ: &[u8] = include_bytes!("../crates/axio-openai/tests/fixtures/read-call.sse");
-const EDIT: &[u8] = include_bytes!("../crates/axio-openai/tests/fixtures/edit-call.sse");
-const ANSWER: &[u8] = include_bytes!("../crates/axio-openai/tests/fixtures/answer.sse");
-const TEXT: &[u8] = include_bytes!("../crates/axio-openai/tests/fixtures/text.sse");
+const READ: &[u8] = include_bytes!("../../../crates/axio-openai/tests/fixtures/read-call.sse");
+const EDIT: &[u8] = include_bytes!("../../../crates/axio-openai/tests/fixtures/edit-call.sse");
+const ANSWER: &[u8] = include_bytes!("../../../crates/axio-openai/tests/fixtures/answer.sse");
+const TEXT: &[u8] = include_bytes!("../../../crates/axio-openai/tests/fixtures/text.sse");
 
 /// A synthetic key. Tests check it reaches only the authorization header.
 pub(crate) const KEY: &str = "sk-synthetic-cli-test-0123456789";
@@ -1983,10 +1983,10 @@ fn interrupting_a_streaming_reply_exits_130_with_a_result() {
 }
 
 const MESSAGES_READ: &[u8] =
-    include_bytes!("../crates/axio-anthropic/tests/fixtures/read-call.sse");
+    include_bytes!("../../../crates/axio-anthropic/tests/fixtures/read-call.sse");
 const MESSAGES_EDIT: &[u8] =
-    include_bytes!("../crates/axio-anthropic/tests/fixtures/edit-call.sse");
-const MESSAGES_ANSWER: &[u8] = include_bytes!("../crates/axio-anthropic/tests/fixtures/answer.sse");
+    include_bytes!("../../../crates/axio-anthropic/tests/fixtures/edit-call.sse");
+const MESSAGES_ANSWER: &[u8] = include_bytes!("../../../crates/axio-anthropic/tests/fixtures/answer.sse");
 
 /// `axio ask` against the loopback server as the Messages development
 /// endpoint, with a synthetic development key. Both cloud keys are set

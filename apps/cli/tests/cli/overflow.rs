@@ -15,13 +15,13 @@ use super::{
     messages_command, responses_command, result, text,
 };
 
-const MESSAGES_TEXT: &[u8] = include_bytes!("../../crates/axio-anthropic/tests/fixtures/text.sse");
+const MESSAGES_TEXT: &[u8] = include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
 const CHAT_READ: &[u8] =
-    include_bytes!("../../crates/axio-openai/tests/fixtures/chat/read-call.sse");
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/read-call.sse");
 const CHAT_ANSWER: &[u8] =
-    include_bytes!("../../crates/axio-openai/tests/fixtures/chat/answer.sse");
-const CHAT_TEXT: &[u8] = include_bytes!("../../crates/axio-openai/tests/fixtures/chat/text.sse");
-const ERROR: &[u8] = include_bytes!("../../crates/axio-openai/tests/fixtures/error.sse");
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/answer.sse");
+const CHAT_TEXT: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
+const ERROR: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/error.sse");
 
 #[derive(Clone, Copy, Debug)]
 enum Wire {

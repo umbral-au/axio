@@ -1000,7 +1000,7 @@ fn a_running_command_shows_its_latest_lines_and_time_and_its_details_open_later(
     assert!(session.exit().success());
 }
 
-const MESSAGES_TEXT: &[u8] = include_bytes!("../../crates/axio-anthropic/tests/fixtures/text.sse");
+const MESSAGES_TEXT: &[u8] = include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
 
 #[test]
 fn ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on() {
@@ -1067,7 +1067,7 @@ fn ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on() {
 #[test]
 fn hidden_reasoning_keeps_activity_available() {
     let workspace = Workspace::new();
-    let reply = include_bytes!("../../crates/axio-openai/tests/fixtures/reasoning.sse");
+    let reply = include_bytes!("../../../../crates/axio-openai/tests/fixtures/reasoning.sse");
     let server = Server::start(vec![Reply::stream(reply)]);
     let mut session = Session::responses(&workspace, &server, &[]);
     session.type_until(b"/settings\r", "Settings · default");
@@ -1086,7 +1086,7 @@ fn hidden_reasoning_keeps_activity_available() {
 #[test]
 fn summary_fold_preserves_the_draft_and_only_shows_provider_summaries() {
     let workspace = Workspace::new();
-    let reply = include_bytes!("../../crates/axio-openai/tests/fixtures/reasoning.sse");
+    let reply = include_bytes!("../../../../crates/axio-openai/tests/fixtures/reasoning.sse");
     let server = Server::start(vec![Reply::stream(reply), Reply::stream(reply)]);
     let mut session = Session::responses(&workspace, &server, &[]);
     session.type_until(b"First\r", "Short answer.");
@@ -1183,7 +1183,7 @@ fn a_reply_that_breaks_off_is_marked_discarded_and_its_open_line_dropped() {
     // A reply that streams one finished line and part of another, then
     // ends before it completes.
     let error = std::str::from_utf8(include_bytes!(
-        "../../crates/axio-openai/tests/fixtures/error.sse"
+        "../../../../crates/axio-openai/tests/fixtures/error.sse"
     ))
     .unwrap();
     let cut = error[..error.find("event: error").unwrap()].replace(
@@ -1949,7 +1949,7 @@ fn switching_to_an_endpoint_uses_its_window_and_reestimates_the_conversation() {
         .unwrap()
         .replace("\"input_tokens\":12", "\"input_tokens\":6000")
         .replace("\"total_tokens\":18", "\"total_tokens\":6006");
-    let chat = include_bytes!("../../crates/axio-openai/tests/fixtures/chat/text.sse");
+    let chat = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
     let server = Server::start(vec![Reply::stream(first.as_bytes()), Reply::stream(chat)]);
     super::compaction::user_settings(
         &workspace,
