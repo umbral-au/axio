@@ -63,7 +63,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   documentation-only changes, including privacy and public guide tests.
   One job, `gate`, reports on every PR. Each merge to main and the daily
   run check everything. Rehearsal and release require the engine and
-  Desktop on all three platforms.
+  Desktop on all three platforms. By hand, a person can repeat a few
+  chosen tests on Windows or Linux.
 - **Scope.** Routine CI. Benchmarks are separate (OPS-019).
 - **Depends on.** —
 - **Acceptance.**
@@ -92,7 +93,10 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   13. A pull request asks for a Mac or Windows if a changed file, before or
       after the change, has code for it. A file that deletes, starts or
       ends something is on a list that says when both check it.
-  14. Repeating the failed jobs of a release keeps what passed, with its
+  14. Chosen tests run only when a person starts them. A name that matches
+      no test fails, what was typed never becomes a command, and no
+      required check counts the run.
+  15. Repeating the failed jobs of a release keeps what passed, with its
       files. The draft takes only a complete set from its own run and
       commit, and no missing, changed, half-finished or unknown file.
 - **Verification.** Workflow tests and hosted runs.
@@ -106,13 +110,15 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
-  switches, the label and rehearsal and release order. For statement 14,
-  `test_a_repeat_keeps_what_passed_and_never_mixes_runs` there checks how
+  switches, the label and rehearsal and release order. `test_try_tests.py`
+  covers chosen tests. For statement 15,
+  `test_a_repeat_keeps_what_passed_and_never_mixes_runs` in
+  `test_workflows.py` checks how
   the release keeps its files. In `scripts/test_rehearse.py`,
   `test_missing_mixed_or_modified_files_cannot_be_indexed`,
   `test_a_file_that_belongs_to_no_record_is_refused` and
   `test_files_from_several_attempts_of_one_run_belong_together` check which
-  files the draft may take. Statements 8 to 11 and 14 still need a hosted
+  files the draft may take. Statements 8 to 11, 14 and 15 still need a hosted
   run. Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
 
 ## OPS-002 · Guards on CI configuration

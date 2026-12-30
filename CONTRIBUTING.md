@@ -330,6 +330,32 @@ run separately, nightly or by hand. Review size and
 allocation growth and record measurements in the [ledger](docs/performance.md#ledger).
 See [decision 35](docs/decisions.md#35--checks-that-match-the-change).
 
+### Try chosen tests
+
+To hunt a fault that only Windows or Linux shows, or to see whether a
+repaired test holds, start [Try chosen tests](.github/workflows/try.yml)
+on your pushed branch. It builds only what the tests need and repeats
+them up to 20 times. You need write access to the repository.
+
+```sh
+gh workflow run try.yml --ref my-branch -f system=Windows -f part=desktop \
+  -f names="drafts::queues saved" -f times=10
+```
+
+| Part | Names |
+| --- | --- |
+| `engine` | The workspace's tests, by all or part of a name as in Cargo |
+| `desktop` | The same for the app and its dictation crate, in the variant that ships |
+| `window` | [Window trials](desktop/tests/window/trials.py), by whole names. A wrong one lists the right ones |
+
+It stops at the first red round. With `-f go_on=true` it runs them all.
+The summary lists what ran, each round and how long everything took. A
+name that matches no test is red. It has no Mac and no local voice.
+
+Such a run is no check of a change. `gate` never counts it, and a merge
+still needs its own green run. The chosen tests also run without the
+others beside them, so a fault that needs a busy computer may stay hidden.
+
 Live provider runs are [live checks](#live-checks): a maintainer starts
 them by hand from their own terminal, within the owner's monthly
 spending cap. Routine CI never calls a paid provider.
