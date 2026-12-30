@@ -136,7 +136,7 @@ the target architecture.
   refusing it. The setting that blocks pictures is not built. Tests in
   `apps/desktop/src/pictures/tests.rs` cover each format, damaged and falsely
   large files and camera data, and one runs the real engine on what
-  Desktop makes · **Docs.** [Send pictures](../../apps/desktop/README.md#send-pictures)
+  Desktop makes · **Docs.** [Send pictures](../../apps/desktop/docs/chats.md#send-pictures)
 
 ## TOOL-004 · List directory contents
 
@@ -349,7 +349,7 @@ the target architecture.
   `apps/cli/tests/cli/interactive/resume.rs`
   `a_branch_keeps_what_the_model_saw_at_its_fork_point` ·
   **Docs.** [Tools](../target-architecture.md#tools),
-  [File tools](../architecture.md#file-tools)
+  [File tools](../architecture/tools.md#file-tools)
 
 ## TOOL-011 · File search by glob
 
@@ -469,7 +469,7 @@ the target architecture.
   `apps/cli/tests/cli/interactive/search.rs`. A local measurement is in the pull
   request; no hosted benchmark runs it yet · **Docs.**
   [Execution model](../target-architecture.md#execution-model),
-  [Content search](../architecture.md#content-search)
+  [Content search](../architecture/tools.md#content-search)
 
 ## TOOL-013 · Automatic search-binary provisioning
 
@@ -528,7 +528,7 @@ the target architecture.
   `shell_overhead_stays_within_budget`; `apps/cli/tests/cli/outputs.rs`
   `cut_output_is_read_back_by_range_and_search_and_after_a_resume` ·
   **Docs.** [Targets for the agent](../performance.md#targets-for-the-agent),
-  [Process door and shell tool](../architecture.md#process-door-and-shell-tool)
+  [Process door and shell tool](../architecture/tools.md#process-door-and-shell-tool)
 
 ## TOOL-015 · Shell timeouts and process-group kill
 
@@ -580,7 +580,7 @@ the target architecture.
   `the_watcher_leaves_once_the_commands_end`; `apps/cli/tests/cli.rs`
   `killing_ask_ends_the_command_tree_it_started` (Unix) ·
   **Docs.** [Ownership and cancellation](../target-architecture.md#ownership-and-cancellation),
-  [Process door and shell tool](../architecture.md#process-door-and-shell-tool)
+  [Process door and shell tool](../architecture/tools.md#process-door-and-shell-tool)
 
 ## TOOL-016 · Background and long-running processes
 
@@ -647,7 +647,7 @@ the target architecture.
   `crates/axio-core/src/tests/permission.rs`
   `own_processes_are_polled_by_default_and_rules_without_a_pattern_decide_it` ·
   **Docs.** [Tools](../target-architecture.md#tools),
-  [Background commands](../architecture.md#background-commands)
+  [Background commands](../architecture/tools.md#background-commands)
 
 ## TOOL-017 · Notices for silent long commands
 
@@ -785,7 +785,7 @@ the target architecture.
   3. With network access off, the tool is unavailable and says why.
 - **Verification.** Unit test; scripted provider fixture
 - **Stage.** 09 · **Status.** Partially implemented. A chat in Axio
-  Desktop can [use its provider's search](../architecture.md#web-search),
+  Desktop can [use its provider's search](../architecture/providers.md#web-search),
   off by default and never while it works without asking.
   Statement 2 holds as far as Axio sees the results: each one has its
   checked web address, and the turn's instructions say that a page is
@@ -1016,7 +1016,7 @@ the target architecture.
 - **Behaviour.** Not planned now. Publishing is an outward action, and
   the shell tool can run a hosting command under approval. In the desktop
   application a person can open one themselves, see
-  [AUT-037](automation.md#aut-037--native-desktop-application), item 74.
+  [AUT-037](desktop/README.md#aut-037--native-desktop-application), item 74.
   The agent has no part in that.
 - **Scope.** —
 - **Depends on.** —

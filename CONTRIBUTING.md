@@ -59,7 +59,7 @@ Write each entry in a new file in `changelog.d`, not in
 words, such as `changelog.d/added-find-a-chat.md`:
 
 ```markdown
-- [Find a chat](apps/desktop/README.md#find-a-chat) by any word in it, also in
+- [Find a chat](apps/desktop/docs/chats.md#return-to-a-chat) by any word in it, also in
   chats you archived.
 ```
 
@@ -131,8 +131,8 @@ changes, run `./apps/desktop/fetch.sh` and then `./apps/desktop/check.sh` in Bas
 in addition to the root checks. Use `./apps/desktop/check.sh --voice-local`
 for local speech changes. For Rust editor changes, also run
 `./apps/desktop/check.sh --window` in a graphical session. The
-[desktop checks](apps/desktop/README.md#check-the-build) describe how to run
-that test on a virtual X server. The [Linux audio checks](apps/desktop/README.md#windows-and-linux-local-voice-trial)
+[desktop checks](apps/desktop/docs/building.md#check-the-build) describe how to run
+that test on a virtual X server. The [Linux audio checks](apps/desktop/docs/voice.md#windows-and-linux-local-voice-trial)
 use generated speech and a dummy output driver. Run the voice controls
 trial with `./apps/desktop/check.sh --voice-window`. All of them build in the
 ignored `apps/desktop/target`, keep it for the next run and refuse a build
@@ -414,7 +414,7 @@ automatic compaction's summary requests included, count at their
 estimated cost. A request Axio sent again after a failure that may have
 been billed, and a summary request that failed, count at a request's
 worst case.
-[Live checks](docs/architecture.md#live-checks) explains the bound.
+[Live checks](docs/architecture/operations.md#live-checks) explains the bound.
 
 The first-usable task is the [Stage 07](docs/roadmap.md#07--first-usable)
 task on OpenCode Go with `deepseek-v4.1-flash`. Axio finds and fixes a

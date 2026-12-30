@@ -67,7 +67,7 @@ live is part of the open data-location decision under
   `the_model_comes_from_the_highest_layer_that_sets_it` and
   `the_home_folder_is_never_a_project`; `apps/cli/tests/cli/reasoning.rs`
   `the_setting_chooses_a_level_and_the_flag_wins` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust)
 
 ## CFG-002 · Project settings limited to safe keys
 
@@ -126,7 +126,7 @@ live is part of the open data-location decision under
   `a_project_cannot_set_the_step_limit` and
   `a_project_may_choose_the_reasoning_level_once_trusted`;
   `apps/cli/tests/cli/compaction.rs` `a_project_cannot_set_a_threshold` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust)
 
 ## CFG-003 · Relocatable user directory
 
@@ -205,7 +205,7 @@ live is part of the open data-location decision under
   `apps/cli/tests/cli/endpoints.rs`
   `a_go_development_endpoint_gets_the_development_key_and_never_the_go_key`;
   `apps/cli/tests/cli/usage.rs` `local_commands_never_load_the_model_catalogue` ·
-  **Docs.** [Headless tasks](../architecture.md#headless-tasks)
+  **Docs.** [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## CFG-006 · Settings validation with suggestions
 
@@ -245,7 +245,7 @@ live is part of the open data-location decision under
   `a_mistake_in_a_settings_file_is_reported_and_the_run_goes_on` and
   `an_untrusted_project_cannot_write_control_characters_to_the_terminal`;
   `apps/cli/tests/cli/reasoning.rs` `an_invalid_level_exits_2_without_echoing_it` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust)
 
 ## CFG-007 · Published settings schema
 
@@ -354,7 +354,7 @@ live is part of the open data-location decision under
   `a_trust_record_that_does_not_parse_is_refused_and_left_alone`;
   `apps/cli/tests/cli/settings.rs`
   `an_unusable_trust_record_leaves_the_folder_untrusted_with_a_notice` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust)
 
 ## CFG-010 · Settings file permission hardening
 
@@ -386,7 +386,7 @@ live is part of the open data-location decision under
   `the_store_is_refused_in_a_data_folder_that_others_can_write`;
   `apps/cli/tests/cli/settings.rs`
   `a_trust_record_others_can_write_is_not_honoured` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust),
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust),
   [Permissions and containment](../target-architecture.md#permissions-and-containment)
 
 ## CFG-011 · Experimental feature switches

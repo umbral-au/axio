@@ -117,7 +117,7 @@ router is set out in
   `every_bundled_entry_is_complete_with_its_sources` (4), and
   `apps/cli/tests/cli/usage.rs` `local_commands_never_load_the_model_catalogue`
   (1 and 3) · **Docs.** [Providers and models](../target-architecture.md#providers-and-models),
-  [Model registry and usage](../architecture.md#model-registry-and-usage)
+  [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 
 ## PRV-002 · Registry updates from a remote catalogue
 
@@ -252,7 +252,7 @@ router is set out in
   `apps/cli/src/interactive/models/tests.rs`
   `resolve_takes_exact_names_unique_parts_and_named_providers` ·
   **Docs.** [Providers and models](../target-architecture.md#providers-and-models),
-  [Headless tasks](../architecture.md#headless-tasks)
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## PRV-006 · Saved default model
 
@@ -447,8 +447,8 @@ router is set out in
   `reasoning_shows_the_levels_and_a_change_applies_from_the_next_request`,
   `reasoning_waits_for_the_turn_to_end` (2 and 3) and
   `a_level_chosen_mid_session_moves_the_compaction_threshold` ·
-  **Docs.** [Reasoning levels](../architecture.md#reasoning-levels),
-  [Model registry and usage](../architecture.md#model-registry-and-usage)
+  **Docs.** [Reasoning levels](../architecture/providers.md#reasoning-levels),
+  [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 
 ## PRV-013 · Faster service tier
 
@@ -560,9 +560,9 @@ router is set out in
   `anthropic_errors_are_reported_in_one_line_with_exit_code_1`; in
   `apps/cli/tests/cli/interactive.rs`,
   `ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on` ·
-  **Docs.** [Offline Messages codec](../architecture.md#offline-messages-codec),
-  [Messages provider](../architecture.md#messages-provider),
-  [Headless tasks](../architecture.md#headless-tasks)
+  **Docs.** [Offline Messages codec](../architecture/providers.md#offline-messages-codec),
+  [Messages provider](../architecture/providers.md#messages-provider),
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## PRV-017 · OpenAI Responses
 
@@ -618,9 +618,9 @@ router is set out in
   `the_json_result_names_the_model_and_sums_its_usage`,
   `provider_errors_are_reported_in_one_line_with_exit_code_1` and, on
   Linux and macOS, `interrupting_a_streaming_reply_exits_130_with_a_result` ·
-  **Docs.** [Offline Responses codec](../architecture.md#offline-responses-codec),
-  [Responses provider](../architecture.md#responses-provider),
-  [Headless tasks](../architecture.md#headless-tasks)
+  **Docs.** [Offline Responses codec](../architecture/providers.md#offline-responses-codec),
+  [Responses provider](../architecture/providers.md#responses-provider),
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## PRV-018 · Chat Completions-compatible endpoints
 
@@ -663,8 +663,8 @@ router is set out in
   `classifies_failures_without_bodies_or_the_key`; in
   `apps/cli/tests/cli/endpoints.rs`,
   `a_keyless_local_endpoint_edits_a_file_without_any_key` ·
-  **Docs.** [Offline Chat Completions codec](../architecture.md#offline-chat-completions-codec),
-  [Chat Completions provider](../architecture.md#chat-completions-provider),
+  **Docs.** [Offline Chat Completions codec](../architecture/providers.md#offline-chat-completions-codec),
+  [Chat Completions provider](../architecture/providers.md#chat-completions-provider),
   [Providers and models](../target-architecture.md#providers-and-models)
 
 ## PRV-019 · Per-vendor compatibility flags
@@ -868,7 +868,7 @@ router is set out in
   `a_keyless_local_endpoint_edits_a_file_without_any_key`,
   `a_local_endpoint_sends_only_the_key_configured_for_it` and
   `a_trusted_project_chooses_among_the_user_endpoints_but_cannot_add_one` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust),
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust),
   [Providers and models](../target-architecture.md#providers-and-models)
 
 ## PRV-031 · Per-model overrides
@@ -909,7 +909,7 @@ router is set out in
   `a_loopback_request_connects_only_to_loopback_addresses`; in
   `crates/axio-runtime/src/provider/tests/chat.rs`,
   `a_local_server_must_be_reached_on_a_loopback_address` ·
-  **Docs.** [HTTPS transport](../architecture.md#https-transport),
+  **Docs.** [HTTPS transport](../architecture/providers.md#https-transport),
   [08 · Providers and context](../roadmap.md#08--providers-and-context)
 
 ## PRV-033 · OpenRouter
@@ -1068,8 +1068,8 @@ router is set out in
   `crates/axio-runtime/src/provider/tests.rs` and
   `crates/axio-runtime/src/provider/tests/anthropic.rs` · **Docs.**
   [Launch and first run](../interaction.md#launch-and-first-run),
-  [Responses provider](../architecture.md#responses-provider),
-  [Messages provider](../architecture.md#messages-provider)
+  [Responses provider](../architecture/providers.md#responses-provider),
+  [Messages provider](../architecture/providers.md#messages-provider)
 
 ## PRV-042 · Credentials from environment references or helper commands
 
@@ -1150,7 +1150,7 @@ router is set out in
   `apps/cli/tests/cli/auth.rs` and `apps/cli/tests/cli/interactive/commands.rs` check that
   filtering or explicitly selecting another provider skips the ChatGPT
   account store. Native prompts, round trips and separate API key writer
-  processes need platform checks. · **Docs.** [ChatGPT plan access](../architecture.md#chatgpt-plan-access)
+  processes need platform checks. · **Docs.** [ChatGPT plan access](../architecture/providers.md#chatgpt-plan-access)
 
 ## PRV-045 · Credential source precedence
 
@@ -1191,7 +1191,7 @@ router is set out in
   `two_chatgpt_processes_share_one_refresh` verifies that two processes
   both get the renewed credential after one refresh. The same suite
   covers rotation on 401, a second 401, loss of scope and rejection of
-  a refresh token. · **Docs.** [Plan access](../architecture.md#chatgpt-plan-access)
+  a refresh token. · **Docs.** [Plan access](../architecture/providers.md#chatgpt-plan-access)
 
 ## PRV-047 · Credential status
 
@@ -1518,7 +1518,7 @@ router is set out in
   2. The resend is disclosed.
 - **Verification.** Scripted provider fixture
 - **Stage.** 14 · **Status.** Deferred. The one provider-hosted tool Axio
-  sends is [web search](../architecture.md#web-search), and only in a chat
+  sends is [web search](../architecture/providers.md#web-search), and only in a chat
   where the user switched it on (TOOL-024). A provider that refuses such a
   request ends the turn, and the message says that the search may be why
   (`a_refused_request_says_that_the_search_may_be_why`,

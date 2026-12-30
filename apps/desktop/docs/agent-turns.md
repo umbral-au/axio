@@ -1,0 +1,144 @@
+# Agent turns
+
+To get an alert when a turn needs you, see [Notifications](notifications.md).
+
+## Check on a running turn
+
+A chat has one state, with the same mark and word in the sidebar, in
+**Activity** and in Commands. If several are true, the first in this list
+shows, and a screen reader hears them all:
+
+| State | Mark | Meaning |
+| --- | --- | --- |
+| **Needs you** | filled circle | An agent waits for your answer |
+| **Failed**, **Errors** or **Blocked** | square | How the last turn ended, and you have not seen it |
+| **Done**, **Stopped** or **Declined** | filled circle | The same for a turn with no problem to solve |
+| **New** | filled circle | Something else you have not seen, such as a queued message that was not sent |
+| **Can’t tell** | empty circle | Another version of Axio ran the turn, so this one cannot read it. Or Axio could not check whether the turn has ended |
+| **Running** | filled circle | An agent is at work |
+| **Waiting** | empty circle | The next queued message goes once the folder is free |
+| **Draft** or **2 queued** | none | Your own words that are not sent |
+
+Once you have seen how a turn ended, a finished one shows nothing. Any
+other keeps its word in grey, without a mark.
+
+Open **Activity** (⇧⌘A) from the sidebar or from Commands to see the
+latest agent turn in each open, unarchived chat across this window. It is
+a page in place of the chat, with one list in groups: **Needs you**,
+**Can’t tell**, **Failed**, **Running**, **Waiting** and **Done**. A group
+without chats is left out, except that the page always says whether
+anything needs you. In each group, unread results come first and then the
+newest turns. A row names the chat, its project, the time of the turn and
+what else is known, never the text of a draft or a queued message.
+
+Move with the arrow keys, Home and End, and press Return to open a chat.
+You answer a question in its chat, not on the page. Press Escape or ⇧⌘A
+again to close the page. The chat, its draft and the open panes are as you
+left them, and the keyboard goes back to where it was. While the page is
+open, ⌘Return doesn’t send the draft behind it. It only closes the page.
+
+The sidebar shows the most urgent count, also for collapsed projects.
+Press ⌥⌘A (Ctrl+Alt+A) to cycle directly through pending proposals. This
+only opens a preview. Approving or declining still takes a separate action.
+
+To search, choose **Search…** on the page or press ⌘F there. Filter by
+**Running**, **Needs you**, **Unread**, **Failed** or **Queued**, or use the
+Activity commands in the command palette. Running includes turns
+waiting for review, but none that Axio can’t read. Failed shows chats
+whose latest turn failed, was blocked or finished with errors, even after
+you read the result. Stopping a turn or declining a request keeps it out
+of Failed. Results are in the order of the table above.
+Search for a phrase in the project name or chat title, then press Return
+to open that chat. Changing filters keeps your search. These results stay
+in order as statuses update. Both lists show elapsed time and what a running
+turn does. After 15 seconds without an engine event they also show how
+long the turn has been quiet. A quiet turn may still be working.
+Press ⌥⌘U (Ctrl+Alt+U) to jump to the next unread reply, including
+in a collapsed project. Returning to the chat clears its unread mark.
+Stop still asks for confirmation and checks the selected turn.
+
+The window title counts chats with unread results or pending reviews
+without including names or text. A collapsed project also shows how
+many unread turns failed or were blocked, and how many messages its other
+chats have queued. When the window is inactive, Axio asks the desktop to
+draw attention to new reviews and unread results. The signal depends on
+your window manager. Switch off **Signal background reviews and replies**
+in Settings to keep just the counts. Save preferences to carry that choice
+to new windows.
+
+## Keep agents working after you quit
+
+Close the window or quit while agents work, and Axio lists them with their
+projects and asks what to do. With more than eight it names eight and
+counts the rest. Your answer covers all of them:
+
+- **Keep working** lets each turn finish after Axio closes.
+- **Stop them** ends each turn now and saves its chat.
+- **Cancel** keeps Axio open and changes nothing.
+
+Axio asks each time. If you would lose unsaved work, it asks about that
+first. Open terminals always stop. With **Keep working**, Axio first reads
+what your agents have written so far. If that takes longer than about a
+second, it stays open and your agents go on as before. Try again in a
+moment.
+
+While Axio is closed:
+
+- **Read only** turns run to the end.
+- **Review actions** turns stop at their next proposal and wait, for as
+  long as it takes. Nothing is approved because nobody answered.
+- **Work without asking** turns go on changing files and running
+  commands. Your deny rules and the limit on requests still apply. A
+  question that was open when you closed Axio still waits for you, also
+  after the next launch. Axio no longer knows about unsaved edits in your
+  open files, so save them first. If a turn changes a file that has a
+  recovery copy, the file on disk and the copy both stay, and opening the
+  copy shows the conflict.
+- Queued messages are not sent.
+- Nothing appears on screen, not even a
+  [notification](notifications.md#get-a-notification-when-an-agent-needs-you), and Axio
+  does not keep the computer awake.
+
+The next launch opens **Activity** with every turn that went on or ended
+meanwhile: finished, waiting for your answer, stopped, or cut off. If the
+chat on screen already asks you something, Axio leaves it there and only
+says what happened. The list includes a turn that ended while Axio was
+still asking you. A turn that was cut off during an action says that it may
+have partly run. Axio never runs it again by itself. Choose a turn to open
+its project and chat. Earlier messages in that chat appear once the turn
+ends.
+
+If Axio crashes or is forced to quit, nobody has chosen what happens next.
+A turn that works without asking then finishes its reply and waits before
+its next change. The next launch says so. Choose **Go on without asking**
+or **Stop** in its chat. Going on counts from the next question. One that
+already waits comes to the front and still needs your answer.
+
+Logging out or restarting the computer ends every turn, including one
+you left working. If the system ends Axio without giving it time to ask,
+its agents stop too. The next launch lists them.
+
+In a terminal, `axio runs` lists these turns and `axio runs stop ID`
+stops one, whether or not Axio is open. You answer questions only here.
+
+On Windows this passes the automated tests, but nobody has tried it by
+hand yet. There an agent can end with Axio if the program that started
+Axio ends its children too, and one that ends with a log-out may not save
+its result. Stop your agents before you quit if their work matters.
+
+After an update, a turn that is still working stays on the version that
+started it. If the new version cannot read it, Axio says so and can only
+stop it.
+
+Sometimes Axio cannot check whether a turn from an earlier window has
+ended, for example after its files were moved or copied. It then keeps
+looking, deletes nothing and does not say that the turn ended. You can
+still stop the turn or quit. A few seconds after you stop it, the chat says
+**May still be working**. Check the project before you send another
+message. The next launch lists the turn again.
+
+Each turn keeps its prompt, events and answers in `runs` under the Axio
+data folder until Axio has shown the result. On macOS and Linux only your
+account can open it. Axio does not check that on Windows. It is
+**unencrypted text**. File tools cannot reach it. A command
+you allowed could, and so approve a later action without you.

@@ -1,0 +1,95 @@
+# Chats and prompts
+
+These acceptance points belong to [AUT-037](README.md). See the [shared checks](verification.md) for points 1 to 32.
+
+- **4.** Find and reopen saved sessions in the window after restart.
+
+- **14.** Add selected file text to a draft as one undoable edit. Search
+      this folder's saved prompts explicitly, including follow-ups.
+
+- **21.** Page through this folder's saved chats and prompt search results.
+      Reveal earlier messages and jump to the matching question even
+      when an earlier reply quotes it. Page through large transcripts
+      without replacing the current draft or changing recall order.
+      Step through matches across pages of this chat, including earlier
+      replies. Preserve the current page on no match or cancellation.
+
+- **23.** Remember the pins, archive choices and names that the user gives
+      chats, independently of drafts and without a setting to find first.
+      List pinned chats when a project opens. Require an explicit history
+      request before displaying other saved chats and preserve session logs.
+
+- **38.** Resume each project's saved chat without displacing new drafts.
+      Identify recovered follow-ups waiting for a saved chat. Reopen
+      a closed file past an unavailable one and keep the reading position
+      when another tool inserts lines above it.
+- **Verification for 38.** The [history trial](../../../apps/desktop/tests/window/history.rs)
+  resumes two projects while typing in one. The [queue tests](../../../apps/desktop/src/drafts/queues/tests.rs)
+  check counts before consent and after opening the matching chat.
+  The [navigation trial](../../../apps/desktop/tests/window/navigation.rs)
+  checks tab order, selection, Back and Forward, then inserts 20 lines
+  above the visible row of a 400-line file and checks the row and cursor
+  independently. [Project tests](../../../apps/desktop/src/project/navigation.rs)
+  cover missing files, history limits, Unicode, unchanged lines after
+  edits, line ends, repeated braces and duplicate destinations.
+  They also verify that search still
+  rejects stale results.
+
+- **39.** Keep the reading position and selection in each open conversation.
+      Follow changes to the reply without selecting unrelated words.
+      Keep explicit Find and navigation requests ahead of incoming text.
+- **Verification for 39.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
+  checks a 120-paragraph conversation in both renderers. It switches
+  chats and projects, changes status, inserts a tool step, replaces
+  selected words and tests Find and Jump to latest during updates.
+  The portable trial also injects a wheel event before repaint.
+  [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
+  selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
+  opens Find during a pending restore and checks the selected chat and focus.
+
+- **42.** Insert a project-relative file name at the prompt caret, over
+      selected text or in place of an explicit `@prefix`. Accept an
+      optional line and column. Leave the prompt editable without
+      attaching file contents, opening an editor or sending a turn.
+      Cancel stale picks and make each insertion one undoable edit.
+- **Verification for 42.** [Path tests](../../../apps/desktop/src/picker/paths.rs)
+  cover token boundaries, Unicode, visible names and the 64 KiB limit.
+  The [window trial](../../../apps/desktop/tests/window/paths.rs) checks the
+  shortcut and pointer, Escape, focus, Undo and Redo, and an edit made
+  while a file scan is pending in both text renderers.
+
+- **43.** Move an unsent project prompt to another open, idle chat with
+      an empty prompt. Preserve the cursor and undo history. Keep each
+      chat's settings and follow-ups in place. Refuse stale choices,
+      keep recovery age and priority, and never send during the move.
+- **Verification for 43.** [Picker tests](../../../apps/desktop/src/picker/transfer.rs)
+  cover duplicate names, eligibility and deliberate selection.
+  [Project tests](../../../apps/desktop/src/project.rs) check whitespace, titles
+  and queued messages. [Recovery tests](../../../apps/desktop/src/drafts/tests.rs)
+  check the storage limit, expiry and reopening. The [window trial](../../../apps/desktop/tests/window/transfer.rs)
+  exercises keyboard and mouse moves, cancellation, stale input, cursor
+  position, Undo and Redo in both editors.
+
+- **59.** Drop up to 16 project files into a project prompt. Insert only
+      relative names in one undoable edit. Reject the entire list if
+      any name is unsafe. Leave newer edits untouched and never send.
+- **Verification for 59.** [Path tests](../../../apps/desktop/src/picker/paths.rs)
+  cover links, exclusions, ordering and size limits. [Native tests](../../../apps/desktop/tests/TextViewUndo.m)
+  check drag types, marked input and stale selections. The [window trial](../../../apps/desktop/tests/window/paths.rs)
+  exercises both editors with synthetic drops, Undo and a newer draft.
+
+- **70.** Keep what a person looks at or points at in place. A message, a
+      longer prompt or a pane beside the chat moves neither the prompt's
+      buttons nor the end of the chat, and a row read further up stays on
+      screen. A file opened in Changes stays under the pointer although
+      the one above it closes. Say to the person, not to the model, why a
+      step was blocked, and offer to change what a **Read only** chat may
+      do. Find projects, chats and settings in Commands.
+- **Verification for 70.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
+  opens a pane and lengthens the prompt with both text renderers. The
+  [interaction trial](../../../apps/desktop/tests/window/interaction.rs) measures
+  the buttons with and without messages and presses the empty part of the
+  prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)
+  opens one long file after another. [Agent tests](../../../apps/desktop/src/agent/tests.rs)
+  cover blocked steps and [picker tests](../../../apps/desktop/src/picker.rs) what
+  Commands finds.

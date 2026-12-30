@@ -172,7 +172,7 @@ I/O thread carries it out. See the
   where written text is superseded: a terminal keeps it, marked as
   discarded, and redirected `axio ask` output holds each reply until it
   completes so it never repeats ·
-  **Docs.** [Data flow](../architecture.md#data-flow)
+  **Docs.** [Data flow](../architecture/engine.md#data-flow)
 
 ## RUN-004 · Incremental tool-argument parsing
 
@@ -228,7 +228,7 @@ I/O thread carries it out. See the
   `crates/axio-core/src/tests.rs`
   `a_scripted_failure_keeps_the_partial_message` and
   `cancellation_completes_open_items_with_their_partial_content` ·
-  **Docs.** [Offline Responses codec](../architecture.md#offline-responses-codec)
+  **Docs.** [Offline Responses codec](../architecture/providers.md#offline-responses-codec)
 
 ## RUN-006 · Typed lifecycle events
 
@@ -582,7 +582,7 @@ I/O thread carries it out. See the
   `a_cancelled_command_keeps_the_output_saved_so_far` and
   `cancelling_the_scope_reports_the_output_so_far`; `apps/cli/tests/cli/outputs.rs`
   `cut_output_is_read_back_by_range_and_search_and_after_a_resume` ·
-  **Docs.** [Saved output](../architecture.md#saved-output),
+  **Docs.** [Saved output](../architecture/tools.md#saved-output),
   [Tools](../target-architecture.md#tools)
 
 ## RUN-019 · Image budget per request
@@ -606,7 +606,7 @@ I/O thread carries it out. See the
   budget. Tests in `crates/axio-runtime/src/pictures/tests.rs` choose the
   newest, count bytes and skip missing or changed files, and
   `apps/cli/tests/cli/runs/pictures.rs` sends pictures again in later turns ·
-  **Docs.** [Pictures](../architecture.md#pictures)
+  **Docs.** [Pictures](../architecture/tools.md#pictures)
 
 ## RUN-020 · Output limit fitted to remaining context
 
@@ -652,7 +652,7 @@ I/O thread carries it out. See the
   `apps/cli/src/interactive/models/tests.rs` checks which models qualify and
   `chatgpt_gets_the_pictures_of_a_prompt` in
   `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
-  **Docs.** [Pictures](../architecture.md#pictures)
+  **Docs.** [Pictures](../architecture/tools.md#pictures)
 
 ## RUN-022 · Steer the agent mid-turn
 
@@ -794,7 +794,7 @@ I/O thread carries it out. See the
   and `killing_ask_ends_the_command_tree_it_started`) and
   `crates/axio-runtime/tests/children/shell.rs`
   `cancelling_the_turn_stops_the_command_and_its_tree` ·
-  **Docs.** [Interruption](../architecture.md#interruption)
+  **Docs.** [Interruption](../architecture/engine.md#interruption)
 
 ## RUN-027 · Orderly close on termination signals
 
@@ -1039,8 +1039,8 @@ I/O thread carries it out. See the
   `a_retry_wait_in_an_automatic_compaction_counts_down_and_escape_stops_the_turn`
   (3) and `a_reply_that_breaks_off_is_marked_discarded_and_its_open_line_dropped`
   (6) ·
-  **Docs.** [Responses provider](../architecture.md#responses-provider),
-  [Headless tasks](../architecture.md#headless-tasks)
+  **Docs.** [Responses provider](../architecture/providers.md#responses-provider),
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## RUN-034 · Request deadlines and stall detection
 
@@ -1159,7 +1159,7 @@ I/O thread carries it out. See the
   `scripts/test_live.py`
   `test_a_request_sent_again_after_an_overflow_counts_its_summary_and_not_the_refusal` ·
   **Docs.** [Context](../target-architecture.md#context),
-  [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## RUN-039 · Automatic compaction threshold
 
@@ -1217,7 +1217,7 @@ I/O thread carries it out. See the
   `the_compaction_threshold_leaves_room_for_a_reply_and_a_tenth_for_error`;
   `crates/axio-runtime/src/settings/tests.rs`
   `only_the_user_sets_compaction_thresholds_for_each_model` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## RUN-040 · Token usage accounting
 
@@ -1255,7 +1255,7 @@ I/O thread carries it out. See the
   and `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`
   (2 and 3) · **Docs.** [Sessions and persistence](../target-architecture.md#sessions-and-persistence),
-  [Model registry and usage](../architecture.md#model-registry-and-usage)
+  [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 
 ## RUN-041 · Spend estimates from model prices
 
@@ -1295,7 +1295,7 @@ I/O thread carries it out. See the
   `a_model_without_prices_reports_usage_with_an_unknown_cost` and
   `apps/cli/src/usage.rs` `costs_read_as_estimates_and_unknown_is_never_zero` (3) ·
   **Docs.** [08 · Providers and context](../roadmap.md#08--providers-and-context),
-  [Model registry and usage](../architecture.md#model-registry-and-usage)
+  [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 
 ## RUN-042 · Turn timing and throughput
 

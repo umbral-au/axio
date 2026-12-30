@@ -565,4 +565,4 @@ ORC-029 is about coding agents that are not Axio's own.
   `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
   tests there that name what only Unix has. No turn with a real agent is
   recorded. Statements 8 and 9 are open.
-  **Docs.** [Turns of other agents](../architecture.md#turns-of-other-agents)
+  **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)
