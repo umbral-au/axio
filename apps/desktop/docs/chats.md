@@ -63,7 +63,9 @@ nothing and asks you to press it again, unless you typed, deleted or
 moved the cursor in between. Shift, Ctrl, Alt and Caps Lock alone don't
 count. If you let go of Shift and Enter in the same moment, X11 may not
 tell Axio about Enter. The next one is then ignored once, unless you
-typed something first. The **Send** and **Queue** buttons take Enter and Space the same way.
+typed something first. After you held Enter there, a message goes only
+0.7 seconds later, because the Enter key of the number pad could still be
+down. The **Send** and **Queue** buttons take Enter and Space the same way.
 
 While Axio still adds a file that you dropped, records you or writes down
 what you said, neither key sends, and Axio says what it waits for.

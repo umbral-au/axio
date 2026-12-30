@@ -17,7 +17,8 @@ pub enum Down {
     /// It repeats, or it never came up.
     #[default]
     Held,
-    /// The window came back, and nobody can tell which of the two it is.
+    /// The window came back, or two Enter keys were down, and nobody can tell
+    /// which of the two it is.
     Unsure,
 }
 
@@ -43,6 +44,10 @@ struct Press {
     // or since the window came back. Only what sends goes by it. An answer has
     // to know that the key came up.
     ended: [bool; 2],
+    // When Return last went down while it was down already, until another key
+    // ends the repeats. The number pad's Enter has the same name, and can be
+    // down still when one of the two came up.
+    twice: Option<Instant>,
     began: Option<Began>,
     // Whether the last Return that went down is a new one.
     down: Down,
@@ -98,6 +103,7 @@ impl Press {
     }
 
     fn down(&mut self, name: &str, at: Instant) {
+        let just_now = |last: Option<Instant>| last.is_some_and(|last| at - last < TAP / 4);
         if name == "tab" {
             let before = self.tab.replace(at);
             let back = std::mem::take(&mut self.tab_back);
@@ -106,6 +112,9 @@ impl Press {
         let key = Self::key(name);
         if Self::ends_repeats(name) {
             self.tab_back = false;
+            if key != Some(Self::RETURN) {
+                self.twice = None;
+            }
             for other in (0..2).filter(|other| Some(*other) != key) {
                 let back = self.back[other].take().is_some();
                 self.ended[other] |= back || self.held[other].is_some();
@@ -113,10 +122,13 @@ impl Press {
         }
         let Some(key) = key else { return };
         let before = self.held[key].replace(at);
-        let just_now = |last: Option<Instant>| last.is_some_and(|last| at - last < TAP / 4);
         let again = self.still_down(before, at);
         let back = self.back[key].take();
         let ended = std::mem::take(&mut self.ended[key]);
+        let twice = self.twice.filter(|_| key == Self::RETURN);
+        if key == Self::RETURN {
+            self.twice = again.then_some(at);
+        }
         let down = if !self.x11 {
             // The mark says it.
             Down::New
@@ -124,6 +136,8 @@ impl Press {
             Down::Unsure
         } else if again && !ended || just_now(self.came_up[key]) {
             Down::Held
+        } else if !again && twice.is_some_and(|last| at - last < super::READ) {
+            Down::Unsure
         } else {
             Down::New
         };
@@ -349,7 +363,7 @@ mod tests {
                 keys.up(key, at(1070));
                 assert!(keys.tap.is_none(), "it answered: {what}");
                 assert!(!keys.pressed, "its button sent: {what}");
-                keys.down("enter", at(1500));
+                keys.down("enter", at(1800));
                 assert_eq!(taken(false, Some(&keys)), Down::New, "lost: {what}");
             }
         }
@@ -378,11 +392,11 @@ mod tests {
             assert_eq!(keys.down, Down::Held, "a repeat counted at {ms}");
         }
         keys.up("enter", at(1000));
-        keys.down("enter", at(1200));
+        keys.down("enter", at(1600));
         assert_eq!(keys.down, Down::New, "the next press was lost");
         keys.repeated();
         assert_eq!(keys.down, Down::Held, "a marked repeat counted");
-        keys.up("enter", at(1220));
+        keys.up("enter", at(1620));
         // A space ends many sentences, and Return can come right after it.
         keys.down("space", at(2000));
         keys.down("enter", at(2040));
@@ -461,12 +475,12 @@ mod tests {
                         assert!(!keys.pressed, "its button sent: {what}");
                         // The next press counts, whatever is pressed before it.
                         keys.down(other, at(1200));
-                        keys.down(key, at(1400));
+                        keys.down(key, at(1700));
                         if key == "enter" {
                             assert_eq!(keys.down, Down::New, "lost: {what}");
                         }
-                        keys.up(key, at(1480));
-                        assert_eq!(keys.tap, Some(at(1400)), "lost: {what}");
+                        keys.up(key, at(1780));
+                        assert_eq!(keys.tap, Some(at(1700)), "lost: {what}");
                         assert!(keys.pressed, "lost: {what}");
                     }
                 }
@@ -506,6 +520,54 @@ mod tests {
         assert_eq!(keys.down, Down::Held);
     }
 
+    /// Return and the number pad's Enter have one name. If both are down and one
+    /// comes up, the other can begin to repeat only later.
+    #[test]
+    fn a_second_enter_that_is_still_down_sends_nothing() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let both = |typed: Option<&str>| {
+            let mut keys = x11();
+            keys.down("shift", at(0));
+            keys.down("enter", at(50));
+            keys.down("enter", at(400));
+            keys.up("enter", at(450));
+            keys.down("shift", at(460));
+            if let Some(typed) = typed {
+                keys.down(typed, at(470));
+            }
+            keys
+        };
+        for ms in [600, 900, 1060, 1099] {
+            let mut keys = both(None);
+            keys.down("enter", at(ms));
+            assert_eq!(keys.down, Down::Unsure, "it sent at {ms}");
+            keys.down("enter", at(ms + 30));
+            assert_eq!(keys.down, Down::Held, "it sent at {}", ms + 30);
+            keys.up("enter", at(ms + 40));
+            assert!(!keys.pressed, "its button sent at {ms}");
+        }
+        for silent in SILENT {
+            let mut keys = both(Some(silent));
+            keys.down("enter", at(900));
+            assert_eq!(keys.down, Down::Unsure, "it sent after {silent}");
+        }
+        let mut keys = both(None);
+        keys.down("enter", at(1100));
+        assert_eq!(keys.down, Down::New, "the next was lost");
+        for other in REPEATING {
+            let mut keys = both(Some(other));
+            keys.down("enter", at(900));
+            assert_eq!(keys.down, Down::New, "lost after {other}");
+        }
+        // One press alone leaves nothing behind.
+        let mut keys = x11();
+        keys.down("enter", at(0));
+        keys.up("enter", at(60));
+        keys.down("enter", at(200));
+        assert_eq!(keys.down, Down::New);
+    }
+
     /// X11 doesn't tell a key that was down before from a new press.
     #[test]
     fn a_return_after_the_window_came_back_waits_for_proof() {
@@ -536,9 +598,9 @@ mod tests {
                     assert_eq!(keys.down, Down::Held, "{what}");
                     keys.up("enter", at(first + 40));
                     assert!(keys.tap.is_none() && !keys.pressed, "{what}");
-                    keys.down("enter", at(first + 300));
+                    keys.down("enter", at(first + 750));
                     assert_eq!(keys.down, Down::New, "the next was lost, {what}");
-                    keys.up("enter", at(first + 350));
+                    keys.up("enter", at(first + 800));
                     assert!(keys.tap.is_some() && keys.pressed, "{what}");
 
                     // Neither does the first press, if it was one.

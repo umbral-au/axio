@@ -1061,6 +1061,7 @@ pub fn hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, re
                     prefer_character_input: false,
                 };
                 w.dispatch_event(gpui::PlatformInput::KeyDown(event), cx);
+                crate::runner::went_down(key);
             }
             w.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),

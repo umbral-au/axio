@@ -127,27 +127,55 @@ fn a_late_assertion_fails_the_trial_without_unwinding_into_the_event_loop() {
 }
 
 thread_local! {
-    static CAME_UP: Cell<Option<Instant>> = const { Cell::new(None) };
+    static CAME_UP: [Cell<Option<Instant>>; 2] = const { [Cell::new(None), Cell::new(None)] };
+    static DOWN: Cell<bool> = const { Cell::new(false) };
+    static REPEATED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// Waits before Space or Return until 0.1 s after the last of the two came up.
-/// Nobody presses faster, so the app takes such a press for a repeat, also with
-/// another key in between.
+/// Waits before Space or Return until 0.1 s after the last of the two came up,
+/// and before Tab after the last Tab. Nobody presses faster, so the app takes
+/// such a press for a repeat, also with another key in between.
+///
+/// On Linux, Return after one that was held waits for 0.7 s. It could be the
+/// second Enter key of the keyboard.
 pub fn as_a_person(key: &str) {
-    if let Some(at) = CAME_UP.get().filter(|_| decides(key)) {
-        std::thread::sleep(Duration::from_millis(100).saturating_sub(at.elapsed()));
+    let Some(kind) = decides(key) else { return };
+    let wait = |ms, since: Option<Instant>| {
+        since.map_or(Duration::ZERO, |at| {
+            Duration::from_millis(ms).saturating_sub(at.elapsed())
+        })
+    };
+    let short = wait(100, CAME_UP.with(|it| it[kind].get()));
+    let held = REPEATED.get().filter(|_| returns(key) && !DOWN.get());
+    std::thread::sleep(short.max(wait(700, held)));
+}
+
+pub fn went_down(key: &str) {
+    if returns(key) && DOWN.replace(true) && cfg!(target_os = "linux") {
+        REPEATED.set(Some(Instant::now()));
     }
 }
 
 pub fn came_up(key: &str) {
-    if decides(key) {
-        CAME_UP.set(Some(Instant::now()));
+    if let Some(kind) = decides(key) {
+        CAME_UP.with(|it| it[kind].set(Some(Instant::now())));
+    }
+    if returns(key) {
+        DOWN.set(false);
     }
 }
 
 // Modifiers can stand before the key.
-fn decides(key: &str) -> bool {
-    key.ends_with("space") || key.ends_with("enter")
+fn decides(key: &str) -> Option<usize> {
+    if key.ends_with("tab") {
+        Some(1)
+    } else {
+        (key.ends_with("space") || returns(key)).then_some(0)
+    }
+}
+
+fn returns(key: &str) -> bool {
+    key.ends_with("enter")
 }
 
 pub(super) fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str) {
