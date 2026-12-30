@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from trials import original
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 4
 
@@ -29,14 +29,14 @@ def run(ctx):
                            check=True, timeout=10)
             for n in range(100):
                 (ctx.project / f"note-{n}.txt").touch()
-        run = subprocess.run([app.resolve(), "--window-trial", ctx.project, option], cwd=ctx.root,
-                             env=dict(os.environ, AXIO_DIR=str(state), AXIO_TEST_ENGINE=str(ctx.engine.resolve())),
-                             timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = run_trial([app.resolve(), "--window-trial", ctx.project, option], cwd=ctx.root,
+                        env=dict(os.environ, AXIO_DIR=str(state), AXIO_TEST_ENGINE=str(ctx.engine.resolve())),
+                        timeout=90)
         verify(run)
         if option == "--test-save":
-            resume = subprocess.run([app.resolve(), "--window-trial", "-", "--test-resume"], cwd=ctx.root,
-                env=dict(os.environ, AXIO_DIR=str(state), AXIO_TEST_ENGINE=str(ctx.engine.resolve())),
-                timeout=45, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            resume = run_trial([app.resolve(), "--window-trial", "-", "--test-resume"], cwd=ctx.root,
+                               env=dict(os.environ, AXIO_DIR=str(state), AXIO_TEST_ENGINE=str(ctx.engine.resolve())),
+                               timeout=45)
             verify(resume)
             if b"Recent project passed." not in resume.stdout:
                 sys.exit("Missing recent workspace recovery.")
