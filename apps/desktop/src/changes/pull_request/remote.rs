@@ -199,7 +199,7 @@ pub(super) fn choose(
         return Err(SPLIT.into());
     }
     Ok(Remote {
-        print: crate::drafts::fingerprint(format!("{from}\n{to}").as_bytes()),
+        print: axio_files::digest::fingerprint(format!("{from}\n{to}").as_bytes()),
         name,
         repository,
         address: to,
