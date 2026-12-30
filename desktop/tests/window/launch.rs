@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 const PROMPT: &str = "Fix the tide table";
 
-fn write(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) {
+pub fn write(handle: WindowHandle<Axio>, cx: &mut AsyncApp, prompt: &str) {
     handle
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
@@ -305,29 +305,22 @@ async fn rules(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
         })
         .unwrap();
     // The rules appear after the review, which offered the remembered choice.
+    // So the answer holds for nothing, and no folder is made.
     let made = root.with_file_name("fix-the-tide-table-4");
     review(handle, cx).await;
     std::fs::write(&local, "{\"permissions\": {\"deny\": [\"shell\"]}}").unwrap();
     answer(handle, cx, 1).await;
     until(handle, cx, "no failure", |app| app.notice.problem.is_some()).await;
     kept(handle, cx);
-    assert!(made.join(".git").is_file() && !made.join("made.txt").exists());
-    problem(
-        handle,
-        cx,
-        &[
-            "Created fix-the-tide-table-4",
-            "deny and ask rules",
-            "still in this chat",
-        ],
-    );
+    assert!(!made.exists(), "made under rules that nobody saw");
+    problem(handle, cx, &["The project changed", "still in this chat"]);
     // Now the review finds them, so all three choices are back.
     review(handle, cx).await;
     answer(handle, cx, 4).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(!app.creating_worktree, "a choice held without its rules");
-            assert_eq!(app.field.text(), "fix-the-tide-table-5");
+            assert_eq!(app.field.text(), "fix-the-tide-table-4");
             app.act(Command::Dismiss, w, cx);
             app.project_mut().chat_mut().note.clear();
             app.display(w, cx);

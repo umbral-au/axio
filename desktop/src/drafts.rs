@@ -26,7 +26,9 @@ pub use place::{Keep, Left, Place, Row};
 mod queues;
 pub use queues::Queues;
 pub mod recent;
+pub mod setup;
 pub mod speech;
+pub mod unfinished;
 use layout::Layout;
 pub use layout::Panes;
 #[cfg(test)]

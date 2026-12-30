@@ -85,9 +85,11 @@ RISKY = {
     "starting and stopping processes": (
         "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
         "crates/axio-runtime/src/process/", "crates/axio-runtime/src/shell/",
-        "desktop/src/local/output.rs", "desktop/src/shell", "desktop/src/terminal",
+        "desktop/src/changes/worktrees/setup/group.rs", "desktop/src/local/output.rs",
+        "desktop/src/shell", "desktop/src/terminal",
         "desktop/src/work/terminals.rs", "src/interactive/external.rs", "src/interrupt",
     ),
+    "moving to the Trash": ("desktop/src/changes/worktrees/trash.rs",),
     "the release": (
         ".github/workflows/rehearse.yml", ".github/workflows/release.yml", "desktop/build.rs",
         "desktop/build.sh", "desktop/check.sh", "desktop/fetch.sh", "desktop/package",

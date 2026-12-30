@@ -527,7 +527,7 @@ impl Axio {
         }).detach();
     }
 
-    fn leave_project(
+    pub(crate) fn leave_project(
         &mut self,
         remove_from: Option<&Path>,
         unavailable: &BTreeSet<std::path::PathBuf>,

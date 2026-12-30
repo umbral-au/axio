@@ -277,3 +277,23 @@ fn fish_and_other_shells_answer_when_they_are_installed() {
         }
     }
 }
+
+/// Quitting is for the whole program, so this test runs again in one of its
+/// own.
+#[test]
+fn no_program_starts_once_axio_quits() {
+    const QUITS: &str = "AXIO_TEST_QUITS";
+    if std::env::var_os(QUITS).is_some() {
+        cancel();
+        assert!(start_group(&mut Command::new("/usr/bin/true")).is_err());
+        return;
+    }
+    let mut again = Command::new(std::env::current_exe().unwrap());
+    let out = again
+        .args(["shell::tests::no_program_starts_once_axio_quits", "--exact"])
+        .env(QUITS, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+}

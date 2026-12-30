@@ -220,6 +220,9 @@ fn working_tree(root: &Path, deadline: Instant) -> Result<(PathBuf, String), &'s
         .ok()
         .filter(|r| r.is_dir())
         .ok_or("The project folder is not available.")?;
+    if worktrees::lost::lost(&root) {
+        return Err(worktrees::lost::LOST);
+    }
     let inside = git(
         &root,
         &["rev-parse", "--is-inside-work-tree", "--git-path", "index"],

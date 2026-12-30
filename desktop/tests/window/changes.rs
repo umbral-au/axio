@@ -323,7 +323,7 @@ async fn confirm(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the new list", checked).await;
 }
 
-fn git(root: &Path, args: &[&str]) -> String {
+pub fn git(root: &Path, args: &[&str]) -> String {
     let run = std::process::Command::new("git")
         .args(args)
         .current_dir(root)

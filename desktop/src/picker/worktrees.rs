@@ -3,37 +3,62 @@
 use super::*;
 use changes::worktrees::{self, Worktree};
 
+/// A worktree of which only Git’s record is left.
+const GONE: &str = "Folder is gone";
+const UNFINISHED: &str = "Its set-up did not finish. Copied files or what its command makes can be missing. Axio doesn’t run the command again by itself.";
+
 pub struct Destination {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     pub row: Worktree,
     pub title: String,
+    /// Its set-up was begun and has not ended.
+    unfinished: bool,
 }
 
 impl Destination {
-    fn new(root: &Path, row: Worktree) -> Self {
-        let title = if row.branch.is_empty() {
-            format!(
-                "Detached · {}",
-                row.head.chars().take(10).collect::<String>()
-            )
-        } else {
-            row.branch.clone()
-        };
+    fn new(root: &Path, row: Worktree, unfinished: bool) -> Self {
         Self {
+            unfinished,
             root: root.into(),
+            title: match row.gone {
+                true => format!("{} · {GONE}", title(&row)),
+                false => title(&row),
+            },
             row,
-            title,
         }
+    }
+
+    /// What the user reads before it opens.
+    fn review(&self) -> String {
+        let mut text = format!("{}\n{}\n\n", self.title, self.row.path.display());
+        if self.unfinished {
+            text.push_str(UNFINISHED);
+            text.push_str("\n\n");
+        }
+        text.push_str("Check this folder before opening it. Your current tabs and drafts stay here. No command or agent starts.");
+        text
+    }
+}
+
+pub(super) fn title(row: &Worktree) -> String {
+    if row.branch.is_empty() {
+        format!(
+            "Detached · {}",
+            row.head.chars().take(10).collect::<String>()
+        )
+    } else {
+        row.branch.clone()
     }
 }
 
 impl Picker {
-    fn shows(&self, at: &Arc<Destination>, query: &str) -> bool {
+    pub(super) fn shows(&self, at: &Arc<Destination>, query: &str) -> bool {
         self.worktrees
             && self.query.as_ref() == Some(&outline::folded(query))
             && self.matches.iter().any(|&i| {
                 matches!(&self.entries[i].command,
-                Command::VisitWorktree(row) if Arc::ptr_eq(row, at))
+                Command::VisitWorktree(row) | Command::ReviewRemoval(row)
+                    if Arc::ptr_eq(row, at))
             })
     }
 
@@ -41,14 +66,19 @@ impl Picker {
         &mut self,
         root: &Path,
         list: worktrees::Listing,
+        begun: &[PathBuf],
         projects: &[Project],
         query: &str,
     ) {
         self.loading = None;
         self.partial = list.skipped > 0;
+        let main = list.main;
+        let added = |row: &Worktree| !main.as_ref().is_some_and(|m| worktrees::same(m, &row.path));
+        let removable = list.rows.iter().any(added);
         self.entries = list
             .rows
             .into_iter()
+            .filter(|row| !self.removal || added(row))
             .map(|row| {
                 let current = worktrees::same(&row.path, root);
                 let open = projects
@@ -58,49 +88,86 @@ impl Picker {
                     "Current"
                 } else if open.is_some() {
                     "In window"
+                } else if self.removal {
+                    "Check…"
                 } else {
                     "Open project…"
                 }
                 .to_owned();
-                if row.incomplete {
+                let gone = row.gone;
+                if gone {
+                    hint = "Remove the record…".into();
+                } else if row.incomplete {
                     hint = "Incomplete checkout".into();
-                } else if row.locked {
+                }
+                if row.locked && !row.incomplete {
                     hint.push_str(" · Locked");
+                }
+                let begun = begun.contains(&row.path);
+                if begun {
+                    hint.push_str(" · Set-up not finished");
                 }
                 if open.is_some_and(Project::dirty) {
                     hint.push_str(" · Edited");
                 }
-                let target = Arc::new(Destination::new(root, row));
+                let target = Arc::new(Destination::new(root, row, begun));
                 let label = format!("{} · {}", target.title, target.row.path.display());
-                let mut entry = Entry::new(label, &hint, Command::VisitWorktree(target.clone()));
+                let command = if self.removal || gone {
+                    Command::ReviewRemoval(target.clone())
+                } else {
+                    Command::VisitWorktree(target.clone())
+                };
+                let mut entry = Entry::new(label, &hint, command);
+                let (branch, detached) = match target.row.branch.as_str() {
+                    "" => ("", "detached"),
+                    branch => (branch, ""),
+                };
                 entry.searchable = outline::folded(&format!(
-                    "{} {} {}",
-                    target.row.branch,
-                    if target.row.branch.is_empty() {
-                        "detached"
-                    } else {
-                        ""
-                    },
+                    "{branch} {detached} {} {}",
+                    if gone { GONE } else { "" },
                     target.row.path.display()
                 ))
                 .replace('\\', "/");
                 entry
             })
             .collect();
+        if removable && !self.removal {
+            self.entries.push(Entry::new(
+                "Remove worktree…".into(),
+                "",
+                Command::RemoveWorktree,
+            ));
+        }
         self.query = None;
         self.search(query);
     }
 }
 
+/// The worktrees whose set-up has not ended.
+fn begun(list: &worktrees::Listing, root: &Path) -> Option<Vec<PathBuf>> {
+    let data = drafts::data_dir().ok()?;
+    let main = worktrees::setup::main_of(list, root).ok()?;
+    let all: Vec<_> = list.rows.iter().map(|row| row.path.as_path()).collect();
+    Some(drafts::unfinished::among(&data, &main, &all))
+}
+
 impl Axio {
-    pub(super) fn worktree_picker(&self, window: &mut Window, cx: &mut Context<Self>) -> Picker {
+    /// Lists the worktrees to switch to, or the ones that can be removed.
+    pub(super) fn worktree_picker(
+        &self,
+        removal: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Picker {
         let root = self.project().root.clone();
         let token = Arc::new(());
         let owner = Arc::downgrade(&token);
         let folder = root.clone();
-        let read = cx
-            .background_executor()
-            .spawn(async move { worktrees::list(&folder) });
+        let read = cx.background_executor().spawn(async move {
+            let list = worktrees::list(&folder)?;
+            let begun = begun(&list, &folder).unwrap_or_default();
+            Ok::<_, &'static str>((list, begun))
+        });
         cx.spawn_in(window, async move |this, cx| {
             let listing = read.await;
             let _ = this.update_in(cx, |app, w, cx| {
@@ -111,8 +178,8 @@ impl Axio {
                     return;
                 };
                 match listing {
-                    Ok(list) => {
-                        picker.fill_worktrees(&root, list, &app.projects, &app.field.text())
+                    Ok((list, begun)) => {
+                        picker.fill_worktrees(&root, list, &begun, &app.projects, &app.field.text())
                     }
                     Err(message) => {
                         app.dismiss_picker(w, cx);
@@ -125,6 +192,7 @@ impl Axio {
         .detach();
         Picker {
             worktrees: true,
+            removal,
             loading: Some(token),
             ..Default::default()
         }
@@ -155,6 +223,7 @@ impl Axio {
         }
         if worktrees::same(&at.row.path, &at.root) {
             self.dismiss_picker(window, cx);
+            self.go_on(&at, cx);
             return;
         }
         let open = self
@@ -165,15 +234,10 @@ impl Axio {
             self.check_worktree(at, open, window, cx);
             return;
         }
-        let detail = format!(
-            "{}\n{}\n\nCheck this folder before opening it. Your current tabs and drafts stay here. No command or agent starts.",
-            at.title,
-            at.row.path.display()
-        );
         let answer = window.prompt(
             PromptLevel::Info,
             "Open this worktree?",
-            Some(&detail),
+            Some(&at.review()),
             &[
                 PromptButton::cancel("Cancel"),
                 PromptButton::new("Open project"),
@@ -198,6 +262,16 @@ impl Axio {
             });
         })
         .detach();
+    }
+
+    /// Tells whoever chose a worktree that its set-up did not finish. From then
+    /// on the lists don't, unless this window still asks what to do about it.
+    fn go_on(&mut self, at: &Destination, cx: &mut Context<Self>) {
+        if at.unfinished && !self.sets_up(&at.row.path) {
+            self.tell(format!("{} is open. {UNFINISHED}", at.title));
+            setup::settle(at.row.path.clone(), cx);
+            cx.notify();
+        }
     }
 
     fn check_worktree(
@@ -245,14 +319,18 @@ impl Axio {
                         if let Some(i) = open {
                             if app.projects.get(i).is_some_and(|p| p.root == path) {
                                 app.act(Command::Project(i), w, cx);
+                                app.go_on(&at, cx);
                             } else {
                                 app.tell("The open projects changed. Choose the worktree again.");
                             }
                         } else {
                             app.prepare(&Command::Pick);
                             app.end_composition();
-                            app.open(&path, w, cx);
+                            let opened = app.open(&path, w, cx);
                             app.display(w, cx);
+                            if opened {
+                                app.go_on(&at, cx);
+                            }
                         }
                     }
                 }
@@ -266,9 +344,34 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn choices() -> Picker {
+    #[test]
+    fn an_unfinished_set_up_is_named_in_both_lists_and_before_opening() {
+        let there = Path::new("repositories").join("group").join("other");
+        for removal in [false, true] {
+            let p = choices(removal);
+            let entries = p.entries.iter();
+            let named: Vec<_> = entries
+                .filter(|e| e.hint.ends_with("Set-up not finished"))
+                .collect();
+            assert_eq!(named.len(), 1);
+            let (Command::VisitWorktree(at) | Command::ReviewRemoval(at)) = &named[0].command
+            else {
+                panic!("{}", named[0].label)
+            };
+            assert_eq!(at.row.path, there);
+            assert!(at.review().contains(UNFINISHED));
+        }
+        let shown = choices(false);
+        let Command::VisitWorktree(at) = &shown.entries[0].command else {
+            panic!("{}", shown.entries[0].label)
+        };
+        assert!(!at.review().contains("set-up"));
+    }
+
+    fn choices(removal: bool) -> Picker {
         let mut p = Picker {
             worktrees: true,
+            removal,
             ..Default::default()
         };
         let rows = [
@@ -276,6 +379,7 @@ mod tests {
             ("api", "source"),
             ("", "other"),
             ("", "private"),
+            ("tide", "gone"),
         ]
         .map(|(name, suffix)| Worktree {
             branch: name.into(),
@@ -283,34 +387,67 @@ mod tests {
             head: "abcde12345".repeat(4),
             locked: false,
             incomplete: false,
+            gone: suffix == "gone",
         });
         p.fill_worktrees(
             Path::new("root"),
             worktrees::Listing {
                 rows: rows.into(),
+                main: Some(Path::new("repositories").join("group").join("docs")),
                 skipped: 0,
             },
+            &[Path::new("repositories").join("group").join("other")],
             &[],
             "",
         );
         p
     }
     #[test]
+    fn a_folder_that_is_gone_is_named_in_both_lists() {
+        for removal in [false, true] {
+            let mut p = choices(removal);
+            p.search("is gone");
+            assert_eq!(p.total, 1);
+            let entry = &p.entries[p.matches[0]];
+            assert_eq!(entry.hint, "Remove the record…");
+            // There is nothing to open.
+            let Command::ReviewRemoval(at) = &entry.command else {
+                panic!("{}", entry.label)
+            };
+            assert_eq!(at.title, "tide · Folder is gone");
+            assert!(p.shows(at, "is gone"));
+        }
+    }
+
+    #[test]
+    fn a_removal_never_offers_the_main_folder() {
+        let shown = choices(false);
+        assert_eq!(shown.entries.len(), 6);
+        assert!(matches!(shown.entries[5].command, Command::RemoveWorktree));
+        let mut p = choices(true);
+        assert_eq!(p.entries.len(), 4);
+        assert!(p.entries.iter().all(|e| {
+            matches!(&e.command, Command::ReviewRemoval(at) if !at.row.path.ends_with("docs"))
+        }));
+        p.search("api");
+        assert_eq!(p.matches, [0]);
+    }
+    #[test]
     fn detached_worktree_labels_include_the_folder() {
-        let p = choices();
+        let p = choices(false);
         assert!(p.entries[2].label.contains("other"));
         assert!(p.entries[3].label.contains("private"));
         assert_ne!(p.entries[2].label, p.entries[3].label);
     }
     #[test]
     fn exact_branch_precedes_partial_matches_and_short_words_skip_hashes() {
-        let mut p = choices();
+        let mut p = choices(false);
         p.search("API");
         assert_eq!(p.matches, [1, 0]);
         p.search("abc");
         assert!(p.matches.is_empty());
         p.search("abcde1");
-        assert_eq!(p.matches.len(), 4);
+        assert_eq!(p.matches.len(), 5);
         p.search("group/source");
         assert_eq!(p.matches, [1]);
     }

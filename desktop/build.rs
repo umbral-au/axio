@@ -30,7 +30,7 @@ fn main() {
     println!("cargo:rustc-cfg=axio_apple_voice");
     println!("cargo:rerun-if-changed=src/Match.h");
     println!("cargo:rerun-if-changed=src/TextScale.h");
-    for name in ["TextView", "Transcript", "Find"] {
+    for name in ["TextView", "Transcript", "Find", "Trash"] {
         compile_view(name, &format!("src/{name}.m"));
     }
     println!("cargo:rustc-link-lib=framework=AppKit");

@@ -9,7 +9,7 @@ use std::os::{
     unix::{ffi::OsStrExt, process::CommandExt},
 };
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -49,8 +49,9 @@ const PASSED: [&str; 7] = [
 ];
 
 static FOUND: OnceLock<Option<OsString>> = OnceLock::new();
-// Process groups of the shells being asked, so that quitting can end them.
-static ASKING: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+// Process groups that quitting must end: shells being asked for their PATH and
+// the command that sets up a new worktree.
+static ASKING: Mutex<Option<Vec<i32>>> = Mutex::new(Some(Vec::new()));
 
 /// Starts looking for the user's folders without holding up the window.
 pub fn start() {
@@ -70,15 +71,34 @@ pub fn path() -> Option<OsString> {
         .or(inherited)
 }
 
-/// Ends a lookup that is still running when the app quits.
+/// Starts a program that leads a group of its own. Quitting ends that group
+/// until `ended` is called, which has to be before the program is reaped.
+/// Once the app quits, nothing starts any more.
+pub fn start_group(cmd: &mut Command) -> std::io::Result<Child> {
+    let mut groups = asking();
+    let groups = groups
+        .as_mut()
+        .ok_or_else(|| std::io::Error::other("Axio is closing."))?;
+    let child = cmd.spawn()?;
+    groups.push(child.id() as i32);
+    Ok(child)
+}
+
+pub fn ended(child: &Child) {
+    if let Some(groups) = asking().as_mut() {
+        groups.retain(|group| *group != child.id() as i32);
+    }
+}
+
+/// Ends what `start_group` started when the app quits.
 pub fn cancel() {
-    for group in asking().iter() {
+    for group in asking().take().into_iter().flatten() {
         // SAFETY: a listed group's leader has not been reaped yet.
         unsafe { libc::kill(-group, libc::SIGKILL) };
     }
 }
 
-fn asking() -> std::sync::MutexGuard<'static, Vec<i32>> {
+pub(crate) fn asking() -> std::sync::MutexGuard<'static, Option<Vec<i32>>> {
     ASKING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -186,18 +206,14 @@ impl Shell {
             });
         }
         crate::work::default_interrupt(&mut cmd);
-        let mut groups = asking();
-        let mut child = cmd.spawn().ok()?;
-        let group = child.id() as i32;
-        groups.push(group);
-        drop(groups);
+        let mut child = start_group(&mut cmd).ok()?;
         let answer = child.stdout.take().and_then(|out| {
             let (start, end) = (format!("{one}{two}"), format!("{two}{one}"));
             between(out, start.as_bytes(), end.as_bytes(), deadline)
         });
-        asking().retain(|g| *g != group);
+        ended(&child);
         // SAFETY: the unreaped child still owns the group it leads.
-        unsafe { libc::kill(-group, libc::SIGKILL) };
+        unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
         let _ = child.wait();
         absolute(OsStr::from_bytes(&answer?))
     }

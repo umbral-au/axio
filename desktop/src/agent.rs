@@ -1460,6 +1460,12 @@ impl Agent {
     pub fn running(&self) -> bool {
         self.flight.is_some()
     }
+    /// Whether the engine said that the newest turn began. A program that runs
+    /// has not said so yet, and then this is `None`.
+    pub fn began(&self) -> Option<bool> {
+        let said = self.history.last().is_some_and(|a| a.session.is_some());
+        (said || !self.running()).then_some(said)
+    }
     pub fn pending_prompt(&self) -> Option<&str> {
         let answer = self.history.last()?;
         (answer.session.is_none() && (self.running() || answer.status == "Could not start"))

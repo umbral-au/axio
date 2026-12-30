@@ -1,7 +1,8 @@
 //! Choosing a comparison reads the repository. Creating a checkout needs
 //! a second field and a separate confirmation of the resolved destination.
+use super::setup::SetUp;
 use super::*;
-use changes::worktrees::task;
+use changes::worktrees::{setup, task};
 use changes::{Reference, branches, history};
 
 pub(super) const CHECKOUT: &str = "Only committed files are checked out. Submodule folders stay empty. System and global Git settings are ignored, so line endings may differ.\n\nOnly proceed if you trust this repository. If Git stops, the branch and folder may remain.";
@@ -182,6 +183,7 @@ impl Axio {
         if self.decision_pending(window) || !self.still_naming(&at, &name) {
             return;
         }
+        let busy = self.worktree_busy();
         let Some(p) = &mut self.picker else { return };
         if p.loading.is_some() {
             return;
@@ -191,8 +193,8 @@ impl Axio {
             self.review_launch(launch, Some(name), window, cx);
             return;
         }
-        if self.creating_worktree {
-            p.task_error = Some((name, "Wait for Git to finish creating the other worktree."));
+        if let Some(why) = busy {
+            p.task_error = Some((name, why));
             cx.notify();
             return;
         }
@@ -215,7 +217,7 @@ impl Axio {
             if branch.is_some_and(|b| b.head != plan.head) {
                 return Err("The starting branch moved. Choose it again.");
             }
-            Ok(plan)
+            Ok((plan, super::setup::plan(&chosen.root)?))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = check.await;
@@ -234,7 +236,16 @@ impl Axio {
                     return;
                 }
                 match result {
-                    Ok(plan) => app.confirm_task(at, plan, w, cx),
+                    Ok((plan, setup)) => {
+                        match super::setup::undecided(app.setting_up.as_ref(), &setup) {
+                            None => app.confirm_task(at, plan, setup, w, cx),
+                            Some(why) => {
+                                if let Some(p) = &mut app.picker {
+                                    p.task_error = Some((name, why));
+                                }
+                            }
+                        }
+                    }
                     Err(message) => {
                         if let Some(p) = &mut app.picker {
                             p.task_error = Some((name, message));
@@ -251,30 +262,33 @@ impl Axio {
         &mut self,
         at: Arc<Choice>,
         plan: task::Plan,
+        setup: setup::Plan,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let detail = format!(
-            "New branch   {}\nStart from   {} · {}\nFolder   {}\n\n{CHECKOUT}",
+        let mut detail = format!(
+            "New branch   {}\nStart from   {} · {}\nFolder   {}\n\n",
             plan.branch,
             at.label(),
             plan.head,
             plan.path.display()
         );
-        let answer = window.prompt(
-            PromptLevel::Warning,
+        if let Some(review) = setup.review() {
+            detail.push_str(&format!("{review}\n\n"));
+        }
+        detail.push_str(CHECKOUT);
+        // A yes also runs the command that sets it up.
+        let answer = decision::ask(
             "Create and open this worktree?",
-            Some(&self.note_limit(detail)),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Create worktree"),
-            ],
+            &self.note_limit(detail),
+            vec![("Create worktree", ())],
+            window,
             cx,
         );
         self.confirming = true;
         let revision = self.field.revision();
         cx.spawn_in(window, async move |this, cx| {
-            let allowed = matches!(answer.await, Ok(1));
+            let allowed = answer.await.is_some();
             let name = plan.branch.clone();
             let start = this.update_in(cx, |app, w, cx| {
                 app.confirming = false;
@@ -298,9 +312,10 @@ impl Axio {
             if !matches!(start, Ok(true)) {
                 return;
             }
+            let task = plan.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { task::create(&plan) })
+                .spawn(async move { task::create(&task) })
                 .await;
             let _ = this.update_in(cx, move |app, w, cx| {
                 app.creating_worktree = false;
@@ -312,14 +327,23 @@ impl Axio {
                     p.search(&app.field.text());
                 }
                 match result {
-                    Ok(path) if current && !app.decision_pending(w) => {
+                    Ok(made) if current && !app.decision_pending(w) => {
                         app.dismiss_picker(w, cx);
                         app.prepare(&Command::Pick);
                         app.end_composition();
-                        if app.open(&path, w, cx) {
+                        let open = app.open(&made.folder, w, cx);
+                        if open {
                             app.display(w, cx);
+                        }
+                        if !setup.is_empty() {
+                            let set_up = SetUp::new(made, setup, None);
+                            app.begin_set_up(set_up, true, w, cx);
+                        } else if open {
                             app.tell(format!("Created worktree on {name}."));
                         }
+                    }
+                    Ok(made) if !setup.is_empty() => {
+                        app.begin_set_up(SetUp::new(made, setup, None), false, w, cx)
                     }
                     Ok(_) => app.tell(format!("Created {name}. Use Switch worktree to open it.")),
                     Err(message) => {
