@@ -15,7 +15,7 @@ This acceptance point belongs to [AUT-037](README.md).
       for it, nor change a chat. Take a notification away once something it
       says is over, where the system can.
 - **Verification for 78.** [Notification
-  tests](../../../apps/desktop/src/notify/tests.rs) go through each rule with
+  tests](../../../apps/desktop/src/activity/notify/tests.rs) go through each rule with
   made-up chats and a made-up clock: once for each question and turn,
   silence for the chat on screen and for a turn that was stopped here or
   elsewhere, several in one, outdated clicks and text without a word from a

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXCEPTIONS = {
     "crates/axio-engine/src/environment/mod.rs":
         "It only asks Git what changed. How that process starts and ends is in process/.",
-    "apps/desktop/src/notify/system.rs":
+    "apps/desktop/src/activity/notify/system.rs":
         "It sends signal 0, which ends nothing and only asks whether a process is there.",
 }
 # A Mac does these the way Linux and Windows do, so it checks them after the

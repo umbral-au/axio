@@ -2,7 +2,10 @@
 use super::*;
 use rules::{OnList, OnPage, Rules};
 
+pub(crate) mod attention;
+pub(crate) mod notify;
 pub(crate) mod row;
+pub(crate) mod state;
 mod waiting;
 
 #[derive(Clone)]
