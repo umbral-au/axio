@@ -43,7 +43,8 @@ Settings, as it shows the project. After **Forget**, the row for the next
 project moves up to the same place. For 700 milliseconds no key and no
 click counts there, so a second quick press forgets nothing else. The list
 of models takes a moment to open. It doesn't open any more if you leave
-Settings or go to another chat meanwhile.
+Settings, press ⌘F or Ctrl+F or go to another chat meanwhile. Opening
+Settings again doesn't bring it back.
 
 - **Chat** shows which chat the model, reasoning, permissions and web
   search apply to. You can change them between turns.

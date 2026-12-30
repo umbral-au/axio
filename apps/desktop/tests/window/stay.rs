@@ -91,6 +91,18 @@ fn before_a_picture(
     assert_eq!(row(handle, cx).0, name);
 }
 
+/// The keyboard is in the search field, and not on a row that nobody chose.
+fn in_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open());
+            let search = &app.settings_page().unwrap().search;
+            assert!(search.focused(w, cx), "the search lacks the keyboard");
+        })
+        .unwrap();
+}
+
 /// Whether nothing more opens, not even once a look at the models is done.
 async fn quiet(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the check", |app| app.checking.is_none()).await;
@@ -138,9 +150,17 @@ pub async fn models(handle: WindowHandle<Axio>, cx: &mut AsyncApp, openai: usize
     assert_eq!(label, LEVEL);
     assert_ne!(level, before);
 
-    // Nobody waits for the list any more once Settings have closed, another
-    // chat is there or they opened only after the chat asked for it.
-    for gone in ["Settings", "the chat", "the chat's own button"] {
+    // Nobody waits for the list any more once Settings have closed, somebody
+    // has opened or searched them again, another chat is there or they opened
+    // only after the chat asked for it.
+    let again = ["Settings that opened again", "the search"];
+    for gone in [
+        "Settings",
+        again[0],
+        again[1],
+        "the chat",
+        "the chat's own button",
+    ] {
         if gone == "the chat's own button" {
             act(handle, cx, Command::Models(models::Command::Open));
             act(handle, cx, Command::Settings(settings::Command::Open));
@@ -159,11 +179,21 @@ pub async fn models(handle: WindowHandle<Axio>, cx: &mut AsyncApp, openai: usize
                     app.close_page(w, cx);
                     None
                 }
+                _ if again.contains(&gone) => {
+                    if gone == again[0] {
+                        app.close_page(w, cx);
+                    }
+                    app.act(Command::Settings(settings::Command::Open), w, cx);
+                    None
+                }
                 "the chat" => Some(std::mem::take(app.project_mut().chat_mut())),
                 _ => None,
             })
             .unwrap();
         quiet(handle, cx).await;
+        if again.contains(&gone) {
+            in_search(handle, cx);
+        }
         handle
             .update(cx, |app, w, cx| {
                 if let Some(own) = own {

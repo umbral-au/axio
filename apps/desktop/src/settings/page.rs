@@ -1,6 +1,7 @@
 //! A search field of its own survives a picker opened over the page.
 use super::*;
 use crate::page::{Open, Page};
+use std::sync::Arc;
 use voice::dictate::Outside;
 
 pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
@@ -11,6 +12,9 @@ pub(crate) struct SettingsPage {
     pub file_row: Option<(String, bool)>,
     pub search: Editor,
     pub setup: String,
+    /// New each time Settings open or are asked for again. A list that comes
+    /// late belongs to the opening that asked for it.
+    pub opening: Arc<()>,
     /// While the command of a row runs.
     pub pressed: bool,
     /// Since when a row has the keyboard, unless a key that moves there gave
@@ -92,6 +96,7 @@ impl SettingsPage {
             file_row: app.focused_row(window, cx),
             search,
             setup: "Checking…".into(),
+            opening: Arc::default(),
             pressed: false,
             came: Default::default(),
             moved: Default::default(),
@@ -251,6 +256,9 @@ impl Axio {
             self.toggle_page(Page::Settings(Box::new(state)), window, cx);
         } else {
             self.finish_picker();
+            if let Some(state) = self.settings_page_mut() {
+                state.opening = Arc::default();
+            }
         }
         let Some(state) = self.settings_page() else {
             return;

@@ -21,8 +21,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       Escape restores the chat, draft, scroll position and keyboard.
       Open a row's list or question above the page. Choosing, answering and
       cancelling lead back to that row with its new value, and only resuming
-      a project leaves the page. Open the list of models only if the page and
-      its chat are still there. Once a project is forgotten, count no quick
+      a project leaves the page. Open the list of models only over the
+      same opening of the page and the same chat. Once a project is forgotten, count no quick
       second key or click on the row that takes its place.
       Show a searchable, read-only list of this build’s keyboard shortcuts.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
