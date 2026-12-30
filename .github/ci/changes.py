@@ -273,7 +273,7 @@ def read_by_desktop(base, cwd):
     for commit in (base, "HEAD"):
         listed = git(cwd, "ls-tree", "-r", "-z", "--name-only", commit)
         run = subprocess.run(["git", "grep", "-Iz", "--no-color", "-F", "-e", "../", commit, "--",
-                              "apps/desktop", ":!*.md"], cwd=cwd, capture_output=True)
+                              ":!*.md"], cwd=cwd, capture_output=True)
         # Git reports 1 when no file matches.
         if run.returncode > 1:
             run.check_returncode()
