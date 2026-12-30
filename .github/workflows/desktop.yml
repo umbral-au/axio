@@ -39,8 +39,10 @@ defaults:
     shell: bash
 
 # Tests and window trials build with different features, so they share little
-# and run side by side. Each `if` names a status function, since a job without
-# one could be skipped along with a job that its caller needs.
+# and run side by side. On Linux and Windows the tests with local voice repeat
+# most of the others, so they have a job of their own beside them. Each `if`
+# names a status function, since a job without one could be skipped along with a
+# job that its caller needs.
 jobs:
   tests:
     name: tests (ubuntu-latest)
@@ -64,7 +66,7 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           ./apps/desktop/fetch.sh
       # Pull requests start from the outside packages that a run on main built,
-      # if need be from an older set with other lockfiles or manifests.
+      # if need be from an older set with other lockfiles, manifests or features.
       # That run, the daily one, the rehearsal and the release start from
       # nothing. GitHub keeps what a pull request saves away from main. A fault
       # here is a warning and a slower job, never a failed or a skipped check.
@@ -117,21 +119,15 @@ jobs:
             echo "::warning::The built dependencies could not be checked, so this job builds everything."
             rm -rf "$CARGO_TARGET_DIR"
           }
-      - name: Build and test native desktop and offline voice paths
+      - name: Build and test native desktop
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         env:
           VARIANTS: ${{ inputs.variants }}
         run: |
-          if [[ $RUNNER_OS == Linux ]]; then
-            export AXIO_TEST_PORTABLE_AUDIO=1 AXIO_ESPEAK_NG=/usr/bin/espeak-ng
-            AXIO_SPEEXDSP=$(dpkg-query -L libspeexdsp1 | grep '/libspeexdsp\.so\.1$')
-            AXIO_SDL2=$(dpkg-query -L libsdl2-2.0-0 | grep '/libSDL2-2\.0\.so\.0$')
-            export AXIO_SPEEXDSP AXIO_SDL2
-          fi
           if [[ $VARIANTS == false ]]; then
-            ./apps/desktop/check.sh
+            ./apps/desktop/check.sh --shipped
           else
-            ./apps/desktop/check.sh --voice-local
+            ./apps/desktop/check.sh --part plain
           fi
       - &strip
         name: Keep only the dependencies
@@ -208,6 +204,40 @@ jobs:
       - *strip
       - *save
 
+  voice:
+    name: voice (ubuntu-latest)
+    if: ${{ !cancelled() && inputs.linux && inputs.variants }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps: &voice-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux packages
+        id: packages
+        if: runner.os == 'Linux'
+        run: .github/ci/linux_packages.sh
+      - name: Fetch the dependencies
+        id: fetch
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
+          ./apps/desktop/fetch.sh
+      # The set that the job with the other tests saves holds what this one needs.
+      - *key
+      - *look
+      - *restore
+      - *use
+      - name: Build and test offline voice paths
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+        run: |
+          if [[ $RUNNER_OS == Linux ]]; then
+            export AXIO_TEST_PORTABLE_AUDIO=1 AXIO_ESPEAK_NG=/usr/bin/espeak-ng
+            AXIO_SPEEXDSP=$(dpkg-query -L libspeexdsp1 | grep '/libspeexdsp\.so\.1$')
+            AXIO_SDL2=$(dpkg-query -L libsdl2-2.0-0 | grep '/libSDL2-2\.0\.so\.0$')
+            export AXIO_SPEEXDSP AXIO_SDL2
+          fi
+          ./apps/desktop/check.sh --part voice
+
   # Jobs of their own, not a matrix, so that the verdict sees when one that was
   # asked for did not run.
   windows-tests:
@@ -223,6 +253,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps: *window-steps
+
+  windows-voice:
+    name: voice (windows-latest)
+    if: ${{ !cancelled() && inputs.windows && inputs.variants }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps: *voice-steps
 
   # The repository's settings can name another Mac for pull requests from its
   # own branches. Forks and every other run get GitHub's machine.
@@ -295,7 +332,7 @@ jobs:
   # skipped inside it, so this job fails unless every requested one passed.
   verdict:
     if: always()
-    needs: [tests, window, windows-tests, windows-window, mac-tests, mac-window]
+    needs: [tests, window, voice, windows-tests, windows-window, windows-voice, mac-tests, mac-window]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -307,5 +344,5 @@ jobs:
       - id: verdict
         env:
           NEEDS: ${{ toJSON(needs) }}
-          EXPECTED: ${{ inputs.linux && 'tests window' || '' }} ${{ inputs.windows && 'windows-tests windows-window' || '' }} ${{ inputs.mac && 'mac-tests mac-window' || '' }}
+          EXPECTED: ${{ inputs.linux && 'tests window' || '' }} ${{ inputs.linux && inputs.variants && 'voice' || '' }} ${{ inputs.windows && 'windows-tests windows-window' || '' }} ${{ inputs.windows && inputs.variants && 'windows-voice' || '' }} ${{ inputs.mac && 'mac-tests mac-window' || '' }}
         run: python3 -B .github/ci/verdict.py
