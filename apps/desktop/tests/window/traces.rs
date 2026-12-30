@@ -21,7 +21,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             "stop" => stop::run(handle, cx, &data, &case).await,
             _ => panic!("unknown trace area"),
         }
-        until(handle, cx, "the recorder to finish", |app| !app.watching).await;
+        until(handle, cx, "the recorder to finish", |app| {
+            !app.watching && !app.chats().any(|c| c.moves_on())
+        })
+        .await;
     }
     report(handle, cx, &data);
 }

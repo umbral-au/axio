@@ -151,7 +151,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             untouched(data, "pause B while A runs");
             finish();
         }
-        "failed with queue" | "stop twice" | "late with queue" => {
+        "failed with queue" | "stop twice" | "stop after last word" | "late with queue" => {
             handle
                 .update(cx, |app, w, cx| {
                     app.editor.raw.borrow_mut().insert("A follow-up");
@@ -162,6 +162,18 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             if case == "failed with queue" {
                 finish();
                 return;
+            }
+            if case == "stop after last word" {
+                until(handle, cx, "last word", |app| {
+                    app.project()
+                        .chat()
+                        .agent
+                        .history
+                        .last()
+                        .is_some_and(|a| a.text == "done")
+                })
+                .await;
+                fs::write(data.join("seen/last"), "last word on screen").unwrap();
             }
             act(handle, cx, Command::Stop);
             next_question(handle, cx, "Stop this turn?").await;
