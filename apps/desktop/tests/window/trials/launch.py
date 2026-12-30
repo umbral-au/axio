@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from trials import original
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 9
 
@@ -27,10 +27,10 @@ def run(ctx):
     turn.write_text(json.dumps({"replies":[
         [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}}],
         [{"text":"Finished."}]]}))
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", launch, "--test-launch"], cwd=ctx.root,
-                         env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
-                                  AXIO_DEV_SCRIPT=str(turn)),
-                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", launch, "--test-launch"], cwd=ctx.root,
+                    env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                             AXIO_DEV_SCRIPT=str(turn)),
+                    timeout=90)
     verify(run)
     if b"Worktree send passed." not in run.stdout or b"Worktree send kept every prompt." not in run.stdout:
         sys.exit("The worktree send trial did not finish.")

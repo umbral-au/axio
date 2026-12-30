@@ -1,18 +1,16 @@
 import os
-import subprocess
 import sys
 from trials import original
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 3
 
 
 def run(ctx):
     for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
-        run = subprocess.run([app.resolve(), "--window-trial", ctx.other, mode], cwd=ctx.root,
-            # A question has to stand for 0.7 s before an answer counts.
-            env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=90,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = run_trial([app.resolve(), "--window-trial", ctx.other, mode], cwd=ctx.root,
+                        # A question has to stand for 0.7 s before an answer counts.
+                        env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=90)
         verify(run)
         if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:
             sys.exit("The trial of a change that is too long to show did not finish.")

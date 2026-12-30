@@ -1,8 +1,7 @@
 import json
 import os
-import subprocess
 import sys
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 5
 
@@ -31,9 +30,9 @@ def run(ctx):
         [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}},
          {"tool_call":{"id":"s","name":"shell","arguments":{"command":copy + " made.txt > seen.txt"}}}],
         [{"text":"Finished."}]]}))
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", work, "--test-access"], cwd=ctx.root,
-                         env=dict(found, AXIO_DEV_SCRIPT=str(turn)),
-                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", work, "--test-access"], cwd=ctx.root,
+                    env=dict(found, AXIO_DEV_SCRIPT=str(turn)),
+                    timeout=90)
     verify(run)
     if b"Access passed." not in run.stdout:
         sys.exit("The access trial did not finish.")

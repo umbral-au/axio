@@ -2,7 +2,7 @@ import os
 import subprocess
 import sys
 from trials import original
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 2
 
@@ -31,9 +31,8 @@ def run(ctx):
         (folder / "main.rs").write_bytes(b"one\nfind me\nthree")
         (folder / "island").mkdir()
         (folder / "island/other.txt").write_bytes(b"three")
-        run = subprocess.run([binary.resolve(), "--window-trial", folder, "--test-navigation"], cwd=ctx.root,
-            env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=45,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = run_trial([binary.resolve(), "--window-trial", folder, "--test-navigation"], cwd=ctx.root,
+                        env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=45)
         verify(run)
         if (b"Picker pages passed." not in run.stdout or b"Conversation reading passed." not in run.stdout
                 or b"Insert path passed." not in run.stdout

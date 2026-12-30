@@ -1,5 +1,6 @@
 """Choose window trials by name. Nothing here opens a window."""
 import ast
+import io
 import os
 from pathlib import Path
 import re
@@ -8,11 +9,28 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from window import voice_trials
 
 SCRIPT = Path(__file__).resolve().parent / "window/trials.py"
 
 
 class TrialsTests(unittest.TestCase):
+    def test_a_timed_out_trial_prints_its_progress_and_still_fails(self):
+        run = subprocess.run
+
+        def slow_trial(command, **options):
+            options["timeout"] = 1
+            script = "import time; print('Opening a project', flush=True); time.sleep(30)"
+            return run([sys.executable, "-c", script], **options)
+
+        with tempfile.TemporaryDirectory() as folder, patch("subprocess.run", slow_trial), \
+                patch("sys.stdout", io.TextIOWrapper(io.BytesIO())) as output:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                voice_trials.main(Path(folder))
+            self.assertEqual(output.buffer.getvalue().splitlines(), [b"Opening a project"])
+
     def run_script(self, *args, script=SCRIPT):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("AXIO_", "CARGO_"))}
         return subprocess.run([sys.executable, "-B", str(script), *args], env=env,
