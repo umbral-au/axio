@@ -1,4 +1,5 @@
-//! What `axio runs` says about a turn of another agent.
+//! What `axio agents` says about the program of another agent, and `axio
+//! runs` about a turn of it.
 
 use super::*;
 
@@ -15,6 +16,21 @@ fn says(w: &Workspace) -> String {
     let shown = ok(&super::super::run(w, &["runs"]));
     let columns: Vec<_> = shown.trim_end().split("  ").collect();
     columns[2].trim().to_owned()
+}
+
+#[test]
+fn the_program_that_a_turn_would_run_is_listed_as_ready() {
+    let w = Workspace::new();
+    install(&w, "claude", &[]);
+    let account = r#"{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}"#;
+    w.put("agent/account", account);
+    let shown = ok(&quiet(&w, &["agents", "--json"]).output().unwrap());
+    let claude: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    let program = about(&w, "claude", "review")["agent"]["program"].clone();
+    assert_eq!(claude["program"], program);
+    assert_eq!(claude["version"], "9.8.7");
+    assert_eq!(claude["state"], "ready", "{claude}");
+    assert_eq!(claude["plan"], "max");
 }
 
 #[test]

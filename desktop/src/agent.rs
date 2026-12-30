@@ -1077,7 +1077,7 @@ pub const NO_SIGN_IN: [&str; 3] = [SIGNED_OUT, REFUSED, UNLISTED];
 // begins, said plainly with what to do. The first match wins: a missing model
 // also mentions signing in, and a used-up quota is not a missing key.
 fn hint(text: &str) -> Option<&'static str> {
-    const HINTS: [(&str, &str); 21] = [
+    const HINTS: [(&str, &str); 22] = [
         (
             "It had searched the web",
             "The reply broke off after it searched the web. Axio did not send your message again, because searches cost money or use up your plan. Send it again if you want to.",
@@ -1144,6 +1144,11 @@ fn hint(text: &str) -> Option<&'static str> {
         ),
         ("API key", NO_KEY),
         ("auth set", NO_KEY),
+        // Whole and last, as a warning can quote any words of a settings file.
+        (
+            "Another turn is working in this folder. Wait until it is done or stop it, then try again.",
+            "Another turn is working in this folder. Wait until it is done or stop it, then send your message again.",
+        ),
     ];
     HINTS
         .iter()

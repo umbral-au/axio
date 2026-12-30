@@ -103,11 +103,11 @@ A new worktree needs no setup. It builds into its own ignored `target`
 folder; do not share one build folder between checkouts (see
 [local checks](#local-checks)). Let the tool that created it handle
 cleanup. Once its work is handed off or its pull request merges, run
-`cargo clean` in the worktree: each checkout's build output can take
-gigabytes, and as ignored local files it can stop the tool from
-removing the worktree. For a manual worktree, follow the
-[merge checks](#merging) and confirm no one is using it and no local
-work remains, including ignored files, before running
+`cargo clean` in the worktree and in its `desktop` folder: each
+checkout's build output can take gigabytes, and as ignored local files
+it can stop the tool from removing the worktree. For a manual worktree,
+follow the [merge checks](#merging) and confirm no one is using it and no
+local work remains, including ignored files, before running
 `git worktree remove ../axio-fix-help`.
 
 ### Local checks
@@ -120,7 +120,9 @@ for local speech changes. For Rust editor changes, also run
 [desktop checks](desktop/README.md#check-the-build) describe how to run
 that test on a virtual X server. The [Linux audio checks](desktop/README.md#windows-and-linux-local-voice-trial)
 use generated speech and a dummy output driver. Run the voice controls
-trial with `./desktop/check.sh --voice-window`. The
+trial with `./desktop/check.sh --voice-window`. All of them build in the
+ignored `desktop/target`, keep it for the next run and refuse a build
+folder outside the checkout, as described below. The
 [dictation crate](desktop/dictation/src/lib.rs) has tests with made-up
 sound. No check downloads the speech model. For packaging changes run
 `python3 -B -m unittest discover -s desktop/tests` and
@@ -278,6 +280,15 @@ Desktop on Linux, Windows and macOS. A run that has started finishes. A
 newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.
+
+On Linux and Windows a Desktop pull request starts from the outside
+packages that such a run built, if the machine's compilers and system
+libraries, the lockfiles and the build settings are the same. If not, it
+builds them itself, takes longer and says in its log what changed. A new
+machine image with the same compilers and libraries changes nothing.
+[dependencies.py](.github/ci/dependencies.py) names what counts and takes
+out Axio's own packages. Only the run after a merge saves them, once for
+each name, and releases never use them.
 
 Classification compares the PR merge commit against its first parent.
 Only regular Markdown outside code, test, build and fixture folders

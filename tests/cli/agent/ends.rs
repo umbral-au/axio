@@ -1,7 +1,6 @@
 //! How a turn ends when it does not simply end: stops, crashes, limits and
 //! what is left running.
 
-use std::io::{Seek, SeekFrom};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -107,8 +106,7 @@ fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
     let ended = codex::command("c", line, "declined");
     for (then, declined) in [(&stopped, false), (&stopped, true), (&ended, true)] {
         let w = Workspace::new();
-        let folder = w.work().canonicalize().unwrap();
-        let ask = |request| codex::ask(request, "c", line, folder.to_str().unwrap());
+        let ask = |request| codex::ask(request, "c", line, "$own/folder");
         let mut script = codex::open();
         script.extend([
             codex::command("c", line, "inProgress"),
@@ -149,8 +147,7 @@ fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
 fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
     for (tried, told) in [(true, "interrupted"), (false, "not_run")] {
         let w = Workspace::new();
-        let folder = w.work().canonicalize().unwrap();
-        let mut ask = codex::ask(7, "c", "make tidy", folder.to_str().unwrap());
+        let mut ask = codex::ask(7, "c", "make tidy", "$own/folder");
         if tried {
             ask["say"]["params"]["approvalId"] = "sandbox-retry:1".into();
         }
@@ -171,24 +168,30 @@ fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
 fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
     let w = Workspace::new();
     let mut script = asking();
-    script.push(json!({"await": "never"}));
+    // It hears all that comes after that, too.
+    script.extend([claude::interrupt(), json!({"mark": "stopped"})]);
     let mut turn = launch(&w, "claude", "review", &script);
     turn.asked(1);
     turn.stop();
-    std::thread::sleep(Duration::from_millis(300));
+    marked(&w, "stopped");
     yes(&turn.dir, 1);
     stop(&w, &mut turn);
-    let heard = heard(&w);
-    assert!(heard.iter().all(|it| it["type"] != "control_response"));
+    let answers = told(&w, "q");
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(answers[0]["behavior"], "deny");
 }
 
 #[test]
 fn a_stop_ends_an_agent_that_does_not_answer_yet() {
     // Whether Claude Code has the message by then nobody knows. For Codex
     // it still waits here.
-    for (program, state) in [("claude", "unknown"), ("codex", "not_arrived")] {
+    for (program, last, state) in [
+        ("claude", claude::prompt(), "unknown"),
+        ("codex", codex::call("initialize"), "not_arrived"),
+    ] {
         let w = Workspace::new();
-        let script = [json!({"mark": "up"}), json!({"await": "never"})];
+        // Before it has heard that, it may not have been told anything.
+        let script = [last, json!({"mark": "up"}), json!({"await": "never"})];
         let mut turn = launch(&w, program, "review", &script);
         marked(&w, "up");
         let events = stop(&w, &mut turn);
@@ -231,6 +234,8 @@ fn an_agent_that_never_stops_talking_can_be_stopped() {
     );
 }
 
+/// Windows has no request to stop that a program could ignore.
+#[cfg(unix)]
 #[test]
 fn an_agent_that_ignores_everything_is_ended_by_force_with_all_it_started() {
     let w = Workspace::new();
@@ -372,6 +377,8 @@ fn a_crash_of_the_agent_is_told_and_its_secrets_are_not() {
     gone(&w);
 }
 
+/// On Windows the shell in front of the made-up agent keeps the output open.
+#[cfg(unix)]
 #[test]
 fn an_agent_that_closes_its_output_is_ended_at_once() {
     let w = Workspace::new();
@@ -473,11 +480,14 @@ fn a_result_that_cannot_be_written_shows_in_the_exit_code() {
 }
 
 /// The most bytes that a file of a cramped turn may have.
+#[cfg(unix)]
 const TINY: usize = 16 * 1024;
 
 /// Starts a turn on a disk that is as good as full: its file `name` has
 /// room for just `room` more bytes.
+#[cfg(unix)]
 fn cramped(w: &Workspace, name: &str, room: usize) -> Turn {
+    use std::io::{Seek, SeekFrom};
     let dir = prepare(w, "turn-1", &about(w, "claude", "review"));
     let mut fill = json!({"type": "fill", "text": ""}).to_string();
     let text = "x".repeat(TINY - room - fill.len() - 1);
@@ -496,6 +506,8 @@ fn cramped(w: &Workspace, name: &str, room: usize) -> Turn {
     Turn { dir, child }
 }
 
+/// Windows has no limit for the size of a file.
+#[cfg(unix)]
 #[test]
 fn a_turn_that_cannot_be_recorded_starts_no_agent() {
     // There is room for nothing, or only for the first of its lines.
@@ -511,6 +523,8 @@ fn a_turn_that_cannot_be_recorded_starts_no_agent() {
     }
 }
 
+/// Windows has no limit for the size of a file.
+#[cfg(unix)]
 #[test]
 fn error_output_that_cannot_be_kept_changes_nothing() {
     let w = Workspace::new();
@@ -592,12 +606,12 @@ fn nothing_is_started_when_it_must_not_be() {
 
     install(&w, "claude", &whole);
     let mut other = about(&w, "claude", "review");
-    other["agent"]["program"] = json!("/opt/other/claude");
+    other["agent"]["program"] = json!(file(&w.0.join("other"), "claude"));
     refused(&other, "program_changed");
 
     let mut entered = about(&w, "claude", "read");
     entered["agent"] = json!({"id": "example-1", "kind": "acp", "name": "Example agent",
-        "program": w.0.join("bin/claude"), "command": ["claude"]});
+        "program": file(&w.0.join("bin"), "claude"), "command": ["claude"]});
     refused(&entered, "cannot_read_only");
     entered["mode"] = "review".into();
     refused(&entered, "agent_error");
@@ -608,28 +622,28 @@ fn a_program_that_the_project_brings_along_is_none_to_run() {
     let w = Workspace::new();
     install(&w, "claude", &claude::whole("Done."));
     // The project's own stands first on the search path.
-    w.put("work/bin/claude", "#!/bin/sh\necho > ran\n");
-    let own = w.work().join("bin");
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-    fs::set_permissions(own.join("claude"), mode).unwrap();
-    let path = |second: &Path| format!("{}:{}", own.display(), second.display());
-    let both = path(&w.0.join("bin"));
+    let own = file(&w.work().join("bin"), "claude");
+    put_script(&own, "#!/bin/sh\necho > ran\n", "@echo > ran\n");
+    let known = file(&w.0.join("bin"), "claude");
+    let both = [&own, &known].map(|it| it.parent().unwrap());
+    let both = std::env::join_paths(both).unwrap();
+    let both = both.to_str().unwrap();
     let mut turn = begin(
         &w,
         "turn-1",
         &about(&w, "claude", "review"),
-        &[("PATH", &both)],
+        &[("PATH", both)],
     );
     assert_eq!(result(&turn.end())["outcome"], "completed");
     assert!(!w.work().join("ran").exists());
 
     // A home folder holds the person's own programs, also as a project.
     let mut at_home = about(&w, "claude", "review");
-    fs::remove_file(own.join("claude")).unwrap();
-    fs::rename(w.0.join("bin/claude"), own.join("claude")).unwrap();
-    at_home["agent"]["program"] = json!(own.join("claude"));
+    fs::remove_file(&own).unwrap();
+    fs::rename(known, &own).unwrap();
+    at_home["agent"]["program"] = json!(own);
     let home = w.work().display().to_string();
-    let more = [("PATH", both.as_str()), ("HOME", &home)];
+    let more = [("PATH", both), ("HOME", &home), ("USERPROFILE", &home)];
     let mut turn = begin(&w, "turn-2", &at_home, &more);
     assert_eq!(
         result(&turn.end())["outcome"],
@@ -702,23 +716,37 @@ fn a_crash_of_the_turn_leaves_nothing_running() {
     };
     let mut background = claude::open("default");
     background.extend([claude::background(&["make watch"]), claude::done()]);
-    for script in [
-        up(Vec::new()),
-        up(claude::greet()),
-        up(working()),
-        up(asking()),
-        up(background),
+    for (greeted, script) in [
+        (false, up(Vec::new())),
+        (true, up(claude::greet()[..1].to_vec())),
+        (true, up(claude::greet())),
+        (true, up(working())),
+        (true, up(asking())),
+        (true, up(background)),
     ] {
         let w = Workspace::new();
-        let mut turn = launch(&w, "claude", "review", &script);
+        install(&w, "claude", &script);
+        if !greeted {
+            // The agent is told nothing before its version is known.
+            keep_the_version(&w);
+        }
+        let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
         marked(&w, "up");
+        if !greeted {
+            marked(&w, "asked");
+        }
         turn.child.kill().unwrap();
         let events = turn.end();
         assert!(of(&events, "result").is_empty());
         gone(&w);
         // The folder is free again, and the chat goes on from what is
-        // known of it.
-        let mut again = claude::reopen("default");
+        // known of it. An agent that was told nothing has no conversation.
+        let mut again = if greeted {
+            claude::reopen("default")
+        } else {
+            fs::remove_file(w.0.join("agent/silent")).unwrap();
+            claude::open("default")
+        };
         again.extend([claude::text("m1", "Here again."), claude::done()]);
         install(&w, "claude", &again);
         let mut about = about(&w, "claude", "review");

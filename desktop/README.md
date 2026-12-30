@@ -2445,12 +2445,22 @@ jobs that ignore hangup may survive closing the window.
 ## Check the build
 
 Run `./desktop/check.sh` from the repository root after fetching dependencies.
-It uses a temporary target by default and runs formatting, Clippy, builds
+It runs formatting, Clippy, builds
 and tests, also with the voice controls. macOS also verifies the
 development signature and the licences of the app's dependencies, and
 runs the portable text and voice tests. The tests use real local shells
 and a scripted provider with isolated settings.
 They need no sign-in or live call.
+
+Every form of the command builds in `desktop/target`, like `build.sh`, and
+keeps it. The next run compiles only what changed, not the dependencies and
+the speech engine again. This also replaces the app there, and the window
+trials leave a variant for tests in its place, so run `./desktop/build.sh`
+before you open it. Run one check at a time in a checkout. A build folder
+outside the checkout is refused, for the reason that the
+[local checks](../CONTRIBUTING.md#local-checks) give. Only GitHub's jobs use
+one. The folder takes gigabytes: run `cargo clean` in `desktop` when the
+work is handed off.
 
 This command also lints the code of the window trials, since `--window`
 and `--voice-window` only build and run it. On Linux and Windows the

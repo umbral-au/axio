@@ -8,9 +8,27 @@ fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/axio-desktop-check.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$scratch/target}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 unset RUSTUP_TOOLCHAIN
+# Refuse a build folder that another checkout may share, for the reason that
+# scripts/check.sh gives. Cargo knows every setting that moves it. A job on
+# GitHub has one checkout and builds in a new folder beside it.
+if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+    cargo metadata --locked --offline --no-deps --format-version 1 | python3 -c '
+import json, sys
+from pathlib import Path
+root = Path("..").resolve()
+folders = json.load(sys.stdin)
+for name in ("target_directory", "build_directory"):
+    folder = Path(folders[name]).resolve()
+    if root not in folder.parents:
+        sys.exit(f"""Cargo would build in {folder}, outside this checkout ({root}).
+A folder shared with another checkout can make these checks test its code.
+Unset CARGO_TARGET_DIR and CARGO_BUILD_BUILD_DIR, and remove build.build-dir
+from Cargo configuration files, to build in desktop/target.""")
+'
+fi
 # With AXIO_KEEP_GOING=1, as on GitHub, one run shows every fault: a failed
 # check is noted, the rest still run, and `finish` fails. A failed build always
 # ends the run, since the checks after it need the result.
