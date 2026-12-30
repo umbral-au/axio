@@ -11,13 +11,14 @@ pub use merge::combine_at;
 pub use navigation::Selection;
 pub(crate) use tree::Tree as Files;
 
+pub(crate) use crate::names::{relative_name, visible};
 use crate::pictures::{Message, Tray};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
 #[cfg(all(unix, test))]
 use std::os::unix::fs::MetadataExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const LIMIT: u64 = 1024 * 1024;
@@ -706,22 +707,7 @@ fn check_stamp(text: &str, stamp: Option<&str>) -> io::Result<()> {
 fn problem(reason: &str) -> io::Error {
     io::Error::other(reason)
 }
-pub(super) fn visible(p: &Path) -> bool {
-    !p.as_os_str().is_empty()
-        && p.components().all(|part| {
-            let Component::Normal(name) = part else {
-                return false;
-            };
-            let Some(name) = name.to_str() else {
-                return false;
-            };
-            #[cfg(windows)]
-            if !crate::disk::windows_name(name) {
-                return false;
-            }
-            !name.starts_with('.') && !name.chars().any(char::is_control)
-        })
-}
+
 pub(super) fn regular(root: &Path, name: &str) -> io::Result<PathBuf> {
     let file = root.join(name);
     if !visible(Path::new(name))
@@ -2401,12 +2387,6 @@ fn project_io_rejects_ambiguous_windows_names_and_multiple_links() {
     assert!(crate::disk::single(&file, &file.metadata().unwrap()));
     fs::hard_link(&file, dir.join("other")).unwrap();
     assert!(!crate::disk::single(&file, &file.metadata().unwrap()));
-}
-pub(super) fn relative_name(path: &Path) -> String {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[test]

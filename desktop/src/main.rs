@@ -31,6 +31,7 @@ mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
+mod names;
 mod notify;
 mod page;
 mod picker;
