@@ -2,8 +2,8 @@
 //! order, so Tab cannot leave a pending decision and reach a control behind it.
 use super::{question, theme::*};
 use gpui::{
-    App, Bounds, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke,
-    Modifiers, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
+    App, Bounds, ClickEvent, Context, ElementId, EventEmitter, FocusHandle, Focusable, FontWeight,
+    Keystroke, Modifiers, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
     RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
 };
 use std::time::Instant;
@@ -177,9 +177,10 @@ impl Focusable for Decision {
 impl Decision {
     // The mouse went down on an answer. That would take the keyboard along, and
     // the next Return would give the answer that the click did not.
-    fn press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn press(&mut self, button: &ElementId, window: &mut Window, cx: &mut Context<Self>) {
         window.prevent_default();
-        if !self.meant(question::pressed(cx), false) {
+        let began = question::pressed(button, cx);
+        if !self.meant(began, false) {
             self.go_astray(window, cx);
         }
     }
@@ -318,8 +319,10 @@ impl Render for Decision {
             .iter()
             .enumerate()
             .map(|(index, (label, focus))| {
+                let id = ElementId::from(("decision-button", index));
+                let on = id.clone();
                 div()
-                    .id(("decision-button", index))
+                    .id(id.clone())
                     .track_focus(focus)
                     .role(Role::Button)
                     .aria_label(label.clone())
@@ -335,15 +338,16 @@ impl Render for Decision {
                     .py(px(7.))
                     .child(label.clone())
                     .when(index != self.cancel, |button| {
-                        button.on_any_mouse_down(cx.listener(|view, _, window, cx| {
-                            view.press(window, cx);
+                        button.on_any_mouse_down(cx.listener(move |view, _, window, cx| {
+                            view.press(&on, window, cx);
                         }))
                     })
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
                         // A press counts from when it went down. A key held since
                         // before the button had the keyboard was not meant for it.
                         let keyboard = event.is_keyboard();
-                        let meant = view.meant(question::began(event, cx), keyboard);
+                        let began = question::began(event, &id, cx);
+                        let meant = view.meant(began, keyboard);
                         // The space between two words is no answer either.
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);

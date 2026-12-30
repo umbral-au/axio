@@ -145,9 +145,12 @@ shown only in part. The time starts again when the request, its text or
 folder changes, when the window was not in front and when the text or a
 button is drawn in another place or size, in whole pixels. A press of the
 mouse or a key counts from when it went down, and only if the time had
-passed by then and has not started again since. `Press` in the same file
-is the one place that knows when it went down, also for questions with
-choices and for Axio's own. X11 does not mark a key that was held since
+passed by then and has not started again since. A press of the mouse
+belongs to the control it went down on, and answers only once. The
+buttons are dimmed until the time has passed, but the time decides, not
+how they were drawn last. `Press` in the same file is the one place that
+knows when and where it went down, also for questions with choices and
+for Axio's own. X11 does not mark a key that was held since
 another window, so there the first Space or Return after coming back
 answers nothing. Each request has a
 button of its own that takes no press before then, so a

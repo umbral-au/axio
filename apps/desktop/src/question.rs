@@ -1,8 +1,8 @@
 //! A question from an agent, short enough to show whole above its buttons.
 use crate::agent::{Asks, Review};
 use gpui::{
-    App, Bounds, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent, MouseButton,
-    MouseDownEvent, Pixels,
+    App, Bounds, ClickEvent, ElementId, Global, InteractiveElement, KeyDownEvent, KeyUpEvent,
+    MouseButton, MouseDownEvent, Pixels,
 };
 use std::time::{Duration, Instant};
 
@@ -261,7 +261,7 @@ pub struct Shown {
     text: String,
     place: Place,
     since: Instant,
-    /// The button that approves it takes no press until then.
+    /// The button that approves it was drawn as one that takes a press.
     pub ready: bool,
 }
 
@@ -324,8 +324,10 @@ struct Press {
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
-    // When the mouse went down last, if that press can be an answer.
+    // When the mouse went down last, if that press can be an answer, and the
+    // control it went down on.
     click: Option<Instant>,
+    on: Option<ElementId>,
     // Whether one of its buttons is down.
     mouse: bool,
 }
@@ -382,17 +384,29 @@ impl Press {
         let first = event.first_mouse || !front;
         let single = event.button == MouseButton::Left && event.click_count == 1;
         self.click = (single && !first).then_some(at);
+        self.on = None;
         self.mouse = true;
     }
 
-    // When the press behind a click began, if that can be an answer.
-    fn start(&self, event: &ClickEvent, at: Instant) -> Option<Instant> {
+    // The press that is down now went down on this control.
+    fn press_on(&mut self, control: &ElementId) -> Option<Instant> {
+        self.on = Some(control.clone());
+        self.click
+    }
+
+    // When the press behind a click on this control began, if that can be an
+    // answer. It is one only once.
+    fn start(&mut self, event: &ClickEvent, control: &ElementId, at: Instant) -> Option<Instant> {
         match event {
-            ClickEvent::Keyboard(_) => self.tap,
-            // Letting go of any button ends in a click if the left one is down.
-            ClickEvent::Mouse(_) => self
-                .click
-                .filter(|_| event.standard_click() && event.click_count() == 1),
+            ClickEvent::Keyboard(_) => self.tap.take(),
+            // A release that got lost leaves an old press on the control, and
+            // the click comes when a newer one ends there. Letting go of any
+            // button ends in a click if the left one is down.
+            ClickEvent::Mouse(_) => {
+                let here = self.on.take().is_some_and(|on| on == *control);
+                let single = event.standard_click() && event.click_count() == 1;
+                self.click.take().filter(|_| here && single)
+            }
             // Nothing says when a finger came down. While something else is
             // down, that can be long ago.
             ClickEvent::Touch(_) => (!self.mouse && self.held == [None; 2]).then_some(at),
@@ -443,19 +457,17 @@ pub fn tab_repeats(cx: &App) -> bool {
         .is_some_and(|press| press.tab_repeats)
 }
 
-/// When the press behind a click began, if it can be an answer: a tap of Space
-/// or Return that nothing held, or a single click that nothing came into.
-pub fn began(event: &ClickEvent, cx: &App) -> Option<Instant> {
-    let now = Instant::now();
-    match cx.try_global::<Press>() {
-        Some(press) => press.start(event, now),
-        None => Press::default().start(event, now),
-    }
+/// When the press behind a click on `control` began, if it can be an answer: a
+/// tap of Space or Return that nothing held, or a single click that went down
+/// there and that nothing came into. Asking uses the press up.
+pub fn began(event: &ClickEvent, control: &ElementId, cx: &mut App) -> Option<Instant> {
+    cx.default_global::<Press>()
+        .start(event, control, Instant::now())
 }
 
-/// When the press of the mouse that is down now began, if it can be an answer.
-pub fn pressed(cx: &App) -> Option<Instant> {
-    cx.try_global::<Press>()?.click
+/// The mouse went down on `control`. Says when, if that can be an answer.
+pub fn pressed(control: &ElementId, cx: &mut App) -> Option<Instant> {
+    cx.default_global::<Press>().press_on(control)
 }
 
 /// The window came to the front or went behind another one, where it may not
@@ -762,48 +774,68 @@ mod tests {
             })
         };
         let left = MouseButton::Left;
-        let mut press = Press::default();
         let single = click(1, left);
-        assert_eq!(press.start(&single, at(0)), None, "no press at all");
+        let (run, discard) = (ElementId::from("run"), ElementId::from("discard"));
+        let mut press = Press::default();
+        assert_eq!(press.start(&single, &run, at(0)), None, "no press at all");
         press.press(&down(1), true, at(5));
-        assert_eq!(
-            press.start(&single, at(900)),
-            Some(at(5)),
-            "when it came up"
-        );
+        assert_eq!(press.press_on(&run), Some(at(5)));
+        let began = press.start(&single, &run, at(900));
+        assert_eq!(began, Some(at(5)), "when it came up");
+        let again = press.start(&single, &run, at(901));
+        assert_eq!(again, None, "one press answered twice");
+        let mut ends = |event: MouseDownEvent, front, click: &ClickEvent| {
+            press.press(&event, front, at(1000));
+            press.press_on(&run);
+            press.start(click, &run, at(1001))
+        };
+        assert_eq!(ends(down(1), true, &single), Some(at(1000)));
         let other = click(1, MouseButton::Right);
-        assert_eq!(press.start(&other, at(900)), None, "another button came up");
+        assert_eq!(ends(down(1), true, &other), None, "another button came up");
         // The second press of a double click, one of another button, one that
         // was first in this window and one while another window was in front.
-        press.press(&down(2), true, at(1000));
-        assert_eq!(press.start(&click(2, left), at(1001)), None);
-        assert_eq!(press.start(&single, at(1001)), None);
+        assert_eq!(ends(down(2), true, &click(2, left)), None);
+        assert_eq!(ends(down(2), true, &single), None);
         let mut event = down(1);
         event.button = MouseButton::Right;
-        press.press(&event, true, at(1000));
-        assert_eq!(press.start(&single, at(1001)), None);
+        assert_eq!(ends(event, true, &single), None);
         let mut event = down(1);
         event.first_mouse = true;
-        press.press(&event, true, at(1000));
-        assert_eq!(press.start(&single, at(1001)), None);
-        press.press(&down(1), false, at(1000));
-        assert_eq!(press.start(&single, at(1001)), None);
+        assert_eq!(ends(event, true, &single), None);
+        assert_eq!(ends(down(1), false, &single), None);
+
+        // The release of the first press got lost. The next one began beside
+        // the button or on another one, and ends on the first.
+        for elsewhere in [None, Some(&discard)] {
+            press.press(&down(1), true, at(1100));
+            press.press_on(&run);
+            press.press(&down(1), true, at(2000));
+            if let Some(other) = elsewhere {
+                press.press_on(other);
+            }
+            let began = press.start(&single, &run, at(2001));
+            assert_eq!(began, None, "it began elsewhere: {elsewhere:?}");
+        }
 
         // A key counts from when it went down too.
         let key = ClickEvent::Keyboard(KeyboardClickEvent::default());
-        assert_eq!(press.start(&key, at(2000)), None);
+        assert_eq!(press.start(&key, &run, at(2000)), None);
         press.down("enter", at(2000));
         press.up("enter", at(2090));
-        assert_eq!(press.start(&key, at(2100)), Some(at(2000)));
+        assert_eq!(press.start(&key, &run, at(2100)), Some(at(2000)));
 
         // Nothing says when a finger came down, so it did just now, unless
         // something else is held.
         let touch = ClickEvent::Touch(TouchClickEvent::default());
-        assert_eq!(press.start(&touch, at(3000)), None, "the mouse is down");
+        assert_eq!(
+            press.start(&touch, &run, at(3000)),
+            None,
+            "the mouse is down"
+        );
         press.mouse = false;
-        assert_eq!(press.start(&touch, at(3000)), Some(at(3000)));
+        assert_eq!(press.start(&touch, &run, at(3000)), Some(at(3000)));
         press.down("space", at(3100));
-        assert_eq!(press.start(&touch, at(3200)), None, "a key is down");
+        assert_eq!(press.start(&touch, &run, at(3200)), None, "a key is down");
     }
 
     #[test]

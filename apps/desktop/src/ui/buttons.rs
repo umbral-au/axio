@@ -72,32 +72,39 @@ pub(crate) fn button_in(
 
 /// What answers a request: its buttons and choices. Only a press that began once
 /// the request could be answered does. Any other one leaves no trace, so the
-/// keyboard stays where it was too.
+/// keyboard stays where it was too. The time alone decides, not `ready`, which
+/// is only as new as the last draw.
 pub(super) fn answers(
-    control: Stateful<Div>,
+    mut control: Stateful<Div>,
     ready: bool,
     (run, request): (u64, u64),
     answer: turns::Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    let control = control.on_mouse_down(
-        gpui::MouseButton::Left,
-        cx.listener(move |app, _, window, cx| {
-            if !app.takes(run, request, question::pressed(cx)) {
-                window.prevent_default();
-            }
-        }),
-    );
-    if !ready {
-        return control.opacity(0.6);
-    }
-    control.on_click(
-        cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-            if app.takes(run, request, question::began(event, cx)) {
-                app.act(Command::Turns(answer.clone()), window, cx);
-            }
-        }),
-    )
+    let id = control.interactivity().element_id.clone();
+    let id = id.expect("a control has an id");
+    let on = id.clone();
+    control
+        .when(!ready, |control| control.opacity(0.6))
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |app, _, window, cx| {
+                let began = question::pressed(&on, cx);
+                if !app.takes(run, request, began) {
+                    window.prevent_default();
+                }
+            }),
+        )
+        // Also while it is dimmed. GPUI forgets an old press only where a click
+        // can end.
+        .on_click(
+            cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                let began = question::began(event, &id, cx);
+                if app.takes(run, request, began) {
+                    app.act(Command::Turns(answer.clone()), window, cx);
+                }
+            }),
+        )
 }
 
 /// Goes on the parts of a question. Its time starts again when one of them is

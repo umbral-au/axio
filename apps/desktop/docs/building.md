@@ -211,9 +211,10 @@ input, focus restoration, scrolling and cancellation. It deletes a file
 during project and workspace decisions and checks that a second
 confirmation can proceed once the warning covers the missing file.
 A made-up agent asks to run a command and asks a question with choices.
-The trial presses the buttons too early, right after they moved and with
-a press from before the window was away, and expects no answer. On macOS
-it does so with AppKit text views too.
+The trial presses the buttons too early, right after they moved, with
+a press from before the window was away and with one that began beside
+them, and expects no answer. On macOS it does so with AppKit text views
+too.
 It also checks terminal selection during small trackpad movements and measures the
 controls in a 470-pixel-high window at three text sizes.
 The native macOS Quit test uses a disposable
