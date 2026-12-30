@@ -2498,6 +2498,73 @@ fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
         );
     }
     std::fs::remove_dir(root.join("reef.")).unwrap();
+#[test]
+fn a_search_finds_a_word_to_the_agent_where_it_stands() {
+    use crate::saved::{Cursor, Hit, Part, Transcript};
+    let mut turn = over(|turn| {
+        turn.step(1, json!({"output":"ferry\n"}));
+        turn.step(1, json!({"output":"ferry\n","status":"failed"}));
+        let folder = run::Run::attach(&turn.dir).unwrap().0;
+        folder.steer(SENT, "Take the purple ferry").unwrap();
+        turn.says(json!({"type":"agent.delivery","steer":1,"state":"arrived"}));
+        turn.says(json!({"type":"item.started","id":2,"item":{"type":"message","text":""}}));
+        turn.item(
+            "completed",
+            2,
+            json!({"type":"message","text":"Which ferry?"}),
+        );
+    });
+    let run = turn.answer().run.clone();
+    turn.chat.put_page(Transcript {
+        turns: vec![None, Some(run.clone()), Some(run.clone()), Some(run)],
+        ..Transcript::unnamed(
+            vec![
+                Part::Reply("The ferry is late.".into()),
+                Part::Question("check the tide".into()),
+                Part::Question("Take the purple ferry".into()),
+                Part::Reply("Which ferry?".into()),
+            ],
+            Cursor {
+                page: 1,
+                pages: 1,
+                snapshot: "s".into(),
+            },
+        )
+    });
+    let hit = Hit {
+        part: 2,
+        start: 9,
+        end: 21,
+        continues: false,
+    };
+    // Find numbers what stands before it: a saved reply and an output.
+    let chat = &mut turn.chat;
+    assert_eq!(chat.reveal_message("purple ferry", Some(hit)), Ok(1));
+    assert_eq!(chat.reveal_message("ferry", Some(hit)), Ok(3));
+    assert_eq!(chat.reveal_message("which ferry", None), Ok(1));
+}
+
+#[test]
+fn an_answer_to_the_agent_is_counted_but_no_message_of_the_saved_chat() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let id = turn.chat.agent.target().unwrap();
+    turn.chat.agent.reply(id, 1, false).unwrap();
+    let words = &turn.answer().other.as_ref().unwrap().words;
+    let said = words[0].text.clone();
+    let said = said.split_whitespace().next().unwrap();
+    assert!(turn.chat.reveal_message(said, None).is_err(), "{said}");
+    turn.item("started", 1, json!({"type":"message","text":""}));
+    turn.item("completed", 1, json!({"type":"message","text":said}));
+    let before = turn.shown().matches(said).count() - 1;
+    assert_eq!(
+        turn.chat.reveal_message(said, None),
+        Ok(before + 1),
+        "{}",
+        turn.shown()
+    );
+}
+
 }
 
 /// A turn to which `happens`, up to its end.

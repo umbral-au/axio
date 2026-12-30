@@ -376,7 +376,16 @@ impl Chat {
                             })
                             .sum::<usize>();
                     }
-                    crate::agent::Piece::Word(word) => before += count(&word.text),
+                    crate::agent::Piece::Word(word) => {
+                        let text = crate::markdown::clean(&word.text);
+                        let words = count(&text);
+                        // An answer to a question is no message of the saved chat.
+                        let sent = word.answers.is_none();
+                        if sent && words > 0 && text.to_lowercase().contains(&lower) {
+                            return Ok(before + 1);
+                        }
+                        before += words;
+                    }
                     crate::agent::Piece::Unlisted(_) => {}
                 }
             }
