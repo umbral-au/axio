@@ -266,7 +266,7 @@ Linux checks repository privacy and the CI scripts on every PR.
 | An engine file that Desktop compiles or reads | Both |
 | Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, a file with code for the Mac | The same on a Mac too |
 | Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial. If it needs a Mac, that runs its second round too |
-| A path on none of its lists, a doubt, or the label `full` | Everything |
+| A path on none of its lists, a doubt, or a push with the label `full` | Everything |
 
 The engine's checks are formatting on Linux, Clippy, workspace tests and
 offline script tests, and that the program [ships](.github/ci/shipped.py)
@@ -300,17 +300,33 @@ test's `SAME_ON_A_MAC` if not, or to its `EXCEPTIONS` with the reason why it
 is not risky. [The other](.github/ci/test_changes.py) fails when code
 for local voice is in a file that no list names.
 
+With local voice, Linux and Windows run only the tests that it adds or
+changes. All others run beside them without it, and with it on the Mac after
+the merge. [A test](.github/ci/test_voice_tests.py) fails when it would leave
+out one that names the feature, or a function or constant that the feature
+changes. Put such a test in a module `voice`, or name it in `voice_tests` in
+[check.sh](apps/desktop/check.sh). If the test can't tell the difference, add
+the function to `UNSEEN` in [voice_tests.py](.github/ci/voice_tests.py) with
+the reason.
+
 Source files have [at most 1,000 lines](.github/ci/test_lengths.py). Tests may
 have more. The files that were longer before are in
 [a list](.github/ci/long_files.txt) with their length, which only goes down.
 If you make one shorter, run `python3 -B .github/ci/lengths.py` and commit the
 list. If a long file moves or the list has a merge conflict, add `--anew`.
 
-A label only adds checks. `full` starts the missing ones at once and
-counts for later pushes too.
+A label only adds checks. `full` starts all of the Mac's at once, since
+Linux and Windows run on every change to code anyway. It doesn't bring back
+what a change did not need there: Windows for documentation, the engine for a
+Desktop change and the other way round, or the variant with local voice. The
+next push does, for which the label asks for everything, or the merge.
 
 Every merge to `main` and the daily run check everything: the engine and
-Desktop on Linux, Windows and macOS. A run that has started finishes. A
+Desktop on Linux, Windows and macOS. The daily run leaves out a commit that
+one run on `main` has [tested completely](.github/ci/tested.py): every job
+passed, also the three on the Mac, and none was cancelled or skipped. If
+GitHub gives no clear answer, everything runs, and by hand it always does.
+A run that has started finishes. A
 newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.

@@ -16,13 +16,9 @@ is the newest alpha, of 30 December 2026. It has the same downloads, and its
 Linux file runs on older systems ([decision 36](decisions.md#36--the-third-alpha)).
 The version in Cargo implies no release. Only the owner publishes one.
 
-Two manual workflows build the same files with the same checks.
-[Alpha rehearsal](../.github/workflows/rehearse.yml) can only read
-repository contents. Each hosted runner builds and tests its unsigned
-files locally, then discards them. Only the check results and build
-logs are visible on GitHub, and the workflow cannot tag or publish.
-[Alpha release](../.github/workflows/release.yml) repeats those builds
-and checks and keeps the files as workflow artifacts for seven days.
+One manual workflow, [Alpha release](../.github/workflows/release.yml),
+builds and tests the unsigned files on hosted runners and keeps them as
+workflow artifacts for seven days.
 Anyone signed in to GitHub can download those from the run until they
 expire. With a tag, its final job, the only one that can write to the
 repository, creates a draft prerelease without the Mac files. Without a
@@ -41,24 +37,21 @@ A rehearsal shows early what a release would run into. You can do one at any
 time, but a release does not need it, because the release run makes the same
 checks on its own commit.
 
-Either workflow can rehearse. **Alpha release** without a tag runs the
+**Alpha release** without a tag runs the
 same jobs as a release up to the check of the complete set, and creates
 no draft. It says what a release would still refuse, such as a changelog
 heading that says unreleased, but goes on. Its files can never be signed
 for a release, since `scripts/sign.py` refuses a run that created no draft.
-**Alpha rehearsal** stays until such a run has replaced it once. Only that
-one can measure terminal latency.
+A workflow of its own did the rehearsal until 30 December 2026, when such a
+[run without a tag](https://github.com/umbral-au/axio/actions/runs/52683955158)
+had replaced it. [Performance reports](performance.md#terminal-latency-of-a-prebuilt-binary)
+measure terminal latency.
 
-1. Check that the intended features are merged. Run **Alpha rehearsal**
-   manually on main, or **Alpha release** with the tag left empty. Verify
+1. Check that the intended features are merged. Run **Alpha release**
+   manually on main with the tag left empty. Verify
    the workflow SHA and require all three jobs to pass, and Desktop's tests
    and window trials beside them. Each platform runs full workspace checks
    before packaging. Linux also checks formatting, privacy and CI scripts.
-   In **Alpha rehearsal** you can enable `terminal_latency` for [first
-   frame, idle echo and streaming
-   echo](performance.md#terminal-latency-of-a-prebuilt-binary) on Linux and
-   macOS. The results go to the job log. Missing a timing
-   target is advisory. Failure to complete the measurement fails the job.
 2. The pinned Rust toolchain builds the locked ship profile for each
    native target. Each job extracts the archive into a temporary folder
    and checks the version, full revision, help and a scripted offline
@@ -105,9 +98,9 @@ one can measure terminal latency.
    for a reason outside the code, such as a Mac that never came, choose
    **Re-run failed jobs**: a repeat uses the same commit and keeps what
    passed. After a fix on main, start a new run.
-   The runners of **Alpha rehearsal** discard the files. The release workflow,
-   with or without a tag, keeps them and runs the index command, which
-   requires a complete set of files ([release a draft](#release-a-draft)).
+   With or without a tag, the workflow keeps the files and runs the index
+   command, which requires a complete set of files
+   ([release a draft](#release-a-draft)).
 
 `scripts/rehearse.py` packages only the version its `CANDIDATE` names, so
 a version change in Cargo alone cannot start a new release.
@@ -184,9 +177,8 @@ the release run wrote, and `scripts/sign.py ready` refuses another one.
 Publish `v0.1.0-alpha.3` only when all of these hold:
 
 - Every job of one release run, Desktop's too, is green on the commit the
-  draft targets. The three build jobs run the rehearsal's checks, so no
-  separate rehearsal is needed. Jobs may have passed in different attempts
-  of that run.
+  draft targets. No rehearsal is needed before it. Jobs may have passed in
+  different attempts of that run.
 - `scripts/sign.py ready` accepted the signed Mac files against that
   run's files and wrote the final set, and somebody has
   [opened the signed app](#open-the-signed-app). Publish only the archives,
@@ -250,7 +242,7 @@ Website rollout is a separate review.
    first, a README that
    installs another version, and a tag or release that already exists.
    Its token can only read, so it cannot see drafts.
-4. The three build jobs are the rehearsal's, step for step. Each also
+4. The three build jobs do what a [rehearsal](#rehearse-on-main) does. Each
    keeps its files and build records as the artifact `axio-TARGET`. A
    repeated job replaces its own artifact.
 5. The next job runs only once all three and Desktop's jobs have passed.

@@ -11,26 +11,18 @@ folders left: 0
 [direct access]
 shore models --json
 shore config get reasoning --json
-prepare turn 1
-shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
-  about desktop errors record
-  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
-remove turn 1
-showing A draft ""
-A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+Nothing sent. What this chat may do changed during the model check.
+showing A draft "A message"
+A bay Review actions web=false queue=[] empty turns=[] draft="A message" pictures=0
 B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
 C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
 folders left: 0
 [direct web]
 shore models --json
 shore config get reasoning --json
-prepare turn 1
-shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
-  about desktop errors record
-  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": true}
-remove turn 1
-showing A draft ""
-A bay Read only web=true queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+Nothing sent. What this chat may do changed during the model check.
+showing A draft "A message"
+A bay Read only web=true queue=[] empty turns=[] draft="A message" pictures=0
 B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
 C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
 folders left: 0

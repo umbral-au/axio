@@ -6,8 +6,9 @@ whether the added, modified and deleted files need the engine's checks,
 Desktop's, Desktop's second variant, a Mac and Windows. Everything but
 documentation needs Windows. For the rest, Linux checks privacy and the
 CI scripts and confirms in Git that the engine did not change. Any doubt
-and the label `full` run everything. A merge to main and the daily run
-always check everything.
+and the label `full` run everything. A merge to main always checks
+everything, and so does the daily run unless `tested.py` finds a run on
+main that has checked all of the commit.
 
 Documentation is regular Markdown that no skipped step reads.
 The public guide checks run in the privacy step even on docs-only PRs.
@@ -94,7 +95,7 @@ RISKY = {
     ),
     "moving to the Trash": ("apps/desktop/src/worktrees/repository/trash.rs",),
     "the release": (
-        ".github/workflows/rehearse.yml", ".github/workflows/release.yml", "apps/desktop/build.rs",
+        ".github/workflows/release.yml", "apps/desktop/build.rs",
         "apps/desktop/build.sh", "apps/desktop/check.sh", "apps/desktop/fetch.sh", "apps/desktop/package",
         "scripts/mac_app.py", "scripts/notices.py", "scripts/rehearse.py", "scripts/release.py",
         "scripts/sign.py",
