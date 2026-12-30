@@ -18,6 +18,7 @@ mod editor;
 mod files;
 #[cfg(not(axio_appkit))]
 mod portable;
+mod process;
 #[cfg(feature = "navigation-trial")]
 #[path = "../tests/window/runner.rs"]
 mod runner;
