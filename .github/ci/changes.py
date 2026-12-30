@@ -6,7 +6,8 @@ whether the added, modified and deleted files need the engine's checks,
 Desktop's, Desktop's second variant, a Mac and Windows. Everything but
 documentation needs Windows. For the rest, Linux checks privacy and the
 CI scripts and confirms in Git that the engine did not change. Any doubt
-and the label `full` run everything. A merge to main always checks
+and the label `full` run everything, also the tests on a Mac. Otherwise a
+pull request only takes one for the window. A merge to main always checks
 everything, and so does the daily run unless `tested.py` finds a run on
 main that has checked all of the commit.
 
@@ -49,7 +50,10 @@ READ_FOLDERS = {".github", "benches", "crates", "examples", "scripts", "src", "t
 INSTRUCTIONS = "agents.md"
 
 # What classify answers, each with true or false.
-ANSWERS = ("engine", "desktop", "variants", "mac", "windows")
+# There are few hosted Macs, and each takes one job. So `mac` runs only the
+# window trials there. The tests run on somebody's own Mac before the merge and
+# on a hosted one after it, unless `mac_tests` asks for them.
+ANSWERS = ("engine", "desktop", "variants", "mac", "mac_tests", "windows")
 # These build, run or judge the Desktop checks.
 DESKTOP = ("apps/desktop/", ".github/workflows/desktop.yml", ".github/ci/dependencies.py",
            ".github/ci/linux_packages.sh", ".github/ci/verdict.py")
@@ -362,12 +366,13 @@ def classify(env, cwd=ROOT):
             "will check privacy and the CI scripts.\n"
         )
     else:
+        later = " Its tests on a hosted one wait for the merge." if needed["mac"] and not needed["mac_tests"] else ""
         summary = (
             "### What this change needs\n\n"
             f"- **Engine:** {needed['engine'] or 'not needed.'}\n"
             f"- **Desktop:** {needed['desktop'] or 'not needed.'}\n"
             f"- **Its second variant and voice trial:** {needed['variants'] or 'not needed.'}\n"
-            f"- **Mac:** {needed['mac'] or 'after the merge.'}\n"
+            f"- **Mac:** {needed['mac'] or 'after the merge.'}{later}\n"
             f"- **Windows:** {needed['windows']}\n\n"
             "Everything runs after the merge.\n"
         )

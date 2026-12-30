@@ -230,12 +230,14 @@ so after you allow, decline or answer with a key, or if the question went while
 you had a list or Activity open. After a click you go on writing in the message
 box.
 
-A chat that works without asking allows these actions itself. If you declined
-one, or the agent took its question back, and it asks for the same again in
-that turn, the question waits for you. That is also so if your yes came too
-late, and for a command that you allowed in the chat. A no to that command
-takes the permission back. Once a turn has to stop, no answer counts any
-more.
+A chat that works without asking allows these actions itself, but never a
+second try. A question that says "This may already have run in part." always
+waits for you, also after Axio was closed and after **Go on without asking**.
+If you declined an action, or the agent took its question back, and it asks
+for the same again in that turn, the question waits for you as well. That is
+also so if your yes came too late, and for a command that you allowed in the
+chat. A no to that command takes the permission back. Once a turn has to
+stop, no answer counts any more.
 
 ## Answer another agent’s questions
 

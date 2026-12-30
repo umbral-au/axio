@@ -182,7 +182,7 @@ impl Kept {
 // instead.
 pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
     room(handle, target, cx).await;
-    let mut turn = Turn::new(handle, cx);
+    let mut turn = Turn::new(handle, "review", cx);
     turn.says(json!({"type":"item.completed","id":1,"stop":null,
         "item":{"type":"message","text":"See [the tide](wave.txt)."}}));
     until(handle, cx, "the reply", |app| {
@@ -222,7 +222,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     number = used(handle, cx, &mut turn, number).await;
     number = narrow(handle, target, cx, &mut turn, number).await;
     shell(handle, cx, &mut turn, number).await;
-    turn.end(handle, cx);
+    turn.leave(handle, cx);
     handle
         .update(cx, |app, w, cx| {
             app.layout.sidebar = sidebar;

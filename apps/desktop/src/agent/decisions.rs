@@ -287,12 +287,16 @@ impl Agent {
     /// turn works alone, or they allowed this command in this chat and the
     /// turn cannot search the web. A question
     /// they were told would wait stays with them, and so does a change to a
-    /// file with unsaved edits, which they can lose.
+    /// file with unsaved edits, which they can lose. A second try always asks
+    /// them, since some of it may have happened already.
     pub fn approve_unasked(&mut self, unsaved: impl Fn(&Review) -> bool) -> bool {
         let Some((run, review)) = self.pending_review() else {
             return false;
         };
         let request = review.request;
+        if review.tried() {
+            return false;
+        }
         let alone = self.alone();
         let agreed = if alone {
             !self.waits(request) && !review.again() && !(review.changes() && unsaved(review))

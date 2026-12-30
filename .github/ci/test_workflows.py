@@ -359,8 +359,8 @@ class WorkflowTests(unittest.TestCase):
         mac = uses(ci["desktop-mac"], "desktop.yml")
         asks = {name: re.fullmatch(r"\$\{\{ (.+) \}\}", call.pop(name.split()[1]))[1]
                 for name, call in (("desktop variants", switches), ("desktop windows", switches),
-                                   ("desktop-mac variants", mac))}
-        self.assertEqual(switches, dict(linux="true", mac="false"))
+                                   ("desktop-mac variants", mac), ("desktop-mac mac_tests", mac))}
+        self.assertEqual(switches, dict(linux="true", mac="false", mac_tests="false"))
         self.assertEqual(mac, dict(linux="false", windows="false", mac="true"))
 
         every_job = {*gate.JOBS, "macos", "desktop-mac"}
@@ -378,16 +378,19 @@ class WorkflowTests(unittest.TestCase):
             ("windows", {"linux"}),
             ("engine", {"linux"}),
             ("engine windows", {"linux", "windows"}),
-            ("engine mac", {"linux", "macos"}),
+            ("engine mac", {"linux"}),
+            ("engine mac mac_tests", {"linux", "macos"}),
             ("desktop", {"linux", "desktop"}),
             ("desktop windows", {"linux", "desktop", "desktop windows"}),
             ("desktop variants", {"linux", "desktop", "desktop variants"}),
             ("desktop mac", {"linux", "desktop", "desktop-mac"}),
+            ("desktop mac mac_tests", {"linux", "desktop", "desktop-mac", "desktop-mac mac_tests"}),
             ("desktop variants mac", {"linux", "desktop", "desktop variants", "desktop-mac",
                                       "desktop-mac variants"}),
             ("engine desktop", {"linux", "desktop"}),
             ("engine desktop windows", {"linux", "windows", "desktop", "desktop windows"}),
-            ("engine desktop variants mac windows", everything),
+            ("engine desktop variants mac windows", everything - {"macos", "desktop-mac mac_tests"}),
+            ("engine desktop variants mac mac_tests windows", everything),
         ):
             answers = {name: "true" if name in asked.split() else "false"
                        for name in changes.ANSWERS}
@@ -432,9 +435,13 @@ class WorkflowTests(unittest.TestCase):
         # Mac can be hard to get, and the gate names those by their checks.
         self.assertEqual(set(ci) - set(needs), {"gate", "macos", "desktop-mac"})
         self.assertIn(f"    name: {gate.MACS['engine']}\n", ci["macos"])
-        call, inner = gate.MACS["desktop"].split(" / ")
-        self.assertEqual(call, "desktop-mac")
-        self.assertIn(f"    name: {inner}\n", jobs(workflow("desktop.yml"))["mac-tests"])
+        parts = jobs(workflow("desktop.yml"))
+        for check, part in ((gate.MACS["desktop"], "mac-tests"), (gate.WINDOW, "mac-window")):
+            call, inner = check.split(" / ")
+            self.assertEqual(call, "desktop-mac")
+            self.assertIn(f"    name: {inner}\n", parts[part])
+        for script in gate.BY_HAND.values():
+            self.assertTrue((WORKFLOWS.parents[1] / script).is_file(), script)
         self.assertIn("          NEEDS: ${{ toJSON(needs) }}\n"
                       "        run: python3 -B .github/ci/gate.py\n", job)
         # Forks get neither variables nor a token that can write.
@@ -585,8 +592,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(full["macos"].split("    runs-on: ")[1].strip(),
                          after["macos"].split("    runs-on: ")[1].strip())
         mac = uses(after["desktop-mac"], "desktop.yml")
-        self.assertEqual(uses(full["desktop"], "desktop.yml"), mac | dict(variants="true"))
+        self.assertEqual(uses(full["desktop"], "desktop.yml"), mac | dict(variants="true", mac_tests="true"))
         self.assertEqual((mac["linux"], mac["windows"], mac["mac"]), ("false", "false", "true"))
+        self.assertTrue(evaluate(mac["mac_tests"][4:-3], needs_classify_result="skipped"))
         self.assertNotRegex(text, r"ubuntu-latest|windows-latest")
         # A later check with the same name hides an earlier one, even if skipped.
         def names(file):
@@ -685,9 +693,9 @@ class WorkflowTests(unittest.TestCase):
         # What each switch asks for is what the verdict expects.
         expected = re.findall(r"\$\{\{ (.+?) \}\}",
                               re.search(r"(?m)^          EXPECTED: (.+)$", verdict)[1])
-        for linux, windows, mac, variants in itertools.product((True, False), repeat=4):
+        for linux, windows, mac, mac_tests, variants in itertools.product((True, False), repeat=5):
             switches = dict(inputs_linux=linux, inputs_windows=windows, inputs_mac=mac,
-                            inputs_variants=variants)
+                            inputs_mac_tests=mac_tests, inputs_variants=variants)
             asked = " ".join(evaluate(part, **switches) for part in expected).split()
             started = [name for name in list(parts)[:-1] if condition(parts[name], **switches)]
             self.assertEqual(asked, started)
@@ -703,12 +711,14 @@ class WorkflowTests(unittest.TestCase):
         for name in list(parts)[:-1]:
             system = name.split("-")[0] if "-" in name else "linux"
             # An ordinary pull request leaves out the half with local voice.
-            voice = " && inputs.variants" if name.endswith("voice") else ""
+            more = " && inputs.variants" if name.endswith("voice") else ""
+            # It also leaves the tests on a Mac to the merge, but never the window there.
+            more += " && inputs.mac_tests" if name == "mac-tests" else ""
             # Without a status function GitHub would skip these with the caller's needs.
-            self.assertIn(f"    if: ${{{{ !cancelled() && inputs.{system}{voice} }}}}\n", parts[name])
+            self.assertIn(f"    if: ${{{{ !cancelled() && inputs.{system}{more} }}}}\n", parts[name])
         inputs = text.split("    inputs:\n", 1)[1].split("    outputs:\n", 1)[0]
-        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["linux", "windows", "mac", "variants"])
-        self.assertEqual(inputs.count("        required: true\n"), 4)
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["linux", "windows", "mac", "mac_tests", "variants"])
+        self.assertEqual(inputs.count("        required: true\n"), 5)
         # Only the two steps that ask GitHub's cache may fail, and never a check.
         lenient = [part for job in parts.values() for part in re.split(r"(?m)^      - ", job)
                    if "continue-on-error" in part]
@@ -827,7 +837,7 @@ class WorkflowTests(unittest.TestCase):
     def test_the_release_checks_desktop_on_all_three_systems(self):
         release = jobs(workflow("release.yml"))
         self.assertEqual(uses(release["desktop"], "desktop.yml"),
-                         dict(linux="true", windows="true", mac="true", variants="true"))
+                         dict(linux="true", windows="true", mac="true", mac_tests="true", variants="true"))
         self.assertIn("    if: github.ref == 'refs/heads/main'\n", release["desktop"])
         # A checkout without a ref takes the commit that the run started on.
         for path in WORKFLOWS.iterdir():

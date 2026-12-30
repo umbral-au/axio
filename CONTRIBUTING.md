@@ -147,11 +147,10 @@ runs the tests beside the window trials and packaging, in two jobs for
 each system. An ordinary pull request tests the variant that ships, on
 Linux and Windows. [Voice code](#verification) and every run after a
 merge add local voice there, in a third job, and the voice window trial.
-Changes that need a Mac and every run after a merge add the Mac, with its
-AppKit text views. On a Mac an ordinary pull request runs
-`./apps/desktop/check.sh --shipped`, which leaves out a second round of the
-tests with the interface of Linux and Windows. Without the option the
-command runs both rounds.
+Changes that need a Mac add its window trials, with the AppKit text views.
+Every run after a merge adds its tests too. `./apps/desktop/check.sh
+--shipped` leaves out a second round of the tests with the interface of Linux
+and Windows. Without the option the command runs both rounds.
 Each system runs the editor in a real window and opens a development
 package. Linux uses Xvfb. Packages stay on the runner and are never
 attached to the release.
@@ -264,8 +263,8 @@ Linux checks repository privacy and the CI scripts on every PR.
 | The engine: anything outside `apps/desktop/` | The engine's checks on Linux and Windows |
 | Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
 | An engine file that Desktop compiles or reads | Both |
-| Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, a file with code for the Mac | The same on a Mac too |
-| Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial. If it needs a Mac, that runs its second round too |
+| Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, a file with code for the Mac | For Desktop, the window trials on a Mac too. [Run the tests on your own](#checks-on-a-mac) |
+| Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial |
 | A path on none of its lists, a doubt, or a push with the label `full` | Everything |
 
 The engine's checks are formatting on Linux, Clippy, workspace tests and
@@ -280,16 +279,22 @@ The job `gate` reports on every PR. It is red unless each job on Linux
 and Windows, in the engine and in Desktop, that classification asked for ran and passed, and also if
 classification itself failed. Read `gate` first: it names every job at
 fault. It does not wait for a Mac. If the change needs one, a notice names
-the checks to read before the merge.
+the check to read and the scripts to run before the merge.
+
+### Checks on a Mac
 
 Every change that is not documentation is checked on Windows before the
 merge. A change needs a Mac before the merge only where that system may do
 something in its own way: sign-in and keys, processes, the release,
 manifests and lockfiles, and files with code for it. Tests do not count.
 Everything else runs on a Mac after the merge, also approvals and deleting.
-If you expect a difference in shared code, such as timing, paths or the
-size of a window, or change a workflow's job on the Mac, add the label
-`full`.
+
+There are few hosted Macs, so a pull request takes one only for the window
+trials. Run `./scripts/check.sh` for the engine and `./apps/desktop/check.sh`
+for Desktop on a Mac of your own, on the exact commit, and say so in the pull
+request. They run again on `main`. If you have no Mac, expect a difference in
+shared code, such as timing, paths or the size of a window, or change a
+workflow's job on the Mac, add the label `full`.
 
 The classifier itself finds the engine files that Desktop reads, before and
 after the change, so no list names them. Two tests keep the other lists
