@@ -4,6 +4,7 @@
 pub mod branches;
 pub mod commit;
 pub mod history;
+mod link;
 #[cfg(test)]
 #[path = "../../../crates/axio-git/src/lines/made.rs"]
 mod made;
@@ -227,8 +228,8 @@ fn working_tree(root: &Path, deadline: Instant) -> Result<(PathBuf, String), &'s
         .ok()
         .filter(|r| r.is_dir())
         .ok_or("The project folder is not available.")?;
-    if worktrees::lost::lost(&root) {
-        return Err(worktrees::lost::LOST);
+    if link::lost(&root) {
+        return Err(link::LOST);
     }
     let inside = git(
         &root,
