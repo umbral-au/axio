@@ -1383,6 +1383,18 @@ mod tests {
     }
 
     #[test]
+    fn a_file_of_exactly_the_limit_is_shown_and_one_byte_more_is_not() {
+        let repo = Repo::new();
+        let edge = "y\n".repeat(LIMIT / 2);
+        repo.write("edge.txt", &edge);
+        repo.write("over.txt", &format!("{edge}y"));
+        let snapshot = inspect_scope(&repo.0, Scope::Untracked).unwrap();
+        assert_eq!(paths(&snapshot), ["edge.txt"]);
+        assert_eq!(find(&snapshot, "edge.txt").added, LIMIT / 2);
+        assert_eq!(snapshot.unsupported, 1);
+    }
+
+    #[test]
     fn a_folder_that_is_handed_in_is_in_no_list_of_new_files() {
         let repo = Repo::new();
         repo.write("notes.txt", "show");
