@@ -141,6 +141,27 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, key);
         list_key(handle, cx, "enter");
         assert_eq!(answered(&mut answer), Some(Some(1)), "a fresh {key}");
+
+        // Held in another window since before this one came back, which X11
+        // doesn't say. The first repeat can take longer than reading does.
+        if cx.update(|cx| cx.compositor_name()) != "X11" {
+            continue;
+        }
+        let answers = vec![("Discard and close", 1)];
+        let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+        draw(handle, cx);
+        FRONT.set(false);
+        draw(handle, cx);
+        FRONT.set(true);
+        draw(handle, cx);
+        std::thread::sleep(crate::question::READ);
+        for _ in 0..3 {
+            down(cx, key, false);
+        }
+        crate::runner::up(handle, cx, key);
+        list_key(handle, cx, "enter");
+        let why = format!("a {key} held in another window moved the keyboard");
+        assert_eq!(answered(&mut answer), Some(None), "{why}");
     }
 }
 
@@ -241,6 +262,8 @@ fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, "escape");
         assert_eq!(answered(&mut answer), Some(None), "Escape had to wait");
         kept(cx, key);
+        // A Tab that was held in the other window came up.
+        crate::runner::up(handle, cx, "tab");
     }
     draft(cx, "");
     LOOKED.set(true);

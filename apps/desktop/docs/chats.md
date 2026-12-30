@@ -181,9 +181,11 @@ hold down gives, sends, closes and deletes nothing. Tab moves to the
 other answers, and a short press of Space or Return chooses one. Keys and
 clicks count for them once the question has been on screen for a moment.
 Coming back to the window starts that moment again, with the keyboard
-back on the button that does nothing. A double click chooses none, so it
-cannot answer two questions in a row. If a question opens while you type
-or paste, that doesn't answer it. Escape always cancels.
+back on the button that does nothing. On Linux with X11, the first Tab
+after that can be one that you still hold, so it moves nothing. A double
+click chooses none, so it cannot answer two questions in a row. If a
+question opens while you type or paste, that doesn't answer it. Escape
+always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules

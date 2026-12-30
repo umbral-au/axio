@@ -50,6 +50,9 @@ struct Press {
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
+    // Whether the window came back on X11, until it is known that no Tab from
+    // before that repeats here.
+    tab_back: bool,
 }
 
 struct Began {
@@ -93,10 +96,12 @@ impl Press {
     fn down(&mut self, name: &str, at: Instant) {
         if name == "tab" {
             let before = self.tab.replace(at);
-            self.tab_repeats = self.still_down(before, at);
+            let back = std::mem::take(&mut self.tab_back);
+            self.tab_repeats = back || self.still_down(before, at);
         }
         let key = Self::key(name);
         if Self::ends_repeats(name) {
+            self.tab_back = false;
             for other in (0..2).filter(|other| Some(*other) != key) {
                 self.ended[other] |= self.back[other].take().is_some();
             }
@@ -140,6 +145,7 @@ impl Press {
     fn up(&mut self, name: &str, at: Instant) {
         if name == "tab" {
             self.tab = None;
+            self.tab_back = false;
         }
         let Some(key) = Self::key(name) else { return };
         self.came_up[key] = Some(at);
@@ -159,6 +165,7 @@ impl Press {
         self.back = [Some(at); 2];
         self.ended = [false; 2];
         self.began = None;
+        self.tab_back = self.x11;
     }
 }
 
@@ -528,6 +535,55 @@ mod tests {
         keys.comes_back(at(100));
         keys.up("enter", at(200));
         assert!(keys.tap.is_none() && !keys.pressed);
+    }
+
+    /// One that is held in another window goes on here, and X11 doesn't say so.
+    #[test]
+    fn the_first_tab_after_the_window_came_back_moves_nothing() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let back = |x11| {
+            let mut keys = Press {
+                x11,
+                ..Press::default()
+            };
+            keys.comes_back(at(0));
+            keys
+        };
+        // How long a system waits before a key repeats is the user's choice.
+        for first in [30, 850, 60_000] {
+            for silent in SILENT.into_iter().map(Some).chain([None]) {
+                let what = format!("at {first} after {silent:?}");
+                let mut keys = back(true);
+                if let Some(silent) = silent {
+                    keys.down(silent, at(10));
+                    keys.up(silent, at(20));
+                }
+                for ms in [first, first + 30, first + 60] {
+                    keys.down("tab", at(ms));
+                    assert!(keys.tab_repeats, "it moved {what}");
+                }
+                keys.up("tab", at(first + 70));
+                keys.down("tab", at(first + 300));
+                assert!(!keys.tab_repeats, "the next was lost {what}");
+            }
+        }
+        // Another key has ended its repeats, or it came up here.
+        for other in REPEATING.into_iter().filter(|other| *other != "tab") {
+            let mut keys = back(true);
+            keys.down(other, at(100));
+            keys.up(other, at(150));
+            keys.down("tab", at(400));
+            assert!(!keys.tab_repeats, "lost after {other}");
+        }
+        let mut keys = back(true);
+        keys.up("tab", at(100));
+        keys.down("tab", at(400));
+        assert!(!keys.tab_repeats, "lost after its release");
+        // Every other system marks the presses that repeat.
+        let mut keys = back(false);
+        keys.down("tab", at(100));
+        assert!(!keys.tab_repeats, "lost where repeats are marked");
     }
 
     #[test]
