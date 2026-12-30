@@ -38,6 +38,7 @@ pub use queues::Queues;
 #[cfg(test)]
 mod order;
 pub mod recent;
+mod recovery;
 mod restore;
 #[cfg(test)]
 mod sealed;
