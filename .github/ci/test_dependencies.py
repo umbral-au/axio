@@ -1,5 +1,6 @@
 """The build cache holds outside packages only, under a name that fits one build."""
-import os
+import contextlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -87,8 +88,32 @@ class DependencyTests(unittest.TestCase):
         self.put(path, path.read_text(encoding="utf-8") + "echo 'Another trial.'\n")
         self.assertEqual(self.key({"PATH": "/other"}), first)
 
+    def test_windows_hands_out_names_in_capitals(self):
+        # There os.environ knows ImageOS as IMAGEOS.
+        env = {**self.env, "CFLAGS_x86_64-pc-windows-msvc": "/W3", "_CL_": "/MP",
+               "CARGO_TARGET_DIR": "D:\\a\\_temp/axio-desktop"}
+        windows = {name.upper(): value for name, value in env.items()}
+        self.assertEqual(self.key(windows), self.key(env))
+        for name in ("_CL_", "CFLAGS_X86_64-PC-WINDOWS-MSVC", "CARGO_TARGET_DIR"):
+            with self.subTest(name):
+                self.assertNotEqual(self.key({**windows, name: "other"}), self.key(windows))
+        output = self.target / "output"
+        self.put(output)
+        dependencies.main(["key"], {**{name.upper(): value for name, value in self.env.items()},
+                                    "GITHUB_OUTPUT": str(output)}, lambda folder: "rustc 1.0.0")
+        self.assertRegex(output.read_bytes(), rb"\Akey=dependencies-win25-20261213\.1-[0-9a-f]{32}\n\Z")
+
+    def test_every_compiler_setting_counts(self):
+        first = self.key()
+        for name in ("CC", "CC_x86_64-pc-windows-msvc", "TARGET_CXX", "HOST_CFLAGS", "CXXFLAGS_x",
+                     "AR", "RUSTC_WRAPPER", "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER",
+                     "CMAKE_GENERATOR", "TRANSCRIBE_DIR", "MACOSX_DEPLOYMENT_TARGET", "CL"):
+            with self.subTest(name):
+                self.assertNotEqual(self.key({name: "other"}), first)
+        self.assertEqual(self.key({"GITHUB_RUN_ID": "2", "PATH": "/c", "ACCEPT_EULA": "Y"}), first)
+
     def test_an_unknown_machine_has_no_key(self):
-        with self.assertRaises(KeyError):
+        with self.assertRaisesRegex(KeyError, "IMAGEOS"):
             dependencies.key(self.root, {"PATH": "/bin"}, lambda folder: "rustc")
 
     def built(self):
@@ -108,6 +133,12 @@ class DependencyTests(unittest.TestCase):
             self.put(self.target / name)
         return sorted(outside)
 
+    def use(self, hit):
+        # GitHub would show a notice that a test prints.
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            dependencies.use(self.root, self.target, hit)
+        return said.getvalue()
+
     def left(self):
         return sorted(p.relative_to(self.target).as_posix()
                       for p in self.target.rglob("*") if p.is_file())
@@ -125,16 +156,16 @@ class DependencyTests(unittest.TestCase):
 
     def test_a_found_cache_is_stripped_again_before_it_is_used(self):
         outside = self.built()
-        dependencies.use(self.root, self.target, "true")
+        self.assertNotIn("::", self.use("true"))
         self.assertEqual(self.left(), outside)
 
     def test_half_a_cache_is_thrown_away(self):
         for hit in ("", "false"):
             with self.subTest(hit=hit):
                 self.built()
-                dependencies.use(self.root, self.target, hit)
+                self.assertIn("::notice::", self.use(hit))
                 self.assertFalse(self.target.exists())
-                dependencies.use(self.root, self.target, hit)
+                self.assertIn("Building everything", self.use(hit))
 
     def test_the_real_repository_names_its_own_packages(self):
         own, outside = dependencies.packages(Path(__file__).resolve().parents[2])

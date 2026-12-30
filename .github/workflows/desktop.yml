@@ -61,16 +61,19 @@ jobs:
           ./desktop/fetch.sh
       # Pull requests start from the outside packages that the last run on main
       # built. That run, the daily one, the rehearsal and the release start from
-      # nothing. GitHub keeps what a pull request saves away from main.
+      # nothing. GitHub keeps what a pull request saves away from main. A fault
+      # here is a warning and a slower job, never a failed or a skipped check.
       - &key
         name: Name the built dependencies
         id: key
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
-        run: python3 -B .github/ci/dependencies.py key
+        run: |
+          python3 -B .github/ci/dependencies.py key ||
+            echo "::warning::The built dependencies could not be named, so this job builds everything."
       - &restore
         name: Fetch the built dependencies
         id: restore
-        if: ${{ !cancelled() && steps.key.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.key.outputs.key != '' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
@@ -79,10 +82,14 @@ jobs:
           key: ${{ steps.key.outputs.key }}
       - &use
         name: Take out anything but dependencies
-        if: ${{ !cancelled() && steps.key.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.key.outputs.key != '' }}
         env:
           HIT: ${{ steps.restore.outputs.cache-hit }}
-        run: python3 -B .github/ci/dependencies.py use
+        run: |
+          python3 -B .github/ci/dependencies.py use || {
+            echo "::warning::The built dependencies could not be checked, so this job builds everything."
+            rm -rf "$CARGO_TARGET_DIR"
+          }
       - name: Build and test native desktop and offline voice paths
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         run: |
@@ -94,10 +101,16 @@ jobs:
           fi
           ./desktop/check.sh --voice-local
       - name: Keep only the dependencies
+        id: strip
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        run: python3 -B .github/ci/dependencies.py strip
+        run: |
+          if python3 -B .github/ci/dependencies.py strip; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The built dependencies are not saved, because Axio's own could not be taken out."
+          fi
       - name: Save the built dependencies
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.key.outputs.key != '' && steps.strip.outputs.ready == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CARGO_TARGET_DIR }}

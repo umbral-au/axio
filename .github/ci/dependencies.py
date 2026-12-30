@@ -29,7 +29,8 @@ SCRIPTS = ("desktop/check.sh", "desktop/build.sh", "desktop/fetch.sh")
 BUILDS = re.compile(r"\bcargo |--features|CARGO_|RUST|CMAKE|_TARGET=|\b(CC|CXX|CL|C\w*FLAGS)=")
 SETTINGS = re.compile(
     r"(RUST\w*FLAGS|RUSTC\w*|CARGO_(TARGET|PROFILE|ENCODED|BUILD_TARGET|BUILD_RUST)\w*"
-    r"|CC|CXX|CL|_CL_|C\w*FLAGS|LDFLAGS|\w*CMAKE\w*|TRANSCRIBE_\w+|MACOSX_\w+)")
+    r"|((TARGET|HOST)_)?(CC|CXX|AR|C\w*FLAGS)(_[\w-]+)?|_?CL_?|LDFLAGS|\w*CMAKE\w*"
+    r"|TRANSCRIBE_\w+|MACOSX_\w+)")
 
 
 def compiler(folder):
@@ -38,7 +39,11 @@ def compiler(folder):
 
 
 def key(root, env, compiler=compiler):
-    parts = [env["ImageOS"], env["ImageVersion"], env["RUNNER_ARCH"],
+    # Windows does not tell names apart by case, and Python lists them there in
+    # capitals. In capitals they are the same everywhere.
+    env = {name.upper(): value for name, value in env.items()}
+    system = f"{env['IMAGEOS']}-{env['IMAGEVERSION']}"
+    parts = [system, env["RUNNER_ARCH"],
              compiler(root), compiler(root / "desktop")]
     parts += [f"{name}={env[name]}" for name in sorted(env) if SETTINGS.fullmatch(name)]
     for pattern in FILES:
@@ -51,7 +56,7 @@ def key(root, env, compiler=compiler):
         lines = (root / name).read_text(encoding="utf-8").splitlines()
         parts += [name] + [line.strip() for line in lines if BUILDS.search(line)]
     digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
-    return f"dependencies-{env['ImageOS']}-{env['ImageVersion']}-{digest[:32]}"
+    return f"dependencies-{system}-{digest[:32]}"
 
 
 def packages(root):
@@ -99,16 +104,17 @@ def use(root, target, hit):
         # A download that broke off may have left half a folder.
         if target.exists():
             remove(target)
-        print("No built dependencies for this key. Building everything.")
+        print("::notice::No built dependencies fit this change yet. Building everything.")
         return
     strip(root, target)
     print("Using the built dependencies of an earlier run on main.")
 
 
-def main(args, env):
+def main(args, env, compiler=compiler):
     if args == ["key"]:
-        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            output.write(f"key={key(ROOT, env)}\n")
+        name = key(ROOT, env, compiler)
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as output:
+            output.write(f"key={name}\n")
     elif args == ["strip"]:
         strip(ROOT, Path(env["CARGO_TARGET_DIR"]))
     elif args == ["use"]:

@@ -73,7 +73,8 @@ def cache_faults(texts):
                 if not action:
                     continue
                 where = f"{file}, {job}"
-                known = dict(steps_fetch_outcome="success", steps_key_outcome="success")
+                known = dict(steps_fetch_outcome="success", steps_key_outcome="success",
+                             steps_key_outputs_key="dependencies-1", steps_strip_outputs_ready="true")
                 when = re.search(r"(?m)^        if: (?:\$\{\{ )?(.+?)(?: \}\})?$", part)
                 when = when[1].replace("!cancelled()", "'yes'") if when else "'yes'"
                 runs = [name for name, event in (
@@ -85,6 +86,10 @@ def cache_faults(texts):
                            "actions/cache/save": ["merged"]}.get(action[1])
                 if file != "desktop.yml" or runs != allowed:
                     faults.append(f"{where}: {action[1]} on {runs}")
+                for missing in ["steps_key_outputs_key"] + ["steps_strip_outputs_ready"] * (
+                        action[1] == "actions/cache/save"):
+                    if any(evaluate(when, **{**known, missing: ""}, **event) for event in (PULL, MERGED)):
+                        faults.append(f"{where}: {action[1]} without {missing}")
                 if "path: ${{ env.CARGO_TARGET_DIR }}\n" not in part + "\n":
                     faults.append(f"{where}: another folder")
                 if "key: ${{ steps.key.outputs.key }}\n" not in part + "\n":
@@ -92,8 +97,8 @@ def cache_faults(texts):
                 saving = action[1].endswith("save")
                 beside = steps[i - 1] if saving else (steps + [""])[i + 1]
                 script = "dependencies.py strip" if saving else "dependencies.py use"
-                if script not in beside or "        if:" not in beside or (
-                        re.search(r"        if: .*", beside)[0] != re.search(r"        if: .*", part)[0]):
+                same = re.search(r"        if: .*", part)
+                if script not in beside or not same or not saving and same[0] not in beside:
                     faults.append(f"{where}: Axio's own packages are left in")
     return faults
 
@@ -113,6 +118,40 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(f"      - *{name}\n", parts["window"])
         for name in ("mac-tests", "mac-window", "verdict"):
             self.assertNotRegex(parts[name], r"actions/cache|\*restore|dependencies\.py")
+
+    @unittest.skipUnless(os.name == "posix", "requires Unix shell scripts")
+    def test_a_fault_around_the_cache_says_so_and_builds_everything(self):
+        tests = re.sub(r"- &\w+\n        name:", "- name:", jobs(workflow("desktop.yml"))["tests"])
+
+        def run(name, works):
+            command = re.search(r"(?ms)^        run: (?:\|\n)?(.+?)(?=^      \S|\Z)", step(tests, name))[1]
+            with tempfile.TemporaryDirectory() as tmp:
+                python = Path(tmp) / "python3"
+                python.write_text(f"#!/bin/sh\nexit {0 if works else 1}\n")
+                python.chmod(0o755)
+                target = Path(tmp) / "target"
+                (target / "debug").mkdir(parents=True)
+                output = Path(tmp) / "output"
+                output.touch()
+                done = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", command], text=True,
+                    capture_output=True, env=dict(PATH=tmp + os.pathsep + os.environ["PATH"],
+                                                  GITHUB_OUTPUT=str(output), CARGO_TARGET_DIR=str(target)))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual("::warning::" in done.stdout, not works, name)
+                return output.read_text(), target.exists()
+
+        self.assertEqual(run("Name the built dependencies", False), ("", True))
+        # What could not be cleaned is thrown away, never used or saved.
+        self.assertEqual(run("Take out anything but dependencies", False), ("", False))
+        self.assertEqual(run("Take out anything but dependencies", True), ("", True))
+        self.assertEqual(run("Keep only the dependencies", False), ("", True))
+        self.assertEqual(run("Keep only the dependencies", True), ("ready=true\n", True))
+        # The checks themselves never wait for any of it.
+        for name, part in (("tests", "Build and test native desktop and offline voice paths"),
+                           ("window", "Drive the app in a real window")):
+            self.assertIn("        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}\n",
+                          step(jobs(workflow("desktop.yml"))[name], part))
 
     def test_every_way_around_the_cache_rule_is_noticed(self):
         texts = {path.name: workflow(path.name) for path in WORKFLOWS.iterdir()}
@@ -139,6 +178,8 @@ class WorkflowTests(unittest.TestCase):
             ("our own packages are used", "dependencies.py use", "dependencies.py key"),
             ("an older cache that nearly fits", "          key: ${{ steps.key.outputs.key }}\n",
              "          key: ${{ steps.key.outputs.key }}\n          restore-keys: dependencies-\n"),
+            ("reading without a key", " && steps.key.outputs.key != ''", ""),
+            ("saving what was not cleaned", " && steps.strip.outputs.ready == 'true'", ""),
             ("a fixed key", "key: ${{ steps.key.outputs.key }}", "key: dependencies"),
             ("another folder", "path: ${{ env.CARGO_TARGET_DIR }}", "path: ~/.cargo"),
         ):
