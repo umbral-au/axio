@@ -4,24 +4,31 @@ use super::*;
 use std::sync::Arc;
 #[path = "activity/list.rs"]
 mod activity_list;
+#[path = "worktrees/branches.rs"]
 pub mod branches;
+#[path = "changes/lines.rs"]
+mod changed_lines;
 mod decline;
 mod dictionary;
+#[path = "worktrees/launch.rs"]
 mod launch;
 pub mod list;
 pub mod models;
 mod outline;
 mod paths;
 mod quick;
+#[path = "worktrees/removal.rs"]
 mod removal;
 pub mod search;
 mod setting_rows;
+#[path = "worktrees/setup.rs"]
 pub mod setup;
 mod shortcuts;
 pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
 mod transfer;
+#[path = "worktrees/switch.rs"]
 pub mod worktrees;
 pub use transfer::DraftTarget;
 
@@ -151,38 +158,6 @@ impl Picker {
         self.matches.clear();
         self.entries.clear();
         self.total = 0;
-    }
-    fn changes(owner: usize, snapshot: &changes::Snapshot) -> Self {
-        let mut picker = Self {
-            changed_lines: true,
-            rows: Rows {
-                partial: snapshot.truncated,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        'files: for file in &snapshot.files {
-            picker.partial |= file.pages.held();
-            for row in file.readable() {
-                let (Some(content), Some(line)) = (row.text.strip_prefix('+'), row.new) else {
-                    continue;
-                };
-                if picker.entries.len() == 1000 {
-                    picker.partial = true;
-                    break 'files;
-                }
-                if let Some(at) = file.location(line) {
-                    let preview = content.trim().chars().take(160).collect::<String>();
-                    picker.entries.push(Entry::new(
-                        format!("{}:{line}  {preview}", file.path),
-                        "",
-                        Command::Changes(changes::Command::Open(owner, at)),
-                    ));
-                }
-            }
-        }
-        picker.search("");
-        picker
     }
 
     /// Adds what a person looks for by name: open projects and their chats,

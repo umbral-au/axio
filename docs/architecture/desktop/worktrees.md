@@ -2,7 +2,7 @@
 
 For the steps in the window, see [the worktree guide](../../../apps/desktop/docs/worktrees.md).
 
-[Task creation](../../../apps/desktop/src/changes/worktrees/task.rs) runs only
+[Task creation](../../../apps/desktop/src/worktrees/repository/task.rs) runs only
 after the user confirms a new branch, resolved commit and sibling
 folder. It repeats the plan before writing, verifies the new Git
 registration and fills the worktree separately. A Git lock marks an
@@ -13,13 +13,13 @@ create a checkout merely by selecting a branch.
 
 Each open worktree stays a project of its own in the window, with one
 folder, one writer and its own saved state. The
-[group module](../../../apps/desktop/src/group.rs) only says which open projects a
+[group module](../../../apps/desktop/src/worktrees/group.rs) only says which open projects a
 person sees as one. It reads Git's records without starting Git, follows
 them back to the folder they were made for and compares the main folder
 with those already open. The sidebar, the keyboard and the lists take
 their order and names from there. Nothing saved holds the relation.
 
-[Removing a worktree](../../../apps/desktop/src/changes/worktrees/remove.rs) starts
+[Removing a worktree](../../../apps/desktop/src/worktrees/repository/remove.rs) starts
 with a plan that only reads. It accounts for every file on disk against
 Git's index, its status and the main folder, and for every commit that
 the worktree's own records reach. The plan ends in a verdict and a digest
@@ -32,7 +32,7 @@ The removal makes the plan again and goes on only if both the verdict and
 the digest are the same. It never deletes a file in the folder:
 
 1. Axio looks for programs in the folder a last time. The folder then goes
-   to the [system's Trash](../../../apps/desktop/src/changes/worktrees/trash.rs) in
+   to the [system's Trash](../../../apps/desktop/src/worktrees/repository/trash.rs) in
    one move on the same disk. If that fails, everything stays. A write
    that arrives after the last look is in the Trash with the rest. Axio
    compares the identity of what it moved with the folder that it
@@ -41,7 +41,7 @@ the digest are the same. It never deletes a file in the folder:
    that look worked, blocks nothing and finds what the user agreed to,
    and if nothing is at the old place. Commits count by their full IDs,
    and everything in the record but the index by its bytes.
-3. The record goes [aside](../../../apps/desktop/src/changes/worktrees/aside.rs) with
+3. The record goes [aside](../../../apps/desktop/src/worktrees/repository/aside.rs) with
    one rename, into Axio's own folder beside Git's records. There Axio
    compares its bytes with the last look. If they differ it renames the
    record back, and otherwise it marks it as done and deletes it. `git
@@ -60,7 +60,7 @@ under the same checks.
 
 Before a record goes, Axio notes its branch and commit in the same place.
 If the folder comes back, its `.git` file names a record that is missing.
-Axio [says so](../../../apps/desktop/src/changes/worktrees/lost.rs) and shows a
+Axio [says so](../../../apps/desktop/src/worktrees/repository/lost.rs) and shows a
 command that makes it a worktree again: Git registers a new worktree
 without files, and its `.git` file goes to the folder. The command never
 checks out a file, so none in the folder changes.
@@ -75,7 +75,7 @@ in place of the Trash, and an assertion stops one that forgets to.
 Axio makes the empty folder of a new worktree itself and fails if it
 exists. Only then does Git fill it, so a folder that somebody else made
 never counts as Axio's. Creating a worktree returns a
-[record](../../../apps/desktop/src/changes/worktrees/made.rs) of it: the identity and
+[record](../../../apps/desktop/src/worktrees/repository/made.rs) of it: the identity and
 birth time of the folder and of Git's entry, the branch, the commit and
 the project's own Axio settings, there and in the main folder. A set-up
 compares it before each step and before the waiting prompt goes out. What
@@ -88,7 +88,7 @@ Axio compares the folder again right before that. A cancel
 moves the folder to the Trash by itself only if the record still fits,
 the plan is clean and the system can say which programs work there.
 
-The [set-up command](../../../apps/desktop/src/changes/worktrees/setup/group.rs)
+The [set-up command](../../../apps/desktop/src/worktrees/repository/setup/group.rs)
 leads a session of its own. Its output goes through a pipe and its input
 is empty. The session still has a controlling terminal, and Axio holds
 the other end. The system therefore hangs up on the command's process
@@ -105,7 +105,7 @@ the folder. The note goes when the set-up worked or the user decided to go
 on, so whatever ended Axio in between leaves it for the lists of
 worktrees. If the note can't be written, the set-up doesn't begin.
 
-[Sending in a new worktree](../../../apps/desktop/src/picker/launch.rs) joins the
+[Sending in a new worktree](../../../apps/desktop/src/worktrees/launch.rs) joins the
 model check, task creation and the turn under one confirmation. The
 source chat owns the prompt until the engine process has started, or,
 after a set-up, until the engine has reported that the turn began. Each

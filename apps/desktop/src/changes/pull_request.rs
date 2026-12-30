@@ -6,8 +6,12 @@ mod control;
 mod gh;
 mod hook;
 pub mod pace;
+mod programs;
+mod question;
 mod remote;
 mod run;
+#[cfg(all(test, unix))]
+mod sea;
 #[cfg(all(test, unix))]
 mod tests;
 
@@ -17,11 +21,13 @@ pub use gh::Decision;
 #[cfg(test)]
 pub use gh::sample;
 pub use gh::{Pull, State, Words};
+pub use question::{says, verb};
 pub use run::{Stop, Tools};
 
-use super::own::own;
-use super::{TIME, git, line, write};
-use crate::agent::review_text;
+use super::write::{self, Own};
+use super::{TIME, compare, git, line};
+use axio_files::secrets::sensitive;
+use axio_protocol::review_text;
 use gh::Gh;
 use hook::{Hook, hook};
 use remote::{Remote, Repository};
@@ -75,7 +81,7 @@ impl Trouble {
     /// Adds what a program said, once it is short, plain and free of logins.
     fn quoting(start: &str, text: &str) -> Self {
         let text = clean(&without_logins(text), QUOTED);
-        if text.is_empty() || crate::drafts::sensitive("prompt", &text) {
+        if text.is_empty() || sensitive("prompt", &text) {
             return start.into();
         }
         Self::Said(format!("{start} It said: {text}"))
@@ -322,12 +328,13 @@ fn place(tools: &Tools, here: &Local, to: &Remote, stop: &Stop) -> Result<(Place
     Ok((place, is_main))
 }
 
-/// What would leave this computer, for the person to agree to.
+/// What would leave this computer, for the person to agree to. Only `look` makes
+/// one. Others can read it and take off what has arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     root: PathBuf,
-    pub place: Place,
-    pub branch: String,
+    place: Place,
+    branch: String,
     head: String,
     /// Whether the branch on GitHub is behind this one or absent.
     pushes: bool,
@@ -341,9 +348,9 @@ pub struct Plan {
     left: (usize, bool),
     hook: Option<Hook>,
     /// The open pull request the commits join, or none for a new one.
-    pub pull: Option<Pull>,
+    pull: Option<Pull>,
     /// What the commits suggest to call a new one.
-    pub words: Words,
+    words: Words,
 }
 
 /// What a look at GitHub found. A branch can have a pull request and still
@@ -388,12 +395,14 @@ fn current(root: &Path) -> Result<Local, Trouble> {
 
 /// Asks this repository, `gh` and GitHub what a push or a new pull request
 /// would do. Changes nothing anywhere. `chosen` is a branch and the remote that
-/// the person chose for it.
+/// the person chose for it. `data` says where Axio keeps its own files, which
+/// are not counted.
 pub fn look(
     tools: &Tools,
     root: &Path,
     chosen: Option<&(String, String)>,
     stop: &Stop,
+    data: &dyn Fn() -> Option<PathBuf>,
 ) -> Result<Looked, Trouble> {
     let here = current(root)?;
     let root = &here.root;
@@ -416,7 +425,7 @@ pub fn look(
             here.branch
         )))
     } else {
-        plan(tools, &here, &to, &place, pull.as_ref(), stop)
+        plan(tools, &here, &to, &place, pull.as_ref(), stop, data)
     };
     Ok(Looked {
         place,
@@ -433,6 +442,7 @@ fn plan(
     place: &Place,
     pull: Option<&Pull>,
     stop: &Stop,
+    data: &dyn Fn() -> Option<PathBuf>,
 ) -> Result<Plan, Trouble> {
     let Local { root, branch, head } = here;
     let pull = pull.filter(|pull| pull.state.open()).cloned();
@@ -492,7 +502,7 @@ fn plan(
         commits: leaves,
         floor: old.is_some(),
         listed,
-        left: left(root)?,
+        left: left(root, data)?,
         hook: hook(tools, root)?,
         pull,
         words: propose(commits(root, &own, PROPOSED)?),
@@ -523,8 +533,8 @@ fn commit(root: &Path, name: &str) -> Option<String> {
     Some(line(&run.out)).filter(|id| run.ok && oid(id))
 }
 
-fn left(root: &Path) -> Result<(usize, bool), Trouble> {
-    let changes = super::inspect_scope(root, super::Scope::All)?;
+fn left(root: &Path, data: &dyn Fn() -> Option<PathBuf>) -> Result<(usize, bool), Trouble> {
+    let changes = compare(root, super::Scope::All, None, data().as_deref())?;
     let unlisted = changes.withheld + changes.unsupported + changes.hidden + changes.beyond;
     let mut names: Vec<_> = changes.files.iter().map(|file| &file.path).collect();
     names.dedup();
@@ -563,7 +573,7 @@ pub fn check_words(words: &Words) -> Result<(), &'static str> {
         Err(HIDDEN)
     } else if [&words.title, &words.text]
         .iter()
-        .any(|text| crate::drafts::sensitive("prompt", text))
+        .any(|text| sensitive("prompt", text))
     {
         Err(SECRET)
     } else {
@@ -572,90 +582,50 @@ pub fn check_words(words: &Words) -> Result<(), &'static str> {
 }
 
 impl Plan {
-    /// What leaves this computer and where it goes, a line each. Names at most
-    /// `most` commits.
-    pub fn says(&self, most: usize) -> Vec<String> {
-        let place = &self.place;
-        let folder = self.root.file_name().unwrap_or_default();
-        let to = format!("{} on {}", place.head.full(), place.head.host);
-        let mut lines = vec![
-            format!(
-                "From: {} in the folder {}, at commit {}.",
-                self.branch,
-                clean(&folder.to_string_lossy(), QUOTED),
-                short(&self.head)
-            ),
-            match place.public {
-                Some(true) => format!(
-                    "To: {} in {to}, which is public. Everyone can read it.",
-                    self.branch
-                ),
-                Some(false) => format!("To: {} in {to}, which is private.", self.branch),
-                None => format!(
-                    "To: {} in {to}. Axio can’t tell whether that is public.",
-                    self.branch
-                ),
-            },
-            match self.commits {
-                0 if self.pushes => {
-                    "No commit was found that is new there, only the branch.".into()
-                }
-                0 => "These commits are on GitHub already.".into(),
-                1 if self.floor => "At least 1 commit goes out:".into(),
-                1 => "1 commit goes out:".into(),
-                n if self.floor => format!("At least {n} commits go out:"),
-                n => format!("{n} commits go out:"),
-            },
-        ];
-        lines.extend(self.listed.iter().take(most).cloned());
-        let more = self.commits.saturating_sub(self.listed.len().min(most));
-        if more > 0 {
-            lines.push(format!("and {more} more"));
-        }
-        lines.push(match &self.pull {
-            Some(pull) => format!("They join pull request #{} into {}.", pull.number, pull.base),
-            None if place.base == place.head => format!(
-                "The pull request asks to merge them into {}. Its title and text go to GitHub too.",
-                place.main
-            ),
-            None => format!(
-                "The pull request opens in {}, which yours was forked from, and asks to merge them into {}. Its title and text go there too.",
-                place.base.full(),
-                place.main
-            ),
-        });
-        if self.left != (0, false) {
-            let (files, more) = self.left;
-            lines.push(format!(
-                "Not committed, so staying on this computer: {}{}.",
-                if more { "at least " } else { "" },
-                plural(files, "changed file")
-            ));
-        }
-        if let Some(hook) = self.hook.as_ref().filter(|_| self.pushes) {
-            lines.push(format!(
-                "First Git runs this repository’s pre-push hook, a program that can do whatever you can: {}.",
-                hook.names.join(", ")
-            ));
-        }
-        lines.push(format!(
-            "gh {} is signed in as {}.",
-            place.signed.version, place.signed.account
-        ));
-        lines
+    pub fn root(&self) -> &Path {
+        &self.root
     }
-
-    /// The question before anything leaves, and all there is to know for it.
-    pub fn question(&self) -> (String, String) {
-        let title = match &self.pull {
-            Some(pull) if self.commits == 0 => {
-                format!("Push {} to pull request #{}?", self.branch, pull.number)
-            }
-            Some(pull) => format!("Push {} to pull request #{}?", self.leaving(), pull.number),
-            None if self.pushes => format!("Push {} and open a pull request?", self.branch),
-            None => format!("Open a pull request for {}?", self.branch),
-        };
-        (title, self.says(LISTED).join("\n"))
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+    /// The commit that goes out.
+    pub fn head(&self) -> &str {
+        &self.head
+    }
+    /// Whether the branch on GitHub is behind this one or absent.
+    pub fn pushes(&self) -> bool {
+        self.pushes
+    }
+    /// How many commits go out.
+    pub fn commits(&self) -> usize {
+        self.commits
+    }
+    /// Whether that number is only the least.
+    pub fn floor(&self) -> bool {
+        self.floor
+    }
+    /// The newest of them, a line each.
+    pub fn listed(&self) -> &[String] {
+        &self.listed
+    }
+    /// Changed files that are in no commit, and whether there may be more.
+    pub fn left(&self) -> (usize, bool) {
+        self.left
+    }
+    /// The hooks that Git runs before a push.
+    pub fn hook(&self) -> Option<&[String]> {
+        self.hook.as_ref().map(|hook| &hook.names[..])
+    }
+    /// The open pull request the commits join, or none for a new one.
+    pub fn pull(&self) -> Option<&Pull> {
+        self.pull.as_ref()
+    }
+    /// What the commits suggest to call a new one.
+    pub fn words(&self) -> &Words {
+        &self.words
     }
 
     fn leaving(&self) -> String {
@@ -663,26 +633,8 @@ impl Plan {
         format!("{least}{}", plural(self.commits, "commit"))
     }
 
-    /// The name of the button that leads to the question.
-    pub fn verb(&self) -> String {
-        match &self.pull {
-            Some(_) if self.commits == 0 => "Push".into(),
-            Some(_) => format!("Push {}", self.leaving()),
-            None => self.yes().into(),
-        }
-    }
-
-    /// The answer that agrees to it. The question itself has the numbers.
-    fn yes(&self) -> &'static str {
-        match &self.pull {
-            Some(_) => "Push",
-            None if self.pushes => "Push and open",
-            None => "Open pull request",
-        }
-    }
-
     /// What is left of it once the commits have arrived.
-    fn pushed(&mut self) {
+    pub fn pushed(&mut self) {
         self.pushes = false;
         self.commits = 0;
         self.listed.clear();
@@ -731,12 +683,15 @@ impl Done {
 }
 
 /// Does what the person agreed to: pushes, and opens a pull request if `words`
-/// has one. Looks for an open one first, so there are never two.
+/// has one. Looks for an open one first, so there are never two. `own` says
+/// what Git may use when it notes in the settings of the repository where the
+/// branch went.
 pub fn carry_out(
     tools: &Tools,
     plan: &Plan,
     words: Option<&Words>,
     stop: &Stop,
+    own: &dyn Fn(&Path) -> Own,
 ) -> Result<Done, Trouble> {
     if let Some(words) = words {
         check_words(words)?;
@@ -778,7 +733,7 @@ pub fn carry_out(
         return Err(CHANGED.into());
     }
     if plan.pushes {
-        push(tools, plan, stop)?;
+        push(tools, plan, stop, own)?;
     }
     let to = head.full();
     let pushed = match plan.commits {
@@ -907,7 +862,12 @@ fn tips<const N: usize>(
 
 // Pushes the one reviewed commit to the one reviewed branch. Git itself
 // refuses if the remote has other commits, since nothing here forces it.
-fn push(tools: &Tools, plan: &Plan, stop: &Stop) -> Result<(), Trouble> {
+fn push(
+    tools: &Tools,
+    plan: &Plan,
+    stop: &Stop,
+    own: &dyn Fn(&Path) -> Own,
+) -> Result<(), Trouble> {
     // A branch can be called like the ID, but not like this.
     let to = format!("{}^0:refs/heads/{}", plan.head, plan.branch);
     let mut cmd = tools.git(&plan.root);
@@ -947,7 +907,7 @@ fn push(tools: &Tools, plan: &Plan, stop: &Stop) -> Result<(), Trouble> {
             None => return Err(UNKNOWN.into()),
         }
     }
-    follow(plan);
+    follow(plan, own);
     Ok(())
 }
 
@@ -1021,7 +981,7 @@ fn refused(err: &str) -> Trouble {
 
 // Makes a later git pull and git push in a terminal find the same branch. In a
 // fork's checkout the branch may follow another remote on purpose.
-fn follow(plan: &Plan) {
+fn follow(plan: &Plan, own: &dyn Fn(&Path) -> Own) {
     let key = |name: &str| format!("branch.{}.{name}", plan.branch);
     let args = ["config", "--get", &key("remote")];
     let now = git(&plan.root, &args, None, 4096, Instant::now() + TIME);
@@ -1031,7 +991,7 @@ fn follow(plan: &Plan) {
     if now.is_empty() || now == "." || now == plan.place.remote {
         let name = format!("refs/heads/{}", plan.branch);
         let set =
-            |key: &str, value: &str| write::run(&plan.root, &["config", key, value], None, &own);
+            |key: &str, value: &str| write::run(&plan.root, &["config", key, value], None, own);
         // The push is done, and Git says itself when a branch has no upstream.
         let _ = set(&key("remote"), &plan.place.remote).and_then(|()| set(&key("merge"), &name));
     }

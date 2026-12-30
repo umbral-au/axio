@@ -29,7 +29,6 @@ mod window_trial;
 use portable as editor;
 mod find;
 mod first_window;
-mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
@@ -84,6 +83,7 @@ use models::choice;
 use project::{Dock, Project};
 use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
+use worktrees::group;
 
 actions!(
     axio,

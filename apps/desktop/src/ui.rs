@@ -1,6 +1,7 @@
 pub(crate) mod activity;
 mod browse;
 pub(crate) use browse::Browser;
+mod changes_view;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod dictation;
@@ -8,9 +9,9 @@ mod dock;
 mod parts;
 mod picker;
 mod pictures;
-#[path = "ui/changes_view/pull_request.rs"]
-mod pull_request;
 mod sidebar;
+#[path = "worktrees/steps.rs"]
+mod steps;
 use super::*;
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
