@@ -1,6 +1,6 @@
 //! Shows and hides the panel and types into its shell.
 use super::*;
-use work::{Activity, outdates};
+use changes::{Activity, outdates};
 #[cfg(unix)]
 use work::{executable, own_data};
 
