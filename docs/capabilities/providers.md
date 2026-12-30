@@ -109,7 +109,7 @@ router is set out in
   compatibility flags are not recorded yet. Axio has no default model
   (PRV-006), so for statement 4 a unit test checks that every bundled
   entry is complete, with its sources. Overrides wait for PRV-031.
-  Evidence: `crates/axio-runtime/src/models/tests.rs`
+  Evidence: `crates/axio-models/src/models/tests.rs`
   `unknown_fields_and_prices_stay_unknown` and
   `reasoning_levels_are_listed_with_their_source` (statement 2),
   `a_newer_catalogue_format_is_refused` and
@@ -418,7 +418,7 @@ router is set out in
   registry or the endpoint does not say which levels a model has,
   nothing is sent and a notice says so. A change is recorded in the
   session before the request it applies to (statement 3). Evidence: in
-  `crates/axio-runtime/src/reasoning/tests.rs`,
+  `crates/axio-models/src/reasoning/tests.rs`,
   `levels_have_one_name_each_in_increasing_order`,
   `an_unsupported_level_becomes_the_nearest_supported_one` and
   `a_level_is_sent_only_where_the_levels_are_known`; in

@@ -11,6 +11,8 @@ compaction. The separate
 [axio-anthropic](../crates/axio-anthropic/src/lib.rs) packages own
 offline wire encoding and decoding: OpenAI Responses and Chat
 Completions, and Anthropic Messages.
+[axio-models](../crates/axio-models/src/lib.rs) owns the model catalogue,
+reasoning levels and usage. The runtime re-exports all three modules.
 [axio-runtime](../crates/axio-runtime/src/lib.rs) owns the I/O thread,
 the HTTPS transport, the Responses, Messages and Chat Completions
 providers, the built-in
@@ -21,7 +23,7 @@ The [interactive CLI](../apps/cli/src/interactive.rs) uses
 [axio-term](../crates/axio-term/src/lib.rs) for inline rendering and
 terminal input. The CLI depends on Core and the runtime, and reaches
 the codecs through the runtime's providers. Core depends only on
-`serde_json` to check tool arguments. All seven packages share one
+`serde_json` to check tool arguments. All workspace packages share one
 lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
@@ -1518,12 +1520,12 @@ cancellation while waiting for the head.
 
 ## Model registry and usage
 
-The runtime's [model registry](../crates/axio-runtime/src/models/mod.rs)
+The [model registry](../crates/axio-models/src/models/mod.rs)
 answers what a known model accepts and what it costs, and
-[usage](../crates/axio-runtime/src/usage.rs) records what each reply
+[usage](../crates/axio-models/src/usage.rs) records what each reply
 spent.
 
-**Catalogue.** A [catalogue](../crates/axio-runtime/src/models/catalogue.json)
+**Catalogue.** A [catalogue](../crates/axio-models/src/models/catalogue.json)
 is bundled into the executable. It is parsed once, on the first lookup,
 and lookups never use the network. Its `format` is 1; a catalogue in a
 later format is refused as one this version cannot read. Each model
@@ -1612,7 +1614,7 @@ log, on every branch, since branching does not refund what was spent. A
 resumed session starts from that total. A reply cut off by an
 interruption or failure reports no usage and is not counted.
 
-The [registry tests](../crates/axio-runtime/src/models/tests.rs) price a
+The [registry tests](../crates/axio-models/src/models/tests.rs) price a
 reply from a synthetic catalogue against costs worked out by hand,
 including cache reads and writes and a reply over a tier, keep unknown
 prices and fields unknown, find models by id and alias, refuse a newer
@@ -1620,12 +1622,12 @@ format and each kind of malformed catalogue, work out thresholds with
 and without an input limit, and check that every bundled entry has its
 limits, a threshold, text input, prices and an official source and
 date, and that each Anthropic model with levels says how it thinks. The
-[usage tests](../crates/axio-runtime/src/usage/tests.rs)
+[usage tests](../crates/axio-models/src/usage/tests.rs)
 sum totals and keep unreported counts and costs unknown.
 
 ## Reasoning levels
 
-[Reasoning](../crates/axio-runtime/src/reasoning.rs) is one scale for
+[Reasoning](../crates/axio-models/src/reasoning.rs) is one scale for
 every provider: off, minimal, low, medium, high, xhigh and max. The
 `--reasoning` flag of `axio ask`, the interactive `/reasoning` command
 and the `reasoning` [setting](#settings-and-trust) choose a level, and
@@ -1682,7 +1684,7 @@ records a [`reasoning` record](#record-format) before the request that
 first uses it. A changed level changes the request's settings, so the
 provider's cache of the earlier prefix no longer applies.
 
-The [level tests](../crates/axio-runtime/src/reasoning/tests.rs) check
+The [level tests](../crates/axio-models/src/reasoning/tests.rs) check
 the names, the order and the nearest level. The codec tests check the
 exact bytes of each field, and the
 [command tests](../apps/cli/tests/cli/reasoning.rs) send every level of a
