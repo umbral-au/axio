@@ -301,6 +301,15 @@ fn end_send(checking: &mut Option<Arc<Check>>) -> bool {
     checking.take_if(|check| check.sends()).is_some()
 }
 
+/// Tells a project's chats what a look at its models found. After a failed one
+/// nobody knows the default, since the settings can have changed.
+pub(crate) fn note_default(chats: &mut [crate::project::Chat], list: &Listed) {
+    let default = list.as_ref().ok().and_then(Catalogue::default_model);
+    for chat in chats {
+        chat.agent.default_is(default);
+    }
+}
+
 impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
@@ -326,6 +335,7 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
+        let looked = root.clone();
         let sends = check.sends();
         let task = cx
             .background_executor()
@@ -343,16 +353,15 @@ impl Axio {
                     app.notice.settle();
                 }
                 cx.notify();
+                // This stays true when the user has moved on meanwhile.
+                if let Some(p) = app.projects.iter_mut().find(|p| p.root == looked) {
+                    note_default(&mut p.work.chats, &list);
+                }
                 if let Some(reason) = app.superseded(&check, window) {
                     if check.sends() {
                         app.tell(format!("Nothing sent. {reason} during the model check."));
                     }
                     return;
-                }
-                if let Ok(list) = &list {
-                    for chat in &mut app.project_mut().work.chats {
-                        chat.agent.default_is(list.default_model());
-                    }
                 }
                 done(app, list, window, cx);
             });

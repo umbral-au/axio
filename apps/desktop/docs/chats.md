@@ -53,9 +53,9 @@ The label makes way for the controls in a narrow chat. It keeps the last
 number until the next turn reports its own. A new chat or a different
 model starts without one, and so does a chat you reopen. With **Default
 model**, Axio looks up which model that is when you send or open the
-list of models, and shows no number before that. It only shows what the
-provider or the agent reported. Without a count or the size of the
-model’s window, it leaves the label out.
+list of models, and shows no number before that or if the look fails.
+It only shows what the provider or the agent reported. Without a count
+or the size of the model’s window, it leaves the label out.
 
 ### Add unsaved text to your question
 

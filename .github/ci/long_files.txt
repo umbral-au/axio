@@ -5,7 +5,7 @@
 1064 apps/desktop/src/terminal/session.rs
 1253 apps/desktop/src/voice.rs
 1410 apps/desktop/src/worktrees/setup.rs
-1251 crates/axio-agents/src/claude_code.rs
+1247 crates/axio-agents/src/claude_code.rs
 1366 crates/axio-agents/src/codex.rs
 1172 crates/axio-engine/src/provider.rs
 1435 crates/axio-git/src/changes.rs

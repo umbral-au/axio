@@ -262,6 +262,7 @@ impl Axio {
             Some((i, p.work.chats.iter().position(owns)?))
         });
         let Some((i, n)) = found else { return };
+        models::list::note_default(&mut self.projects[i].work.chats, &list);
         self.projects[i].work.chats[n].flow = Flow::Due;
         if self.on_screen(i, n) {
             self.capture_prompt();

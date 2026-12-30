@@ -4,6 +4,17 @@ use serde_json::Map;
 use super::*;
 
 impl ClaudeCode {
+    /// A turn counts from nothing, but leaves how full the conversation is.
+    pub(super) fn count_anew(&mut self) {
+        self.usage = Usage {
+            context: self.usage.context,
+            ..Usage::default()
+        };
+        (self.spent, self.before) = ([0; 3], [0; 3]);
+        self.counted.clear();
+        self.by = None;
+    }
+
     /// Takes in what one message used, which is said several times and only
     /// grows until it is done.
     pub(super) fn used(&mut self, message: &str, from: &Value, out: &mut Output) {
@@ -20,12 +31,15 @@ impl ClaudeCode {
         let now = [fresh.saturating_add(cached), cached, field("output_tokens")];
         let was = self.spent;
         self.spent = std::array::from_fn(|at| was[at].max(self.before[at].saturating_add(now[at])));
+        let same = self.by.is_some() && self.by == self.filled_by;
+        if self.spent != self.before {
+            // The model can be named after the tokens, which then don't grow.
+            self.filled_by.clone_from(&self.by);
+        }
         if self.spent == was {
             return;
         }
         let [input, cached, output] = self.spent;
-        let same = self.by.is_some() && self.by == self.filled_by;
-        self.filled_by.clone_from(&self.by);
         let window = self.usage.context.and_then(|it| it.window);
         self.usage = Usage {
             input: Some(input),

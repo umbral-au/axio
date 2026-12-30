@@ -388,6 +388,59 @@ fn the_window_is_that_of_the_model_whose_tokens_are_counted() {
 }
 
 #[test]
+fn a_message_without_a_name_never_counts_with_the_model_before_it() {
+    let mut end = ends();
+    end["modelUsage"] = json!({ "large": { "contextWindow": 1_000_000 },
+        "small": { "contextWindow": 200_000 } });
+    let begins = |id: Option<&str>, model: Option<&str>, tokens: u64| {
+        let mut begun = uses_tokens("", json!({ "input_tokens": tokens }));
+        begun["event"]["message"]["id"] = json!(id);
+        begun["event"]["message"]["model"] = json!(model);
+        begun
+    };
+    let told = |script: &mut Script| {
+        let events = script.take();
+        let mut read = events.iter().rev().filter_map(|event| match event {
+            Event::Usage(usage) => usage.context.map(|it| (it.used, it.window)),
+            _ => None,
+        });
+        read.next()
+    };
+    // The model can also be named only after the tokens.
+    for (id, model, window) in [
+        (None, Some("large"), Some(1_000_000)),
+        (Some("m2"), Some("large"), Some(1_000_000)),
+        (None, None, None),
+        (Some("m2"), None, None),
+    ] {
+        let mut script = resuming("old");
+        script.send("go", Access::Review);
+        script.hear(begins(Some("m1"), Some("small"), 5));
+        script.hear(end.clone());
+        script.send("go on", Access::Review);
+        script.hear(begins(id, None, 160_000));
+        let mut whole = says("", json!({ "type": "text", "text": "Done." }));
+        whole["message"]["id"] = json!(id);
+        whole["message"]["usage"] = json!({ "input_tokens": 160_000 });
+        whole["message"]["model"] = json!(model);
+        script.hear(whole);
+        script.hear(end.clone());
+        assert_eq!(
+            told(&mut script),
+            Some((160_000, window)),
+            "{id:?} {model:?}"
+        );
+    }
+
+    let mut script = resuming("old");
+    script.send("go", Access::Review);
+    script.hear(begins(None, Some("small"), 5));
+    script.hear(begins(None, None, 160_000));
+    script.hear(end);
+    assert_eq!(told(&mut script), Some((160_000, None)), "in the same turn");
+}
+
+#[test]
 fn a_cost_is_told_only_if_it_is_that_of_the_turn() {
     let costs_before = |script: &mut Script, waiting: u64| {
         let mut end = ends_before(waiting);

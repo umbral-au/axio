@@ -240,12 +240,7 @@ impl ClaudeCode {
         self.spoke = false;
         self.refused = None;
         self.signed_out = false;
-        self.usage = Usage {
-            context: self.usage.context,
-            ..Usage::default()
-        };
-        (self.spent, self.before) = ([0; 3], [0; 3]);
-        self.counted.clear();
+        self.count_anew();
     }
 
     /// Notices a turn that nobody asked for.
@@ -381,6 +376,7 @@ impl ClaudeCode {
                 self.message = some(&event["message"]["id"]);
                 self.part = 0;
                 let message = text(&event["message"]["id"]);
+                self.by = None;
                 self.used(&message, &event["message"], out);
             }
             Some("message_delta") => {

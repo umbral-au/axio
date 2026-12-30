@@ -113,6 +113,30 @@ fn the_default_counts_only_as_the_model_it_stands_for() {
     assert!(agent.fullness().is_none());
 }
 
+#[test]
+fn a_failed_look_at_the_models_forgets_the_default() {
+    use crate::models::{choice::Catalogue, list::note_default};
+    let mut chats = [None, Some(TIDE)].map(|model| {
+        let mut chat = crate::project::Chat::default();
+        chat.agent = choosing(model);
+        let mut answer = by(TIDE, begun());
+        step(&mut answer, measured(), "turn");
+        chat.agent.history.push(answer);
+        chat
+    });
+    let shown = |chats: &[crate::project::Chat; 2]| {
+        let [default, chosen] = chats;
+        [default, chosen].map(|chat| chat.agent.fullness().is_some())
+    };
+    let row = json!({"spec":TIDE,"default":true,"credentials":"none"}).to_string();
+    let found = Catalogue::parse(&row, r#"{"key":"reasoning","value":null}"#);
+    note_default(&mut chats, &found);
+    assert_eq!(shown(&chats), [true, true]);
+    // The settings can name another model since then.
+    note_default(&mut chats, &Err("Axio could not list its models."));
+    assert_eq!(shown(&chats), [false, true]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_turn_sent_here_says_what_the_default_stands_for() {
