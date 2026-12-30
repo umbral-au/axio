@@ -1,8 +1,11 @@
 // Project replacement is scoped to listed lines. The disk version and the
 // editing version can differ. Both must still agree with the preview.
 use super::*;
+use crate::Command;
+use picker::Picker;
 mod apply;
 mod controls;
+mod view;
 pub use controls::{Action, Panel};
 use std::ops::Range;
 
