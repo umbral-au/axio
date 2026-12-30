@@ -44,6 +44,7 @@ use tokio::task::JoinSet;
 pub mod background;
 mod cancel;
 pub mod credentials;
+mod digest;
 pub mod environment;
 mod error;
 mod exchange;

@@ -9,7 +9,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::files::{self, Digest, FILE_LIMIT};
+use crate::digest::Digest;
+use crate::files::{self, FILE_LIMIT};
 use crate::storage::{self, Access};
 
 /// Resolves the blobs directory for a sessions store at `sessions_dir`.

@@ -8,17 +8,12 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sha2::{Digest as _, Sha256};
-
 use super::{Change, Class, Digest, FILE_LIMIT, Failure, Seen};
+pub(super) use crate::digest::digest;
 use crate::runs::Kept;
 
 /// Folders whose contents the tools never change.
 const PROTECTED: [&str; 4] = [".git", ".hg", ".jj", ".svn"];
-
-pub fn digest(bytes: &[u8]) -> Digest {
-    Digest(Sha256::digest(bytes).into())
-}
 
 pub fn fail(class: Class, message: impl Into<String>) -> Failure {
     Failure {

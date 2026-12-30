@@ -44,7 +44,8 @@ mod storage;
 #[cfg(test)]
 mod tests;
 
-use crate::files::{Digest, Seen};
+use crate::digest::Digest;
+use crate::files::Seen;
 use crate::outputs::{Budget, Outputs};
 use crate::reasoning::Level;
 use crate::usage::Spent;
