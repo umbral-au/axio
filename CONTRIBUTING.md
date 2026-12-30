@@ -59,7 +59,7 @@ Write each entry in a new file in `changelog.d`, not in
 words, such as `changelog.d/added-find-a-chat.md`:
 
 ```markdown
-- [Find a chat](apps/desktop/README.md#find-a-chat) by any word in it, also in
+- [Find a chat](apps/desktop/docs/chats.md#return-to-a-chat) by any word in it, also in
   chats you archived.
 ```
 
@@ -131,8 +131,8 @@ changes, run `./apps/desktop/fetch.sh` and then `./apps/desktop/check.sh` in Bas
 in addition to the root checks. Use `./apps/desktop/check.sh --voice-local`
 for local speech changes. For Rust editor changes, also run
 `./apps/desktop/check.sh --window` in a graphical session. The
-[desktop checks](apps/desktop/README.md#check-the-build) describe how to run
-that test on a virtual X server. The [Linux audio checks](apps/desktop/README.md#windows-and-linux-local-voice-trial)
+[desktop checks](apps/desktop/docs/building.md#check-the-build) describe how to run
+that test on a virtual X server. The [Linux audio checks](apps/desktop/docs/voice.md#windows-and-linux-local-voice-trial)
 use generated speech and a dummy output driver. Run the voice controls
 trial with `./apps/desktop/check.sh --voice-window`. All of them build in the
 ignored `apps/desktop/target`, keep it for the next run and refuse a build
@@ -309,8 +309,8 @@ newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.
 
-After several merges in a row, wait until the newest commit has one
-complete run on Linux, Windows and the Mac, and merge nothing meanwhile.
+After several merges in a row, merge nothing until the newest commit
+passes a complete run on Linux, Windows and the Mac.
 Until that run is green, `main` does not count as good, and no alpha is
 published from it. For an alpha, the [release run](docs/alpha.md#release-a-draft)
 on the last merge's commit is that run, since it checks the same.
@@ -415,7 +415,7 @@ automatic compaction's summary requests included, count at their
 estimated cost. A request Axio sent again after a failure that may have
 been billed, and a summary request that failed, count at a request's
 worst case.
-[Live checks](docs/architecture.md#live-checks) explains the bound.
+[Live checks](docs/architecture/operations.md#live-checks) explains the bound.
 
 The first-usable task is the [Stage 07](docs/roadmap.md#07--first-usable)
 task on OpenCode Go with `deepseek-v4.1-flash`. Axio finds and fixes a
@@ -567,6 +567,6 @@ to authentication, data access, workflow permissions or publishing.
 The `main` ruleset requires a pull request, squash merging, `gate` and
 the engine's checks on Linux and Windows, of which a skipped one counts
 as passed. It refuses force pushes and
-deletion. Release rehearsal requires the engine and Desktop on all three
-platforms on the candidate revision.
+deletion. Both rehearsal and release require the engine and Desktop to
+pass on all three platforms on the candidate revision.
 Merging does not publish a release.

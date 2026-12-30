@@ -77,7 +77,7 @@ the existing `libc` and `windows-sys` bindings.
 For ChatGPT sign-in, `ring` supplies secure randomness, signature
 verification and authenticated encryption. `base64` encodes and decodes
 OAuth and identity data. These additions are specific to [plan
-access](architecture.md#chatgpt-plan-access).
+access](architecture/providers.md#chatgpt-plan-access).
 
 **Budget.** The headless agent with one provider stays at or under
 3 MiB stripped, measured with a size-optimised shipping profile: opt-level
@@ -319,7 +319,7 @@ Recorded 14 December 2026.
 - **Spending record.** A local file outside the repository, in the user's data folder. An environment variable overrides its path. Totals are per machine, and results are summarised in the docs when a stage completes. The live check and its tests never keep the record in `~/.axio` or `~/.config/axio`, which an earlier, separate Axio install uses ([decision 8](#8--data-location-and-earlier-data)), and never read, write or delete anything there.
 - **CI.** Routine CI never calls a paid provider.
 
-**Changes.** This sets the amount that [decision 2](#2--first-provider-and-live-testing) left to the owner, and replaces the manually dispatched workflow it allowed with local runs. Live runs, including the Stage 07 live run, can start once a check can estimate and record its cost. The owner settled where the record lives and that only local runs may spend on 14 December 2026. [`just live`](../CONTRIBUTING.md#live-checks) is that check: it keeps the record in `live-spending.json` in Axio's data folder, or at `AXIO_LIVE_RECORD`, and [bounds each run](architecture.md#live-checks) before it starts.
+**Changes.** This sets the amount that [decision 2](#2--first-provider-and-live-testing) left to the owner, and replaces the manually dispatched workflow it allowed with local runs. Live runs, including the Stage 07 live run, can start once a check can estimate and record its cost. The owner settled where the record lives and that only local runs may spend on 14 December 2026. [`just live`](../CONTRIBUTING.md#live-checks) is that check: it keeps the record in `live-spending.json` in Axio's data folder, or at `AXIO_LIVE_RECORD`, and [bounds each run](architecture/operations.md#live-checks) before it starts.
 
 **Amended 16 December 2026.** The owner chose OpenCode Go, with `deepseek-v4.1-flash`, for the Stage 07 live run. Live checks against a flat-rate subscription have no per-token price, so they are bounded in tokens and by the subscription's own usage limits, and are never charged to the cap. Before such a check starts, it reads the subscription's usage, sending the key only to that service, and refuses to start when a window is rate-limited or the rolling window is at or above a threshold, 80% by default. It records the usage before and after each run. [`just live --task first-usable`](../CONTRIBUTING.md#live-checks) is that check.
 
@@ -499,7 +499,7 @@ lists, quotes, links, tables and fenced code.
 - **Scope.** The approval covers Axio Desktop. The CLI and its crates
   do not use `pulldown-cmark`.
 
-**Changes.** [AUT-037](capabilities/automation.md#aut-037--native-desktop-application)
+**Changes.** [AUT-037](capabilities/desktop/README.md#aut-037--native-desktop-application)
 lists the tests that cover rendering and links.
 
 ## 30 · The second alpha
@@ -565,7 +565,7 @@ separately installed library.
 **Changes.** Axio Desktop needs macOS 14.2 or later when built from source,
 because `cpal` uses sound functions that came with it. The download keeps
 the macOS 15 of [decision 30](#30--the-second-alpha).
-[AUT-034](capabilities/automation.md#aut-034--hands-free-voice-mode) lists
+[AUT-034](capabilities/desktop/voice.md#aut-034--hands-free-voice-mode) lists
 the tests.
 
 ## 32 · Pictures in Axio Desktop
@@ -585,7 +585,7 @@ itself.
   and memory, away from the window. A reader that fails or panics refuses
   the picture and nothing else.
 - **Kept with the chat.** Sent pictures stay in the data folder until the
-  chat is [deleted](architecture.md#deletion), like file contents kept for
+  chat is [deleted](architecture/sessions.md#deletion), like file contents kept for
   undo.
 - **Scope.** The approval covers Axio Desktop. The CLI and its crates
   check a picture without decoding it and gain no package.
