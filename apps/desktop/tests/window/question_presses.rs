@@ -17,6 +17,8 @@ use gpui::{
 use serde_json::json;
 use std::time::{Duration, Instant};
 
+mod keyboard;
+
 #[derive(Clone, Copy, Debug)]
 enum Kind {
     Action,
@@ -74,6 +76,7 @@ pub async fn presses(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut 
     presses.before_stop(cx).await;
     presses.at_once(cx).await;
     presses.early(cx).await;
+    presses.next_key(cx).await;
     presses.undrawn(cx).await;
     presses.repeats(cx).await;
     presses.allows(cx).await;
@@ -543,8 +546,8 @@ impl Presses {
         draw(self.handle, cx);
     }
 
-    // It goes down at 500 ms and comes up at 800. Nothing is left of it, the
-    // keyboard stays where it was too.
+    // It goes down at 500 ms and comes up at 800. Only the keyboard is somewhere
+    // else then, where the next key does nothing.
     async fn early(&mut self, cx: &mut AsyncApp) {
         let what = "Pressed at 500 ms";
         self.handle
@@ -560,12 +563,12 @@ impl Presses {
         draw(self.handle, cx);
         let answered = self.answered();
         self.expect(what, answered, false);
-        let kept = self
+        let safe = self
             .handle
-            .update(cx, |app, w, cx| app.editor.focused(w, cx))
+            .update(cx, |app, w, cx| app.transcript.focused(w, cx))
             .unwrap();
-        if !kept {
-            self.wrong.push(format!("{what}: it took the keyboard"));
+        if !safe {
+            self.wrong.push(format!("{what}: not in the conversation"));
         }
         self.finish(what, &id, cx).await;
     }

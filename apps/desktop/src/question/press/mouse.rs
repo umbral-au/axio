@@ -16,14 +16,14 @@ pub(super) struct Mouse {
 
 impl Mouse {
     // The second press of two was meant for what was there before, and the one
-    // that brings the window to the front was meant for the window.
+    // that brings the window to the front was meant for the window. Another
+    // button ends an answer too, but the left one can be down still.
     pub(super) fn down(&mut self, event: &MouseDownEvent, to_front: bool, at: Instant) {
-        let single = event.button == MouseButton::Left && event.click_count == 1;
-        *self = Self {
-            at: (single && !to_front).then_some(at),
-            on: None,
-            down: event.button == MouseButton::Left,
-        };
+        let left = event.button == MouseButton::Left;
+        self.at = (left && event.click_count == 1 && !to_front).then_some(at);
+        if left {
+            (self.on, self.down) = (None, true);
+        }
     }
 
     pub(super) fn up(&mut self, event: &MouseUpEvent) {
@@ -60,9 +60,9 @@ impl Press {
             // the click comes when a newer one ends there. Letting go of any
             // button ends in a click if the left one is down.
             ClickEvent::Mouse(_) => {
-                let Mouse { at, on, .. } = std::mem::take(&mut self.mouse);
+                let at = self.mouse.at.take();
                 let single = event.standard_click() && event.click_count() == 1;
-                let here = on.is_some_and(|on| on == *control);
+                let here = self.mouse.on.as_ref() == Some(control);
                 at.filter(|_| single && here && !event.first_focus())
             }
             // Nothing says when a finger came down. GPUI sends this only on
@@ -164,6 +164,7 @@ mod tests {
         }
 
         // A key counts from when it went down too.
+        press.mouse.up(&MouseUpEvent::default());
         let key = ClickEvent::Keyboard(KeyboardClickEvent::default());
         assert_eq!(press.start(&key, &run), None);
         press.down("enter", at(2000));
@@ -211,6 +212,27 @@ mod tests {
         assert_eq!(comes_up(&mut press), Some(at(60_100)));
         press.up("space", at(60_200));
         assert_eq!(press.start(&key, &run), None, "the key after a click");
+        // Another button comes in, which ends the answer. The left one is still
+        // down on it, also once the other one came up.
+        let taps = |press: &mut Press, ms| {
+            press.down("space", at(ms));
+            press.up("space", at(ms + 90));
+            press.start(&key, &run)
+        };
+        press.mouse.down(&down(1), false, at(70_000));
+        press.down_on(&run);
+        let mut right = down(1);
+        right.button = MouseButton::Right;
+        press.mouse.down(&right, false, at(70_100));
+        assert_eq!(taps(&mut press, 70_200), None, "both are down");
+        press.mouse.up(&MouseUpEvent {
+            button: MouseButton::Right,
+            ..Default::default()
+        });
+        assert_eq!(press.start(&other, &run), None, "it came up on the button");
+        assert_eq!(taps(&mut press, 70_600), None, "the left one is down");
+        assert_eq!(comes_up(&mut press), None, "another button came into it");
+        assert_eq!(taps(&mut press, 71_000), Some(at(71_000)), "both are up");
 
         // Nothing says when a finger came down. It can be before the question
         // was there long enough.

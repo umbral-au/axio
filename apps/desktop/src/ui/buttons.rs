@@ -94,8 +94,7 @@ impl Axio {
 }
 
 /// What answers a request: its buttons and choices. Only a press that began once
-/// the request could be answered does. Any other one leaves no trace, so the
-/// keyboard stays where it was too. The time alone decides, not `ready`, which
+/// the request could be answered does. The time alone decides, not `ready`, which
 /// is only as new as the last draw.
 pub(super) fn answers(
     mut control: Stateful<Div>,
@@ -109,15 +108,16 @@ pub(super) fn answers(
     let on = id.clone();
     let control = control
         .when(!ready, |control| control.opacity(0.6))
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            cx.listener(move |app, _, window, cx| {
-                let began = question::mouse_went_down(&on, cx);
-                if !app.takes(run, request, began) {
-                    window.prevent_default();
-                }
-            }),
-        )
+        // Any button takes the keyboard along.
+        .on_any_mouse_down(cx.listener(move |app, _, window, cx| {
+            let began = question::mouse_went_down(&on, cx);
+            if !app.takes(run, request, began) {
+                window.prevent_default();
+                // The next key is meant for the answer. On it, it could give it
+                // later. Where the keyboard was, it can send or run something.
+                app.focus_conversation(window, cx);
+            }
+        }))
         // Also while it is dimmed. GPUI forgets an old press only where a click
         // can end.
         .on_click(
