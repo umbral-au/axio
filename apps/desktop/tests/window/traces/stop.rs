@@ -1,0 +1,166 @@
+use super::{act, start, turn, wait_for_turn};
+use crate::agent::{Agent, Mode};
+use crate::window_trial::access::{answer, next_question, until};
+use crate::{Axio, Command};
+use gpui::{AsyncApp, WindowHandle};
+use std::{fs, path::Path};
+
+fn untouched(data: &Path, step: &str) {
+    assert!(!turn(data).join("stop").exists(), "{step}");
+    fs::write(data.join("seen").join(step), format!("{step}: no stop")).unwrap();
+}
+
+pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, case: &str) {
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut()
+                .enable_queues(data, false, crate::drafts::now())
+                .unwrap();
+        })
+        .unwrap();
+    start(handle, cx, data, Mode::Review);
+    wait_for_turn(handle, cx, data).await;
+    let id = handle
+        .read_with(cx, |app, _| app.project().chat().agent.target().unwrap())
+        .unwrap();
+    let finish = || fs::write(data.join("finish"), "").unwrap();
+
+    match case {
+        "missing folder" => {
+            let returned = handle
+                .update(cx, |app, w, cx| {
+                    let root = app.project().root.clone();
+                    fs::rename(&root, root.with_file_name("gone")).unwrap();
+                    let a = &mut app.project_mut().chat_mut().agent;
+                    a.leave();
+                    *a = Agent::default();
+                    app.pick_up_turns(cx);
+                    assert_eq!(app.returned.len(), 1);
+                    app.watch_work(w, cx);
+                    app.returned[0].chat.agent.target().unwrap()
+                })
+                .unwrap();
+            for choice in [0, 1] {
+                handle
+                    .update(cx, |app, w, cx| app.open_returned(returned, w, cx))
+                    .unwrap();
+                next_question(handle, cx, "Stop “A message”?").await;
+                answer(handle, cx, choice).await;
+                if choice == 0 {
+                    untouched(data, "cancel returned stop");
+                }
+            }
+            assert!(turn(data).join("stop").exists());
+            finish();
+            until(handle, cx, "the returned turn", |app| {
+                !app.returned[0].chat.agent.running()
+            })
+            .await;
+            handle
+                .read_with(cx, |app, _| {
+                    let chat = &app.returned[0].chat;
+                    let last = chat.agent.history.last().unwrap();
+                    fs::write(
+                        data.join("seen/returned"),
+                        format!(
+                            "returned {:?} {} unread={}",
+                            last.prompt, last.status, chat.unread
+                        ),
+                    )
+                    .unwrap();
+                })
+                .unwrap();
+        }
+        "old target" => {
+            finish();
+            until(handle, cx, "first turn", |app| !app.watching).await;
+            handle
+                .update(cx, |app, w, cx| {
+                    app.editor.raw.borrow_mut().insert("next turn");
+                    app.act(Command::Ask, w, cx);
+                })
+                .unwrap();
+            until(handle, cx, "successor", |_| data.join("second").exists()).await;
+            handle
+                .update(cx, |app, w, cx| {
+                    let chat = app.project_mut().chat_mut();
+                    assert_ne!(chat.agent.target().unwrap(), id);
+                    assert_eq!(chat.stop_turn(id), Some("That turn has already ended."));
+                    app.confirm_stop(id, w, cx);
+                    assert!(!app.confirming);
+                })
+                .unwrap();
+            untouched(data, "late stop");
+            fs::write(data.join("finish second"), "").unwrap();
+        }
+        "due" => {
+            act(handle, cx, Command::Chat(1, 1));
+            act(handle, cx, Command::QueueFollowUp);
+            assert_eq!(
+                handle
+                    .read_with(cx, |app, _| app.project().chat().queue_state())
+                    .unwrap(),
+                "Waiting to send"
+            );
+            act(handle, cx, Command::Stop);
+            untouched(data, "pause B while A runs");
+            finish();
+        }
+        "stop twice" | "change chat" | "late with queue" => {
+            if case == "change chat" {
+                act(handle, cx, Command::Chat(1, 1));
+                act(handle, cx, Command::Stop);
+                untouched(data, "idle B");
+                act(handle, cx, Command::Chat(1, 0));
+            } else {
+                handle
+                    .update(cx, |app, w, cx| {
+                        app.editor.raw.borrow_mut().insert("next in queue");
+                        app.act(Command::Ask, w, cx);
+                        assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
+                    })
+                    .unwrap();
+            }
+            act(handle, cx, Command::Stop);
+            next_question(handle, cx, "Stop this turn?").await;
+            if case == "late with queue" {
+                finish();
+                until(handle, cx, "the waiting queue", |app| {
+                    app.project().chat().queue_state() == "Waiting to send"
+                })
+                .await;
+                answer(handle, cx, 1).await;
+                return;
+            }
+            if case == "change chat" {
+                handle
+                    .update(cx, |app, w, cx| {
+                        app.capture();
+                        app.project_mut().choose_chat(1);
+                        app.display_chat(w, cx);
+                    })
+                    .unwrap();
+                answer(handle, cx, 1).await;
+                untouched(data, "accept in B");
+            } else {
+                answer(handle, cx, 0).await;
+                untouched(data, "cancel");
+                act(handle, cx, Command::Stop);
+                next_question(handle, cx, "Stop this turn?").await;
+                answer(handle, cx, 1).await;
+                assert!(turn(data).join("stop").exists());
+                act(handle, cx, Command::Stop);
+                handle
+                    .read_with(cx, |app, _| {
+                        assert!(!app.confirming);
+                        let a = &app.project().chat().agent;
+                        assert!(a.target().is_none());
+                        assert_eq!(a.history.last().unwrap().status, "Stopping");
+                    })
+                    .unwrap();
+            }
+            finish();
+        }
+        _ => panic!("unknown stop case"),
+    }
+}

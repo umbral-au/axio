@@ -14,6 +14,8 @@ import time
 
 
 CASES = {
+    "stop": ["stop twice", "change chat", "due", "checking", "late with queue",
+             "old target", "missing folder"],
     "answers": [
         "direct model", "direct access", "direct web",
         "direct yes", "direct yes after switch", "plain no", "switch during press",
@@ -121,6 +123,19 @@ def engine():
         lock.flush()
         session = about["session"] or "new"
         emit(type="turn.started", session=session, version=1)
+        if os.environ["AXIO_TRACE_AREA"] == "stop":
+            again = about["prompt"] == "next turn"
+            (data / ("second" if again else "running")).touch()
+            wait(data / ("finish second" if again else "finish"))
+            assert not (turn / "keep").exists() and not list(turn.glob("answer-*"))
+            if (turn / "stop").exists():
+                assert not (turn / "stop").read_bytes()
+                record(data, "stop: empty file")
+                emit(type="turn.ended", outcome="interrupted")
+                emit(type="result", session=session, version=1, outcome="interrupted",
+                     turn_outcome="interrupted", exit_code=130, cleanup="complete")
+                return
+            record(data, "finish without stop")
         if os.environ["AXIO_TRACE_AREA"] == "answers" and not case.startswith("direct "):
             questions(data, turn, case, about)
         if case in ("direct during", "direct blocked") and about["prompt"] == "A message":

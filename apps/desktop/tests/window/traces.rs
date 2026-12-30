@@ -1,5 +1,6 @@
 mod answers;
 mod queue;
+mod stop;
 
 use super::{Axio, Command, access::until};
 use crate::{Project, agent::Mode};
@@ -12,10 +13,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let area = std::env::var("AXIO_TRACE_AREA").unwrap();
     let data = crate::drafts::data_dir().unwrap();
     handle.update(cx, |app, _, _| app.quiet = true).unwrap();
-    if area == "queue" || case.starts_with("direct ") {
+    if area == "queue" || case.starts_with("direct ") || case == "checking" {
         queue::run(handle, cx, &data, &case).await;
     } else {
-        answers::run(handle, cx, &data, &case).await;
+        match area.as_str() {
+            "answers" => answers::run(handle, cx, &data, &case).await,
+            "stop" => stop::run(handle, cx, &data, &case).await,
+            _ => panic!("unknown trace area"),
+        }
         until(handle, cx, "the recorder to finish", |app| !app.watching).await;
     }
     report(handle, cx, &data);
