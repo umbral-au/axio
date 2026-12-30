@@ -163,14 +163,15 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Settings. That sends nothing.
 
-Every question that Axio asks opens inside the window. The keyboard starts
-on the button that does nothing, so Return, Space or a key you hold down
-gives, sends, closes and deletes nothing. Tab moves to the other answers,
-and a short press of Space or Return chooses one. A click on one of them
-counts once the question has been on screen for a moment, and coming back
-to the window starts that moment again. A double click chooses none, so it
-cannot answer two questions in a row. If a question opens while you type
-or paste, that doesn't answer it. Escape always cancels.
+Every question that Axio asks opens inside the window. The keyboard
+starts on the button that does nothing, so Return, Space or a key you
+hold down gives, sends, closes and deletes nothing. Tab moves to the
+other answers, and a short press of Space or Return chooses one. Tab and
+a click on one of them count once the question has been on screen for a
+moment, and coming back to the window starts that moment again. A double
+click chooses none, so it cannot answer two questions in a row. If a
+question opens while you type or paste, that doesn't answer it. Escape
+always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules

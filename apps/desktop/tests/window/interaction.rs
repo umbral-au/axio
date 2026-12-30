@@ -93,6 +93,7 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     hasty(handle, cx);
     from_another_app(handle, cx);
     held_tab(handle, cx);
+    early_tab(handle, cx);
     eprintln!("Keyboard decisions passed.");
 }
 
@@ -139,6 +140,41 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, "enter");
         assert_eq!(answered(&mut answer), Some(Some(1)), "a fresh {key}");
     }
+}
+
+// Tab and then Return, before anybody could read the question, answer nothing.
+fn early_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    LOOKED.set(false);
+    let read = || std::thread::sleep(crate::question::READ);
+    let ask = |cx: &mut AsyncApp| {
+        let answers = vec![("Discard and close", 1)];
+        let answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+        draw(handle, cx);
+        answer
+    };
+    for key in ["tab", "shift-tab"] {
+        for back in [false, true] {
+            let mut answer = ask(cx);
+            if back {
+                read();
+                FRONT.set(false);
+                draw(handle, cx);
+                FRONT.set(true);
+                draw(handle, cx);
+            }
+            list_key(handle, cx, key);
+            list_key(handle, cx, "enter");
+            let why = format!("an early {key} moved the keyboard, back {back}");
+            assert_eq!(answered(&mut answer), Some(None), "{why}");
+        }
+        let mut answer = ask(cx);
+        list_key(handle, cx, key);
+        read();
+        list_key(handle, cx, key);
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(Some(1)), "a later {key}");
+    }
+    LOOKED.set(true);
 }
 
 // The click that brings the window to the front was not made on a question that
@@ -640,6 +676,8 @@ thread_local! {
     static ACTIONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Whether a Tab finds a question that somebody has read already.
+    pub static LOOKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     pub static FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     static QUESTION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static COMPOSER: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };

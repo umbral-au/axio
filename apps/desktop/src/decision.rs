@@ -139,6 +139,26 @@ fn writes(key: &Keystroke) -> bool {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Tab {
+    Moves,
+    /// Somebody still writes elsewhere.
+    Astray,
+    Nothing,
+}
+
+/// What a Tab does that finds the question there for so long. One that is down
+/// since before the question was not meant for it.
+fn tab(repeats: bool, shown: Duration) -> Tab {
+    if repeats {
+        Tab::Nothing
+    } else if shown < question::READ {
+        Tab::Astray
+    } else {
+        Tab::Moves
+    }
+}
+
 struct Decision {
     since: Instant,
     title: String,
@@ -178,6 +198,15 @@ impl Decision {
         if !counts {
             self.go_astray(window, cx);
         }
+    }
+
+    /// How long a Tab finds the question there.
+    fn shown(&self) -> Duration {
+        #[cfg(feature = "window-trial")]
+        if super::window_trial::interaction::LOOKED.get() {
+            return question::READ;
+        }
+        self.since.elapsed()
     }
 
     // Nobody read it behind another window, and a press from there was not made
@@ -401,10 +430,10 @@ impl Render for Decision {
                     return;
                 }
                 if key.key == "tab" {
-                    // One that is down since before the question was not meant
-                    // for it.
-                    if !e.is_held && !question::tab_repeats(cx) {
-                        view.cycle(key.modifiers.shift, window, cx);
+                    match tab(e.is_held || question::tab_repeats(cx), view.shown()) {
+                        Tab::Moves => view.cycle(key.modifiers.shift, window, cx),
+                        Tab::Astray => view.go_astray(window, cx),
+                        Tab::Nothing => {}
                     }
                     cx.stop_propagation();
                     return;
@@ -458,6 +487,22 @@ mod tests {
         }
         around.sort();
         assert!(around.is_empty(), "they ask the system: {around:#?}");
+    }
+
+    // Tab and Return can be the first two keys after a word that somebody was
+    // writing when the question came up.
+    #[test]
+    fn a_tab_moves_only_once_the_question_could_be_read() {
+        let soon = question::READ - Duration::from_millis(1);
+        for (repeats, shown, does) in [
+            (false, Duration::ZERO, Tab::Astray),
+            (false, soon, Tab::Astray),
+            (false, question::READ, Tab::Moves),
+            (true, soon, Tab::Nothing),
+            (true, question::READ, Tab::Nothing),
+        ] {
+            assert_eq!(tab(repeats, shown), does, "{repeats} {shown:?}");
+        }
     }
 
     #[test]
