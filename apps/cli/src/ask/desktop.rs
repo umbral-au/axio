@@ -3,6 +3,7 @@
 //! never input to the decision reader.
 use super::*;
 use crate::redact::Redactor;
+use axio_protocol::answer::NATIVE_LIMIT as ANSWER_LIMIT;
 use axio_runtime::folders;
 use std::path::Component;
 use std::{process, thread};
@@ -11,8 +12,6 @@ use std::{process, thread};
 /// It is longer than commands and the result may take together, since
 /// nothing else ends the engine once Desktop has gone.
 const STOP_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5000 });
-
-use axio_protocol::answer::NATIVE_LIMIT as ANSWER_LIMIT;
 
 /// Takes over the folder of the turn `id` and treats the end of the user's
 /// session as a request to stop.

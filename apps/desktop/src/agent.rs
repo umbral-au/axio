@@ -2,6 +2,7 @@
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
 use crate::pictures::{Message, Picture};
+use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
     io,
@@ -27,7 +28,6 @@ use review_text::{DECLINED, INVISIBLE, NOTED, PREVIEW_LIMIT, TOO_LONG};
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
-use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 // JSON can escape every byte of the longest change, beside a path and an id.
 const _: () = assert!(2 * PREVIEW_LIMIT + 64 * 1024 < LIMIT);
 /// The steps a turn lists. Later ones are only counted.

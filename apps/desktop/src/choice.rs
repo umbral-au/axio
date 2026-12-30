@@ -1,16 +1,17 @@
 //! The model and reasoning level of one chat, and what its next turn will
 //! use. The bundled CLI lists both from local settings and its bundled
 //! catalogue, so choosing never contacts a provider or starts a turn.
+use axio_protocol::{model, provider};
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
 
 /// The engine's levels, in increasing order.
-use axio_protocol::model::{self, LEVELS};
+const LEVELS: [&str; 7] = model::LEVELS;
 /// The providers that accept an id their list lacks. ChatGPT and custom
 /// endpoints refuse one.
-use axio_protocol::provider::KEY_PROVIDERS as OPEN;
+const OPEN: [&str; 3] = [provider::OPENAI, provider::ANTHROPIC, provider::GO];
 /// The provider that goes with a ChatGPT plan instead of a key.
-use axio_protocol::provider::{self, CHATGPT as PLAN};
+const PLAN: &str = provider::CHATGPT;
 const MODELS_ARGS: [&str; 2] = ["models", "--json"];
 const REASONING_ARGS: [&str; 4] = ["config", "get", "reasoning", "--json"];
 const LIST_BYTES: usize = 1024 * 1024;

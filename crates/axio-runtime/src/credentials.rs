@@ -30,7 +30,7 @@ mod tests;
 pub use axio_protocol::provider::KEY_PROVIDERS as PROVIDERS;
 
 /// The longest key accepted, in bytes.
-use axio_protocol::provider::KEY_LIMIT;
+const KEY_LIMIT: usize = axio_protocol::provider::KEY_LIMIT;
 
 /// Where keys are saved for one data folder.
 #[derive(Clone, Debug)]

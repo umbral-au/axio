@@ -42,7 +42,7 @@ pub const MARKER: &str = "AXIO";
 
 /// The variables Axio's provider credentials come from. Commands do not
 /// receive them unless the user allows one by name.
-use axio_protocol::provider::CLOUD_KEYS as WITHHELD;
+const WITHHELD: [&str; 3] = axio_protocol::provider::CLOUD_KEYS;
 
 /// The variables a command receives.
 #[derive(Clone, Debug)]
