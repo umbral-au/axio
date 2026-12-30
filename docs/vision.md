@@ -84,8 +84,8 @@ the capability specification and earns its place with evidence.
 
 ## Desktop voice trial
 
-[Dictation](../apps/desktop/README.md#dictate-into-a-prompt) is part of every
-desktop build. The [offline voice experiment](../apps/desktop/README.md#local-voice-in-the-regular-app)
+[Dictation](../apps/desktop/docs/voice.md#dictate-into-a-prompt) is part of every
+desktop build. The [offline voice experiment](../apps/desktop/docs/voice.md#local-voice-in-the-regular-app)
 adds local agent status, hands-free conversation and spoken replies in a
 separate development build. The trial starts with generated speech.
 Microphone use requires explicit opt-in. A user must still confirm an

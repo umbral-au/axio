@@ -7,6 +7,28 @@ against main at `8723714`. [Architecture](architecture.md) remains the
 record of what is implemented today. Each section says which decisions
 should be made now, which can wait and what evidence would change them.
 
+## Current package boundaries
+
+The [package map](architecture.md#packages-in-this-checkout) lists what each
+package owns and its direct dependencies. The proposal below describes a
+possible design beyond this checkout.
+
+- `apps/cli` owns the command and the interactive session. The command uses
+  `axio-term` for terminal input and rendering. Neither the turn logic in
+  `axio-core` nor the providers in `axio-runtime` may depend on that renderer.
+- `apps/desktop` owns the window, dictation controls and local drafts.
+  It uses the bundled command for sign-in, turns and saved sessions.
+  Keep the applications separate Cargo packages. Desktop must not link
+  `axio-runtime` or the command. A turn uses a process and a folder of
+  its own. Keep this exchange free of background servers and event buses.
+- Dependencies run from the applications to the libraries in `crates/`.
+  A library must not import either application. The provider codecs and
+  agent drivers translate messages without opening connections or starting
+  processes.
+- Keep libraries small so the command can link just what it needs. Name
+  each one for its job. Do not put unrelated code in a `shared` or
+  `common` package.
+
 ## Shape
 
 One engine runs every conversation. Hosts present it. Everything a host
