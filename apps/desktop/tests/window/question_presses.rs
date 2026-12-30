@@ -3,11 +3,12 @@
 //! question with choices and for a question of Axio's own. Two trials, since
 //! each question waits until it can be answered.
 use super::navigation::clicks::draw;
+use super::navigation::rights::{down, up};
 use super::stand_in::{Turn, act, mouse, ready, room, until};
 use super::{drawn, front::FRONT, list_key};
 use crate::keys::hint;
 use crate::question::READ;
-use crate::{Axio, Command, terminal, theme::TextSize, turns};
+use crate::{Axio, Command, prompt, terminal, theme::TextSize, turns};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, Context, ElementId, KeyDownEvent, KeyUpEvent, Keystroke,
     MouseButton, MouseMoveEvent, Pixels, PlatformInput, Point, Size, Window, WindowHandle, point,
@@ -23,6 +24,20 @@ enum Kind {
 }
 
 const KINDS: [Kind; 2] = [Kind::Action, Kind::Question];
+
+/// How a key and the mouse can be down at once, with neither of them over when
+/// the other one comes. With a time, the key is first, and down for so long.
+const AT_ONCE: [(&str, Option<Duration>); 3] = [
+    (
+        "a held key, and the mouse before it came up",
+        Some(Duration::from_millis(450)),
+    ),
+    (
+        "a key, and the mouse before it came up",
+        Some(Duration::ZERO),
+    ),
+    ("the mouse, and a key before it came up", None),
+];
 
 struct Presses {
     handle: WindowHandle<Axio>,
@@ -57,7 +72,9 @@ pub async fn presses(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut 
     presses.held(cx).await;
     presses.lost(cx).await;
     presses.before_stop(cx).await;
+    presses.at_once(cx).await;
     presses.early(cx).await;
+    presses.then_return(cx).await;
     presses.undrawn(cx).await;
     presses.repeats(cx).await;
     presses.allows(cx).await;
@@ -90,6 +107,38 @@ fn comes_up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is
     };
     send(handle, cx, PlatformInput::KeyDown(down));
     send(handle, cx, PlatformInput::KeyUp(KeyUpEvent { keystroke }));
+    draw(handle, cx);
+}
+
+// After a key, GPUI takes no click until the pointer moves.
+fn drag(handle: WindowHandle<Axio>, cx: &mut AsyncApp, position: Point<Pixels>) {
+    let moved = MouseMoveEvent {
+        position,
+        pressed_button: Some(MouseButton::Left),
+        ..Default::default()
+    };
+    send(handle, cx, PlatformInput::MouseMove(moved));
+    draw(handle, cx);
+}
+
+// Both on the button at `place`, which has the keyboard.
+fn key_and_mouse(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    place: Point<Pixels>,
+    key_first: Option<Duration>,
+) {
+    if let Some(time) = key_first {
+        down(handle, cx, "space", false);
+        std::thread::sleep(time);
+    }
+    mouse(handle, cx, place, true, 1);
+    if key_first.is_none() {
+        down(handle, cx, "space", false);
+    }
+    up(handle, cx, "space");
+    drag(handle, cx, place);
+    mouse(handle, cx, place, false, 1);
     draw(handle, cx);
 }
 
@@ -463,14 +512,7 @@ impl Presses {
             ready(self.handle, cx).await;
             let place = self.place(cx, &id);
             if held {
-                // After a key, GPUI takes no click until the pointer moves.
-                let moved = MouseMoveEvent {
-                    position: place,
-                    pressed_button: Some(MouseButton::Left),
-                    ..Default::default()
-                };
-                send(self.handle, cx, PlatformInput::MouseMove(moved));
-                draw(self.handle, cx);
+                drag(self.handle, cx, place);
             } else {
                 mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
             }
@@ -527,6 +569,107 @@ impl Presses {
             self.wrong.push(format!("{what}: it took the keyboard"));
         }
         self.finish(what, &id, cx).await;
+    }
+
+    // Nobody can tell which of two presses at once was meant.
+    async fn at_once(&mut self, cx: &mut AsyncApp) {
+        for (what, key_first) in AT_ONCE {
+            let id = self.ask(Kind::Action, cx).await;
+            ready(self.handle, cx).await;
+            // Down on the button and up beside it only moves the keyboard.
+            let place = self.place(cx, &id);
+            mouse(self.handle, cx, place, true, 1);
+            mouse(self.handle, cx, point(px(4.), px(4.)), false, 1);
+            draw(self.handle, cx);
+            key_and_mouse(self.handle, cx, place, key_first);
+            let answered = self.answered();
+            self.expect(what, answered, false);
+            self.finish(what, &id, cx).await;
+        }
+    }
+
+    // The keyboard stays in the message box, whose draft Return sends. So a
+    // press on an answer that came too early holds Return back too: while it is
+    // down, and for a moment after it came up, wherever that was.
+    async fn then_return(&mut self, cx: &mut AsyncApp) {
+        for (name, held) in [
+            ("approve-", false),
+            ("approve-", true),
+            ("choice-", false),
+            ("no-answer-", false),
+        ] {
+            self.draft("once the tide is out", cx);
+            std::thread::sleep(READ);
+            let kind = if name == "approve-" {
+                Kind::Action
+            } else {
+                Kind::Question
+            };
+            let id = self.ask(kind, cx).await;
+            let mut early = id.to_string().replace("send-answers-", name);
+            if name == "choice-" {
+                early += "-1";
+            }
+            let place = self.place(cx, &ElementId::Name(early.into()));
+            mouse(self.handle, cx, place, true, 1);
+            if held {
+                self.returns(&format!("{name} is down"), false, cx);
+                std::thread::sleep(READ);
+                self.returns(&format!("{name} is still down"), false, cx);
+            }
+            mouse(self.handle, cx, place, false, 1);
+            draw(self.handle, cx);
+            self.returns(&format!("{name} came up, held: {held}"), false, cx);
+            std::thread::sleep(READ);
+            self.returns(&format!("{name} is long over"), true, cx);
+            self.draft("", cx);
+            self.finish(name, &id, cx).await;
+        }
+    }
+
+    fn draft(&self, text: &str, cx: &mut AsyncApp) {
+        self.handle
+            .update(cx, |app, w, cx| {
+                assert!(app.return_sends(), "Return makes a new line");
+                app.focus_editor(w, cx);
+                app.editor
+                    .set(text, (3, "Agent prompt"), text.len(), "", cx);
+                app.capture();
+                cx.notify();
+            })
+            .unwrap();
+        draw(self.handle, cx);
+    }
+
+    // Return in the message box, which sends into the queue while the agent
+    // works. What went there comes back into the box.
+    fn returns(&mut self, what: &str, sends: bool, cx: &mut AsyncApp) {
+        self.handle
+            .update(cx, |app, _, _| app.notice.settle())
+            .unwrap();
+        down(self.handle, cx, "enter", false);
+        up(self.handle, cx, "enter");
+        draw(self.handle, cx);
+        let (here, went, said) = self
+            .handle
+            .update(cx, |app, w, cx| {
+                (
+                    app.editor.focused(w, cx),
+                    !app.project().chat().follow_ups.is_empty(),
+                    app.notice.text.clone(),
+                )
+            })
+            .unwrap();
+        if went {
+            let back = Command::Prompt(prompt::Command::NextFollowUp);
+            act(self.handle, cx, back);
+        }
+        let too_soon = said.starts_with("Nothing sent.");
+        if !here || went != sends || too_soon == sends {
+            self.wrong.push(format!(
+                "Return once {what}: in the box {here}, sent {went}, said {said:?}"
+            ));
+        }
     }
 
     // The button has the keyboard, and Return or Space went down in another
@@ -749,6 +892,26 @@ mod dialog {
             interaction::click(handle, cx, place, 1);
             it.expect("a click after those", &mut answer, Some(Some(1)));
         }
+
+        let mut answer = it.ask(cx);
+        let mut place = it.discard(cx);
+        read();
+        list_key(handle, cx, "tab");
+        for (what, key_first) in AT_ONCE {
+            key_and_mouse(handle, cx, place, key_first);
+            if it.expect(what, &mut answer, None) {
+                answer = it.ask(cx);
+                place = it.discard(cx);
+                read();
+                list_key(handle, cx, "tab");
+            }
+        }
+        // A whole click counts, also with a key down from before. A screen
+        // reader can make it with one.
+        down(handle, cx, "space", false);
+        interaction::click(handle, cx, place, 1);
+        it.expect("a click while a key is down", &mut answer, Some(Some(1)));
+        up(handle, cx, "space");
         LOOKED.set(true);
         it.wrong
     }
