@@ -536,6 +536,40 @@ fn an_engine_that_cannot_be_told_to_stop_is_ended_by_force() {
     assert_eq!(a.last().status, "Stopped");
 }
 
+#[cfg(unix)]
+#[test]
+fn an_engine_ended_by_force_says_what_another_agent_may_have_left() {
+    use std::os::unix::fs::PermissionsExt;
+    let outlives = "A command of this agent may still be running.";
+    let started = r#"echo '{"type":"turn.started","session":"bay","version":1}'
+        echo '{"type":"agent.starting","name":"Harbour"}'"#;
+    for (then, status) in [("sleep 60", "Stopped"), ("echo '{'; sleep 60", INVALID)] {
+        let dir = fixture();
+        let mut a = Agent::default();
+        let cmd = stand_in(&dir, &format!("{started}\n{then}"));
+        a.start_other(cmd, Mode::Review, harbour(), "wait").unwrap();
+        let end = Instant::now() + Duration::from_secs(6);
+        while !a.last().other.as_ref().unwrap().begun {
+            assert!(Instant::now() < end, "it did not begin");
+            a.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if status == "Stopped" {
+            // A disk without room cannot take the stop either.
+            let folder = a.flight.as_ref().unwrap().run.dir().to_owned();
+            let set = |mode| {
+                std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
+            set(0o500);
+            assert!(a.stop_target(a.target().unwrap()).unwrap());
+            set(0o700);
+        }
+        finish(&mut a);
+        assert_eq!(a.last().status, status);
+        assert!(a.last().cause.ends_with(outlives), "{}", a.last().cause);
+    }
+}
+
 fn finish(a: &mut Agent) {
     let end = Instant::now() + Duration::from_secs(6);
     while a.running() {

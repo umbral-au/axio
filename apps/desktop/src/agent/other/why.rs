@@ -3,6 +3,20 @@
 use super::*;
 
 const PARTLY: &str = "The last step may have partly run, so check Changes.";
+const OUTLIVES: &str = "A command of this agent may still be running.";
+
+impl Answer {
+    /// Adds what may go on after a turn's process that ended without a report.
+    /// What outlives that one ends only the agent and what is in its group. An
+    /// agent can give a command a group of its own, except on Windows, where
+    /// the system ends them all.
+    pub(in crate::agent) fn unreported(&mut self) {
+        if cfg!(unix) && self.other.as_ref().is_some_and(|other| other.begun) {
+            let said = [&*self.cause, OUTLIVES].join(" ");
+            self.cause = said.trim_start().to_owned().into();
+        }
+    }
+}
 
 impl Other {
     // When the last limit starts over that can be used up, if the agent said

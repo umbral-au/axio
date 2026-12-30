@@ -148,6 +148,10 @@ impl Agent {
                         Some(other) => other.cause(answer.status, hint).into(),
                         None => cause(answer.status, answer.stop, hint).into(),
                     };
+                    // Nobody knows what a record says that cannot be read.
+                    if answer.outcome.is_none() && f.error != Some(UNREADABLE) {
+                        answer.unreported();
+                    }
                     answer.settle();
                     if !answer.cause.is_empty() {
                         answer.diagnostic =

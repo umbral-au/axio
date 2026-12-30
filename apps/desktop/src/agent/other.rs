@@ -65,6 +65,8 @@ pub struct Other {
     last: u64,
     // Text that found no more room.
     cut: bool,
+    // The turn's process was about to start the agent.
+    pub(super) begun: bool,
     failure: Option<Failure>,
 }
 
@@ -355,6 +357,7 @@ impl Answer {
             }
             EventName::AgentStarting => {
                 self.status = "Starting";
+                self.other_mut().begun = true;
                 if self.read_only && self.other_mut().kind == "claude" {
                     self.other_mut().told(
                         "Claude Code keeps to Read only itself. Your organisation’s managed hooks can still run.".into(),

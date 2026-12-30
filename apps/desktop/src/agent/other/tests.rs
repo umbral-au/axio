@@ -491,6 +491,60 @@ fn an_agent_that_did_not_get_the_message_is_not_told_as_one_at_work() {
     }
 }
 
+const OUTLIVES: &str = "A command of this agent may still be running.";
+
+#[test]
+fn a_turn_that_ends_without_its_own_report_says_what_may_still_run() {
+    let started = || {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+        turn
+    };
+    // On Windows the system ends every command with the turn's process.
+    let said = |turn: &Turn| {
+        let said = turn.answer().cause.ends_with(OUTLIVES);
+        assert_eq!(turn.shown().matches(OUTLIVES).count(), usize::from(said));
+        said
+    };
+    let mut lost = started();
+    lost.step(1, json!({}));
+    lost.gone();
+    assert_eq!(lost.answer().status, "Incomplete reply");
+    assert!(lost.answer().cause.contains("lost touch with Harbour"));
+    assert_eq!(said(&lost), cfg!(unix));
+
+    // The user stopped it, and it did not get to its result.
+    for ended in [false, true] {
+        let mut turn = started();
+        turn.chat.agent.stop().unwrap();
+        if ended {
+            turn.says(json!({"type":"turn.ended","outcome":"interrupted","stop":null}));
+        }
+        turn.gone();
+        assert_eq!(turn.answer().status, "Stopped");
+        assert_eq!(turn.answer().cause, if cfg!(unix) { OUTLIVES } else { "" });
+        assert_eq!(said(&turn), cfg!(unix));
+    }
+
+    // It looked for all of it itself.
+    for cleanup in ["complete", "unknown"] {
+        let mut turn = started();
+        turn.chat.agent.stop().unwrap();
+        turn.end("interrupted", json!({"cleanup":cleanup}));
+        assert!(!said(&turn), "{cleanup}: {}", turn.answer().cause);
+    }
+    // Another version of Axio may have reported it in words of its own.
+    let mut newer = started();
+    newer.write("{");
+    assert!(newer.broken());
+    newer.gone();
+    assert!(!said(&newer), "{}", newer.answer().cause);
+    // No agent was started yet.
+    let mut early = Turn::new(Mode::Review);
+    early.gone();
+    assert!(!said(&early), "{}", early.answer().cause);
+}
+
 #[test]
 fn nothing_was_sent_is_said_only_with_the_proof_for_it() {
     for (state, said) in [
