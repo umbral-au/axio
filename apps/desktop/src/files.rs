@@ -1,5 +1,6 @@
 //! Create a folder, or move or delete one file, from Files and the command
 //! list. The project module checks every path again before it changes disk.
+mod document;
 mod go_to;
 mod naming;
 mod open;
