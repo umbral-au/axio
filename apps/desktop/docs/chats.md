@@ -80,26 +80,20 @@ that word. Line breaks that you paste or dictate stay in the text.
 Return does nothing in an empty box and while you hold it down. It also
 does nothing in the first 0.7 seconds after the keyboard came to the
 box, for example from a question that closed or another app, or after
-another chat, a recovered draft, dictated words, a picture or the name
-of a dropped file came into it, or failed to. The same goes while you
-press an answer to the agent with the mouse and 0.7 seconds after that,
-because a click that comes too early leaves the keyboard in the box. So
-a key meant for something else sends nothing. If there is a message,
-Axio says so, and you can press the key again. The terminal holds Return
-back after such a click too, so it doesn't run what is typed there. On
-Linux with X11, Axio can't tell a key that you still hold from before
-you came back. The first Enter after that sends nothing and asks you to
-press it again, unless you typed, deleted or moved the cursor in
-between. Shift, Ctrl, Alt and Caps Lock alone don't count. If you let go
-of Shift and Enter in the same moment, X11 may not tell Axio about
-Enter. The next one is then ignored once, unless you typed something
-first. After you held Enter there, a message goes only 0.7 seconds
-later, because the Enter key of the number pad could still be down. If
-you hold both and let go of one, the other can still send after that,
-for example if your system waits longer before a key repeats. The
-**Send** and **Queue** buttons take Enter and Space the same way. So do
-the buttons that do something at once for good, such as **Interrupt** in
-the terminal.
+another chat, a recovered draft, dictated words, a picture or the name of
+a dropped file came into it, or failed to. So a key meant for something
+else sends nothing. If there is a message, Axio says so, and you can
+press the key again. On Linux with X11, Axio can't tell a key that you
+still hold from before you came back. The first Enter after that sends
+nothing and asks you to press it again, unless you typed, deleted or
+moved the cursor in between. Shift, Ctrl, Alt and Caps Lock alone don't
+count. If you let go of Shift and Enter in the same moment, X11 may not
+tell Axio about Enter. The next one is then ignored once, unless you
+typed something first. After you held Enter there, a message goes only
+0.7 seconds later, because the Enter key of the number pad could still be
+down. If you hold both and let go of one, the other can still send after
+that, for example if your system waits longer before a key repeats. The
+**Send** and **Queue** buttons take Enter and Space the same way.
 
 While Axio still adds a file that you dropped, records you or writes down
 what you said, neither key sends, and Axio says what it waits for.

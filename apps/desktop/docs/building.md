@@ -213,10 +213,8 @@ confirmation can proceed once the warning covers the missing file.
 A made-up agent asks to run a command and asks a question with choices.
 The trial presses the buttons too early, right after they moved, with
 a press from before the window was away, with one that began beside them
-and with a key and the mouse at once, and expects no answer. After a press
-that came too early, Return must not send the draft or run what is typed
-in the terminal either. On macOS it also moves the buttons beside AppKit
-text views.
+and with a key and the mouse at once, and expects no answer. On macOS it
+also moves them beside AppKit text views.
 It also checks terminal selection during small trackpad movements and measures the
 controls in a 470-pixel-high window at three text sizes.
 The native macOS Quit test uses a disposable

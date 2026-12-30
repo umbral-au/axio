@@ -98,36 +98,6 @@ pub async fn until(
     draw(handle, cx);
 }
 
-/// Types a command in the terminal, without Return. What is typed before the
-/// shell reads it can be on screen twice, so another command runs first.
-pub async fn types(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: &str) {
-    let send = |cx: &mut AsyncApp, keys: &str| {
-        handle
-            .update(cx, |app, w, cx| app.send_keys(keys.as_bytes(), w, cx))
-            .unwrap()
-    };
-    handle
-        .update(cx, |app, w, cx| app.show_terminal(w, cx))
-        .unwrap();
-    send(cx, "echo low-tide\r");
-    until(handle, cx, "the shell", |app| wrote(app, "low-tide")).await;
-    send(cx, command);
-    until(handle, cx, "the typed command", |app| {
-        let shell = app.work().shell();
-        shell.is_some_and(|shell| shell.parser.screen().contents().contains(command))
-    })
-    .await;
-}
-
-/// Whether the shell wrote this line, rather than having it in a command.
-pub fn wrote(app: &Axio, line: &str) -> bool {
-    let shell = app.work().shell();
-    shell.is_some_and(|shell| {
-        let text = shell.parser.screen().contents();
-        text.lines().any(|it| it.trim() == line)
-    })
-}
-
 // In a small window with everything open no question has room beside its
 // buttons.
 pub async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {

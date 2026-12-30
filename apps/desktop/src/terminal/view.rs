@@ -5,11 +5,6 @@ use crate::theme::*;
 use crate::ui::{Icon, button, clamp_height, column, icon, mono_family, muted, name, row};
 use gpui::{AnyElement, FontWeight, Role, Toggled, canvas, div, rgb};
 
-const NOTHING_RAN: &str = crate::keys::hint(
-    "Nothing ran. Return came right after a click on an answer. Press it again.",
-    "Nothing ran. Enter came right after a click on an answer. Press it again.",
-);
-
 pub(crate) fn grid_size(
     width: gpui::Pixels,
     height: gpui::Pixels,
@@ -118,17 +113,6 @@ impl Terminals {
         }
         self.last_key = Some((id, key.to_owned()));
         true
-    }
-
-    // A click on an answer that came too early leaves the keyboard here, and
-    // the Return after it was meant for the answer. Its repeats run nothing
-    // later either.
-    fn refuses_return(&mut self, event: &gpui::KeyDownEvent, answer_pressed: bool) -> bool {
-        let refuses = answer_pressed && event.keystroke.key == "enter";
-        if refuses {
-            self.last_key = None;
-        }
-        refuses
     }
 }
 
@@ -602,15 +586,6 @@ impl Axio {
                 }),
             )
             .on_key_down(cx.listener(move |app, e: &gpui::KeyDownEvent, window, cx| {
-                let pressed = question::answer_pressed(cx);
-                if live(app) && app.work_mut().terminals.refuses_return(e, pressed) {
-                    if question::went_down(e, cx) != question::Down::Held {
-                        app.say_quietly(NOTHING_RAN);
-                        cx.notify();
-                    }
-                    cx.stop_propagation();
-                    return;
-                }
                 if !live(app)
                     || !app
                         .work_mut()
@@ -809,29 +784,6 @@ fn a_command_axio_typed_waits_for_a_new_return_even_after_an_edit() {
     assert!(tabs.accepts_key(id, &enter, keys("enter", false)));
     tabs.sent(b"\r", false);
     assert!(tabs.accepts_key(id, &enter, keys("enter", true)));
-}
-
-#[test]
-fn return_runs_nothing_right_after_a_click_on_an_answer() {
-    for x11 in [true, false] {
-        let mut tabs = Terminals::default();
-        let mut keys = question::simulated_presses(x11);
-        for key in ["a", "ctrl-c"] {
-            let event = key_event(key, false);
-            assert!(!tabs.refuses_return(&event, true), "{key} waited");
-            assert!(tabs.accepts_key(1, &event, keys(&event.keystroke.key, false)));
-        }
-        let enter = key_event("enter", false);
-        assert!(tabs.refuses_return(&enter, true));
-        keys("enter", false);
-        // It is held until the time is over. X11 does not mark that.
-        let repeat = key_event("enter", !x11);
-        assert!(!tabs.refuses_return(&repeat, false));
-        assert!(!tabs.accepts_key(1, &repeat, keys("enter", false)));
-        assert!(tabs.accepts_key(1, &key_event("b", false), keys("b", false)));
-        assert!(!tabs.refuses_return(&enter, false));
-        assert!(tabs.accepts_key(1, &enter, keys("enter", false)));
-    }
 }
 
 #[test]

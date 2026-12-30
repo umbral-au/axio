@@ -4,11 +4,11 @@
 //! each question waits until it can be answered.
 use super::navigation::clicks::draw;
 use super::navigation::rights::{down, up};
-use super::stand_in::{Turn, act, mouse, ready, room, types, until, wrote};
+use super::stand_in::{Turn, act, mouse, ready, room, until};
 use super::{drawn, front::FRONT, list_key};
 use crate::keys::hint;
 use crate::question::READ;
-use crate::{Axio, Command, prompt, terminal, theme::TextSize, turns};
+use crate::{Axio, Command, terminal, theme::TextSize, turns};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, Context, ElementId, KeyDownEvent, KeyUpEvent, Keystroke,
     MouseButton, MouseMoveEvent, Pixels, PlatformInput, Point, Size, Window, WindowHandle, point,
@@ -16,9 +16,6 @@ use gpui::{
 };
 use serde_json::json;
 use std::time::{Duration, Instant};
-
-#[cfg(feature = "window-trial")]
-mod dialog;
 
 #[derive(Clone, Copy, Debug)]
 enum Kind {
@@ -77,7 +74,6 @@ pub async fn presses(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut 
     presses.before_stop(cx).await;
     presses.at_once(cx).await;
     presses.early(cx).await;
-    presses.then_return(cx).await;
     presses.undrawn(cx).await;
     presses.repeats(cx).await;
     presses.allows(cx).await;
@@ -114,15 +110,10 @@ fn comes_up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is
 }
 
 // After a key, GPUI takes no click until the pointer moves.
-fn pointer(
-    handle: WindowHandle<Axio>,
-    cx: &mut AsyncApp,
-    position: Point<Pixels>,
-    pressed_button: Option<MouseButton>,
-) {
+fn drag(handle: WindowHandle<Axio>, cx: &mut AsyncApp, position: Point<Pixels>) {
     let moved = MouseMoveEvent {
         position,
-        pressed_button,
+        pressed_button: Some(MouseButton::Left),
         ..Default::default()
     };
     send(handle, cx, PlatformInput::MouseMove(moved));
@@ -145,7 +136,7 @@ fn key_and_mouse(
         down(handle, cx, "space", false);
     }
     up(handle, cx, "space");
-    pointer(handle, cx, place, Some(MouseButton::Left));
+    drag(handle, cx, place);
     mouse(handle, cx, place, false, 1);
     draw(handle, cx);
 }
@@ -520,7 +511,7 @@ impl Presses {
             ready(self.handle, cx).await;
             let place = self.place(cx, &id);
             if held {
-                pointer(self.handle, cx, place, Some(MouseButton::Left));
+                drag(self.handle, cx, place);
             } else {
                 mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
             }
@@ -593,135 +584,6 @@ impl Presses {
             let answered = self.answered();
             self.expect(what, answered, false);
             self.finish(what, &id, cx).await;
-        }
-    }
-
-    // The keyboard stays in the message box, whose draft Return sends. So a
-    // press on an answer that came too early holds Return back too: while it is
-    // down, and for a moment after it came up, wherever that was. If the release
-    // is lost, the pointer says it with its next move.
-    async fn then_return(&mut self, cx: &mut AsyncApp) {
-        for (name, held, lost) in [
-            ("approve-", false, false),
-            ("approve-", true, false),
-            ("approve-", true, true),
-            ("choice-", false, false),
-            ("no-answer-", false, false),
-        ] {
-            self.draft("once the tide is out", cx);
-            std::thread::sleep(READ);
-            let kind = if name == "approve-" {
-                Kind::Action
-            } else {
-                Kind::Question
-            };
-            let id = self.ask(kind, cx).await;
-            let mut early = id.to_string().replace("send-answers-", name);
-            if name == "choice-" {
-                early += "-1";
-            }
-            let place = self.place(cx, &ElementId::Name(early.into()));
-            mouse(self.handle, cx, place, true, 1);
-            if held {
-                self.returns(&format!("{name} is down"), false, cx);
-                std::thread::sleep(READ);
-                self.returns(&format!("{name} is still down"), false, cx);
-            }
-            if lost {
-                pointer(self.handle, cx, point(px(4.), px(4.)), None);
-            } else {
-                mouse(self.handle, cx, place, false, 1);
-                draw(self.handle, cx);
-            }
-            let how = format!("held: {held}, release lost: {lost}");
-            self.returns(&format!("{name} came up, {how}"), false, cx);
-            std::thread::sleep(READ);
-            self.returns(&format!("{name} is long over, {how}"), true, cx);
-            self.draft("", cx);
-            self.finish(name, &id, cx).await;
-        }
-        // In the terminal, it would run what is typed there.
-        types(self.handle, cx, "echo high-tide").await;
-        let id = self.ask(Kind::Action, cx).await;
-        let place = self.place(cx, &id);
-        self.click_at(cx, place);
-        let handle = self.handle;
-        let returns = |cx: &mut AsyncApp| {
-            down(handle, cx, "enter", false);
-            up(handle, cx, "enter");
-        };
-        returns(cx);
-        wait(cx, Duration::from_millis(400)).await;
-        let now = |app: &Axio, _: &gpui::App| (wrote(app, "high-tide"), app.notice.text.clone());
-        let (ran, said) = self.handle.read_with(cx, now).unwrap();
-        if ran || !said.starts_with("Nothing ran.") {
-            let what = format!("Return in the terminal: ran {ran}, said {said:?}");
-            self.wrong.push(what);
-        }
-        self.finish("the terminal", &id, cx).await;
-        // With the keyboard on Interrupt, it would drop that command.
-        let interrupt = self.place(cx, &"int".into());
-        mouse(self.handle, cx, interrupt, true, 1);
-        mouse(self.handle, cx, point(px(4.), px(4.)), false, 1);
-        let id = self.ask(Kind::Action, cx).await;
-        let place = self.place(cx, &id);
-        self.click_at(cx, place);
-        returns(cx);
-        std::thread::sleep(READ);
-        self.handle
-            .update(cx, |app, w, cx| app.show_terminal(w, cx))
-            .unwrap();
-        returns(cx);
-        until(self.handle, cx, "the command that is still typed", |app| {
-            wrote(app, "high-tide")
-        })
-        .await;
-        self.finish("Interrupt", &id, cx).await;
-        self.without_terminal(cx);
-    }
-
-    fn draft(&self, text: &str, cx: &mut AsyncApp) {
-        self.handle
-            .update(cx, |app, w, cx| {
-                assert!(app.return_sends(), "Return makes a new line");
-                app.focus_editor(w, cx);
-                app.editor
-                    .set(text, (3, "Agent prompt"), text.len(), "", cx);
-                app.capture();
-                cx.notify();
-            })
-            .unwrap();
-        draw(self.handle, cx);
-    }
-
-    // Return in the message box, which sends into the queue while the agent
-    // works. What went there comes back into the box.
-    fn returns(&mut self, what: &str, sends: bool, cx: &mut AsyncApp) {
-        self.handle
-            .update(cx, |app, _, _| app.notice.settle())
-            .unwrap();
-        down(self.handle, cx, "enter", false);
-        up(self.handle, cx, "enter");
-        draw(self.handle, cx);
-        let (here, went, said) = self
-            .handle
-            .update(cx, |app, w, cx| {
-                (
-                    app.editor.focused(w, cx),
-                    !app.project().chat().follow_ups.is_empty(),
-                    app.notice.text.clone(),
-                )
-            })
-            .unwrap();
-        if went {
-            let back = Command::Prompt(prompt::Command::NextFollowUp);
-            act(self.handle, cx, back);
-        }
-        let too_soon = said.starts_with("Nothing sent.");
-        if !here || went != sends || too_soon == sends {
-            self.wrong.push(format!(
-                "Return once {what}: in the box {here}, sent {went}, said {said:?}"
-            ));
         }
     }
 
@@ -841,5 +703,195 @@ impl Presses {
     fn turn_id(&self, cx: &AsyncApp) -> u64 {
         let asks = |app: &Axio, _: &gpui::App| app.project().chat().agent.asks().unwrap().0;
         self.handle.read_with(cx, asks).unwrap()
+    }
+}
+
+// Axio's own question, drawn in the front window as somebody sees it. The other
+// program has the system's for one that deletes nothing and gives no rights.
+#[cfg(feature = "window-trial")]
+mod dialog {
+    use super::super::front::{self, LOOKED};
+    use super::*;
+    use crate::decision;
+    use crate::window_trial::interaction::{self, Answer, BUTTONS};
+
+    struct Dialog {
+        handle: WindowHandle<Axio>,
+        wrong: Vec<String>,
+    }
+
+    fn read() {
+        std::thread::sleep(READ);
+    }
+
+    pub fn moves(handle: WindowHandle<Axio>, wrong: Vec<String>, cx: &mut AsyncApp) -> Vec<String> {
+        LOOKED.set(false);
+        let mut it = Dialog { handle, wrong };
+        // Larger text moves its buttons under the pointer.
+        let mut answer = it.ask(cx);
+        let before = it.discard(cx);
+        read();
+        it.text(cx, 150);
+        let after = it.discard(cx);
+        assert_ne!(before, after, "larger text moved nothing");
+        interaction::click(handle, cx, after, 1);
+        if !it.expect("moved right before a click", &mut answer, None) {
+            read();
+            interaction::click(handle, cx, after, 1);
+            it.expect("a click on the new place", &mut answer, Some(Some(1)));
+        }
+        it.text(cx, 100);
+
+        let mut answer = it.ask(cx);
+        read();
+        list_key(handle, cx, "tab");
+        it.text(cx, 150);
+        it.discard(cx);
+        tap(handle, cx, "enter");
+        if !it.expect("moved right before a key", &mut answer, None) {
+            read();
+            tap(handle, cx, "enter");
+            it.expect("a key after it moved", &mut answer, Some(Some(1)));
+        }
+        it.text(cx, 100);
+
+        // It is drawn again and again in the same place.
+        let mut answer = it.ask(cx);
+        let place = it.discard(cx);
+        let end = Instant::now() + READ;
+        while Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+            it.discard(cx);
+        }
+        interaction::click(handle, cx, place, 1);
+        it.expect("drawn again in its place", &mut answer, Some(Some(1)));
+        LOOKED.set(true);
+        it.wrong
+    }
+
+    pub fn presses(
+        handle: WindowHandle<Axio>,
+        wrong: Vec<String>,
+        cx: &mut AsyncApp,
+    ) -> Vec<String> {
+        LOOKED.set(false);
+        let mut it = Dialog { handle, wrong };
+        // The mouse stays down while the window is behind another one, which
+        // draws nothing. Only what watches for the front can tell.
+        let mut answer = it.ask(cx);
+        let place = it.discard(cx);
+        read();
+        mouse(handle, cx, place, true, 1);
+        it.away(cx);
+        read();
+        draw(handle, cx);
+        mouse(handle, cx, place, false, 1);
+        draw(handle, cx);
+        if !it.expect("held while the window was away", &mut answer, None) {
+            interaction::click(handle, cx, place, 1);
+            it.expect("a click after that", &mut answer, Some(Some(1)));
+        }
+
+        // That press is over, but nobody saw the mouse let go. The next one
+        // begins beside the panel and ends on the button.
+        let mut answer = it.ask(cx);
+        let place = it.discard(cx);
+        read();
+        mouse(handle, cx, place, true, 1);
+        it.away(cx);
+        draw(handle, cx);
+        read();
+        mouse(handle, cx, point(px(4.), px(4.)), true, 1);
+        mouse(handle, cx, place, false, 1);
+        draw(handle, cx);
+        if !it.expect("an old press and a new one beside it", &mut answer, None) {
+            interaction::click(handle, cx, place, 1);
+            it.expect("a click after those", &mut answer, Some(Some(1)));
+        }
+
+        let mut answer = it.ask(cx);
+        let mut place = it.discard(cx);
+        read();
+        // On X11, the first Tab after coming back can be one that is held.
+        // Another key shows that it is not.
+        list_key(handle, cx, "up");
+        list_key(handle, cx, "tab");
+        for (what, key_first) in AT_ONCE {
+            // Right after another Space, a new one is no answer anyway.
+            std::thread::sleep(Duration::from_millis(150));
+            let state = AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| decision::latest_state(w, cx))
+                .unwrap();
+            if !state.ends_with("with the keyboard on \"Discard and close\".") {
+                it.wrong.push(format!("{what}: {state}"));
+            }
+            key_and_mouse(handle, cx, place, key_first);
+            if it.expect(what, &mut answer, None) {
+                answer = it.ask(cx);
+                place = it.discard(cx);
+                read();
+                list_key(handle, cx, "tab");
+            }
+        }
+        // A whole click counts, also with a key down from before. A screen
+        // reader can make it with one.
+        down(handle, cx, "space", false);
+        interaction::click(handle, cx, place, 1);
+        it.expect("a click while a key is down", &mut answer, Some(Some(1)));
+        up(handle, cx, "space");
+        LOOKED.set(true);
+        it.wrong
+    }
+
+    impl Dialog {
+        fn ask(&self, cx: &mut AsyncApp) -> Answer {
+            let answers = vec![("Discard and close", 1)];
+            let answer =
+                interaction::question(self.handle, cx, "Keep open", "Close it?", "", answers);
+            // Twice, since the first draw can ask for another one.
+            draw(self.handle, cx);
+            draw(self.handle, cx);
+            answer
+        }
+
+        // Draws once, and says where that put the button.
+        fn discard(&self, cx: &mut AsyncApp) -> Point<Pixels> {
+            AnyWindowHandle::from(self.handle)
+                .update(cx, |_, w, _| w.refresh())
+                .unwrap();
+            draw(self.handle, cx);
+            BUTTONS.take()[1].center()
+        }
+
+        fn text(&self, cx: &mut AsyncApp, percent: u64) {
+            self.handle
+                .update(cx, |app, _, _| {
+                    app.set_text_size(TextSize::read(percent).unwrap());
+                })
+                .unwrap();
+        }
+
+        fn away(&self, cx: &mut AsyncApp) {
+            AnyWindowHandle::from(self.handle)
+                .update(cx, |_, w, cx| {
+                    assert!(front::comes_back(w, cx), "nothing watches the window");
+                })
+                .unwrap();
+        }
+
+        fn expect(
+            &mut self,
+            what: &str,
+            answer: &mut Answer,
+            wanted: Option<Option<usize>>,
+        ) -> bool {
+            let found = interaction::answered(answer);
+            if found != wanted {
+                self.wrong.push(format!(
+                    "Axio’s own question, {what}: {found:?}, not {wanted:?}"
+                ));
+            }
+            found.is_some()
+        }
     }
 }

@@ -195,11 +195,7 @@ impl Axio {
                 self.word()
             },
             down: question::went_down(press, cx),
-            here: if question::answer_pressed(cx) {
-                Duration::ZERO
-            } else {
-                since.map_or(Duration::MAX, |since| since.elapsed())
-            },
+            here: since.map_or(Duration::MAX, |since| since.elapsed()),
             empty: nothing_in(chat) && self.on_its_way().is_none(),
             covered: self.covered() || self.decision_pending(window),
         };
@@ -313,7 +309,7 @@ impl Axio {
     }
 
     // An announcement could reach an open microphone.
-    pub(crate) fn say_quietly(&mut self, text: &str) {
+    fn say_quietly(&mut self, text: &str) {
         if self.voice.holding(voice::Mode::Dictate) {
             self.notice.confirm(text.into());
         } else {
@@ -499,7 +495,7 @@ fn nothing_in(chat: &project::Chat) -> bool {
 struct Pressed {
     word: Word,
     down: Down,
-    /// How long the box has had the keyboard, with no answer pressed since.
+    /// How long the box has had the keyboard.
     here: Duration,
     /// Nothing but spaces, and no picture.
     empty: bool,

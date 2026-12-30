@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 mod mouse;
 mod reader;
 mod since;
-pub use mouse::{answer_pressed, began, mouse_went_down};
+pub use mouse::{began, mouse_went_down};
 pub use reader::*;
 pub use since::Since;
 
@@ -212,7 +212,7 @@ impl Press {
             key,
             at,
             answers: !again && !waits && !close && !mouse,
-            sends: down == Down::New && !self.mouse.holds_return(at),
+            sends: down == Down::New,
         });
     }
 
@@ -307,7 +307,6 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
         press.mouse.down(event, to_front, Instant::now());
     })
     .capture_any_mouse_up(mouse::came_up)
-    .on_mouse_move(mouse::moved)
     // After a key, GPUI says that the pointer is over nothing.
     .on_mouse_up_out(MouseButton::Left, mouse::came_up)
     .on_modifiers_changed(|event, _, cx| {
@@ -344,7 +343,7 @@ fn taken(marked: bool, press: Option<&Press>) -> Down {
 }
 
 /// Whether the Space or Return that came up last was pressed anew and did not
-/// repeat, for a button that sends or does something for good.
+/// repeat, for a button that sends.
 pub fn pressed(cx: &App) -> bool {
     cx.try_global::<Press>().is_some_and(|press| press.pressed)
 }
