@@ -60,7 +60,7 @@ impl Trash {
     fn put(&self, folder: &Path) -> Result<PathBuf, String> {
         match self {
             Self::System => {
-                #[cfg(any(test, feature = "window-trial"))]
+                #[cfg(any(test, feature = "navigation-trial"))]
                 assert!(on_a_test_machine(), "a test reached for the real Trash");
                 system(folder)
             }
@@ -105,7 +105,7 @@ fn same_end(a: &Path, b: &Path) -> bool {
 }
 
 /// Whether a test may use the real Trash, because nobody owns this computer.
-#[cfg(any(test, feature = "window-trial"))]
+#[cfg(any(test, feature = "navigation-trial"))]
 fn on_a_test_machine() -> bool {
     std::env::var_os("CI").is_some()
 }

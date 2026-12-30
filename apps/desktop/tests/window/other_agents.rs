@@ -1,7 +1,7 @@
 // A made-up turn of another agent, whose record this trial writes itself. It
 // starts no program and reaches no provider.
 use super::agents::{asks, ready};
-use super::interaction::{draw, press_approve, wait_for_answer};
+use super::interaction::{FRONT, draw, hold, press_approve, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::{drawn, prepare_viewport, press};
 use crate::turns;
@@ -404,6 +404,34 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         .unwrap();
     crate::runner::list_key(handle, cx, "2");
     assert!(chosen(cx, 1) && !chosen(cx, 0));
+    let pause = Duration::from_millis(150);
+    let away = |cx: &mut AsyncApp| {
+        FRONT.set(false);
+        draw(handle, cx);
+        FRONT.set(true);
+        handle
+            .update(cx, |app, w, cx| app.switched_window(w, cx))
+            .unwrap();
+    };
+    // An option keeps the keyboard while another window is in front.
+    for key in ["enter", "space"] {
+        ready(handle, cx).await;
+        handle
+            .update(cx, |app, w, cx| {
+                w.focus(&app.choices_focus, cx);
+                w.focus_next(cx);
+            })
+            .unwrap();
+        away(cx);
+        cx.background_executor().timer(pause).await;
+        hold(handle, cx, key, 0);
+        assert_eq!(turn.answer(6), None, "{key} on an option answered");
+        eprintln!("An option right after coming back: {}", chosen(cx, 0));
+        if !chosen(cx, 1) {
+            crate::runner::list_key(handle, cx, "2");
+        }
+        assert!(chosen(cx, 1) && !chosen(cx, 0));
+    }
     handle
         .update(cx, |app, w, cx| {
             let field = gpui::Focusable::focus_handle(&app.answer.view, cx);
@@ -438,8 +466,17 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
     crate::runner::list_key(handle, cx, "1");
     press(handle, cx, id("send-answers", run, 1));
     assert_eq!(turn.answer(6), None, "sent before anybody read it");
+    // That press left the keyboard on the button.
+    for key in ["enter", "space"] {
+        ready(handle, cx).await;
+        away(cx);
+        cx.background_executor().timer(pause).await;
+        hold(handle, cx, key, 0);
+        assert_eq!(turn.answer(6), None, "{key} right after coming back sent");
+    }
     ready(handle, cx).await;
-    press(handle, cx, id("send-answers", run, 1));
+    cx.background_executor().timer(pause).await;
+    hold(handle, cx, "enter", 0);
     assert_eq!(
         turn.answer(6),
         Some(

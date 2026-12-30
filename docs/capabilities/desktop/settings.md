@@ -10,8 +10,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       Search all sections and reach each setting by name from Commands.
       In Commands, change text size and the sidebar directly.
       Keep the search and keyboard on a switch as its value changes.
-      A held key, the second of two quick presses and a click that only
-      brings the window to the front change nothing.
+      A held key, the second of two quick presses, a key from before the
+      window came back and a click that only brings it to the front change
+      nothing.
       Escape restores the chat, draft, scroll position and keyboard.
       Show a searchable, read-only list of this build’s keyboard shortcuts.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)

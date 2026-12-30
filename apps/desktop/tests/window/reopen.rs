@@ -425,7 +425,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     settings_page::from_commands(handle, cx);
     settings_page::second_presses(handle, cx).await;
-    settings_page::from_another_app(handle, cx);
+    settings_page::from_another_app(handle, cx).await;
     key(cx, actual);
     key(cx, crate::keys::hint("cmd-,", "ctrl-,"));
     key(cx, smaller);
