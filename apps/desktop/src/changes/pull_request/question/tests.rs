@@ -119,7 +119,7 @@ fn only_what_the_remote_has_now_is_left_out_of_the_count() {
     // An old copy of main has this work, but main itself was put back.
     sea.work
         .git(&["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
-    assert_eq!(sea.plan().commits, 2);
+    assert_eq!(sea.plan().commits(), 2);
 
     // Main has moved to a commit that isn't here, so only the old copy is
     // left to count against, and that may miss some.
