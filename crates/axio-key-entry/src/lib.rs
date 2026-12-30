@@ -115,3 +115,6 @@ pub fn edit(key: &mut String, event: Event) -> Edited {
     }
     Edited::Pending
 }
+
+#[cfg(test)]
+mod tests;
