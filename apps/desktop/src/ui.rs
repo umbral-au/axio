@@ -1202,56 +1202,7 @@ impl Axio {
             .when(self.project().tabs.len() > 1, |d| {
                 d.child(self.file_tabs(cx))
             })
-            .when_some(
-                self.project().results.as_ref().filter(|r| {
-                    self.find.surface == Some(find::Surface::Document)
-                        && !self.project().review
-                        && self.project().active.as_deref() == Some(r.path())
-                        && self.find.field.text() == r.query
-                }),
-                |d, results| {
-                    d.child(
-                        row()
-                            .px(px(7.))
-                            .gap(px(4.))
-                            .h(px(36.))
-                            .flex_shrink_0()
-                            .bg(SURFACE_RAISED)
-                            .child(
-                                button(
-                                    "show-results",
-                                    format!("Project results · {}", results.label()),
-                                    Icon::Search,
-                                    Command::ProjectSearch(search::Command::Open),
-                                    cx,
-                                )
-                                .min_w_0()
-                                .flex_shrink(1.),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                button(
-                                    "previous-result",
-                                    "",
-                                    Icon::Up,
-                                    Command::ProjectSearch(search::Command::Previous),
-                                    cx,
-                                )
-                                .aria_label("Previous project result, Shift F4"),
-                            )
-                            .child(
-                                button(
-                                    "next-result",
-                                    "F4",
-                                    Icon::Down,
-                                    Command::ProjectSearch(search::Command::Next),
-                                    cx,
-                                )
-                                .aria_label("Next project result, F4"),
-                            ),
-                    )
-                },
-            )
+            .children(self.results_bar(cx))
             .child(
                 actions
                     .flex_wrap()

@@ -7,6 +7,7 @@ use std::sync::Arc;
 mod list;
 mod results;
 mod scan;
+mod view;
 pub use results::Results;
 pub use scan::{Hit, Location};
 pub(crate) use scan::{Scan, newline, valid_query};
