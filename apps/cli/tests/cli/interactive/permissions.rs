@@ -235,3 +235,55 @@ fn permissions_lists_each_rule_and_its_source_and_never_reaches_the_model() {
     session.send(b"\x04");
     assert!(session.exit().success());
 }
+
+#[test]
+fn a_session_yes_remembers_the_command_and_leaves_a_deny_in_force() {
+    use super::super::resume::recorded_output;
+
+    let w = Workspace::new();
+    w.put(
+        "data/user-settings.json",
+        r#"{"permissions":{"deny":["shell:sh count.sh closed"]}}"#,
+    );
+    w.put("work/inlet/count.sh", "echo \"$1\" >> runs.txt\n");
+    let first = "cd ./inlet && sh count.sh blue";
+    let replies = script(
+        &w,
+        "calls.json",
+        &[
+            run("first", first),
+            run("again", first),
+            run("blocked", "cd ./inlet && sh count.sh closed"),
+            run("changed", "cd ./inlet && sh count.sh green"),
+            say("Finished."),
+        ],
+    );
+    let mut terminal = Session::start(&w, Some(&replies));
+    terminal.type_until(b"Check\r", SESSION_HINT);
+    terminal.shows(first);
+    assert!(!w.work().join("inlet/runs.txt").exists());
+    std::thread::sleep(AFTER_GUARD);
+    terminal.type_until(b"s", "Run cd ./inlet && sh count.sh green");
+    assert_eq!(w.get("work/inlet/runs.txt"), "blue\nblue\n");
+    std::thread::sleep(AFTER_GUARD);
+    terminal.type_until(b"n", "Finished.");
+    terminal.idle();
+    terminal.type_until(
+        b"/permissions\r",
+        "allow shell:sh count.sh blue (exactly) · this session",
+    );
+    assert!(!terminal.contents().contains("allow shell:cd ./inlet"));
+    terminal.send(b"\x04");
+    assert!(terminal.exit().success());
+    let history = session_log(&w);
+    assert_eq!(
+        recorded_output(&history, "blocked"),
+        "Refused: the rule deny shell:sh count.sh closed forbids it. Do not try the same call again."
+    );
+    assert_eq!(
+        recorded_output(&history, "changed"),
+        "Declined: the user said no to this call, so nothing ran. Do not try the same call again unless the user asks for it."
+    );
+    assert_eq!(w.get("work/inlet/runs.txt"), "blue\nblue\n");
+    assert!(!w.work().join("runs.txt").exists());
+}
