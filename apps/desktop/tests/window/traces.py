@@ -14,7 +14,7 @@ import time
 
 
 CASES = {
-    "stop": ["failed with queue", "stop twice", "change chat", "due", "checking", "late with queue",
+    "stop": ["failed with queue", "stop twice", "change chat", "change project", "due", "checking", "late with queue",
              "old target", "missing folder"],
     "answers": [
         "direct model", "direct access", "direct web",

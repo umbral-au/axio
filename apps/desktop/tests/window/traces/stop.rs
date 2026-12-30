@@ -1,7 +1,8 @@
-use super::{act, start, turn, wait_for_turn};
+use super::{act, grant, start, turn, wait_for_turn};
 use crate::agent::{Agent, Mode};
 use crate::window_trial::access::{answer, next_question, until};
-use crate::{Axio, Command};
+use crate::work::queue::Flow;
+use crate::{Axio, Command, Project};
 use gpui::{AsyncApp, WindowHandle};
 use std::{fs, path::Path};
 
@@ -93,6 +94,50 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             untouched(data, "late stop");
             fs::write(data.join("finish second"), "").unwrap();
         }
+        "change chat" | "change project" => {
+            if case == "change chat" {
+                act(handle, cx, Command::Chat(1, 1));
+                act(handle, cx, Command::Stop);
+                untouched(data, "idle B");
+                act(handle, cx, Command::QueueFollowUp);
+                act(handle, cx, Command::Chat(1, 0));
+            }
+            act(handle, cx, Command::Stop);
+            next_question(handle, cx, "Stop this turn?").await;
+            // A modal blocks ordinary clicks. Change selection underneath
+            // it, keeping the new queue due until the answer is delivered.
+            handle
+                .update(cx, |app, w, cx| {
+                    app.capture();
+                    if case == "change chat" {
+                        app.project_mut().choose_chat(1);
+                    } else {
+                        let mut p = Project::open(&data.with_file_name("inlet")).unwrap();
+                        grant(&mut p, "C", "bay", Mode::Review);
+                        p.git_writing = true;
+                        p.chat_mut().note = "C follow-up".into();
+                        p.chat_mut().queue().unwrap();
+                        p.chat_mut().flow = Flow::Due;
+                        app.projects.push(p);
+                        app.index = 2;
+                    }
+                    app.display_chat(w, cx);
+                    assert_eq!(app.project().chat().queue_state(), "Waiting to send");
+                })
+                .unwrap();
+            answer(handle, cx, 1).await;
+            handle
+                .update(cx, |app, w, cx| {
+                    let p = app.project();
+                    assert_eq!(p.chat().queue_state(), "Waiting to send");
+                    let session = p.chat().agent.session.as_deref().unwrap();
+                    untouched(data, &format!("accept in {session}, queue still due"));
+                    app.act(Command::Stop, w, cx);
+                    app.project_mut().git_writing = false;
+                })
+                .unwrap();
+            finish();
+        }
         "due" => {
             act(handle, cx, Command::Chat(1, 1));
             act(handle, cx, Command::QueueFollowUp);
@@ -106,21 +151,14 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             untouched(data, "pause B while A runs");
             finish();
         }
-        "failed with queue" | "stop twice" | "change chat" | "late with queue" => {
-            if case == "change chat" {
-                act(handle, cx, Command::Chat(1, 1));
-                act(handle, cx, Command::Stop);
-                untouched(data, "idle B");
-                act(handle, cx, Command::Chat(1, 0));
-            } else {
-                handle
-                    .update(cx, |app, w, cx| {
-                        app.editor.raw.borrow_mut().insert("A follow-up");
-                        app.act(Command::Ask, w, cx);
-                        assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
-                    })
-                    .unwrap();
-            }
+        "failed with queue" | "stop twice" | "late with queue" => {
+            handle
+                .update(cx, |app, w, cx| {
+                    app.editor.raw.borrow_mut().insert("A follow-up");
+                    app.act(Command::Ask, w, cx);
+                    assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
+                })
+                .unwrap();
             if case == "failed with queue" {
                 finish();
                 return;
@@ -136,33 +174,21 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                 answer(handle, cx, 1).await;
                 return;
             }
-            if case == "change chat" {
-                handle
-                    .update(cx, |app, w, cx| {
-                        app.capture();
-                        app.project_mut().choose_chat(1);
-                        app.display_chat(w, cx);
-                    })
-                    .unwrap();
-                answer(handle, cx, 1).await;
-                untouched(data, "accept in B");
-            } else {
-                answer(handle, cx, 0).await;
-                untouched(data, "cancel");
-                act(handle, cx, Command::Stop);
-                next_question(handle, cx, "Stop this turn?").await;
-                answer(handle, cx, 1).await;
-                assert!(turn(data).join("stop").exists());
-                act(handle, cx, Command::Stop);
-                handle
-                    .read_with(cx, |app, _| {
-                        assert!(!app.confirming);
-                        let a = &app.project().chat().agent;
-                        assert!(a.target().is_none());
-                        assert_eq!(a.history.last().unwrap().status, "Stopping");
-                    })
-                    .unwrap();
-            }
+            answer(handle, cx, 0).await;
+            untouched(data, "cancel");
+            act(handle, cx, Command::Stop);
+            next_question(handle, cx, "Stop this turn?").await;
+            answer(handle, cx, 1).await;
+            assert!(turn(data).join("stop").exists());
+            act(handle, cx, Command::Stop);
+            handle
+                .read_with(cx, |app, _| {
+                    assert!(!app.confirming);
+                    let a = &app.project().chat().agent;
+                    assert!(a.target().is_none());
+                    assert_eq!(a.history.last().unwrap().status, "Stopping");
+                })
+                .unwrap();
             finish();
         }
         _ => panic!("unknown stop case"),
