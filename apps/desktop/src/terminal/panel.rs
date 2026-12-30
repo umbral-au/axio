@@ -2,7 +2,9 @@
 use super::*;
 use changes::{Activity, outdates};
 #[cfg(unix)]
-use work::{executable, own_data};
+use places::own_data;
+#[cfg(unix)]
+use work::executable;
 
 /// Typed at the shell prompt for the user to read and run. It ends without
 /// Return, so nothing runs until they press it. Startup files can put another

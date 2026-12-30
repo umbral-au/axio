@@ -37,6 +37,13 @@ pub fn data_dir() -> io::Result<PathBuf> {
     }
 }
 
+/// The data folder chosen for this app instead of the usual one.
+#[cfg(unix)]
+pub fn own_data() -> Option<PathBuf> {
+    let data = std::env::var_os("AXIO_DIR").filter(|data| !data.is_empty());
+    data.map(PathBuf::from)
+}
+
 pub fn data_root() -> Option<PathBuf> {
     data_dir()
         .ok()
