@@ -246,7 +246,8 @@ impl Request {
         match self {
             Self::File(file) => {
                 let shown = &target.files[0];
-                let plan = stage::prepare(root, &shown.path, file.action)
+                let data = crate::drafts::data_root();
+                let plan = stage::prepare(root, &shown.path, file.action, data.as_deref())
                     .map_err(|error| format!("{}: {error}", shown.path))?;
                 let read = super::inspect_scope(root, target.scope)?;
                 if read.truncated
@@ -320,7 +321,9 @@ impl Plan {
     fn apply(self) -> Result<&'static str, String> {
         match self {
             Self::File(plan) => {
-                stage::apply(&plan).map_err(|error| format!("{}: {error}", plan.path))?;
+                let data = crate::drafts::data_root();
+                stage::apply(&plan, data.as_deref())
+                    .map_err(|error| format!("{}: {error}", plan.path))?;
                 Ok(match plan.action {
                     stage::Action::Stage => "File staged. Review it in Staged.",
                     stage::Action::Unstage => "File unstaged. Working copy kept.",

@@ -62,7 +62,13 @@ struct Found {
     differs: bool,
 }
 
-pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
+/// `data` is where Axio keeps its own files, which are never staged.
+pub fn prepare(
+    root: &Path,
+    path: &str,
+    action: Action,
+    data: Option<&Path>,
+) -> Result<Plan, String> {
     let Found {
         state,
         side,
@@ -76,7 +82,7 @@ pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> 
         Action::Stage if !differs => {
             return Err("This file has no unstaged changes.".into());
         }
-        Action::Stage => stageable(&state, path, &side)?,
+        Action::Stage => stageable(&state, path, &side, data)?,
         Action::Unstage => {}
     }
     Ok(Plan {
@@ -87,14 +93,14 @@ pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> 
     })
 }
 
-pub fn apply(plan: &Plan) -> Result<(), String> {
+pub fn apply(plan: &Plan, data: Option<&Path>) -> Result<(), String> {
     let Plan {
         path,
         action,
         state,
         ..
     } = plan;
-    if prepare(&state.root, path, *action)? != *plan {
+    if prepare(&state.root, path, *action, data)? != *plan {
         return Err(STALE.into());
     }
     let run = |args: &[&str]| write::run(&state.root, args, None);
@@ -133,13 +139,13 @@ pub fn apply(plan: &Plan) -> Result<(), String> {
     }
 }
 
-fn stageable(state: &State, path: &str, side: &Side) -> Result<(), String> {
+fn stageable(state: &State, path: &str, side: &Side, data: Option<&Path>) -> Result<(), String> {
     let screen = |before: &str, after: &str| {
         super::commit::screen_text(path, before, after)
             .map_err(|why| format!("This file {why}, so Axio will not stage it."))
     };
     let text = super::text(side).ok_or(TEXT)?;
-    let private = crate::drafts::data_root().is_some_and(|d| state.root.join(path).starts_with(d));
+    let private = data.is_some_and(|d| state.root.join(path).starts_with(d));
     if private || axio_files::secrets::sensitive_name(path) {
         return Err(SECRET.into());
     }
@@ -393,6 +399,13 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
+        super::prepare(root, path, action, crate::drafts::data_root().as_deref())
+    }
+    fn apply(plan: &Plan) -> Result<(), String> {
+        super::apply(plan, crate::drafts::data_root().as_deref())
+    }
 
     struct Repo(PathBuf);
     impl Drop for Repo {

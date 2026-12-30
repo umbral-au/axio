@@ -900,6 +900,6 @@ mod tests {
         fs::copy(repo.0.join("side/.git"), alias.join(".git")).unwrap();
         fs::write(alias.join("plan"), "foreign\n").unwrap();
         use crate::changes::stage;
-        assert!(stage::prepare(&alias, "plan", stage::Action::Stage).is_err());
+        assert!(stage::prepare(&alias, "plan", stage::Action::Stage, None).is_err());
     }
 }
