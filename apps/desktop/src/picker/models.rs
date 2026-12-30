@@ -72,7 +72,10 @@ impl Picker {
             choosing: Some(List::Models),
             listed: entries.len(),
             catalogue: Some(list),
-            entries,
+            rows: Rows {
+                entries,
+                ..Default::default()
+            },
             ..Default::default()
         };
         picker.search("");
@@ -101,7 +104,10 @@ impl Picker {
         }));
         let mut picker = Self {
             choosing: Some(List::Levels),
-            entries,
+            rows: Rows {
+                entries,
+                ..Default::default()
+            },
             ..Default::default()
         };
         picker.search("");
@@ -114,7 +120,7 @@ impl Picker {
             return;
         };
         let before = self.entries.len();
-        self.entries.truncate(self.listed);
+        self.rows.entries.truncate(self.listed);
         if let Some(spec) = list.typed(query) {
             self.entries.push(entry(
                 spec.clone(),

@@ -33,7 +33,10 @@ impl Picker {
         let source = Arc::new(target);
         let mut picker = Self {
             symbols: Some(source.clone()),
-            partial,
+            rows: Rows {
+                partial,
+                ..Default::default()
+            },
             ..Default::default()
         };
         for symbol in symbols {

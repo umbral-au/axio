@@ -124,7 +124,10 @@ impl Axio {
         .detach();
         Picker {
             branches: Some(purpose),
-            loading: Some(token),
+            rows: Rows {
+                loading: Some(token),
+                ..Default::default()
+            },
             ..Picker::default()
         }
     }
@@ -375,18 +378,21 @@ impl Axio {
 fn history_search_reaches_the_hundredth_commit_by_title_date_or_id() {
     let mut picker = Picker {
         branches: Some(Purpose::History),
-        entries: (0..100)
-            .map(|i| {
-                Choice::entry(
-                    Path::new("project"),
-                    Some(Reference::Commit(history::Commit {
-                        subject: format!("Café on island {i}"),
-                        date: if i == 99 { "2020-01-15" } else { "2020-01-16" }.into(),
-                        id: format!("{i:040x}"),
-                    })),
-                )
-            })
-            .collect(),
+        rows: Rows {
+            entries: (0..100)
+                .map(|i| {
+                    Choice::entry(
+                        Path::new("project"),
+                        Some(Reference::Commit(history::Commit {
+                            subject: format!("Café on island {i}"),
+                            date: if i == 99 { "2020-01-15" } else { "2020-01-16" }.into(),
+                            id: format!("{i:040x}"),
+                        })),
+                    )
+                })
+                .collect(),
+            ..Default::default()
+        },
         ..Picker::default()
     };
     picker.search("");
