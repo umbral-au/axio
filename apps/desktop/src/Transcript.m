@@ -73,6 +73,11 @@ static const CGFloat kPad=12;
     NSString *_key;
     NSMutableArray<NSString *> *_lines;
     NSMutableArray<NSNumber *> *_starts;
+    NSMutableArray<NSNumber *> *_prompts;
+    // Which prompt was just sent, counted from the first, or NSNotFound, and
+    // the least height that lets it stand at the top.
+    NSUInteger _question;
+    CGFloat _room;
     NSUInteger _shapes;
     NSRange _clock;
     NSRange _pause;
@@ -173,8 +178,13 @@ static const CGFloat kPad=12;
     CGFloat width=NSWidth(self.frame);
     AxioReadingPosition at=readingPosition(self);
     [super resizeWithOldSuperviewSize:old];
-    if (follow) [self latest];
-    else if (NSWidth(self.frame)!=width) restoreReadingPosition(self,at);
+    if (follow) {
+        [self latest];
+        return;
+    }
+    if (_question!=NSNotFound) [self fit];
+    if (NSWidth(self.frame)!=width) restoreReadingPosition(self,at);
+    else if (_question!=NSNotFound) [self scrollPoint:NSMakePoint(0,top)];
 }
 - (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
     if (_context && [link isKindOfClass:NSString.class]) axio_transcript_link(_context,[link UTF8String]);
@@ -326,10 +336,34 @@ static const CGFloat kPad=12;
     BOOL pausedHere=_resume && _pausedTop==NSMinY(self.enclosingScrollView.contentView.bounds);
     return _follow || (!_searching && ![self selecting] && (pausedHere || [self atEnd]));
 }
-- (void)latest {
-    [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
+// Room below the question just sent, so that it can stand at the top. This is
+// scroll extent, never characters that could be found or copied. Lines wrap
+// again and the view changes its height, so no earlier result is kept.
+- (void)fit {
+    NSLayoutManager *layout=self.layoutManager;
+    [layout ensureLayoutForTextContainer:self.textContainer];
+    if (_question<_prompts.count) {
+        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:_prompts[_question].unsignedIntegerValue];
+        NSRect row=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+        // The line before “You” is as tall as the fill's top padding.
+        CGFloat top=NSMinY(row)+self.textContainerOrigin.y-round(12*_textScale);
+        _room=MAX(0,top)+NSHeight(self.enclosingScrollView.contentView.bounds);
+        self.minSize=NSMakeSize(0,_room);
+    }
     [self sizeToFit];
-    if (self.minSize.height>0 && NSHeight(self.frame)>self.minSize.height) self.minSize=NSZeroSize;
+}
+// AppKit asks for the height of the clip view each time that changes, after
+// the text view was resized.
+- (void)setMinSize:(NSSize)size {
+    [super setMinSize:NSMakeSize(size.width,MAX(size.height,_room))];
+}
+- (void)forgetQuestion {
+    _question=NSNotFound;
+    _room=0;
+    self.minSize=NSZeroSize;
+}
+- (void)latest {
+    [self fit];
     [self scrollPoint:NSMakePoint(0,MAX(0,NSHeight(self.frame)-NSHeight(self.enclosingScrollView.contentView.bounds)))];
 }
 // Replace the conversation from the first block that changed. Text above
@@ -341,13 +375,14 @@ static const CGFloat kPad=12;
         _key=[key copy];
         _lines=[NSMutableArray array];
         _starts=[NSMutableArray array];
+        _prompts=[NSMutableArray array];
     }
     NSUInteger same=0;
     while (same<_lines.count && same<lines.count && [_lines[same] isEqualToString:lines[same]]) same++;
     if (!reset && same==_lines.count && same==lines.count) return;
     // Frame changes during layout are not scrolls. Publish only the final edge.
     _updating=YES;
-    if (reset) self.minSize=NSZeroSize;
+    if (reset) [self forgetQuestion];
     BOOL hold=_hold && !reset;
     _hold=NO;
     BOOL follow=!hold && (reset || [self following]);
@@ -370,43 +405,37 @@ static const CGFloat kPad=12;
     [storage deleteCharactersInRange:NSMakeRange(start,storage.length-start)];
     [_lines removeObjectsInRange:NSMakeRange(same,_lines.count-same)];
     [_starts removeObjectsInRange:NSMakeRange(same,_starts.count-same)];
-    NSUInteger prompt=NSNotFound;
+    while (_prompts.count && _prompts.lastObject.unsignedIntegerValue>=start) [_prompts removeLastObject];
+    BOOL asked=NO;
     for (NSUInteger i=same;i<lines.count;i++) {
         NSDictionary *block=[NSJSONSerialization JSONObjectWithData:
             [lines[i] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
         [_starts addObject:@(storage.length)];
         [_lines addObject:lines[i]];
         if ([block isKindOfClass:NSDictionary.class]) {
-            if (sent && [block[@"k"] isEqualToString:@"prompt"]) prompt=storage.length;
+            if ([block[@"k"] isEqualToString:@"prompt"]) {
+                [_prompts addObject:@(storage.length)];
+                asked=YES;
+            }
             [storage appendAttributedString:[self build:block]];
         }
     }
     [storage endEditing];
     if (reset) self.selectedRange=NSMakeRange(0,0);
-    // Reserve scroll extent, never characters that could be found or copied.
-    // The normal end takes over when the text grows past this height.
-    if (prompt!=NSNotFound) {
-        NSLayoutManager *layout=self.layoutManager;
-        [layout ensureLayoutForTextContainer:self.textContainer];
-        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:prompt];
-        NSRect row=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
-        // The line before “You” is as tall as the fill's top padding.
-        CGFloat top=NSMinY(row)+self.textContainerOrigin.y-round(12*_textScale);
-        self.minSize=NSMakeSize(0,MAX(0,top)+NSHeight(self.enclosingScrollView.contentView.bounds));
-    }
+    if (sent && asked) _question=_prompts.count-1;
     if (hold) {
         if (NSMaxRange(selected)<=storage.length) self.selectedRange=selected;
-        [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
-        [self sizeToFit];
+        [self fit];
         [self scrollPoint:origin];
     } else if (!follow && (_searching || selecting)) {
         if (NSMaxRange(selected)<=storage.length && (!match ||
             [match isEqualToString:[storage.string substringWithRange:selected]])) self.selectedRange=selected;
-        [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
-        [self sizeToFit];
+        [self fit];
         [self scrollPoint:origin];
     } else if (follow) {
         [self latest];
+        // The end takes over once new words need more than that room.
+        if (NSHeight(self.frame)>_room) [self forgetQuestion];
     }
     _updating=NO;
     [self positionChanged:nil];
@@ -496,7 +525,7 @@ void *axio_transcript_create(void *context,const char *palette) {
     text.automaticLinkDetectionEnabled=NO;
     text.automaticDataDetectionEnabled=NO;
     text.displaysLinkToolTips=NO;
-    text.minSize=NSMakeSize(0,0);
+    [text forgetQuestion];
     text.maxSize=NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
     text.verticallyResizable=YES;
     text.horizontallyResizable=NO;
@@ -559,7 +588,10 @@ void axio_transcript_scale(void *view,double scale) {
         }];
     [storage endEditing];
     if (follow) [text latest];
-    else restoreReadingPosition(text,at);
+    else {
+        [text fit];
+        restoreReadingPosition(text,at);
+    }
     text.updating=NO;
     [text positionChanged:nil];
 }
@@ -634,7 +666,7 @@ void axio_transcript_start(void *view) {
 }
 void axio_transcript_latest(void *view) {
     AxioTranscript *text=transcript(view);
-    text.minSize=NSZeroSize;
+    [text forgetQuestion];
     text.selectedRange=NSMakeRange(0,0);
     [text latest];
 }

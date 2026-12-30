@@ -69,9 +69,11 @@ impl Axio {
                     && self.find.surface.is_none()
                     && !self.decision_pending(window)
             });
+            let view = column();
+            #[cfg(feature = "navigation-trial")]
+            let view = view.on_children_prepainted(runner::watch("conversation".into()));
             // Return follows the link that Tab has selected in here.
-            column()
-                .relative()
+            view.relative()
                 .key_context("Transcript")
                 .w_full()
                 .mb(px(8.))

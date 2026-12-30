@@ -185,6 +185,8 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
     combine(handle, cx);
     step("Conversation reading");
     reading::run(handle, cx);
+    step("After sending");
+    reading::after_sending(handle, available, cx).await;
     step("Conversation confirmations");
     reading::confirmations(handle, available, cx).await;
     step("Terminal excerpt");

@@ -61,7 +61,8 @@ struct State {
     pressed: Cell<bool>,
     resume: Cell<bool>,
     sent: Cell<bool>,
-    prompt_top: Cell<usize>,
+    // Which prompt was just sent, counted from the first.
+    question: Cell<Option<usize>>,
     hold: Cell<bool>,
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
@@ -118,6 +119,19 @@ impl State {
         self.sent.set(false);
         self.at_end.set(false);
         self.resume.set(false);
+    }
+
+    fn last_prompt(&self) -> Option<usize> {
+        let messages = self.messages.borrow();
+        let prompts = messages.iter().filter(|(_, prompt)| *prompt).count();
+        prompts.checked_sub(1)
+    }
+
+    /// Where the question just sent starts in the text.
+    fn question_at(&self) -> Option<usize> {
+        let messages = self.messages.borrow();
+        let mut prompts = messages.iter().filter(|(_, prompt)| *prompt);
+        prompts.nth(self.question.get()?).map(|(at, _)| at.start)
     }
 
     fn changed(&self, edited: bool) {
@@ -448,7 +462,7 @@ impl Transcript {
         }
         if switched {
             self.state.sent.set(false);
-            self.state.prompt_top.set(0);
+            self.state.question.set(None);
             d.key = key.to_owned();
             d.select(0, 0);
             d.scroll = usize::MAX;
@@ -586,7 +600,7 @@ impl Transcript {
     }
     pub fn latest(&self) {
         self.follow(false);
-        self.state.prompt_top.set(0);
+        self.state.question.set(None);
         let mut d = self.raw.borrow_mut();
         d.scroll = usize::MAX;
         d.reveal = false;

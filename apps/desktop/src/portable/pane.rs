@@ -448,6 +448,7 @@ impl Pane {
                 self.state.spans.borrow_mut().clear();
             }
         }
+        let grew = d.revision != self.painted_revision;
         self.painted_revision = d.revision;
         self.width = width;
         self.height = b.size.height;
@@ -458,17 +459,11 @@ impl Pane {
         let mut rows = std::collections::VecDeque::new();
         let mut max = 0;
         let follow = d.scroll == usize::MAX;
-        let sent = if self.state.sent.take() && follow {
-            self.state
-                .messages
-                .borrow()
-                .iter()
-                .rev()
-                .find(|(_, prompt)| *prompt)
-                .map(|(range, _)| range.start)
-        } else {
-            None
-        };
+        if self.state.sent.take() && follow {
+            self.state.question.set(self.state.last_prompt());
+        }
+        let question = self.state.question_at();
+        let mut question_top = None;
         let mut anchor = anchor.filter(|_| !follow);
         let caret = d.caret;
         for (index, r) in model::lines(&d.text).enumerate() {
@@ -476,8 +471,8 @@ impl Pane {
                 continue;
             };
             let h = f32::from(line.size(self.line_height).height) as usize;
-            if sent == Some(r.start) {
-                self.state.prompt_top.set(sent_top(y, scale));
+            if question == Some(r.start) {
+                question_top = Some(sent_top(y, scale));
             }
             if let Some((at, dy)) = anchor
                 && r.start <= at
@@ -528,12 +523,13 @@ impl Pane {
         }
         // Keep enough scroll extent for the question to stand at the top.
         // Manual scrolling still uses the requested offset, even before the
-        // reply fills the space below it.
-        let prompt = self.state.prompt_top.get();
-        if max >= prompt {
-            self.state.prompt_top.set(0);
-        } else {
-            max = prompt;
+        // reply fills the space below it. New words that need more end it. A
+        // smaller window or larger text can be taken back, so they don't.
+        if let Some(top) = question_top {
+            if grew && follow && max > top {
+                self.state.question.set(None);
+            }
+            max = max.max(top);
         }
         d.scroll = d.scroll.min(max);
         if d.unwrapped && d.mode == 1 {

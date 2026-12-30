@@ -68,9 +68,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   and checks that Find and the end of the reply hide the button. Both
   renderers check that Tab brings a link above the button. The native test
   also resizes and zooms with a selection and with Find open.
-  Its after-send check contrasts a new prompt with an incoming turn,
-  fills the view with text and scrolls away. Native tests also check
-  that another chat never inherits the space reserved for the reply.
+  The after-send checks in both renderers contrast a new prompt with an
+  incoming turn, fill the view with text and scroll away. They open the
+  terminal, change the window and text size and empty a long draft. The
+  prompt keeps its place each time, and a reader who scrolled away or
+  selected words keeps theirs. Native tests also check that another chat
+  never inherits the space reserved for the reply.
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.

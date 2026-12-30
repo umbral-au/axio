@@ -42,6 +42,15 @@ static CGFloat top(void *view) {
     return ((__bridge NSScrollView *)view).contentView.bounds.origin.y;
 }
 
+// Lines wrap again at another width, so the same words may start further in.
+static void checkRow(void *view, AxioReadingPosition was) {
+    AxioTranscript *text=transcript(view);
+    NSUInteger glyph=[text.layoutManager glyphIndexForCharacterAtIndex:was.character];
+    NSRect row=[text.layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+    CGFloat into=top(view)-text.textContainerOrigin.y-NSMinY(row);
+    expect(into>-1 && into<NSHeight(row), "a change of room lost the line being read");
+}
+
 static void checkPromptGap(void *view) {
     AxioTranscript *text=transcript(view);
     NSUInteger you=[text.string rangeOfString:@"You\n" options:NSBackwardsSearch].location;
@@ -480,6 +489,87 @@ int main(void) {
         expect(top(view) == manual && ![text following], "a turn pulled the reader back after a scroll");
         show(view, "other", @[prompt, head, body]);
         expect(top(view) == 0, "a short chat inherited blank space");
+
+        // The terminal, the message box, the window and the text size change the
+        // room around a question just sent. It stays until the reply needs it.
+        axio_transcript_scale(view, 1);
+        NSMutableArray *sending = [NSMutableArray array];
+        for (int i = 0; i < 60; i++)
+            [sending addObject:block(@"p", @[run([NSString stringWithFormat:@"Line %d %@", i, paragraph], 0, nil)], nil)];
+        show(view, "room", sending);
+        [sending addObjectsFromArray:@[prompt, head]];
+        axio_transcript_follow(view, true);
+        show(view, "room", sending);
+        checkPromptGap(view);
+        NSSize rooms[] = {{full.width, full.height-150}, full, {full.width, full.height+180}, {430, full.height},
+            {430, full.height-150}, full};
+        for (int words = 0; words < 2; words++) {
+            for (int i = 0; i < 6; i++) {
+                [scroll setFrameSize:rooms[i]];
+                checkPromptGap(view);
+                expect([text following] && [text atEnd] && !aboveEnd, "a change of room stopped following");
+            }
+            for (NSNumber *scale in @[@1.5, @0.85, @1]) {
+                axio_transcript_scale(view, scale.doubleValue);
+                checkPromptGap(view);
+                expect([text following] && [text atEnd] && !aboveEnd, "zoom after sending stopped following");
+            }
+            [sending addObject:body];
+            show(view, "room", sending);
+            checkPromptGap(view);
+        }
+
+        // Lines that come or go above the question move it, not the reader.
+        [sending insertObject:block(@"label", @[run(@"Saved", 0, nil)], nil) atIndex:0];
+        show(view, "room", sending);
+        checkPromptGap(view);
+        [scroll setFrameSize:rooms[2]];
+        checkPromptGap(view);
+        [scroll setFrameSize:full];
+
+        // Somebody who scrolled away stays there, and finds the question again
+        // at the end.
+        for (int selecting = 0; selecting < 2; selecting++) {
+            if (selecting) text.selectedRange = [text.string rangeOfString:@"Line 59"];
+            else [text scrollPoint:NSMakePoint(0, top(view)-300)];
+            CGFloat away = top(view);
+            for (int i = 0; i < 6; i++) {
+                AxioReadingPosition row = readingPosition(text);
+                [scroll setFrameSize:rooms[i]];
+                expect(![text following], "a change of room pulled the reader back");
+                checkRow(view, row);
+                if (i < 3) expect(fabs(top(view)-away) < 1, "a change of height moved the reader");
+            }
+            for (NSNumber *scale in @[@1.5, @1]) {
+                AxioReadingPosition row = readingPosition(text);
+                axio_transcript_scale(view, scale.doubleValue);
+                expect(![text following], "zoom pulled the reader back");
+                checkRow(view, row);
+            }
+            [scroll setFrameSize:rooms[0]];
+            text.selectedRange = NSMakeRange(0, 0);
+            [text scrollPoint:NSMakePoint(0, NSHeight(text.frame))];
+            checkPromptGap(view);
+            [scroll setFrameSize:full];
+            checkPromptGap(view);
+        }
+
+        // Latest and a full view end it.
+        axio_transcript_latest(view);
+        CGFloat plain = top(view);
+        [scroll setFrameSize:rooms[2]];
+        expect(fabs(plain-top(view)-180) < 1 && [text atEnd], "Latest kept space below the reply");
+        [scroll setFrameSize:full];
+        [sending addObjectsFromArray:@[prompt, head]];
+        axio_transcript_follow(view, true);
+        show(view, "room", sending);
+        checkPromptGap(view);
+        [sending addObject:block(@"p", @[run(paragraph, 0, nil)], nil)];
+        show(view, "room", sending);
+        CGFloat filled = top(view);
+        [scroll setFrameSize:rooms[2]];
+        expect(fabs(filled-top(view)-180) < 1 && [text atEnd], "space came back below a reply that filled the view");
+        [scroll setFrameSize:full];
 
         axio_transcript_release(view);
     }

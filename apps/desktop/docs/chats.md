@@ -387,10 +387,12 @@ show:
 
 ### Keep your place
 
-When you send a message, it stays in view as the reply grows below it.
-Once the reply fills the space, the chat follows the latest words.
-Scrolling by hand takes over immediately. A message from the queue
-leaves you where you were reading.
+When you send a message, it stays in view as the reply grows below it,
+also when you open the terminal or change the window or text size. Once
+the reply fills the space, the chat follows the latest words. A message
+taller than the view shows its end, where the reply begins. Scrolling by
+hand takes over immediately. A message from the queue leaves you where
+you were reading.
 
 Scroll up, press the mouse button or select words to pause following a
 reply, even in the paragraph being written. If you were at the end,

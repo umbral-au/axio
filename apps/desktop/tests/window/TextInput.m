@@ -54,6 +54,16 @@ double axio_trial_reply(void *view, bool select, int *selected) {
     return scroll.contentView.bounds.origin.y;
 }
 
+// How far the last question starts below the top of the view.
+double axio_trial_question(void *view) {
+    NSScrollView *scroll = (__bridge NSScrollView *)view;
+    NSTextView *text = scroll.documentView;
+    NSUInteger at = [text.string rangeOfString:@"You\n" options:NSBackwardsSearch].location;
+    NSUInteger glyph = [text.layoutManager glyphIndexForCharacterAtIndex:at];
+    NSRect line = [text.layoutManager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+    return NSMinY(line) + text.textContainerOrigin.y - NSMinY(scroll.contentView.bounds);
+}
+
 // GPUI moves its native views when a frame is shown, which a trial never does.
 void axio_trial_resize(void *view, double width, double height) {
     NSScrollView *scroll = (__bridge NSScrollView *)view;
