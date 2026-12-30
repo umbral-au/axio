@@ -517,6 +517,18 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                             continue;
                         }
                         questions += 1;
+                        // The header places a confirmation before it knows of either.
+                        let head = |rows| Fit::new(px(height), panel, false, line, rows).head;
+                        let before = Rows {
+                            question: px(0.),
+                            strip: px(0.),
+                            ..rows
+                        };
+                        assert_eq!(
+                            head(rows),
+                            head(before),
+                            "height={height} scale={scale} panel={panel} bits={bits:b}"
+                        );
                     }
                     let fit = Fit::new(px(height), panel, expanded, line, rows);
                     let extra = fit.extra(rows);
