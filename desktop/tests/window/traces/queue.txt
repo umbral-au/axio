@@ -262,3 +262,47 @@ A bay Read only web=false queue=[] empty turns=[("A message", "Turn failed")] dr
 B bay Work without asking web=false queue=[] empty turns=[("B draft", "Complete")] draft="" pictures=0
 C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
 folders left: 0
+[failed lookup]
+save queues.json
+shore models --json
+showing A draft ""
+A bay Read only web=false queue=["A message"] Paused turns=[] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+A queued message in “New chat” was not sent. Axio could not list its models.
+saved queue A: ['A message']
+folders left: 0
+[direct failed lookup]
+shore models --json
+showing A draft "A message"
+A bay Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+Axio could not list its models.
+folders left: 0
+[change model]
+save queues.json
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove queues.json
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:red --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:red", "web_search": false}
+remove turn 1
+showing A draft ""
+A bay Read only web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct failed start]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+remove turn 1
+showing A draft "A message"
+A bay Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+Could not start the bundled Axio engine. Permission denied (os error 13)
+folders left: 0
