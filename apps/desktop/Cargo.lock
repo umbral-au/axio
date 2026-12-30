@@ -529,6 +529,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-files",
  "axio-git",
+ "axio-protocol",
  "dictation",
  "gpui",
  "gpui_platform",
@@ -555,6 +556,10 @@ dependencies = [
 
 [[package]]
 name = "axio-git"
+version = "0.1.0-alpha.3"
+
+[[package]]
+name = "axio-protocol"
 version = "0.1.0-alpha.3"
 
 [[package]]

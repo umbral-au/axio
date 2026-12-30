@@ -198,7 +198,7 @@ for confirmation, then checks the same run, request and input again.
 The model receives the instruction in the refused tool result. Session
 history and full exports can include it. The diagnostic, refusal event
 and final refusal summary give only the decision. Both sides
-[check the text](../apps/cli/src/ask/review_text.rs) for invisible formatting
+[check the text](../crates/axio-protocol/src/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
 The adapter checks the active run, open review and editor state. An
 approval counts only for a request that has been on screen for at least
@@ -252,7 +252,7 @@ edits, whose last button saves or reviews them.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
-known tokens and private keys in [token.rs](../apps/cli/src/redact/token.rs).
+known tokens and private keys in [token.rs](../crates/axio-protocol/src/token.rs).
 [Desktop's rules](../apps/desktop/src/agent/redact.rs) also hide every other
 long value and then except paths, commits and test names. They first
 remove whole terminal sequences, which could split a name, and run on the

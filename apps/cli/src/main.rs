@@ -3,6 +3,7 @@ use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
 use axio_core::Turn;
+use axio_protocol::review_text;
 
 mod agent;
 mod agents;
@@ -19,8 +20,6 @@ mod models;
 mod provider;
 mod reasoning;
 mod redact;
-#[path = "ask/review_text.rs"]
-mod review_text;
 mod runs;
 mod saved;
 mod session;

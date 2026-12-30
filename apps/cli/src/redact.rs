@@ -2,14 +2,14 @@
 //! export. Known credentials are removed by value, and a matcher removes
 //! private-key blocks and common key and token shapes.
 
+use axio_protocol::token::{private_keys, secret};
+
 #[cfg(test)]
 mod tests;
 
 const MARK: &str = "[redacted]";
 /// Shorter values are too likely to occur by chance to remove by value.
 const SHORTEST_KNOWN: usize = 8;
-mod token;
-use token::{private_keys, secret};
 
 pub(crate) struct Redactor {
     /// Longest first, so a value that contains another goes whole.

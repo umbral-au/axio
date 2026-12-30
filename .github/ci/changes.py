@@ -74,6 +74,7 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
 # overwrite, start or end something and holds those that a Mac can check later.
 RISKY = {
     "sign-in and keys": (
+        "crates/axio-protocol/src/token.rs",
         "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
         "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",
         "apps/cli/src/saved.rs",
@@ -273,7 +274,7 @@ def read_by_desktop(base, cwd):
     for commit in (base, "HEAD"):
         listed = git(cwd, "ls-tree", "-r", "-z", "--name-only", commit)
         run = subprocess.run(["git", "grep", "-Iz", "--no-color", "-F", "-e", "../", commit, "--",
-                              "apps/desktop", ":!*.md"], cwd=cwd, capture_output=True)
+                              ":!*.md"], cwd=cwd, capture_output=True)
         # Git reports 1 when no file matches.
         if run.returncode > 1:
             run.check_returncode()
