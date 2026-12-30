@@ -45,12 +45,19 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **39.** Keep the reading position and selection in each open conversation.
       Follow changes to the reply without selecting unrelated words.
+      Show elapsed time and mark a pause below the reply.
       Keep explicit Find and navigation requests ahead of incoming text.
 - **Verification for 39.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
   checks a 120-paragraph conversation in both renderers. It switches
   chats and projects, changes status, inserts a tool step, replaces
   selected words and tests Find and Jump to latest during updates.
   Both views keep a selection in the last paragraph as it grows.
+  [Turn tests](../../../apps/desktop/src/agent/other/tests.rs) distinguish
+  a quiet reply from a running step. They check that a pause and a clock
+  tick leave the text unchanged, including during a slow start. Stop,
+  failure, disconnection and completion each clear the pause. The native
+  view test holds a selection as the clock crosses a minute and checks
+  the scroll position during pauses at the end and partway up the reply.
   The portable trial also injects a wheel event before repaint.
   [Native view tests](../../../apps/desktop/tests/TranscriptView.m) and the
   [portable tests](../../../apps/desktop/src/portable/mod.rs) check the press

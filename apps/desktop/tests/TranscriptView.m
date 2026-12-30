@@ -106,6 +106,29 @@ int main(void) {
         expect([[text.textStorage attribute:NSLinkAttributeName atIndex:link.location effectiveRange:NULL]
             isEqual:@"src/tide.rs"], "a link lost its destination");
 
+        NSString *timed=block(@"head",@[run(@"Axio   Responding ",0,nil),
+            run(@"\u2007\u2007\u2007\u2007\u2007\u2007",128,nil)],nil);
+        NSString *pause=block(@"label",@[run(@"\u2007\u2007\u2007\u2007\u2007\u2007",128,nil)],nil);
+        show(view,"timed",@[prompt,timed,body,pause]);
+        text.selectedRange=[text.string rangeOfString:@"tide.rs"];
+        NSRange choice=text.selectedRange;
+        NSString *timedText=[text.string copy];
+        CGFloat heldTop=top(view);
+        axio_transcript_time(view,"0:59",false);
+        expect(!NSIsEmptyRect([text clockRect]), "no room for the reply clock");
+        NSRect reserved=[text pauseRect];
+        expect(!NSIsEmptyRect(reserved) && NSMinY(reserved)>NSMaxY([text clockRect]),
+            "a pause has no room below the reply");
+        axio_transcript_time(view,"1:00",true);
+        expect(text.thinking && NSEqualRects([text pauseRect],reserved),
+            "a pause changed the space below the reply");
+        expect([text.elapsed isEqual:@"1:00"] && [text.string isEqual:timedText] &&
+            NSEqualRanges(text.selectedRange,choice) && top(view)==heldTop,
+            "the clock edited the reply, moved it or lost a selection");
+        show(view,"chat 1 0",@[prompt,head,heading,body,code]);
+        expect(NSIsEmptyRect([text clockRect]) && NSIsEmptyRect([text pauseRect]),
+            "a new chat inherited a timer or pause");
+
         // A reply that grows must leave everything above it alone.
         NSRange picked = [shown rangeOfString:@"tide set"];
         text.selectedRange = picked;
@@ -172,6 +195,27 @@ int main(void) {
         [many addObject:block(@"p", @[run(@"And more.", 0, nil)], nil)];
         show(view, "chat 1 1", many);
         expect(top(view) > end, "the view did not follow new text at the end");
+        [many addObject:pause];
+        show(view, "chat 1 1", many);
+        {
+            CGFloat y=top(view);
+            expect(y>0, "the reply did not fill the view");
+            CGFloat height=NSHeight(text.frame);
+            NSString *words=[text.string copy];
+            for (NSNumber *at in @[@(y),@(y/3)]) {
+                [text scrollPoint:NSMakePoint(0,at.doubleValue)];
+                CGFloat here=top(view);
+                for (NSNumber *visible in @[@NO,@YES,@NO,@YES]) {
+                    axio_transcript_time(view,"1:10",visible.boolValue);
+                    expect(text.thinking==visible.boolValue && top(view)==here &&
+                        NSHeight(text.frame)==height && [text.string isEqual:words],
+                        "a pause moved or edited the text");
+                }
+            }
+        }
+        [many removeLastObject];
+        show(view, "chat 1 1", many);
+        axio_transcript_latest(view);
 
         NSSize full=scroll.frame.size;
         axio_transcript_scale(view,1.5);

@@ -2499,3 +2499,103 @@ fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
     }
     std::fs::remove_dir(root.join("reef.")).unwrap();
 }
+
+#[test]
+fn a_running_clock_does_not_redraw_the_reply_between_words() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.answer_mut().text = "The tide is rising.".into();
+    turn.answer_mut().status = "Responding";
+    turn.chat.agent.last_update = 59;
+    turn.chat.agent.elapsed_seconds = 60;
+    let before = drawn(&turn);
+    let layout = |turn: &Turn| {
+        crate::transcript::blocks(&turn.chat, false)
+            .iter()
+            .map(|b| b.line())
+            .collect::<Vec<_>>()
+    };
+    let lines = layout(&turn);
+    assert!(turn.shown().contains("Responding 1:00"));
+    assert!(!turn.shown().ends_with("\nThinking"));
+    turn.chat.agent.elapsed_seconds = 61;
+    assert!(turn.shown().ends_with("\nThinking"));
+    let waiting = drawn(&turn);
+    assert_eq!(layout(&turn), lines, "a pause added a row to the reply");
+    assert_eq!(before, waiting, "a pause rebuilt the conversation");
+    turn.chat.agent.elapsed_seconds = 62;
+    assert_eq!(drawn(&turn), waiting);
+    assert_eq!(layout(&turn), lines);
+    assert!(turn.shown().contains("Responding 1:02"));
+    turn.chat.agent.last_update = 62;
+    assert!(!turn.shown().ends_with("\nThinking"));
+    assert_eq!(layout(&turn), lines);
+    assert_eq!(drawn(&turn), before);
+    turn.chat.agent.elapsed_seconds = 70;
+    turn.answer_mut().tools.push(crate::agent::Step::default());
+    assert!(
+        !turn.shown().ends_with("\nThinking"),
+        "a step is still running"
+    );
+    turn.answer_mut().tools.clear();
+    for status in [
+        "Stopping",
+        "Waiting for approval",
+        "Running a command",
+        "Failed",
+    ] {
+        turn.answer_mut().status = status;
+        assert!(!turn.shown().ends_with("\nThinking"), "{status}");
+    }
+}
+
+fn between_words() -> Turn {
+    let mut turn = Turn::new(Mode::Review);
+    turn.item("started", 1, json!({"type":"message","text":""}));
+    turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(turn.shown().ends_with("\nThinking"));
+    turn
+}
+
+#[test]
+fn thinking_ends_as_soon_as_stop_is_requested() {
+    let mut turn = between_words();
+    turn.chat.agent.stop();
+    assert!(turn.chat.agent.running());
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_on_failure_before_cleanup() {
+    let mut turn = between_words();
+    turn.says(json!({"type":"turn.ended","outcome":"failed","stop":null}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_when_the_connection_is_lost() {
+    let mut turn = between_words();
+    turn.gone();
+    assert_eq!(turn.answer().status, "Incomplete reply");
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_before_the_final_receipt_arrives() {
+    let mut turn = between_words();
+    turn.says(json!({"type":"turn.ended","outcome":"completed","stop":null}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn the_seconds_of_a_slow_start_do_not_rebuild_the_conversation() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.chat.agent.elapsed_seconds = 12;
+    let before = drawn(&turn);
+    turn.chat.agent.elapsed_seconds = 13;
+    assert!(turn.shown().contains("Starting… 13 s"));
+    assert_eq!(drawn(&turn), before);
+}

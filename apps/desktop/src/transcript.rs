@@ -45,6 +45,7 @@ mod apple {
             lines: *const c_char,
             n: usize,
         );
+        fn axio_transcript_time(view: *mut c_void, time: *const c_char, thinking: bool);
         fn axio_transcript_copied(view: *mut c_void, href: *const c_char);
         fn axio_transcript_latest(view: *mut c_void);
         fn axio_transcript_start(view: *mut c_void);
@@ -193,6 +194,17 @@ mod apple {
         pub fn start(&self) {
             // SAFETY: this window owns the native transcript.
             unsafe { axio_transcript_start(self.raw.as_ptr()) }
+        }
+        pub fn time(&self, time: Option<String>, thinking: bool) {
+            let text = time.and_then(|s| CString::new(s).ok());
+            // SAFETY: the view copies the digits before returning.
+            unsafe {
+                axio_transcript_time(
+                    self.raw.as_ptr(),
+                    text.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                    thinking,
+                )
+            }
         }
         pub fn copied(&self, href: Option<&str>) {
             let link = href.and_then(|s| CString::new(s).ok());
@@ -729,19 +741,25 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
             markdown::MUTED
         };
         let working = i == last && chat.agent.running();
-        let status = match chat.agent.starting().filter(|_| working) {
-            Some(seconds) => format!("Starting… {seconds} s"),
-            None if working && answer.other.is_some() => match answer.state() {
-                status @ ("Starting" | "Stopping") => format!("{status}…"),
-                status => status.into(),
-            },
-            None => answer.state().into(),
+        let status = match answer.state() {
+            status @ ("Starting" | "Stopping") if working && answer.other.is_some() => {
+                format!("{status}…")
+            }
+            status => status.to_owned(),
         };
         let message = answer.other.as_ref().and_then(|other| other.message);
         if message == Some(Delivery::Unknown) && answer.cause.is_empty() {
             out.push(label(delivery(Delivery::Unknown, ""), markdown::MUTED));
         }
-        out.push(head(answer.who(), &status, style, actions));
+        let mut header = head(answer.who(), &status, style, actions);
+        if working {
+            let at = 1 + usize::from(!status.is_empty());
+            header.runs.insert(at, Run::new(" ", 0));
+            header
+                .runs
+                .insert(at + 1, Run::new(chat.agent.reply_time(), markdown::LIVE));
+        }
+        out.push(header);
         let mut codes = 0;
         for piece in answer.pieces() {
             match piece {
@@ -874,6 +892,20 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     }
     #[cfg(feature = "voice-local")]
     local(&mut out, chat.agent.history.len());
+    if chat.agent.running()
+        && chat
+            .agent
+            .history
+            .last()
+            .is_some_and(|a| !a.text.is_empty() || !a.tools.is_empty())
+    {
+        let pause = if chat.agent.thinking_below() {
+            "Thinking"
+        } else {
+            ""
+        };
+        out.push(label(pause, markdown::LIVE));
+    }
     out
 }
 

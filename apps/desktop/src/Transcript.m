@@ -62,6 +62,8 @@ static const CGFloat kPad=12;
 @property(nonatomic) BOOL hold;
 @property(nonatomic) BOOL pressed;
 @property(nonatomic,copy) NSString *copied;
+@property(nonatomic,copy) NSString *elapsed;
+@property(nonatomic) BOOL thinking;
 @end
 
 @implementation AxioTranscript {
@@ -69,6 +71,8 @@ static const CGFloat kPad=12;
     NSMutableArray<NSString *> *_lines;
     NSMutableArray<NSNumber *> *_starts;
     NSUInteger _shapes;
+    NSRange _clock;
+    NSRange _pause;
     BOOL _resume;
     CGFloat _pausedTop;
 }
@@ -99,8 +103,32 @@ static const CGFloat kPad=12;
         }];
     return mark;
 }
+- (NSRect)liveRect:(NSRange)range {
+    if (!range.length) return NSZeroRect;
+    NSLayoutManager *layout=self.layoutManager;
+    NSRange glyphs=[layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];
+    NSRect box=[layout boundingRectForGlyphRange:glyphs inTextContainer:self.textContainer];
+    return NSOffsetRect(box,self.textContainerOrigin.x,self.textContainerOrigin.y);
+}
+- (NSRect)clockRect {
+    return [self liveRect:_clock];
+}
+- (NSRect)pauseRect {
+    NSRect box=[self liveRect:_pause];
+    if (!NSIsEmptyRect(box)) box.size.width=MAX(box.size.width,64*_textScale);
+    return box;
+}
+- (void)drawLive:(NSString *)words in:(NSRect)box dirty:(NSRect)dirty {
+    if (!NSIntersectsRect(dirty,box)) return;
+    NSFont *font=[NSFont monospacedDigitSystemFontOfSize:12*_textScale weight:NSFontWeightRegular];
+    NSDictionary *style=@{NSFontAttributeName:font,NSForegroundColorAttributeName:_palette[@"muted"]};
+    CGFloat height=[words sizeWithAttributes:style].height;
+    [words drawAtPoint:NSMakePoint(NSMinX(box),NSMidY(box)-height/2) withAttributes:style];
+}
 - (void)drawRect:(NSRect)dirty {
     [super drawRect:dirty];
+    if (_elapsed) [self drawLive:_elapsed in:[self clockRect] dirty:dirty];
+    if (_thinking) [self drawLive:@"Thinking" in:[self pauseRect] dirty:dirty];
     NSRange mark=[self copiedRange];
     if (!mark.length) return;
     NSLayoutManager *layout=self.layoutManager;
@@ -251,6 +279,11 @@ static const CGFloat kPad=12;
     }
     for (NSArray *run in block[@"r"]) {
         NSInteger bits=[run[1] integerValue];
+        if (bits&128) {
+            NSRange range=NSMakeRange(self.textStorage.length+out.length,[run[0] length]);
+            if (label) _pause=range;
+            else _clock=range;
+        }
         NSString *href=[run[2] isKindOfClass:NSString.class]?run[2]:nil;
         NSMutableDictionary *attributes=[base mutableCopy];
         if (prompt) attributes[@"AxioQuestion"]=@YES;
@@ -319,6 +352,8 @@ static const CGFloat kPad=12;
     NSTextStorage *storage=self.textStorage;
     NSUInteger start=same<_starts.count?_starts[same].unsignedIntegerValue:storage.length;
     if (reset) start=0;
+    if (start<NSMaxRange(_clock)) _clock=NSMakeRange(0,0);
+    if (start<NSMaxRange(_pause)) _pause=NSMakeRange(0,0);
     [storage beginEditing];
     [storage deleteCharactersInRange:NSMakeRange(start,storage.length-start)];
     [_lines removeObjectsInRange:NSMakeRange(same,_lines.count-same)];
@@ -456,6 +491,18 @@ void *axio_transcript_create(void *context,const char *palette) {
             name:NSViewFrameDidChangeNotification object:view];
     }
     return (__bridge_retained void *)scroll;
+}
+// Neither the clock nor the pause edits the text storage or announces a word.
+void axio_transcript_time(void *view,const char *time,bool thinking) {
+    AxioTranscript *text=transcript(view);
+    if (text.thinking!=thinking) {
+        text.thinking=thinking;
+        [text setNeedsDisplayInRect:[text pauseRect]];
+    }
+    NSString *next=time?@(time):nil;
+    if (text.elapsed==next || [text.elapsed isEqual:next]) return;
+    text.elapsed=next;
+    [text setNeedsDisplayInRect:[text clockRect]];
 }
 void axio_transcript_copied(void *view,const char *href) {
     AxioTranscript *text=transcript(view);
