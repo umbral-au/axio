@@ -24,17 +24,25 @@ def dependencies(manifest, kinds):
                 yield name, value if isinstance(value, dict) else {}
 
 
+def workspace(folder, manifests):
+    """The folder of the workspace that the package in `folder` belongs to, which is the nearest."""
+    while folder and "workspace" not in manifests.get(folder, {}):
+        folder = posixpath.dirname(folder)
+    return folder
+
+
 def named(folder, manifests, kinds):
     """The folders of Axio's packages that the one in `folder` names, whatever it calls them."""
     folders = {manifest["package"]["name"]: place for place, manifest in manifests.items()
                if "package" in manifest}
-    shared = {name: value for manifest in manifests.values()
-              for name, value in dependencies(manifest.get("workspace", {}), ("dependencies",))}
+    root = workspace(folder, manifests)
+    shared = dict(dependencies(manifests[root]["workspace"], ("dependencies",)))
     found = set()
     for name, value in dependencies(manifests[folder], kinds):
+        start = folder
         if value.get("workspace"):
-            value = shared.get(name, {})
-        place = posixpath.normpath(posixpath.join(folder, value["path"])) if "path" in value else None
+            start, value = root, shared.get(name, {})
+        place = posixpath.normpath(posixpath.join(start, value["path"])) if "path" in value else None
         found.add(place if place in manifests else folders.get(value.get("package", name)))
     return found - {None}
 
@@ -111,6 +119,22 @@ class LayerTests(unittest.TestCase):
         manifests["apps/desktop"]["workspace"] = tomllib.loads(
             '[dependencies]\nturn = { path = "../../crates/axio-engine", package = "axio-engine" }')
         self.assertTrue(reached("apps/desktop", manifests) & RUNS_A_TURN)
+
+    def test_each_workspace_has_its_own_names(self):
+        engine, other = 'package = "axio-engine", path = "crates/axio-engine"', 'package = "serde_json", version = "1"'
+        for folder, root, desktop, linked in (
+            ("crates/axio-files", engine, other, True),
+            ("crates/axio-files", other, engine.replace("crates", "../../crates"), False),
+            ("apps/desktop", engine, other, False),
+            # A path starts at the workspace that names it.
+            ("crates/axio-files", 'path = "crates/axio-engine"', 'path = "dictation"', True),
+        ):
+            with self.subTest(folder=folder, root=root):
+                manifests = self.with_line(folder, "[dependencies]\nturn.workspace = true")
+                for place, line in (("", root), ("apps/desktop", desktop)):
+                    manifests[place] = manifests[place] | {
+                        "workspace": tomllib.loads(f"[dependencies]\nturn = {{ {line} }}")}
+                self.assertEqual("crates/axio-engine" in reached("apps/desktop", manifests), linked)
 
     def test_what_only_the_tests_of_another_package_need_is_not_linked(self):
         manifests = self.with_line(
