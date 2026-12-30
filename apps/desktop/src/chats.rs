@@ -1,4 +1,6 @@
 //! Projects and their chats, also the saved ones.
+mod history;
+pub use history::SavedRead;
 pub(crate) mod names;
 pub(crate) mod sidebar;
 use super::*;
