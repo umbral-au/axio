@@ -103,11 +103,11 @@ fn main() -> ExitCode {
             )
             .into();
         }
-        return interactive::main(choice, model).into();
+        return interactive::main(choice, model, report, stdio::diagnostic).into();
     }
     let text = match (first, args.next()) {
         (None, None) if terminal => {
-            return interactive::main(session::Choice::New, None).into();
+            return interactive::main(session::Choice::New, None, report, stdio::diagnostic).into();
         }
         (None, None) => help::HELP,
         (Some(flag), None) if flag == "--help" || flag == "-h" => help::HELP,

@@ -70,11 +70,11 @@ use axio_term::{
     Notice, Outcome, Size, Style, Terminal, Transcript, Work,
 };
 
+use crate::context;
 use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found, Opened};
 use crate::settings::{Loaded, Standing};
-use crate::{context, report, stdio};
 
 mod activity;
 mod appearance;
@@ -315,8 +315,14 @@ enum Reply {
 }
 
 /// Runs a session that records as `choice` says, with `model`, from
-/// `--model`, over the settings' model.
-pub(crate) fn main(choice: Choice, model: Option<String>) -> u8 {
+/// `--model`, over the settings' model. `report` writes a last line and gives
+/// back the exit code, and `diagnostic` only writes.
+pub(crate) fn main(
+    choice: Choice,
+    model: Option<String>,
+    report: fn(u8, &str) -> u8,
+    diagnostic: fn(&str),
+) -> u8 {
     let mut caps = Capabilities::from_env(|name| std::env::var_os(name), false);
     caps.colours = caps.colours.extended(|name| std::env::var_os(name));
     if caps.plain {
@@ -475,7 +481,7 @@ pub(crate) fn main(choice: Choice, model: Option<String>) -> u8 {
     let mut spent = None;
     if let Some((lingering, failure, total)) = closed {
         if lingering {
-            stdio::diagnostic("Some commands were still stopping when Axio exited.");
+            diagnostic("Some commands were still stopping when Axio exited.");
         }
         if let Some(failure) = failure {
             code = report(1, &failure);
