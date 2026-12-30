@@ -230,7 +230,7 @@ impl Axio {
                 .gap(px(8.))
                 .when(!feedback || !self.compact_prompt(window), |s| {
                     s.child(
-                        self.choice_controls(cx)
+                        self.choice_controls(true, cx)
                             .when(feedback, |s| s.max_w(px(280.)).overflow_hidden()),
                     )
                 })

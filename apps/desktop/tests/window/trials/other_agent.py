@@ -16,6 +16,8 @@ def run(ctx):
                     # A question has to stand for 0.7 s before an answer counts.
                     env=dict(os.environ, AXIO_DIR=str(state)), timeout=90)
     verify(run)
+    if b"Message box passed." not in run.stdout:
+        sys.exit("The trial of the row below the draft did not finish.")
     if b"Another agent passed." not in run.stdout:
         sys.exit("The trial of another agent's turn did not finish.")
     if b"Notifications passed." not in run.stdout:

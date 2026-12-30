@@ -17,6 +17,11 @@ enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 **Reasoning** to choose a supported level. Unknown models use their
 default. Choosing a model sends nothing. The buttons under the
 prompt show the choice for the next turn, and so does the confirmation.
+In a narrow window or with larger text, they keep their usual width while
+the words beside them give way: first how to make a new line, then the model
+of the last turn, the key that sends and the words on **New worktree…**. Only
+then do they get narrower. A model name of more than 28 letters is always
+shortened in the middle.
 
 Axio remembers the last model and reasoning level you chose, also after you
 quit. The next project you open starts with them. A new chat, or a saved one
@@ -32,8 +37,10 @@ The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
 Axio finds the [tools you installed](settings.md#find-your-developer-tools) for
 commands and Git hooks.
-The conversation shows retries, compaction, token counts and estimated
-cost when the engine reports them. Estimates are not a billing record.
+The conversation shows retries, token counts and estimated cost when the
+engine reports them. Once the chat has cost more than its last turn, the
+cost of the whole chat stands beside it. Estimates are not a billing
+record. See also [what changed beside a turn](#what-changed-beside-a-turn).
 
 Click **Send** or press **Return** (Enter on Windows and Linux). The first
 time in a chat, review the project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
@@ -456,6 +463,24 @@ show:
 - a value on the line after its name
 - a key or token that is split over two lines
 - a password after an option that does not name it, such as `-p`
+
+### What changed beside a turn
+
+A turn can begin with a quiet line about:
+
+- files that changed since Axio’s last edit. A file is named once, and
+  again after Axio has edited it or when one of its own commands may have
+  changed it since. If a command of the agent changed the file before, the
+  line says that it may have been the command. Click a name to open the
+  file.
+- the `AGENTS.md` files that Axio follows, in the first turn and when they
+  are no longer the same files. If one is too long or cannot be used, a
+  warning says what is missing. It comes again when that changes.
+
+When Axio summarizes earlier messages to make room, a line between the
+steps says how many tokens they took before and after, or why it did not
+work. A saved chat that you open again shows none of these lines for its
+earlier turns.
 
 ### Keep your place
 

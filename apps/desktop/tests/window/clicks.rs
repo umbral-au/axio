@@ -26,6 +26,16 @@ pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut Ap
     }
 }
 
+/// Watches the first children, one name for each.
+pub fn watch_each(
+    ids: &'static [&'static str],
+) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
+    move |items, _, _| {
+        let named = ids.iter().zip(items).map(|(&id, at)| (id.into(), at));
+        BUTTONS.with_borrow_mut(|all| all.extend(named));
+    }
+}
+
 pub fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
@@ -40,9 +50,19 @@ pub fn drawn(
     cx: &mut AsyncApp,
     id: &ElementId,
 ) -> Option<Bounds<Pixels>> {
+    let [at] = drawn_each(handle, cx, [id.clone()]);
+    at
+}
+
+/// Where these are in one and the same picture.
+pub fn drawn_each<const N: usize>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    ids: [ElementId; N],
+) -> [Option<Bounds<Pixels>>; N] {
     BUTTONS.take();
     draw(handle, cx);
-    BUTTONS.with_borrow(|all| all.iter().find(|(i, _)| i == id).map(|(_, at)| *at))
+    BUTTONS.with_borrow(|all| ids.map(|id| all.iter().find(|(i, _)| *i == id).map(|(_, at)| *at)))
 }
 
 fn viewport(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Size<Pixels> {

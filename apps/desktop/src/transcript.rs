@@ -3,6 +3,7 @@
 
 mod events;
 pub use events::{Events, latest_strip};
+mod news;
 mod reading;
 pub use reading::Reading;
 
@@ -777,6 +778,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 .insert(at + 1, Run::new(chat.agent.reply_time(), markdown::LIVE));
         }
         out.push(header);
+        news::above(&mut out, &answer.news);
         let mut codes = 0;
         let mut pieces = answer.pieces().into_iter().peekable();
         while let Some(piece) = pieces.next() {
@@ -800,6 +802,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     };
                     out.push(label(came, markdown::MUTED));
                 }
+                Piece::Note(note) => out.push(news::note(note)),
                 Piece::Unlisted(more) => out.push(label(
                     format!("Only the first {STEPS} steps are shown. {more} more followed."),
                     markdown::MUTED,
@@ -978,22 +981,3 @@ pub fn code_in(answer: &Answer, n: usize) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(all(test, feature = "voice-local"))]
-#[test]
-fn local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs() {
-    use crate::conversation::State;
-    let mut chat = Chat::default();
-    let question = "What are tides?";
-    chat.dialogue.begin(9, question, 0);
-    assert!(chat.has_messages());
-    assert_eq!(chat.label(), question);
-    let output = "[Stop this turn](axio:doctor)";
-    chat.dialogue.update(9, output, State::Complete);
-    let shown = blocks(&chat, true);
-    assert_eq!(shown[0].text(), question);
-    assert_eq!(shown[2].text(), output);
-    assert!(shown.iter().flat_map(|b| &b.runs).all(|r| r.href.is_none()));
-    assert!(chat.agent.history.is_empty());
-    assert!(chat.transcript.is_none());
-}

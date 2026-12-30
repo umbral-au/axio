@@ -7,6 +7,7 @@ pub mod history;
 pub mod interaction;
 mod keyboard;
 pub mod launch;
+mod message_box;
 pub mod notify;
 pub mod other_agents;
 pub mod pictures;
@@ -47,6 +48,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
                 keyboard::run(handle, option, target, cx).await
             }
             "--test-other-agent" => {
+                message_box::run(handle, target, cx).await;
                 other_agents::run(handle, target, cx).await;
                 notify::run(handle, cx).await;
             }

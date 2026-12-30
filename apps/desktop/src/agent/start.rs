@@ -264,8 +264,10 @@ impl Agent {
             left: false,
         };
         self.forget_turn_files();
+        let mut known = Default::default();
         if let Some(answer) = self.history.last_mut() {
             answer.pictures = Vec::new();
+            known = answer.hand_on();
         }
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
@@ -282,6 +284,7 @@ impl Agent {
             root: about.project,
             read_only: about.mode == Mode::ReadOnly,
             other: about.agent.map(|agent| Other::new(&agent)),
+            known,
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {

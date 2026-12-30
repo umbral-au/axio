@@ -348,11 +348,13 @@ async fn layout(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 })
                 .unwrap();
             draw(handle, cx);
-            // Insert path, Add picture, choices, space, shortcut, this button
-            // and Send.
+            // Insert path, Add picture, choices, space, the shortcut if there
+            // is room, this button and Send.
+            let hint = crate::runner::drawn(handle, cx, &"send-hint".into()).is_some();
             let controls = crate::runner::drawn_controls();
             let send = *controls.last().expect("Send is missing");
-            let button = (controls.len() == 7).then(|| controls[5]);
+            let at = 5 + usize::from(hint);
+            let button = (controls.len() == at + 1).then(|| controls[at - 1]);
             assert!(send.right() <= size.width, "{width} at {scale}%: {send:?}");
             if let Some(button) = button {
                 shown += 1;

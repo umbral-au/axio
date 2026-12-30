@@ -48,6 +48,16 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   [context table](../../../apps/desktop/tests/tables/context.txt) checks
   the visible and spoken text. [Conversation tests](../../../apps/desktop/src/ui/conversation.rs)
   cover when the label gives way to the controls.
+- **Verification for the names in 31.** The buttons for the model and the
+  reasoning stay as wide as with nothing beside them. The [message box
+  trial](../../../apps/desktop/tests/window/message_box.rs) compares their
+  width with and without the key that sends and the model of the last turn,
+  for a usual and a long name, at three window widths, at 100 and 150 %, while
+  a turn runs, and as Files takes room from the chat step by step. The [launch
+  trial](../../../apps/desktop/tests/window/launch.rs) checks the button for a
+  new worktree in the same row. The message box trial also holds Stop until
+  Settings covers it, and the [press trial](../../../apps/desktop/tests/window/presses.rs)
+  does so with Send. Neither press counts later.
 
 - **62.** On macOS and Linux, give agent commands and Git hooks the PATH of
       the user's own shell when the app inherits only system folders.
