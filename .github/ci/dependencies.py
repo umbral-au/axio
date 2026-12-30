@@ -5,6 +5,13 @@ leaves only them in a build folder, before the run on main saves it. `use`
 does the same once a pull request has fetched that folder, so nothing in it
 can stand in for code that the pull request has to build.
 
+The lockfiles and manifests come last in the key. If no set has the whole
+name, a pull request takes the newest one that differs only there. Cargo gives
+a package another name in the folder once its version, source, features or
+profile change, so it builds that one and what depends on it, and leaves the
+rest. It does not see another C compiler, so everything before that has to be
+the same. The run on main starts from nothing, so no set collects leftovers.
+
 GitHub renews its machine image most weeks, often with the same compilers. So
 the key names the system and the compilers and libraries found on it, not the
 image's number: a new image keeps the entry until one of them changes. Then
@@ -37,9 +44,9 @@ SETTINGS = re.compile(
     r"(RUST\w*FLAGS|RUSTC\w*|CARGO_(TARGET|PROFILE|ENCODED|BUILD_TARGET|BUILD_RUST)\w*"
     r"|((TARGET|HOST)_)?(CC|CXX|AR|C\w*FLAGS)(_[\w-]+)?|_?CL_?|LDFLAGS|\w*CMAKE\w*"
     r"|TRANSCRIBE_\w+|MACOSX_\w+)")
-# The last three parts of a key, as a person would name them.
-CHANGES = ("the machine's compilers or system libraries", "the lockfiles",
-           "the manifests, the build settings or the Rust version")
+# The last four parts of a key, as a person would name them.
+CHANGES = ("the machine's compilers or system libraries", "the build settings or the Rust version",
+           "the lockfiles", "the manifests")
 
 
 def output(*command, folder=None):
@@ -76,21 +83,32 @@ def key(root, env, compiler=compiler, machine=machine):
     env = {name.upper(): value for name, value in env.items()}
     settings = [compiler(root), compiler(root / "desktop")]
     settings += [f"{name}={env[name]}" for name in sorted(env) if SETTINGS.fullmatch(name)]
-    locks = []
+    locks, manifests = [], []
     for pattern in FILES:
         found = sorted(root.glob(pattern))
         if not found:
             raise SystemExit(f"{pattern} is missing.")
-        (locks if pattern.endswith(".lock") else settings).extend(
+        (locks if pattern.endswith(".lock") else
+         manifests if pattern.endswith("Cargo.toml") else settings).extend(
             f"{path.relative_to(root).as_posix()}\n{path.read_text(encoding='utf-8')}"
             for path in found)
     for name in SCRIPTS:
         lines = (root / name).read_text(encoding="utf-8").splitlines()
         settings += [name] + [line.strip() for line in lines if BUILDS.search(line)]
     parts = [hashlib.sha256(json.dumps(part).encode()).hexdigest()[:12]
-             for part in ([env["RUNNER_ARCH"], *machine(env)], locks, settings)]
+             for part in ([env["RUNNER_ARCH"], *machine(env)], settings, locks, manifests)]
     # The jobs build with different features, so each has entries of its own.
     return "-".join(["dependencies", env["GITHUB_JOB"], env["IMAGEOS"], *parts])
+
+
+def older(key):
+    """How the name of a set starts that a pull request may use instead."""
+    return key.rsplit("-", 2)[0] + "-"
+
+
+def changed(old, new):
+    parts = zip(CHANGES, *(name.rsplit("-", 4)[1:] for name in (old, new)))
+    return "; ".join(what for what, before, after in parts if before != after)
 
 
 def packages(root):
@@ -137,17 +155,16 @@ def reason(env):
     """Why nothing was fetched, and whether that is a fault."""
     if env["LOOKED"] != "success":
         return "warning", "GitHub's cache could not be asked."
-    if env["FOUND"] == "true":
-        return "warning", "They are saved, but could not be fetched."
+    if env["NEAREST"].startswith(older(env["KEY"])):
+        return "warning", "Some are saved, but could not be fetched."
     if not env["NEAREST"]:
         return "notice", "None are saved for this job and system yet, or GitHub's cache did not answer."
-    saved, wanted = (name.rsplit("-", 3)[1:] for name in (env["NEAREST"], env["KEY"]))
-    changed = [what for what, old, new in zip(CHANGES, saved, wanted) if old != new]
-    return "notice", f"Since the last ones were saved, this changed: {'; '.join(changed)}."
+    return "notice", f"Since the last ones were saved, this changed: {changed(env['NEAREST'], env['KEY'])}."
 
 
 def use(root, target, env):
-    if env["HIT"] != "true":
+    loaded, wanted = env["LOADED"], env["KEY"]
+    if not loaded.startswith(older(wanted)):
         # A download that broke off may have left half a folder.
         if target.exists():
             remove(target)
@@ -155,14 +172,18 @@ def use(root, target, env):
         print(f"::{level}::No built dependencies to start from, so this job builds everything. {why}")
         return
     strip(root, target)
-    print("Using the built dependencies of an earlier run on main.")
+    if loaded == wanted:
+        print("An earlier run on main built exactly these dependencies.")
+    else:
+        print("::notice::This job starts from an older set of built dependencies and builds what is new. "
+              f"Since that set was saved, this changed: {changed(loaded, wanted)}.")
 
 
 def main(args, env, compiler=compiler, machine=machine):
     if args == ["key"]:
         name = key(ROOT, env, compiler, machine)
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as file:
-            file.write(f"key={name}\nprefix={name.rsplit('-', 3)[0]}-\n")
+            file.write(f"key={name}\nolder={older(name)}\nsystem={name.rsplit('-', 4)[0]}-\n")
     elif args == ["strip"]:
         strip(ROOT, Path(env["CARGO_TARGET_DIR"]))
     elif args == ["use"]:
