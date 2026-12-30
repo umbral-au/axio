@@ -180,7 +180,7 @@ enum Command {
     Prompt(prompt::Command),
     ProjectSearch(search::Command),
     Commits(commits::Command),
-    ProjectEdit(picker::search::replace::Action),
+    ProjectEdit(search::replace::Action),
     Commands,
     Shortcuts,
     Worktrees(worktrees::Command),
