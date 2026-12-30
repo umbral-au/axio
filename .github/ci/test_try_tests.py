@@ -67,10 +67,10 @@ class TryTests(unittest.TestCase):
         self.addCleanup(home.cleanup)
         self.home = Path(home.name)
         for path, text in (("tools/cargo", CARGO), ("tools/xvfb-run", '#!/bin/sh\nshift\nexec "$@"\n'),
-                           ("repo/desktop/tests/window/trials.py", TRIALS),
+                           ("repo/apps/desktop/tests/window/trials.py", TRIALS),
                            ("repo/crates/shore/src/files.rs", "fn reads() {} fn ignored() {} fn writes() {}"),
                            ("repo/apps/cli/src/main.rs", "mod tests {}"),
-                           ("repo/desktop/src/files.rs", "fn reads() {} fn ignored() {} fn writes() {}")):
+                           ("repo/apps/desktop/src/files.rs", "fn reads() {} fn ignored() {} fn writes() {}")):
             path = self.home / path
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
@@ -232,7 +232,7 @@ class TryTests(unittest.TestCase):
                     self.assertTrue(any((ROOT / folder).rglob("*.rs")))
 
     def test_it_builds_and_runs_what_the_checks_do(self):
-        check = (ROOT / "desktop/check.sh").read_text(encoding="utf-8")
+        check = (ROOT / "apps/desktop/check.sh").read_text(encoding="utf-8")
         # Desktop's tests are the checks' own, without the one for a real model.
         line = re.search(r"cargo test (--no-fail-fast .+--workspace) -- --include-ignored \\\n +"
                          r"--exact --skip (\S+)", check)

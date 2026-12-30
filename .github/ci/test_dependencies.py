@@ -33,12 +33,12 @@ class DependencyTests(unittest.TestCase):
             "Cargo.toml": "[workspace]\n", "Cargo.lock": LOCK + OWN,
             "rust-toolchain.toml": "1", "apps/cli/Cargo.toml": "[package]\n",
             "crates/axio-core/Cargo.toml": "[package]\n",
-            "desktop/Cargo.toml": "[profile.dev]\ndebug = 0\n",
-            "desktop/Cargo.lock": LOCK + '[[package]]\nname = "dictation"\nversion = "0.1.0"\n',
-            "desktop/rust-toolchain.toml": "2", "desktop/dictation/Cargo.toml": "[package]\n",
-            "desktop/.cargo/config.toml": "[env]\n",
-            "desktop/check.sh": "lint --features voice\necho 'A trial.'\n",
-            "desktop/build.sh": "cargo build --locked\n", "desktop/fetch.sh": "cargo fetch\n",
+            "apps/desktop/Cargo.toml": "[profile.dev]\ndebug = 0\n",
+            "apps/desktop/Cargo.lock": LOCK + '[[package]]\nname = "dictation"\nversion = "0.1.0"\n',
+            "apps/desktop/rust-toolchain.toml": "2", "apps/desktop/dictation/Cargo.toml": "[package]\n",
+            "apps/desktop/.cargo/config.toml": "[env]\n",
+            "apps/desktop/check.sh": "lint --features voice\necho 'A trial.'\n",
+            "apps/desktop/build.sh": "cargo build --locked\n", "apps/desktop/fetch.sh": "cargo fetch\n",
             ".github/ci/linux_packages.sh": "libasound2-dev\n",
             ".github/ci/dependencies.py": "# this\n",
         }.items():
@@ -59,9 +59,9 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(first, self.key())
         self.assertTrue(first.startswith("dependencies-tests-win25-"))
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "apps/cli/Cargo.toml",
-                     "crates/axio-core/Cargo.toml", "desktop/Cargo.toml", "desktop/Cargo.lock",
-                     "desktop/rust-toolchain.toml", "desktop/dictation/Cargo.toml",
-                     "desktop/.cargo/config.toml", ".github/ci/linux_packages.sh",
+                     "crates/axio-core/Cargo.toml", "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock",
+                     "apps/desktop/rust-toolchain.toml", "apps/desktop/dictation/Cargo.toml",
+                     "apps/desktop/.cargo/config.toml", ".github/ci/linux_packages.sh",
                      ".github/ci/dependencies.py"):
             with self.subTest(name):
                 path = self.root / name
@@ -74,7 +74,7 @@ class DependencyTests(unittest.TestCase):
                            ("build.sh", "export CARGO_PROFILE_DEV_DEBUG=1\n"),
                            ("fetch.sh", "export RUSTFLAGS=-Copt-level=1\n")):
             with self.subTest(name, line=line):
-                path = self.root / "desktop" / name
+                path = self.root / "apps/desktop" / name
                 before = path.read_text(encoding="utf-8")
                 self.put(path, before + line)
                 self.assertNotEqual(self.key(), first)
@@ -103,14 +103,14 @@ class DependencyTests(unittest.TestCase):
             return changed
 
         for name in ("Cargo.toml", "Cargo.lock", "apps/cli/Cargo.toml", "crates/axio-core/Cargo.toml",
-                     "desktop/Cargo.toml", "desktop/Cargo.lock", "desktop/dictation/Cargo.toml"):
+                     "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock", "apps/desktop/dictation/Cargo.toml"):
             with self.subTest(name):
                 self.assertEqual(change(name), first)
-        for name, line in (("rust-toolchain.toml", "2"), ("desktop/rust-toolchain.toml", "3"),
-                           ("desktop/.cargo/config.toml", "CL = 1\n"),
-                           ("desktop/check.sh", "lint --features other\n"),
-                           ("desktop/build.sh", "export CARGO_PROFILE_DEV_DEBUG=1\n"),
-                           ("desktop/fetch.sh", "export RUSTFLAGS=-g\n"),
+        for name, line in (("rust-toolchain.toml", "2"), ("apps/desktop/rust-toolchain.toml", "3"),
+                           ("apps/desktop/.cargo/config.toml", "CL = 1\n"),
+                           ("apps/desktop/check.sh", "lint --features other\n"),
+                           ("apps/desktop/build.sh", "export CARGO_PROFILE_DEV_DEBUG=1\n"),
+                           ("apps/desktop/fetch.sh", "export RUSTFLAGS=-g\n"),
                            (".github/ci/linux_packages.sh", "libssl-dev\n"),
                            (".github/ci/dependencies.py", "# that\n")):
             with self.subTest(name):
@@ -159,7 +159,7 @@ class DependencyTests(unittest.TestCase):
 
     def test_a_new_window_trial_keeps_the_key(self):
         first = self.key()
-        path = self.root / "desktop/check.sh"
+        path = self.root / "apps/desktop/check.sh"
         self.put(path, path.read_text(encoding="utf-8") + "echo 'Another trial.'\n")
         self.assertEqual(self.key({"PATH": "/other"}), first)
 
@@ -228,7 +228,7 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(self.left(), outside)
 
     def test_a_name_that_is_also_ours_stops_the_check(self):
-        self.put(self.root / "desktop/Cargo.lock", LOCK + LOCK.split("\n", 1)[1]
+        self.put(self.root / "apps/desktop/Cargo.lock", LOCK + LOCK.split("\n", 1)[1]
                  .replace("serde-json", "axio-core"))
         with self.assertRaisesRegex(SystemExit, "axio-core"):
             dependencies.strip(self.root, self.target)
@@ -250,7 +250,7 @@ class DependencyTests(unittest.TestCase):
         ours = '[[package]]\nname = "serde-json"\nversion = "1.0.0"\n'
         kept = "version = 4\n" + LOCK[LOCK.rindex("[[package]]"):] + second + ours
         self.put(self.root / "Cargo.lock", kept + OWN)
-        self.put(self.root / "desktop/Cargo.lock", kept)
+        self.put(self.root / "apps/desktop/Cargo.lock", kept)
         said = self.use(old)
         self.assertIn("::notice::", said)
         self.assertIn("an older set", said)
@@ -261,7 +261,7 @@ class DependencyTests(unittest.TestCase):
     def test_an_older_set_says_what_changed_since(self):
         old = self.key()
         _, _, locks, manifests = dependencies.CHANGES
-        for names, whys in ((["desktop/Cargo.lock"], [locks]), (["desktop/Cargo.toml"], [manifests]),
+        for names, whys in ((["apps/desktop/Cargo.lock"], [locks]), (["apps/desktop/Cargo.toml"], [manifests]),
                             (["Cargo.lock", "crates/axio-core/Cargo.toml"], [locks, manifests])):
             before = {name: (self.root / name).read_text(encoding="utf-8") for name in names}
             for name, text in before.items():

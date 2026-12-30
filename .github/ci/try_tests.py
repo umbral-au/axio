@@ -20,7 +20,7 @@ from pathlib import Path
 from changes import LISTED, append, cell
 
 ROOT = Path(__file__).resolve().parents[2]
-DESKTOP = ROOT / "desktop"
+DESKTOP = ROOT / "apps/desktop"
 WINDOW = DESKTOP / "tests/window/trials.py"
 PARTS = ("engine", "desktop", "window")
 MOST = 20
@@ -36,7 +36,7 @@ TESTS = {
 CHOICE = {"engine": [],
           "desktop": ["--include-ignored", "--skip", "a_short_hold_without_speech_gives_no_words"]}
 # Where the tests of each part are written.
-SOURCES = {"engine": ("apps/cli", "crates"), "desktop": ("desktop/src", "desktop/dictation")}
+SOURCES = {"engine": ("apps/cli", "crates"), "desktop": ("apps/desktop/src", "apps/desktop/dictation")}
 ENGINE_BUILD = {"CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_DEV_INCREMENTAL": "false"}
 
 
