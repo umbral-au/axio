@@ -1,5 +1,5 @@
 //! The press of the mouse behind a click, and what may answer a question.
-use super::Press;
+use super::{super::READ, Press};
 use gpui::{App, ClickEvent, ElementId, MouseButton, MouseDownEvent, MouseUpEvent, Window};
 use std::time::Instant;
 
@@ -12,6 +12,8 @@ pub(super) struct Mouse {
     on: Option<ElementId>,
     // Whether the left one is down still.
     down: bool,
+    // When it last came up after it went down on an answer.
+    left: Option<Instant>,
 }
 
 impl Mouse {
@@ -23,11 +25,23 @@ impl Mouse {
             at: (single && !to_front).then_some(at),
             on: None,
             down: event.button == MouseButton::Left,
+            left: self.left,
         };
     }
 
-    pub(super) fn up(&mut self, event: &MouseUpEvent) {
-        self.down &= event.button != MouseButton::Left;
+    fn up(&mut self, event: &MouseUpEvent, at: Instant) {
+        if event.button == MouseButton::Left && std::mem::take(&mut self.down) && self.on.is_some()
+        {
+            self.left = Some(at);
+        }
+    }
+
+    // Whether the mouse is down on an answer, or was a moment ago. A click that
+    // answered nothing leaves the keyboard where it was, but Return was meant
+    // for the answer.
+    pub(super) fn holds_return(&self, at: Instant) -> bool {
+        let just_now = |left| at.saturating_duration_since(left) < READ;
+        self.down && self.on.is_some() || self.left.is_some_and(just_now)
     }
 
     // A key went down or came up. Nobody can tell which of two presses at once
@@ -60,7 +74,7 @@ impl Press {
             // the click comes when a newer one ends there. Letting go of any
             // button ends in a click if the left one is down.
             ClickEvent::Mouse(_) => {
-                let Mouse { at, on, .. } = std::mem::take(&mut self.mouse);
+                let (at, on) = (self.mouse.at.take(), self.mouse.on.take());
                 let single = event.standard_click() && event.click_count() == 1;
                 let here = on.is_some_and(|on| on == *control);
                 at.filter(|_| single && here && !event.first_focus())
@@ -81,7 +95,13 @@ pub fn began(event: &ClickEvent, control: &ElementId, cx: &mut App) -> Option<In
 
 /// The mouse came up, wherever that was.
 pub(super) fn came_up(event: &MouseUpEvent, _: &mut Window, cx: &mut App) {
-    cx.default_global::<Press>().mouse.up(event);
+    cx.default_global::<Press>().mouse.up(event, Instant::now());
+}
+
+/// Whether Return has to wait, because the mouse just pressed an answer.
+pub fn answer_pressed(cx: &App) -> bool {
+    let press = cx.try_global::<Press>();
+    press.is_some_and(|press| press.mouse.holds_return(Instant::now()))
 }
 
 /// The mouse went down on `control`. Says when, if that can be an answer.
@@ -172,7 +192,7 @@ mod tests {
 
         // Both at once. The one that comes into the other ends it.
         let comes_up = |press: &mut Press| {
-            press.mouse.up(&MouseUpEvent::default());
+            press.mouse.up(&MouseUpEvent::default(), at(0));
             press.start(&single, &run)
         };
         for (n, held) in [450, 90].into_iter().enumerate() {
@@ -198,7 +218,7 @@ mod tests {
             press.mouse.down(&down(1), false, at(from));
             if !beside {
                 press.down_on(&run);
-                press.mouse.up(&MouseUpEvent::default());
+                press.mouse.up(&MouseUpEvent::default(), at(from));
             }
             press.down("space", at(from + 200));
             press.up("space", at(from + 290));
@@ -211,6 +231,26 @@ mod tests {
         assert_eq!(comes_up(&mut press), Some(at(60_100)));
         press.up("space", at(60_200));
         assert_eq!(press.start(&key, &run), None, "the key after a click");
+
+        // Whatever came of a press on an answer, Return and a button that sends
+        // wait until it is over for a moment.
+        let mut press = Press::default();
+        let sends = |press: &mut Press, ms| {
+            press.down("enter", at(ms));
+            press.up("enter", at(ms + 90));
+            assert_eq!(press.pressed, !press.mouse.holds_return(at(ms)), "{ms}");
+            press.pressed
+        };
+        press.mouse.down(&down(1), false, at(70_000));
+        assert!(sends(&mut press, 70_100), "it is down on nothing");
+        press.down_on(&run);
+        assert!(!sends(&mut press, 70_300) && !sends(&mut press, 72_000));
+        press.mouse.up(&MouseUpEvent::default(), at(73_000));
+        assert_eq!(press.start(&single, &run), None);
+        // The next one is on the message box.
+        press.mouse.down(&down(1), false, at(73_100));
+        press.mouse.up(&MouseUpEvent::default(), at(73_200));
+        assert!(!sends(&mut press, 73_699) && sends(&mut press, 73_900));
 
         // Nothing says when a finger came down. It can be before the question
         // was there long enough.

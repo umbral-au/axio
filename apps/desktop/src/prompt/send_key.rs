@@ -195,7 +195,11 @@ impl Axio {
                 self.word()
             },
             down: question::went_down(press, cx),
-            here: since.map_or(Duration::MAX, |since| since.elapsed()),
+            here: if question::answer_pressed(cx) {
+                Duration::ZERO
+            } else {
+                since.map_or(Duration::MAX, |since| since.elapsed())
+            },
             empty: nothing_in(chat) && self.on_its_way().is_none(),
             covered: self.covered() || self.decision_pending(window),
         };
@@ -495,7 +499,7 @@ fn nothing_in(chat: &project::Chat) -> bool {
 struct Pressed {
     word: Word,
     down: Down,
-    /// How long the box has had the keyboard.
+    /// How long the box has had the keyboard, with no answer pressed since.
     here: Duration,
     /// Nothing but spaces, and no picture.
     empty: bool,

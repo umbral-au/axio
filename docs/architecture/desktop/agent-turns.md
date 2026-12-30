@@ -152,7 +152,11 @@ folder changes, when the window was not in front and when the text or a
 button is drawn in another place or size, in whole pixels. A press of the
 mouse or a key counts from when it went down, and only if the time had
 passed by then and has not started again since. A press of the mouse
-belongs to the control it went down on, and answers only once. The
+belongs to the control it went down on, and answers only once. A key that
+goes down or comes up ends it, and a key that is down together with such a
+press is no answer either. A press on an answer that came too early leaves
+the keyboard where it was. So Return in the message box and a key on
+**Send** send nothing while it is down and for 700 ms after it came up. The
 buttons are dimmed until the time has passed, but the time decides, not
 how they were drawn last. `Press` in
 [press.rs](../../../apps/desktop/src/question/press.rs) is the one place

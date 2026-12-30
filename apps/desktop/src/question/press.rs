@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 mod mouse;
 mod reader;
 mod since;
-pub use mouse::{began, mouse_went_down};
+pub use mouse::{answer_pressed, began, mouse_went_down};
 pub use reader::*;
 pub use since::Since;
 
@@ -212,7 +212,7 @@ impl Press {
             key,
             at,
             answers: !again && !waits && !close && !mouse,
-            sends: down == Down::New,
+            sends: down == Down::New && !self.mouse.holds_return(at),
         });
     }
 

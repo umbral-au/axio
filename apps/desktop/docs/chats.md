@@ -80,20 +80,23 @@ that word. Line breaks that you paste or dictate stay in the text.
 Return does nothing in an empty box and while you hold it down. It also
 does nothing in the first 0.7 seconds after the keyboard came to the
 box, for example from a question that closed or another app, or after
-another chat, a recovered draft, dictated words, a picture or the name of
-a dropped file came into it, or failed to. So a key meant for something
-else sends nothing. If there is a message, Axio says so, and you can
-press the key again. On Linux with X11, Axio can't tell a key that you
-still hold from before you came back. The first Enter after that sends
-nothing and asks you to press it again, unless you typed, deleted or
-moved the cursor in between. Shift, Ctrl, Alt and Caps Lock alone don't
-count. If you let go of Shift and Enter in the same moment, X11 may not
-tell Axio about Enter. The next one is then ignored once, unless you
-typed something first. After you held Enter there, a message goes only
-0.7 seconds later, because the Enter key of the number pad could still be
-down. If you hold both and let go of one, the other can still send after
-that, for example if your system waits longer before a key repeats. The
-**Send** and **Queue** buttons take Enter and Space the same way.
+another chat, a recovered draft, dictated words, a picture or the name
+of a dropped file came into it, or failed to. The same goes while you
+press an answer to the agent with the mouse and 0.7 seconds after that,
+because a click that comes too early leaves the keyboard in the box. So
+a key meant for something else sends nothing. If there is a message,
+Axio says so, and you can press the key again. On Linux with X11, Axio
+can't tell a key that you still hold from before you came back. The
+first Enter after that sends nothing and asks you to press it again,
+unless you typed, deleted or moved the cursor in between. Shift, Ctrl,
+Alt and Caps Lock alone don't count. If you let go of Shift and Enter in
+the same moment, X11 may not tell Axio about Enter. The next one is then
+ignored once, unless you typed something first. After you held Enter
+there, a message goes only 0.7 seconds later, because the Enter key of
+the number pad could still be down. If you hold both and let go of one,
+the other can still send after that, for example if your system waits
+longer before a key repeats. The **Send** and **Queue** buttons take
+Enter and Space the same way.
 
 While Axio still adds a file that you dropped, records you or writes down
 what you said, neither key sends, and Axio says what it waits for.
@@ -221,8 +224,9 @@ come back can be one that you still hold, so it moves nothing, and
 neither does one within 0.1 seconds of the last. A Tab that moved
 nothing, and the next one after it, start the moment again, so you can
 see which answer has the keyboard. A double click chooses none, so it
-cannot answer two questions in a row. If a question opens while you type
-or paste, that doesn't answer it. Escape always cancels.
+cannot answer two questions in a row. If you press or let go of Space or
+Return during a click, neither of the two chooses one. If a question opens
+while you type or paste, that doesn't answer it. Escape always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -256,9 +260,10 @@ With **Review actions**:
   for a moment. That moment starts again when you come back to the window,
   answer another question over it or move it, for example with the terminal
   or larger text. A double click, a key you hold down or a press that began
-  before that approves nothing. While a request waits, Tab moves once for
-  each press, and one that moved nothing starts the moment again, as does
-  the next.
+  before that approves nothing, and neither does a click during which you
+  press or let go of Space or Return. While a request waits, Tab moves once
+  for each press, and one that moved nothing starts the moment again, as
+  does the next.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.
