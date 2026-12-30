@@ -17,8 +17,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use axio_protocol::answer::OBSERVATION_LIMIT as ANSWER_LIMIT;
 use axio_protocol::folder::{ABOUT_LIMIT, FORMAT, START};
-const ANSWER_LIMIT: u64 = 4096;
 const SHOWN: u64 = 16384;
 // How long a folder stays that this version cannot read.
 const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);

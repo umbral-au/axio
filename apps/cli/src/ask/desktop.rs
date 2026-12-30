@@ -12,8 +12,7 @@ use std::{process, thread};
 /// nothing else ends the engine once Desktop has gone.
 const STOP_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5000 });
 
-/// The longest answer. Escaping can double its note.
-const ANSWER_LIMIT: usize = 2 * NOTE_LIMIT + 128;
+use axio_protocol::answer::NATIVE_LIMIT as ANSWER_LIMIT;
 
 /// Takes over the folder of the turn `id` and treats the end of the user's
 /// session as a request to stop.
@@ -181,7 +180,7 @@ fn deny(reason: &str) -> Verdict {
 }
 
 pub(super) use crate::review_text::{DECLINED, NOTED};
-use crate::review_text::{INVISIBLE, NOTE_LIMIT, PREVIEW_LIMIT, TOO_LONG, note, visible};
+use crate::review_text::{INVISIBLE, PREVIEW_LIMIT, TOO_LONG, note, visible};
 
 /// What the model can do about a call that was refused for `reason`.
 pub(super) fn advice(reason: &str) -> &'static str {

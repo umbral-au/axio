@@ -86,3 +86,11 @@ fn the_format_numbers_and_start_interval_are_stable() {
     assert_eq!(ABOUT_LIMIT, 1_048_576);
     assert_eq!(START, std::time::Duration::from_secs(60));
 }
+
+#[test]
+fn the_three_reply_limits_are_distinct() {
+    use super::answer::*;
+    assert_eq!(NATIVE_LIMIT, 2176);
+    assert_eq!(OBSERVATION_LIMIT, 4096);
+    assert_eq!((WORDS, AGENT_LIMIT), (4096, 33_792));
+}
