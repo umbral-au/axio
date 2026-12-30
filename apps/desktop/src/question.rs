@@ -690,6 +690,12 @@ mod tests {
         keys.up("enter", at(1000));
         keys.down("enter", at(1200));
         assert!(keys.anew, "the next press was lost");
+        // One that has been down since another app had the keyboard is only
+        // told by its mark.
+        keys.repeated();
+        assert!(!keys.anew, "a marked repeat counted");
+        keys.up("enter", at(1220));
+        keys.down("enter", at(1500));
         keys.up("enter", at(1260));
         // A space ends many sentences, and Return can come right after it.
         keys.down("space", at(2000));

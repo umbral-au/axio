@@ -292,6 +292,10 @@ impl Editor {
         // SAFETY: the native prompt writes byte offsets on the main thread.
         unsafe { axio_prompt_range(self.raw.as_ptr(), &mut start, &mut end) }.then_some(start..end)
     }
+    /// The native text passes no key on that ended a word.
+    pub fn ended_word(&self) -> bool {
+        false
+    }
     pub fn complete_path(&self, revision: u64, before: &str, value: &str) -> bool {
         // SAFETY: AppKit uses UTF-16 positions and copies the input synchronously.
         unsafe {

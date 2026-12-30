@@ -554,3 +554,44 @@ fn canonical_search_replace_navigation_and_recall() {
     d.insert("mine");
     assert!(!d.recall(true));
 }
+
+/// X11 and Wayland can commit an accent before they hand over the Return that
+/// ended it, and then nothing is marked any more.
+#[test]
+fn the_end_of_a_word_is_known_until_the_next_key() {
+    let start = |marked: &str| {
+        let mut d = Document::default();
+        d.load("a", (3, "Agent prompt"), "", 0);
+        d.key_down(None);
+        d.insert(marked);
+        d.marked = Some(0..marked.len());
+        assert!(!d.composed(false) && !d.ended);
+        d
+    };
+    let mut d = start("´");
+    d.select(0, 2);
+    d.insert("´");
+    assert!(d.composed(true) && d.ended, "commit, then Return");
+    d.key_down(Some("x"));
+    assert!(!d.ended, "another key came first");
+    d.insert("x");
+    assert!(!d.composed(false) && !d.ended, "a letter as usual");
+
+    // Some input methods take the mark away before they commit.
+    let mut d = start("ga");
+    d.select(0, 2);
+    d.insert("");
+    assert!(d.composed(true) && d.ended);
+    d.insert("가");
+    assert!(!d.composed(false) && d.ended);
+
+    // The key that completes an accent is a key of its own, and Return can
+    // follow right after it. A single byte can stand for a commit.
+    for (text, ended) in [("é", false), ("a", true)] {
+        let mut d = start("´");
+        d.key_down(Some(text));
+        d.select(0, 2);
+        d.insert(text);
+        assert_eq!((d.composed(true), d.ended), (ended, ended), "{text}");
+    }
+}

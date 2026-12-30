@@ -209,6 +209,11 @@ pub struct Document {
     pub revision: u64,
     pub pending_base: Option<String>,
     pub marked: Option<Range<usize>>,
+    /// A word that was being composed has just ended. The key that ended it can
+    /// still be on its way.
+    pub ended: bool,
+    // The key that went down last writes its own text.
+    types: bool,
     pub prompts: Vec<String>,
     distance: usize,
     history: History,
@@ -223,6 +228,23 @@ pub struct Document {
 }
 
 impl Document {
+    /// A key goes down, with the text that it writes. The system hands that
+    /// text over right after it.
+    pub fn key_down(&mut self, text: Option<&str>) {
+        // An input method can commit a single byte as if a key had written it.
+        self.types = text.is_some_and(|text| self.marked.is_none() || text.len() > 1);
+        self.ended = false;
+    }
+
+    /// The system has changed the text or the mark on it. True if that ended a
+    /// word, unless a key of its own did.
+    pub fn composed(&mut self, was_marked: bool) -> bool {
+        let types = std::mem::take(&mut self.types);
+        let ended = was_marked && self.marked.is_none() && !types;
+        self.ended |= ended;
+        ended
+    }
+
     pub fn editable(&self) -> bool {
         !matches!(self.mode, 2 | 9 | 13)
     }

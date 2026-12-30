@@ -135,6 +135,7 @@ impl Axio {
             Command::Ask if self.input == Some(Field::Rename) => self.apply_title(window, cx),
             Command::Ask if self.input.is_some() => self.cancel_field(window, cx),
             Command::Ask if self.index == 0 => self.pick(false, window, cx),
+            Command::Ask if self.still_arriving() => {}
             // The key that sends also queues, and says when that goes out.
             Command::Ask if self.project().chat().agent.running() => {
                 self.act(

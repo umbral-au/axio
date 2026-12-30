@@ -719,6 +719,34 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, _| app.confirming = false)
         .unwrap();
 
+    // The window can come back without having been drawn in the background.
+    handle
+        .update(cx, |app, w, cx| app.back_from_another_app(w, cx))
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "Return sent as the window came back");
+    cx.background_executor().timer(settled).await;
+
+    // A file that is still being looked at belongs to the message.
+    handle
+        .update(cx, |app, _, _| app.path_drop = Some(gpui::Task::ready(())))
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "Return sent without the file");
+    handle
+        .update(cx, |app, w, cx| {
+            let ask = || Command::Turns(turns::Command::Ask);
+            assert_eq!(app.notice.text, "Still adding the file.");
+            app.path_drop = None;
+            app.act(ask(), w, cx);
+            app.path_drop = Some(gpui::Task::ready(()));
+            app.act(ask(), w, cx);
+            assert_eq!(app.notice.text, "Still adding the file.");
+            assert!(app.checking.is_some(), "it cancelled the send before");
+            (app.path_drop, app.checking) = (None, None);
+        })
+        .unwrap();
+
     // The native text keeps these to itself.
     #[cfg(not(axio_appkit))]
     {
@@ -772,6 +800,38 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         list_key(handle, cx, "ctrl-z");
         holds(cx, &text);
+
+        // The system commits an accent, then hands over the Return that ended
+        // it.
+        let accent = |cx: &mut AsyncApp, commit: bool| {
+            use gpui::EntityInputHandler;
+            handle
+                .update(cx, |app, w, cx| {
+                    app.editor.view.update(cx, |view, cx| {
+                        if commit {
+                            view.replace_text_in_range(None, "´", w, cx);
+                        } else {
+                            view.replace_and_mark_text_in_range(None, "´", None, w, cx);
+                        }
+                    })
+                })
+                .unwrap();
+        };
+        accent(cx, false);
+        accent(cx, true);
+        list_key(handle, cx, "enter");
+        assert!(!checking(handle, cx), "the end of a word sent the draft");
+        holds(cx, &format!("{text}´"));
+        list_key(handle, cx, "backspace");
+        holds(cx, &text);
+        let apart = Duration::from_millis(150);
+        cx.background_executor().timer(apart).await;
+
+        // Held since another app had the keyboard, so only its mark tells.
+        down(handle, cx, "enter", true);
+        assert!(!checking(handle, cx), "a held Return sent the draft");
+        up(handle, cx, "enter");
+        cx.background_executor().timer(apart).await;
 
         // X11 does not mark the presses of a key that is held down.
         down(handle, cx, "enter", false);

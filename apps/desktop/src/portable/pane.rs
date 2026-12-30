@@ -7,6 +7,9 @@ use std::{cell::RefCell, ops::Range, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
 
 const BASE_LINE: f32 = 20.;
+/// Longer than a key takes that comes with the text it ended, and shorter than
+/// the way to the next key.
+const ENDED: std::time::Duration = std::time::Duration::from_millis(100);
 
 fn line_at(text: &str, i: usize) -> Range<usize> {
     let start = text[..i]
@@ -73,6 +76,7 @@ pub struct Pane {
     painted_revision: u64,
     page: isize,
     goal: Option<(u64, Pixels)>,
+    settled: Option<Task<()>>,
 }
 impl Focusable for Pane {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -118,6 +122,7 @@ impl Pane {
                 painted_revision: 0,
                 page: 1,
                 goal: None,
+                settled: None,
             }
         })
     }
@@ -129,6 +134,7 @@ impl Pane {
         let k = &event.keystroke;
         let m = k.modifiers;
         let mut d = self.raw.borrow_mut();
+        d.key_down(k.key_char.as_deref());
         let key = k.key.as_str();
         // The message box takes Alt+Enter as a new line, like Shift+Enter.
         let line = key == "enter" && d.mode == 3;
@@ -229,6 +235,17 @@ impl Pane {
         d.select(anchor, end);
         drop(d);
         self.changed(false, cx);
+    }
+    // A key that ends a word comes together with its text or right after it. By
+    // the time the timer runs, it has been handed over.
+    fn composed(&mut self, was_marked: bool, cx: &mut Context<Self>) {
+        if !self.raw.borrow_mut().composed(was_marked) {
+            return;
+        }
+        self.settled = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ENDED).await;
+            let _ = this.update(cx, |this, _| this.raw.borrow_mut().ended = false);
+        }));
     }
     fn input(&self, r: Option<Range<usize>>, text: &str, typing: bool, cx: &mut Context<Self>) {
         let mut d = self.raw.borrow_mut();
@@ -772,7 +789,8 @@ impl EntityInputHandler for Pane {
         d.marked.clone().map(|r| units(&d.text, r))
     }
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.raw.borrow_mut().marked = None;
+        let was = self.raw.borrow_mut().marked.take().is_some();
+        self.composed(was, cx);
         self.changed(false, cx);
     }
     fn replace_text_in_range(
@@ -782,7 +800,9 @@ impl EntityInputHandler for Pane {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let was = self.raw.borrow().marked.is_some();
         self.input(r, text, true, cx);
+        self.composed(was, cx);
     }
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.raw.borrow().mode, 0 | 3) {
@@ -804,7 +824,10 @@ impl EntityInputHandler for Pane {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rev = self.raw.borrow().revision;
+        let (rev, was) = {
+            let d = self.raw.borrow();
+            (d.revision, d.marked.is_some())
+        };
         self.input(r, text, false, cx);
         let mut d = self.raw.borrow_mut();
         if d.revision != rev && !text.is_empty() {
@@ -815,6 +838,8 @@ impl EntityInputHandler for Pane {
                 d.select(start + sel.start, start + sel.end);
             }
         }
+        drop(d);
+        self.composed(was, cx);
     }
     fn bounds_for_range(
         &mut self,

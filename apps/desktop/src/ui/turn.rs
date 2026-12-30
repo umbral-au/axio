@@ -91,7 +91,7 @@ impl Axio {
             .child(self.choice_controls(cx))
             .child(div().flex_1())
             .children(
-                hint.filter(|_| can_send)
+                hint.filter(|_| can_send || a.running())
                     .map(|hint| muted(hint).flex_shrink_0().mr(px(4.))),
             )
             .when(

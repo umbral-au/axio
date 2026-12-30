@@ -92,7 +92,7 @@ impl crate::Axio {
             Ok(Some(settings)) => settings,
             Ok(None) => return,
             Err(_) => {
-                self.fail("Could not read Desktop settings. Using defaults.");
+                self.fail(crate::prompt::send_key::defaults_used());
                 return;
             }
         };

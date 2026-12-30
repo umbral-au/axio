@@ -682,6 +682,7 @@ impl Axio {
     }
 
     pub fn back_from_another_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_key.came();
         self.tell_me.returned();
         self.hear_permission(window, cx);
         self.offer_notifications(window);

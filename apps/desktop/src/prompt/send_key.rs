@@ -1,6 +1,6 @@
 //! What Return does in the message box: send, or make a new line.
 use super::*;
-use gpui::{Div, prelude::*};
+use gpui::{Div, KeyDownEvent, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -20,6 +20,8 @@ pub struct SendKey {
     since: Rc<Cell<Option<Instant>>>,
     /// The `queue_version` of the chat whose draft was put in the box last.
     shown: RefCell<Arc<()>>,
+    /// The key that goes down now is the one that sends.
+    pressed: Cell<bool>,
 }
 
 impl SendKey {
@@ -36,12 +38,17 @@ impl SendKey {
         send_key
     }
 
+    /// The window came to the front, whether or not it was drawn meanwhile.
+    pub fn came(&self) {
+        self.since.set(Some(Instant::now()));
+    }
+
     /// The draft of a chat goes into the box. One that wasn't there before has
     /// to be on screen for a moment before Return may send it.
     pub fn fill(&self, chat: &Arc<()>, same: bool, empty: bool) {
         let before = self.shown.replace(chat.clone());
         if !empty && !(same && Arc::ptr_eq(&before, chat)) {
-            self.since.set(Some(Instant::now()));
+            self.came();
         }
     }
 }
@@ -66,11 +73,20 @@ fn names() -> &'static Names {
     })
 }
 
-/// What stands beside Send. An empty box has room for more.
-fn beside_send(new_line: bool, empty: bool, roomy: bool) -> Option<String> {
+/// What stands beside Send, or beside Stop while the chat runs. An empty box
+/// has room for more.
+fn beside_send(new_line: bool, empty: bool, roomy: bool, runs: bool) -> Option<String> {
     let Names {
         send, line, always, ..
     } = names();
+    if runs {
+        return match (new_line, empty) {
+            (true, true) => None,
+            (true, false) => Some(format!("{always} queues")),
+            (false, _) if roomy => Some(format!("{send} queues")),
+            (false, _) => Some(format!("{} queues", sign(send))),
+        };
+    }
     match (new_line, empty) {
         (true, true) => None,
         (false, true) if roomy => Some(format!("{send} sends, {line} for a new line")),
@@ -112,29 +128,54 @@ impl Axio {
     pub(crate) fn hear_return(&self, view: Div, cx: &mut Context<Self>) -> Div {
         #[cfg(axio_appkit)]
         self.editor.return_sends(self.return_sends());
-        view.on_action(cx.listener(Self::press_return))
+        // The shortcut is known before the press itself, and only the press
+        // says whether it repeats.
+        view.on_action(cx.listener(|app, _: &SendMessage, _, cx| {
+            app.send_key.pressed.set(true);
+            cx.propagate();
+        }))
+        .capture_key_down(cx.listener(Self::press_return))
     }
 
-    fn press_return(&mut self, _: &SendMessage, window: &mut Window, cx: &mut Context<Self>) {
+    fn press_return(&mut self, _: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.send_key.pressed.take() {
+            return;
+        }
         self.capture();
         let chat = self.project().chat();
         let since = self.send_key.since.get();
         let pressed = Pressed {
             composing: self.editor.prompt_range().is_none(),
+            ended: self.editor.ended_word(),
             fresh: question::pressed_anew(cx),
             here: since.map_or(Duration::MAX, |since| since.elapsed()),
             empty: nothing_in(chat),
             covered: self.covered() || self.decision_pending(window),
         };
-        match pressed.does() {
-            Does::Send => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
-            Does::Nothing => {}
-            Does::Pass => cx.propagate(),
+        let does = pressed.does();
+        if does == Does::Pass {
+            return;
+        }
+        cx.stop_propagation();
+        if does == Does::Send {
+            self.act(crate::Command::Turns(turns::Command::Ask), window, cx);
         }
     }
 
+    /// Says so if a part of the message is still on its way into the box.
+    /// Nothing is sent or cancelled meanwhile.
+    pub(crate) fn still_arriving(&mut self) -> bool {
+        let writing = self.voice.active.is_some();
+        let why = on_its_way(self.path_drop.is_some(), writing);
+        if let Some(why) = why {
+            self.tell(why);
+        }
+        why.is_some()
+    }
+
     pub(crate) fn send_hint(&self, empty: bool, roomy: bool) -> Option<String> {
-        beside_send(!self.return_sends(), empty, roomy)
+        let runs = self.project().chat().agent.running();
+        beside_send(!self.return_sends(), empty, roomy, runs)
     }
 
     /// The key that sends, as a screen reader says it.
@@ -171,6 +212,20 @@ impl Axio {
     }
 }
 
+fn on_its_way(adding: bool, writing: bool) -> Option<&'static str> {
+    if adding {
+        Some("Still adding the file.")
+    } else {
+        writing.then_some("Still writing down what you said.")
+    }
+}
+
+/// Says that the settings could not be read, and what Return does then.
+pub fn defaults_used() -> String {
+    let send = &names().send;
+    format!("Could not read Desktop settings. Using defaults, so {send} sends.")
+}
+
 fn nothing_in(chat: &project::Chat) -> bool {
     chat.note.trim().is_empty() && chat.pictures.is_empty() && !chat.pictures.reading()
 }
@@ -179,6 +234,8 @@ fn nothing_in(chat: &project::Chat) -> bool {
 struct Pressed {
     /// An input method still holds letters that aren't in the text.
     composing: bool,
+    /// It may be the press that ended a composed word.
+    ended: bool,
     /// Not held down, and no repeat of an earlier press.
     fresh: bool,
     /// How long the box has had the keyboard.
@@ -201,7 +258,12 @@ impl Pressed {
     fn does(&self) -> Does {
         if self.composing {
             Does::Pass
-        } else if self.covered || !self.fresh || self.empty || self.here < question::READ {
+        } else if self.covered
+            || self.ended
+            || !self.fresh
+            || self.empty
+            || self.here < question::READ
+        {
             Does::Nothing
         } else {
             Does::Send
@@ -216,6 +278,7 @@ mod tests {
 
     const USUAL: Pressed = Pressed {
         composing: false,
+        ended: false,
         fresh: true,
         here: READ,
         empty: false,
@@ -229,7 +292,7 @@ mod tests {
 
     #[test]
     fn the_hint_names_the_key_that_sends() {
-        let hint = |new_line, empty, roomy| beside_send(new_line, empty, roomy);
+        let hint = |new_line, empty, roomy| beside_send(new_line, empty, roomy, false);
         let full = keys::hint(
             "Return sends, Shift+Return for a new line",
             "Enter sends, Shift+Enter for a new line",
@@ -250,6 +313,52 @@ mod tests {
             );
             assert_eq!(hint(true, true, roomy), None);
         }
+    }
+
+    #[test]
+    fn the_hint_says_that_a_running_chat_queues() {
+        let hint = |new_line, empty, roomy| beside_send(new_line, empty, roomy, true);
+        let (full, short) = (
+            keys::hint("Return queues", "Enter queues"),
+            keys::hint("↩ queues", "Enter queues"),
+        );
+        for empty in [true, false] {
+            assert_eq!(hint(false, empty, true).as_deref(), Some(full));
+            assert_eq!(hint(false, empty, false).as_deref(), Some(short));
+        }
+        assert_eq!(
+            hint(true, false, true).as_deref(),
+            Some(keys::hint("⌘Return queues", "Ctrl+Enter queues"))
+        );
+        assert_eq!(hint(true, true, true), None);
+    }
+
+    #[test]
+    fn a_message_waits_for_what_is_still_on_its_way() {
+        assert_eq!(on_its_way(false, false), None);
+        assert_eq!(on_its_way(true, false), Some("Still adding the file."));
+        let words = Some("Still writing down what you said.");
+        assert_eq!(on_its_way(false, true), words);
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_say_what_return_does() {
+        let said = defaults_used();
+        assert!(
+            said.starts_with("Could not read Desktop settings."),
+            "{said}"
+        );
+        let sends = keys::hint("Return sends", "Enter sends");
+        assert!(said.contains(sends), "{said}");
+    }
+
+    #[test]
+    fn return_that_ended_a_composed_word_does_not_send() {
+        let pressed = Pressed {
+            ended: true,
+            ..USUAL
+        };
+        assert_eq!(pressed.does(), Does::Nothing);
     }
 
     #[test]

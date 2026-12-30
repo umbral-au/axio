@@ -51,14 +51,18 @@ Japanese, it only finishes that word. Line breaks that you paste or
 dictate stay in the text.
 
 Return does nothing in an empty box and while you hold it down. It also
-does nothing in the first 0.7 seconds after the keyboard came to the box,
-for example from a question that closed, or after another chat's draft
-came into it. So a key meant for something else sends nothing.
+does nothing in the first 0.7 seconds after the keyboard came to the
+box, for example from a question that closed or another app, or after
+another chat's draft came into it. So a key meant for something else
+sends nothing. While a file that you dropped or words that you dictated
+are still on their way into the box, neither key sends, and Axio says
+what it waits for.
 
 To type new lines with Return instead, choose **Settings → Return key**,
 then save your preferences to keep that for new windows. ⌘Return or
 Ctrl+Enter sends either way. Return in other fields, files and the
-scratchpad stays as it is.
+scratchpad stays as it is. If an earlier version of Axio saves its
+preferences, it drops this choice, and Return sends again.
 
 ### Add unsaved text to your question
 

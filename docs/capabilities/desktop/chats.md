@@ -98,14 +98,21 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   Commands finds.
 
 - Send with Return from the message box, or make a new line with it if the
-  user chose that in Settings. Another key sends in both cases. Return never
-  sends while a word is being composed, while it is held down, from an open
-  list, behind a question, or right after the keyboard or another chat's
-  draft came to the box, and does nothing in an empty box. Pasted and dictated line breaks stay text.
-- **Verification for Return.** [Unit tests](../../../apps/desktop/src/prompt/send_key.rs)
-  cover each of these cases and the hint. [Key tests](../../../apps/desktop/src/keys/names.rs)
+  user chose that in Settings. Another key sends in both cases. Return
+  never sends while a word is being composed or ends one, while it is held
+  down, from an open list, behind a question, or right after the keyboard
+  or another chat's draft came to the box, and does nothing in an empty
+  box. Pasted and dictated line breaks stay text. No key sends while a
+  dropped file or dictated words are on their way into the box.
+- **Verification for Return.** [Unit
+  tests](../../../apps/desktop/src/prompt/send_key.rs) cover each of these
+  cases and the hint. [Key tests](../../../apps/desktop/src/keys/names.rs)
   check that only the message box has it and that the names of the keys
-  come from the table of shortcuts. The [history trial](../../../apps/desktop/tests/window/history.rs)
-  sends with Return, holds it down, tries it right after another chat came
-  up and behind a question, and tries the setting. How AppKit hands
-  Return to the text on macOS has no automatic check.
+  come from the table of shortcuts. The [history
+  trial](../../../apps/desktop/tests/window/history.rs) sends with Return,
+  holds it down, tries it right after another chat came up or the window
+  came back, behind a question, at the end of a composed word and while a
+  file is on its way, and tries the setting. [Text
+  tests](../../../apps/desktop/src/portable/model/tests.rs) cover the end
+  of a composed word on Linux and Windows. How AppKit hands Return to the
+  text on macOS has no automatic check.
