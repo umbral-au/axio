@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +16,26 @@ import zipfile
 import mac_app
 import notices
 import rehearse
+
+
+# Looks both functions up as Rust's library does, through the table of
+# addresses that the linker fills in. A linker may answer other ways differently.
+PROBE = """
+fn main() {
+    let (spawnp, getpid): (usize, usize);
+    unsafe {
+        std::arch::asm!(
+            ".weak pidfd_spawnp",
+            ".weak pidfd_getpid",
+            "mov {spawnp}, qword ptr [rip + pidfd_spawnp@GOTPCREL]",
+            "mov {getpid}, qword ptr [rip + pidfd_getpid@GOTPCREL]",
+            spawnp = out(reg) spawnp,
+            getpid = out(reg) getpid,
+        );
+    }
+    println!("{spawnp:#x} {getpid:#x}");
+}
+"""
 
 
 class Rehearsal(unittest.TestCase):
@@ -69,6 +91,85 @@ class Rehearsal(unittest.TestCase):
             with self.subTest(target=target), self.assertRaises(FileNotFoundError):
                 self.package(target)
             self.assertFalse((self.out / f"{target}.json").exists())
+
+    def test_a_linux_file_for_newer_systems_only_is_refused(self):
+        """These lines are what readelf says about 0.1.0-alpha.2, and more."""
+        def says(*names):
+            lines = "".join(f"  0x0{i}0:   Name: {name}  Flags: none  Version: {i}\n"
+                            for i, name in enumerate(names))
+            answer = subprocess.CompletedProcess([], 0, stdout=(
+                "Version symbols section '.gnu.version' contains 2 entries:\n"
+                "  000:   0 (*local*)       3 (GLIBC_2.99)\n"
+                "Version needs section '.gnu.version_r' contains 1 entry:\n"
+                f"  000000: Version: 1  File: libc.so.6  Cnt: {len(names)}\n{lines}"))
+            return patch.object(rehearse.subprocess, "run", return_value=answer)
+
+        for names in (["GLIBC_2.2.5", "GLIBC_2.34"], ["GLIBC_2.35", "OPENSSL_3.0.0", "GCC_4.2.0"]):
+            with self.subTest(names=names), says(*names):
+                rehearse.check_linux(self.file)
+        for name in ("GLIBC_2.36", "GLIBC_2.39", "GLIBC_2.100", "GLIBC_3.0", "GLIBC_ABI_DT_RELR",
+                     "OPENSSL_3.2.0", "GCC_14.0.0", "OTHER_1.0"):
+            with self.subTest(name=name), says("GLIBC_2.34", name), \
+                    self.assertRaisesRegex(ValueError, f"too new for .*{name}"):
+                rehearse.check_linux(self.file)
+        with says(), self.assertRaisesRegex(ValueError, "readelf named no versions"):
+            rehearse.check_linux(self.file)
+
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("readelf"), "needs readelf on Linux")
+    def test_the_real_readelf_names_what_a_program_needs(self):
+        with patch.dict(rehearse.NEWEST, GLIBC=(2, 0)), \
+                self.assertRaisesRegex(ValueError, r"too new for .*GLIBC_2\."):
+            rehearse.check_linux(Path(sys.executable).resolve())
+
+    def test_only_a_packed_linux_command_is_checked_for_older_systems(self):
+        for target in rehearse.TARGETS:
+            with self.subTest(target=target), patch.object(notices, "check"), \
+                    patch.object(notices, "collect", return_value="written for this build"), \
+                    patch.object(rehearse, "check_linux", side_effect=ValueError("too new")) as check, \
+                    patch.object(rehearse, "smoke") as smoke:
+                if target == rehearse.LINUX:
+                    with self.assertRaisesRegex(ValueError, "too new"):
+                        rehearse.command(self.file, self.out, target, self.sha, self.run_id)
+                    smoke.assert_not_called()
+                else:
+                    rehearse.command(self.file, self.out, target, self.sha, self.run_id)
+                    check.assert_not_called()
+
+    def test_only_the_linux_command_is_linked_for_older_systems(self):
+        base = ["cargo", "rustc", "--locked", "--profile", "ship", "--bin", "axio"]
+        for target in rehearse.TARGETS:
+            with self.subTest(target=target):
+                extra = rehearse.build(target)[len(base):]
+                self.assertEqual(rehearse.build(target)[:len(base)], base)
+                if target != rehearse.LINUX:
+                    self.assertEqual(extra, [])
+                    continue
+                self.assertEqual(extra[:2], ["--", "-C"])
+                script = Path(extra[2].removeprefix("link-arg="))
+                self.assertTrue(script.is_file())
+                self.assertEqual(len(extra), 3)
+
+    @unittest.skipUnless((platform.system(), platform.machine()) == ("Linux", "x86_64"),
+                         "links and runs a program for Linux on x86-64, the only Linux release")
+    def test_the_linker_makes_what_older_systems_lack_missing(self):
+        """The release's own build command, with a small program in place of axio.
+        Any other address than 0 looks like a function, and calling it crashes."""
+        cargo = (rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        profile = re.search(r"(?ms)^\[profile\.ship\]\n.*?(?=^\[|\Z)", cargo)[0]
+        package = '[package]\nname = "axio"\nversion = "0.0.0"\n'
+        for name, text in (("Cargo.toml", f'{package}edition = "2024"\n\n{profile}'),
+                           ("Cargo.lock", f"version = 4\n\n[{package.replace(']', ']]', 1)}"),
+                           ("src/main.rs", PROBE)):
+            (self.root / name).parent.mkdir(exist_ok=True)
+            (self.root / name).write_text(text, encoding="utf-8")
+        cargo, rustc, *rest = rehearse.build(rehearse.LINUX)
+        # From the checkout, so its toolchain and settings count here too.
+        subprocess.run([cargo, rustc, "--quiet", "--manifest-path", self.root / "Cargo.toml",
+                        "--target-dir", self.root / "target", *rest],
+                       cwd=rehearse.ROOT, check=True)
+        found = subprocess.run([self.root / "target/ship/axio"], check=True, capture_output=True,
+                               text=True).stdout
+        self.assertEqual(found, "0x0 0x0\n", "scripts/older-linux.ld needs Rust's own linker.")
 
     def test_an_archive_with_other_files_is_refused(self):
         for target in rehearse.TARGETS:

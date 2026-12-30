@@ -240,9 +240,21 @@ see [target architecture](../target-architecture.md#distribution).
   `.github/workflows/ci.yml` runs on `ubuntu-latest` (x86-64) for code
   PRs, on `macos-latest` (arm64) for changes that need a Mac, and on both
   after each merge and daily. Both run
-  in [rehearsal](../alpha.md). Statement 3 does not hold: the Linux file
-  of the second alpha needs glibc 2.39, so it does not start on Ubuntu
-  22.04 or Debian 12. Linux arm64 and Intel macOS still need
+  in [rehearsal](../alpha.md). Statement 3 holds for x86-64 from
+  `0.1.0-alpha.3`. The file needs glibc 2.34 and OpenSSL 3, and
+  [packaging](../alpha.md#older-linux-systems) stops above glibc 2.35, as
+  `test_a_linux_file_for_newer_systems_only_is_refused` and
+  `test_only_a_packed_linux_command_is_checked_for_older_systems` in
+  `scripts/test_rehearse.py` check.
+  `test_the_linker_makes_what_older_systems_lack_missing` there checks that
+  the linker leaves out two functions which only newer systems have. On
+  30 December 2026 a file packed on
+  Debian 13 ran in the official x86-64 images of Ubuntu 22.04 and 24.04 and
+  Debian 12 and 13: a scripted task with an edit and a command, a continued
+  session, the terminal and HTTPS to a local server. The Debian 12 image
+  has no OpenSSL, so `libssl3` was installed there first. A file from the
+  hosted runner has not been tried yet. The second alpha needs glibc 2.39
+  and does not start on Ubuntu 22.04 or Debian 12. Linux arm64 and Intel macOS still need
   verification. · **Docs.** [Baseline](../performance.md#baseline--12-december-2026-utc)
 
 ## DST-012 · Native Windows
