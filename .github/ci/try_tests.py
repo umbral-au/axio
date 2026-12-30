@@ -35,6 +35,8 @@ TESTS = {
 # only the one that needs a speech model.
 CHOICE = {"engine": [],
           "desktop": ["--include-ignored", "--skip", "a_short_hold_without_speech_gives_no_words"]}
+# Where the tests of each part are written.
+SOURCES = {"engine": ("src", "crates", "tests"), "desktop": ("desktop/src", "desktop/dictation")}
 ENGINE_BUILD = {"CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_DEV_INCREMENTAL": "false"}
 
 
@@ -97,6 +99,13 @@ def listed(part, names, env, *more):
     return re.findall(r"(?m)^(\S+): test$", run.stdout)
 
 
+def mistyped(part, names):
+    """The names with a part that no source and no path has, so no test can match."""
+    files = [path for folder in SOURCES[part] for path in (ROOT / folder).rglob("*.rs")]
+    code = "\n".join(f"{path.relative_to(ROOT)}\n{path.read_text(encoding='utf-8')}" for path in files)
+    return [name for name in names if any(word not in code for word in name.split("::"))]
+
+
 def check(env):
     save(env, {})
     asked = request(env)
@@ -106,6 +115,8 @@ def check(env):
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         if run.returncode:
             raise SystemExit("Nothing was built.")
+    elif wrong := mistyped(asked["part"], asked["names"]):
+        raise SystemExit(f"Nothing in the code is called `{wrong[0]}`.")
     save(env, dict(started=time.time(), parts=[], tests=[], rounds=[]))
 
 

@@ -67,7 +67,10 @@ class TryTests(unittest.TestCase):
         self.addCleanup(home.cleanup)
         self.home = Path(home.name)
         for path, text in (("tools/cargo", CARGO), ("tools/xvfb-run", '#!/bin/sh\nshift\nexec "$@"\n'),
-                           ("repo/desktop/tests/window/trials.py", TRIALS)):
+                           ("repo/desktop/tests/window/trials.py", TRIALS),
+                           ("repo/crates/shore/src/files.rs", "fn reads() {} fn ignored() {} fn writes() {}"),
+                           ("repo/src/main.rs", "mod tests {}"),
+                           ("repo/desktop/src/files.rs", "fn reads() {} fn ignored() {} fn writes() {}")):
             path = self.home / path
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
@@ -128,6 +131,16 @@ class TryTests(unittest.TestCase):
                 self.assertIn("Nothing ran", summary)
                 # What a person typed is never shown back, where it could be a command.
                 self.assertNotIn("planted", log + summary)
+
+    def test_a_mistyped_name_is_red_before_the_build(self):
+        # Every part of a name is in the code or is the name of a file.
+        for part, names, wrong in (("engine", "files::reads files::raeds", "files::raeds"),
+                                   ("engine", "flies::reads", "flies::reads"),
+                                   ("desktop", "tests::reads", "tests::reads")):
+            failed, log, summary, calls = self.ask(part, names)
+            self.assertEqual((failed, calls), ("check", []))
+            self.assertIn(f"Nothing in the code is called `{wrong}`", log)
+            self.assertIn("Nothing ran", summary)
 
     def test_a_name_that_matches_no_test_is_red(self):
         for part in ("engine", "desktop"):
