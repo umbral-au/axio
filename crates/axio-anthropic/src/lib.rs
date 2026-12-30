@@ -16,6 +16,7 @@ mod fields;
 mod request;
 mod search;
 
+pub use axio_wire::Busy;
 pub use request::{Image, Input, MIN_BUDGET, Options, REQUEST_LIMIT, Reasoning, Tool, encode};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,15 +47,6 @@ pub enum Error {
     Broken(Busy),
     /// The turn stopped.
     Stopped(Stop),
-}
-
-/// Why the provider could not take the request for now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Busy {
-    RateLimit,
-    Overloaded,
-    /// An error of the provider's own, such as an internal server error.
-    Server,
 }
 
 impl From<axio_wire::Error> for Error {
