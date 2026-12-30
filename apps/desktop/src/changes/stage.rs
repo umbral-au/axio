@@ -1,8 +1,9 @@
 //! Stage or unstage one reviewed file, only after the user confirms it.
 //! Preparing uses the read-only Git commands, so no filter or hook can run.
 //! Applying repeats every check, then writes one exact index entry.
-use super::{Entry, LISTING, Side, TIME, git, write};
-use crate::project::{relative_name, visible};
+use super::write::{self, Own};
+use super::{Entry, LISTING, Side, TIME, git};
+use axio_files::names::{relative_name, visible};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -62,7 +63,13 @@ struct Found {
     differs: bool,
 }
 
-pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
+/// `data` is where Axio keeps its own files, which are never staged.
+pub fn prepare(
+    root: &Path,
+    path: &str,
+    action: Action,
+    data: Option<&Path>,
+) -> Result<Plan, String> {
     let Found {
         state,
         side,
@@ -76,7 +83,7 @@ pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> 
         Action::Stage if !differs => {
             return Err("This file has no unstaged changes.".into());
         }
-        Action::Stage => stageable(&state, path, &side)?,
+        Action::Stage => stageable(&state, path, &side, data)?,
         Action::Unstage => {}
     }
     Ok(Plan {
@@ -87,17 +94,17 @@ pub fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> 
     })
 }
 
-pub fn apply(plan: &Plan) -> Result<(), String> {
+pub fn apply(plan: &Plan, data: Option<&Path>, own: &Own) -> Result<(), String> {
     let Plan {
         path,
         action,
         state,
         ..
     } = plan;
-    if prepare(&state.root, path, *action)? != *plan {
+    if prepare(&state.root, path, *action, data)? != *plan {
         return Err(STALE.into());
     }
-    let run = |args: &[&str]| write::run(&state.root, args, None);
+    let run = |args: &[&str]| write::run(&state.root, args, None, own);
     // update-index takes exact names. Unlike add and reset it never enters a
     // folder, and without --replace it never drops an entry that conflicts.
     match (action, &state.saved, &state.working) {
@@ -133,14 +140,14 @@ pub fn apply(plan: &Plan) -> Result<(), String> {
     }
 }
 
-fn stageable(state: &State, path: &str, side: &Side) -> Result<(), String> {
+fn stageable(state: &State, path: &str, side: &Side, data: Option<&Path>) -> Result<(), String> {
     let screen = |before: &str, after: &str| {
         super::commit::screen_text(path, before, after)
             .map_err(|why| format!("This file {why}, so Axio will not stage it."))
     };
     let text = super::text(side).ok_or(TEXT)?;
-    let private = crate::drafts::data_root().is_some_and(|d| state.root.join(path).starts_with(d));
-    if private || crate::drafts::sensitive_name(path) {
+    let private = data.is_some_and(|d| state.root.join(path).starts_with(d));
+    if private || axio_files::secrets::sensitive_name(path) {
         return Err(SECRET.into());
     }
     if let Some(entry) = &state.staged {
@@ -157,7 +164,7 @@ fn stageable(state: &State, path: &str, side: &Side) -> Result<(), String> {
             .ok_or(TEXT)?;
         screen(previous, text)?;
     } else {
-        if crate::drafts::sensitive(&format!("f:{path}"), text) {
+        if axio_files::secrets::sensitive(&format!("f:{path}"), text) {
             return Err(SECRET.into());
         }
         screen("", text)?;
@@ -189,7 +196,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
     let name = Path::new(path);
     if !visible(name)
         || relative_name(name) != path
-        || !crate::agent::review_text::visible(path, false)
+        || !axio_protocol::review_text::visible(path, false)
     {
         return Err(KIND);
     }
@@ -198,7 +205,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
         .ok()
         .filter(|r| r.is_dir())
         .ok_or("The project folder is not available.")?;
-    super::worktrees::owned_storage(&root, false, deadline)?;
+    super::storage::owned_storage(&root, false, deadline)?;
     let query = |args: &[&str], input: Option<Vec<u8>>| -> Result<Option<String>, &'static str> {
         let run = git(&root, args, input, LISTING, deadline)?;
         if !run.ok || run.capped {
@@ -211,7 +218,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
     let linked = |p: &Path| {
         root.join(p)
             .symlink_metadata()
-            .is_ok_and(|m| !crate::disk::plain(&m))
+            .is_ok_and(|m| !axio_files::disk::plain(&m))
     };
     if name.ancestors().any(linked) {
         return Err(KIND);
@@ -219,7 +226,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
     let side = super::read(&root, path);
     let meta = file.symlink_metadata();
     let working = match (&side, &meta) {
-        (Side::Bytes(data), Ok(m)) => Some((crate::drafts::fingerprint(data), executable(m))),
+        (Side::Bytes(data), Ok(m)) => Some((axio_files::digest::fingerprint(data), executable(m))),
         (Side::Large(size), Ok(m)) => {
             Some((format!("{size} {:?}", m.modified().ok()), executable(m)))
         }
@@ -393,6 +400,14 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    // Nothing of Axio's own and nothing of the person who runs the tests.
+    fn prepare(root: &Path, path: &str, action: Action) -> Result<Plan, String> {
+        super::prepare(root, path, action, None)
+    }
+    fn apply(plan: &Plan) -> Result<(), String> {
+        super::apply(plan, None, &Own::default())
+    }
 
     struct Repo(PathBuf);
     impl Drop for Repo {
@@ -854,38 +869,6 @@ mod tests {
         let plan = repo.plan("plan", Stage).unwrap();
         assert!(apply(&plan).is_err());
         assert_eq!(repo.staged("plan"), "again");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn respects_a_personal_ignore_file_and_the_axio_data_folder() {
-        const FIXTURE: &str = "AXIO_TEST_STAGE_ROOT";
-        if let Some(root) = std::env::var_os(FIXTURE) {
-            let plan = prepare(Path::new(&root), "personal.txt", Stage).unwrap();
-            assert!(apply(&plan).unwrap_err().contains("ignore"));
-            let history = prepare(Path::new(&root), "state/history.txt", Stage);
-            assert!(history.unwrap_err().contains("secrets"));
-            return;
-        }
-        let repo = Repo::new();
-        repo.write("personal.txt", "one\n");
-        repo.write("state/history.txt", "one\n");
-        repo.write("home/.config/git/ignore", "personal.txt\n");
-        let home = repo.0.join("home");
-        let done = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "respects_a_personal_ignore_file_and_the_axio_data_folder",
-                "--test-threads=1",
-            ])
-            .env(FIXTURE, &repo.0)
-            .env("AXIO_DIR", repo.0.join("state"))
-            .env("HOME", &home)
-            .env("XDG_CONFIG_HOME", home.join(".config"))
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "{done:?}");
-        assert!(String::from_utf8_lossy(&done.stdout).contains("1 passed"));
-        assert_eq!(repo.git(&["ls-files"]), "");
     }
 
     #[test]

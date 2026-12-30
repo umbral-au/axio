@@ -1,6 +1,7 @@
 // A confirmation is for one project and one view of its changes. Compare
 // that view with a fresh read before asking, then recheck the Git plan on
 // the worker immediately before writing.
+use super::own::own;
 use super::{Change, Kind, Scope, Snapshot, commit, stage};
 use crate::{Axio, Dock, Project, project};
 use gpui::{Context, PromptButton, PromptLevel, Window};
@@ -246,7 +247,8 @@ impl Request {
         match self {
             Self::File(file) => {
                 let shown = &target.files[0];
-                let plan = stage::prepare(root, &shown.path, file.action)
+                let data = crate::drafts::data_root();
+                let plan = stage::prepare(root, &shown.path, file.action, data.as_deref())
                     .map_err(|error| format!("{}: {error}", shown.path))?;
                 let read = super::inspect_scope(root, target.scope)?;
                 if read.truncated
@@ -262,7 +264,7 @@ impl Request {
                 Ok(Plan::File(plan))
             }
             Self::Commit(_, message) => {
-                let plan = commit::prepare(root, message)?;
+                let plan = commit::prepare(root, message, &own())?;
                 if !plan.paths.iter().eq(target.files.iter().map(|f| &f.path))
                     || !target.matches(&super::inspect_scope(root, Scope::Staged)?)
                 {
@@ -320,14 +322,16 @@ impl Plan {
     fn apply(self) -> Result<&'static str, String> {
         match self {
             Self::File(plan) => {
-                stage::apply(&plan).map_err(|error| format!("{}: {error}", plan.path))?;
+                let data = crate::drafts::data_root();
+                stage::apply(&plan, data.as_deref(), &own())
+                    .map_err(|error| format!("{}: {error}", plan.path))?;
                 Ok(match plan.action {
                     stage::Action::Stage => "File staged. Review it in Staged.",
                     stage::Action::Unstage => "File unstaged. Working copy kept.",
                 })
             }
             Self::Commit(plan) => {
-                commit::apply(&plan)?;
+                commit::apply(&plan, &own())?;
                 Ok("Committed locally.")
             }
         }

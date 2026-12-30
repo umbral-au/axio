@@ -2,6 +2,7 @@
 // and all that writes to a repository. Reading one is in axio-git.
 pub mod commit;
 mod navigation;
+mod own;
 mod place;
 pub mod pull_request;
 #[cfg(test)]
@@ -12,6 +13,7 @@ pub mod review;
 #[path = "../../../crates/axio-git/src/changes/samples.rs"]
 mod samples;
 pub mod stage;
+mod storage;
 pub mod worktrees;
 mod write;
 use axio_git::changes::{

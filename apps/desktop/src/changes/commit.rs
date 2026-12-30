@@ -5,10 +5,10 @@
 //! change the index or branch in between, and a hook may stage more. `apply`
 //! compares the new commit with the plan and reports a difference. It never
 //! undoes a commit.
-use super::worktrees::same;
+use super::storage::same;
+use super::write::Own;
 use super::{BUDGET, FILES, LIMIT, LISTING, PATCHES, Side, TIME, git};
-use crate::agent::review_text;
-use crate::drafts;
+use axio_protocol::review_text;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -62,11 +62,11 @@ pub struct Plan {
     staged: String,
 }
 
-pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
+pub fn prepare(root: &Path, message: &str, own: &Own) -> Result<Plan, String> {
     let deadline = Instant::now() + TIME;
     if message.chars().count() > SUBJECT
         || !review_text::note(message)
-        || drafts::sensitive("prompt", message)
+        || axio_files::secrets::sensitive("prompt", message)
     {
         return Err(
             "Use one visible line of up to 200 characters, without credentials, as the message."
@@ -74,7 +74,7 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
         );
     }
     let root = root.canonicalize().map_err(|_| FOLDER)?;
-    let (admin, common) = super::worktrees::owned_storage(&root, true, deadline)?;
+    let (admin, common) = super::storage::owned_storage(&root, true, deadline)?;
     let (branch, head) = super::write::head(&root, deadline)?;
     if branch.is_empty() {
         return Err("Switch to a branch before you commit.".into());
@@ -103,7 +103,7 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
     let base = base(&root, &head, deadline)?;
     let staged = raw(&root, &["diff-index", "--cached"], &[&base], deadline)?;
     let paths = screen(&root, &staged, deadline)?;
-    let author = super::write::identity(&root)?;
+    let author = super::write::identity(&root, own)?;
     if !review_text::visible(&author, false) {
         return Err("Set a visible Git name and email before you commit.".into());
     }
@@ -120,12 +120,12 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
 
 /// Creates the commit. An error can also mean that Git made a commit which
 /// needs a look, and then says so.
-pub fn apply(plan: &Plan) -> Result<(), String> {
-    if prepare(&plan.root, &plan.message)? != *plan {
+pub fn apply(plan: &Plan, own: &Own) -> Result<(), String> {
+    if prepare(&plan.root, &plan.message, own)? != *plan {
         return Err(CHANGED.into());
     }
     let input = format!("{}\n", plan.message);
-    let run = super::write::run(&plan.root, &COMMIT, Some(input.as_bytes()));
+    let run = super::write::run(&plan.root, &COMMIT, Some(input.as_bytes()), own);
     if committed(plan)? {
         run.map_err(|_| "The commit was created, but Git reported a problem after it.".into())
     } else {
@@ -234,11 +234,11 @@ fn unnamed(path: &str) -> Option<(String, &'static str)> {
     let staged = || "a staged file".to_owned();
     if !review_text::visible(path, false) {
         Some((staged(), "has hidden characters in its path"))
-    } else if drafts::sensitive("prompt", path) {
+    } else if axio_files::secrets::sensitive("prompt", path) {
         Some((staged(), "may have a credential in its path"))
-    } else if !crate::project::visible(Path::new(path)) {
+    } else if !axio_files::names::visible(Path::new(path)) {
         Some((path.to_owned(), "is in a hidden path"))
-    } else if drafts::sensitive_name(path) {
+    } else if axio_files::secrets::sensitive_name(path) {
         Some((
             path.to_owned(),
             "has a path that is often used for credentials",
@@ -361,7 +361,9 @@ pub(super) fn screen_text(path: &str, before: &str, after: &str) -> Result<usize
     }
     // Added lines alone can look worse than they are. Only a whole Rust file
     // shows which names are code, so a file that passes complete is fine.
-    if drafts::sensitive("prompt", &added) && drafts::sensitive(&format!("f:{path}"), after) {
+    if axio_files::secrets::sensitive("prompt", &added)
+        && axio_files::secrets::sensitive(&format!("f:{path}"), after)
+    {
         return Err(SECRET);
     }
     Ok(patch.len())
@@ -372,6 +374,14 @@ mod tests {
     use super::*;
     use crate::changes::{Scope, git_command, inspect_scope};
     use std::fs;
+
+    // Nothing of the person who runs the tests.
+    fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
+        super::prepare(root, message, &Own::default())
+    }
+    fn apply(plan: &Plan) -> Result<(), String> {
+        super::apply(plan, &Own::default())
+    }
 
     struct Repo(PathBuf);
     impl Drop for Repo {
@@ -899,6 +909,6 @@ mod tests {
         fs::copy(repo.0.join("side/.git"), alias.join(".git")).unwrap();
         fs::write(alias.join("plan"), "foreign\n").unwrap();
         use crate::changes::stage;
-        assert!(stage::prepare(&alias, "plan", stage::Action::Stage).is_err());
+        assert!(stage::prepare(&alias, "plan", stage::Action::Stage, None).is_err());
     }
 }
