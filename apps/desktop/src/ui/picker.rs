@@ -63,8 +63,6 @@ impl Axio {
             "Queued follow-ups"
         } else if picker.shortcuts {
             "Keyboard shortcuts"
-        } else if picker.settings {
-            "Settings"
         } else if picker.activity.is_some() {
             "Agent activity"
         } else if picker.inserting_path() {

@@ -22,7 +22,6 @@ mod quick;
 #[path = "worktrees/removal.rs"]
 mod removal;
 pub mod search;
-mod setting_rows;
 #[path = "worktrees/setup.rs"]
 pub mod setup;
 mod shortcuts;
@@ -100,7 +99,6 @@ pub struct Picker {
     pub files: bool,
     destination: Option<paths::Destination>,
     pub activity: Option<Filter>,
-    pub settings: bool,
     pub dictionary: Option<Vec<dictation::text::Entry>>,
     /// What new worktrees get, to choose from.
     pub setup: Option<setup::Chooser>,
@@ -973,8 +971,6 @@ impl Axio {
             Picker::follow_ups(self.project().chat())
         } else if matches!(kind, Command::Shortcuts) {
             Picker::shortcuts()
-        } else if matches!(kind, Command::Settings(settings::Command::Open)) {
-            self.settings()
         } else if matches!(kind, Command::Voice(voice::Command::Words)) {
             Picker::dictionary(&self.writing.words)
         } else if activity {
@@ -1318,7 +1314,7 @@ impl Axio {
                 ));
             }
             picker.query = None;
-            for entry in self.settings().rows.entries {
+            for entry in self.setting_rows() {
                 if !picker.entries.iter().any(|e| e.label == entry.label) {
                     picker.entries.push(entry);
                 }
@@ -1401,11 +1397,7 @@ impl Axio {
                 (31, "Dictation words")
             } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
                 (34, "What new worktrees get")
-            } else if matches!(
-                kind,
-                Command::Settings(settings::Command::Open)
-                    | Command::Chats(chats::Command::RecentProjects)
-            ) {
+            } else if matches!(kind, Command::Chats(chats::Command::RecentProjects)) {
                 (15, "Search settings")
             } else if files_only {
                 (7, "File name or path, optional line and column")

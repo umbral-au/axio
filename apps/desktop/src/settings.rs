@@ -1,6 +1,7 @@
 //! Preferences, keys of providers and the ChatGPT sign-in.
 use super::*;
 pub mod api_key;
+mod list;
 pub mod sign_in;
 
 use rules::{OnList, OnPage, Rules};
@@ -42,7 +43,7 @@ impl areas::Area for Here {}
 impl Axio {
     pub fn run_settings(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {
-            Command::Open => self.open_picker(crate::Command::Settings(cmd), window, cx),
+            Command::Open => self.open_settings(window, cx),
             Command::SavePreferences | Command::ClearPreferences => {
                 self.save_preferences(matches!(cmd, Command::ClearPreferences))
             }
