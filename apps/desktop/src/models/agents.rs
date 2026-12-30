@@ -113,8 +113,9 @@ impl Found {
             lowest: visible(&doc["lowest"]),
             next: doc["next"]
                 .as_str()
-                .filter(|s| s.len() <= 512 && !s.trim().is_empty() && !s.contains(hidden))
-                .map(str::to_owned),
+                .filter(|s| s.len() <= 512 && !s.contains(hidden))
+                .map(|s| s.replace('`', ""))
+                .filter(|s| !s.trim().is_empty()),
         })
     }
 

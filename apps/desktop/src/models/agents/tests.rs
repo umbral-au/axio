@@ -310,6 +310,8 @@ fn the_list_gives_the_programs_next_step_even_without_a_version() {
         doc["next"] = json!(next);
         let found = Found::read(&doc.to_string()).unwrap();
         assert_eq!(found.note().as_deref(), Some(next));
+        doc["next"] = json!(next.replace("Reef", "`Reef`"));
+        assert_eq!(Found::read(&doc.to_string()).unwrap().note(), found.note());
         assert!(!found.can_try());
     }
 }
