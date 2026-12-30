@@ -19,6 +19,7 @@ windows-sys = { version = "0.61", features = [
 [dependencies]
 axio-files = { path = "../axio-files" }
 axio-protocol = { path = "../axio-protocol" }
+serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

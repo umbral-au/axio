@@ -300,8 +300,12 @@ mod tests {
         let mut cmd = Command::new("/bin/sh");
         cmd.args(["-c", "kill -INT $$; echo ignored"]);
         let limit = Duration::from_secs(20);
-        let start = || run(cmd, None, Keep::First(64), limit, &Stop::default());
-        let done = crate::work::ignoring_interrupts(start).unwrap();
+        // SAFETY: no other test here changes this or depends on it.
+        let before = unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
+        let done = run(cmd, None, Keep::First(64), limit, &Stop::default());
+        // SAFETY: this puts back what was there.
+        unsafe { libc::signal(libc::SIGINT, before) };
+        let done = done.unwrap();
         assert_eq!((done.code, done.out), (None, Vec::new()));
     }
 

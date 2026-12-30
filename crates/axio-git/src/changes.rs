@@ -5,6 +5,7 @@ pub mod commit;
 pub mod history;
 pub mod link;
 mod pages;
+pub mod pull_request;
 #[cfg(test)]
 mod repo;
 mod rows;
