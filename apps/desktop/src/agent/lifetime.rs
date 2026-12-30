@@ -88,6 +88,14 @@ impl Flight {
         self.unheard = Some((why, false));
         why
     }
+    // Another window can answer too, and then what failed here is over.
+    pub(super) fn see_answer(&mut self, answer: &mut Answer) -> bool {
+        let seen = answer.see_answer(&self.run);
+        if seen {
+            self.unheard = None;
+        }
+        seen
+    }
     fn stop(&mut self) -> io::Result<()> {
         match (self.run.stop(), &mut self.child) {
             (Err(_), Some(child)) => child.kill(),
@@ -225,6 +233,19 @@ impl Agent {
         self.flight.as_ref().filter(|f| !f.told).map(|f| f.id)
     }
 
+    /// Looks once more whether a turn that was told to stop can still know.
+    pub fn check_stop(&mut self) {
+        if let (Some(f), Some(answer)) = (&mut self.flight, self.history.last_mut())
+            && f.told
+            && f.child.is_none()
+            && !f.run.stopping()
+            && f.lock.state() != run::State::Ended
+        {
+            f.told = false;
+            answer.status = UNCHECKED;
+        }
+    }
+
     /// Why the turn goes on, if the last try to reach it failed.
     pub fn unheard(&self) -> Option<&'static str> {
         Some(self.flight.as_ref()?.unheard?.0)
@@ -239,6 +260,14 @@ impl Agent {
     /// Stops the turn because Axio closes. Unlike `stop_target` it also fails if
     /// the turn was not told to and nobody can tell whether it still runs.
     pub fn stop_to_close(&mut self) -> io::Result<()> {
+        if let Some(f) = &mut self.flight
+            && !f.alive()
+        {
+            // `pump` says how it ended. Nothing goes out after it.
+            f.unheard = None;
+            self.history.last_mut().unwrap().stopped = true;
+            return Ok(());
+        }
         let mut told = self.stop();
         let Some(f) = &mut self.flight else {
             return told;
@@ -332,6 +361,10 @@ impl Agent {
         let Some(f) = self.flight.as_mut().filter(late) else {
             return false;
         };
+        // One that is over takes no stop, and `pump` says how it ended.
+        if f.child.is_none() && f.lock.state() == run::State::Ended {
+            return false;
+        }
         let answer = self.history.last_mut().unwrap();
         let Err(e) = f.kill() else {
             f.unheard = None;
@@ -340,12 +373,13 @@ impl Agent {
         };
         if f.child.is_none() {
             match f.lock.state() {
+                // It can end in between.
+                run::State::Ended => return false,
                 // `give_way` lets go of it in time.
                 run::State::Unknown => {
                     answer.status = UNCHECKED;
                     return std::mem::take(&mut f.told);
                 }
-                run::State::Ended => return false,
                 _ => {}
             }
         }

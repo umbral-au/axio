@@ -57,10 +57,15 @@ impl AtWork {
 
 // Whoever wants the turns in `asked` to stop does not want a queue to go on
 // after one of them. It may have ended by itself while the question was open,
-// and Axio may stay open.
-fn hold_queues<'a>(chats: impl Iterator<Item = &'a mut Chat>, asked: &BTreeSet<u64>) {
+// and Axio may stay open. If nobody gets to tell them, they can also finish
+// later.
+fn hold_queues<'a>(chats: impl Iterator<Item = &'a mut Chat>, asked: &BTreeSet<u64>, go_on: bool) {
     for chat in chats.filter(|it| asked.contains(&it.agent.latest_id)) {
-        chat.pause_queue();
+        if go_on && chat.agent.running() {
+            chat.flow = work::queue::Flow::Held;
+        } else {
+            chat.pause_queue();
+        }
     }
 }
 
@@ -74,6 +79,7 @@ pub(super) fn stop_turns(chats: &mut [&mut Chat], agents: &Agents) -> (End, BTre
     };
     let (mut stopped, mut unheard) = (BTreeSet::new(), false);
     for chat in &mut *chats {
+        chat.agent.check_stop();
         let Some(turn) = chat.agent.untold() else {
             continue;
         };
@@ -298,7 +304,8 @@ impl Axio {
                 if let Ok(Some((named, anyway))) = anyway
                     && anyway.await.is_some()
                 {
-                    next = Some((asked, Agents::StopOrWork(named)));
+                    // It can name one that lost its stop since the first.
+                    next = Some((&asked | &named, Agents::StopOrWork(named)));
                 }
             }
             let _ = this.update(cx, |app, cx| {
@@ -376,22 +383,23 @@ impl Axio {
         agents: &Agents,
         window: &Window,
     ) -> End {
-        if *agents != Agents::Work {
-            hold_queues(self.chats_mut(), asked);
-        }
-        if self
-            .projects
-            .iter()
+        let gone = (self.projects.iter())
             .flat_map(Project::unavailable_files)
-            .any(|path| !unavailable.contains(&path))
-        {
-            self.fail(
-                "A file became unavailable. Workspace kept open. Save a copy before closing.",
-            );
-            return End::Open;
+            .any(|path| !unavailable.contains(&path));
+        let stays = if gone {
+            Some("A file became unavailable. Workspace kept open. Save a copy before closing.")
+        } else if self.at_work().iter().any(|a| !asked.contains(&a.turn)) {
+            Some(
+                "Another turn started. Workspace kept open. Close it again to choose what your agents do.",
+            )
+        } else {
+            None
+        };
+        if *agents != Agents::Work {
+            hold_queues(self.chats_mut(), asked, stays.is_some());
         }
-        if self.at_work().iter().any(|a| !asked.contains(&a.turn)) {
-            self.fail("Another turn started. Workspace kept open. Close it again to choose what your agents do.");
+        if let Some(why) = stays {
+            self.fail(why);
             return End::Open;
         }
         if *agents == Agents::Work
@@ -544,30 +552,53 @@ mod tests {
         use work::queue::Flow;
         let data = project::fixture();
         let turn = whole_turn("reef", "High.");
-        let ended = || {
+        let begun = |events| {
             let mode = Some(agent::Mode::Review);
-            let (dir, engine) = left_behind(&data, mode, None, &turn);
+            let (dir, engine) = left_behind(&data, mode, None, events);
             let mut chat = Chat::default();
             chat.agent.attach(&dir).unwrap();
             chat.turn_started();
             let next = project::FollowUp::new("And the low tide?", drafts::now());
             chat.follow_ups.push_back(next);
-            drop(engine);
+            (chat, dir, engine)
+        };
+        let ends = |chat: &mut Chat| {
             let end = Instant::now() + Duration::from_secs(5);
             while !chat.catch_up(end, true, |_| false) {
                 assert!(chat.agent.running() && Instant::now() < end);
             }
+        };
+        let ended = || {
+            let (mut chat, _, engine) = begun(&turn);
+            drop(engine);
+            ends(&mut chat);
             assert!(matches!(chat.flow, Flow::Due));
             chat
         };
         let (mut due, mut checking, mut other) = (ended(), ended(), ended());
         checking.flow = Flow::Checking(Default::default());
         let asked = [&due, &checking].map(|chat| chat.agent.latest_id).into();
-        hold_queues([&mut due, &mut checking, &mut other].into_iter(), &asked);
+        let chats = [&mut due, &mut checking, &mut other];
+        hold_queues(chats.into_iter(), &asked, false);
         assert!(due.queue_paused(), "the queue goes on");
         assert!(checking.queue_paused(), "the check still counts");
         assert!(matches!(other.flow, Flow::Due), "nobody asked about it");
         assert_eq!(due.follow_ups.len(), 1);
+
+        // Closing was broken off before anybody told this one.
+        let (mut runs, dir, engine) = begun(&turn[..1]);
+        let asked = [runs.agent.latest_id].into();
+        hold_queues([&mut runs].into_iter(), &asked, true);
+        let mut record = std::fs::read_to_string(dir.join("record")).unwrap();
+        for event in &turn[1..] {
+            record.push_str(&format!("{event}\n"));
+        }
+        std::fs::write(dir.join("record"), record).unwrap();
+        drop(engine);
+        ends(&mut runs);
+        assert_eq!(runs.agent.history[0].status, "Complete");
+        assert!(runs.queue_paused(), "the queue goes on after all");
+        assert_eq!(runs.queue_state(), "Paused");
     }
 
     fn agent(project: &str, stance: &'static str, alone: bool, asks: bool) -> AtWork {

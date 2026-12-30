@@ -103,6 +103,11 @@ impl Items {
         &self.message
     }
 
+    /// How many numbers it gave, also to what no line of the record names.
+    pub(super) fn count(&self) -> u64 {
+        self.last
+    }
+
     fn number(&mut self) -> u64 {
         self.last += 1;
         self.last
@@ -217,6 +222,7 @@ impl Turn {
                 self.ended = Some(Over {
                     cause: end.cause,
                     said: said.map(|said| self.filter.short(&said, REASON)),
+                    next: None,
                 });
                 if !self.work.is_empty() {
                     self.wait();

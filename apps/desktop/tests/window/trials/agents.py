@@ -135,7 +135,7 @@ def run(ctx):
         finally:
             for turn in (state / "runs").iterdir():
                 turn.chmod(0o700)
-        if runs("stop") or len(runs("record")) != 1 + ("several" in options):
+        if runs("stop") or len(runs("record")) != 1 + 2 * ("several" in options):
             sys.exit("Closing anyway lost a turn that Axio could not stop.")
     if held:
         sys.exit(f"An agent held the output of the app that started it: {held}")

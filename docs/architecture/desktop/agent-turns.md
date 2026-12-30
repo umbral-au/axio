@@ -54,13 +54,14 @@ The next launch [finds each turn](../../../apps/desktop/src/meanwhile.rs) that n
 window follows, reads it from the start and lists it in Activity with how
 it ended or what it waits for. A turn returns to its chat, or opens its
 project when chosen. The earlier messages load once its engine has let go
-of the session. A folder from another version can be named and stopped but
-not answered. A window that follows a turn makes a damaged `desktop` file
-again. If two apps do that at once, only the later file keeps the name, so
-the engine sees only that app. A folder in the file's place is moved aside
-and goes with the turn. A turn's folder that still cannot be followed stays
-for a week, and for as long as its engine works or its lock cannot be
-checked.
+of the session. The [saved page](chats.md#saved-pages-and-turns-that-came-back)
+leaves out a turn that the window shows whole. A folder from another version can
+be named and stopped but not answered. A window that follows a turn makes
+a damaged `desktop` file again. If two apps do that at once, only the
+later file keeps the name, so the engine sees only that app. A folder in
+the file's place is moved aside and goes with the turn. A turn's folder
+that still cannot be followed stays for a week, and for as long as its
+engine works or its lock cannot be checked.
 
 [`axio runs`](../../../apps/cli/src/runs.rs) lists the turns that have not ended, oldest
 first. A turn is `starting` for up to a minute after Desktop sent it,
@@ -252,15 +253,16 @@ turn still runs, and the queue sends nothing after it. The same line comes
 back if the file is gone and cannot be written again when the turn takes too
 long to stop. A folder that cannot be read does not count as a stop there.
 Each turn keeps [its own failure](../../../apps/desktop/src/work/unheard.rs)
-until a stop or an answer gets through to it or it ends. The line is made from
-all of them. An answer that cannot be written stops the turn, and that can
-fail too. After a stop that failed, only the user answers, also in a turn
-that works without asking and for a command they allowed in this chat. If
-nobody can tell whether the engine still runs, the chat says that it may
-still be working. Closing the window stays open the first time a stop cannot
-be passed on, also in that case. After that it
+until a stop or an answer gets through to it, also one from another window, or
+it ends. The line is made from all of them. An answer that cannot be written
+stops the turn, and that can fail too. After a stop that failed, only the user
+answers, also in a turn that works without asking and for a command they
+allowed in this chat. If nobody can tell whether the engine still runs, the
+chat says that it may still be working. Closing the window stays open the
+first time a stop cannot be passed on, also in that case. After that it
 [offers to close anyway](../../../apps/desktop/src/closing.rs) and leaves the
 turns that this question named at work. If another one cannot be stopped by
-then, Desktop asks again. Whoever chose to stop a turn there holds back its
-queue, even if the turn had ended by itself before the answer. A log-out never
-waits for this.
+then, or its stop is gone and cannot be written again, Desktop asks again.
+Whoever chose to stop a turn there holds back its queue, even if the turn
+ended by itself before the answer, or ends later because Axio stayed open
+before it told anybody. A log-out never waits for this.

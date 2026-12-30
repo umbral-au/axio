@@ -529,9 +529,14 @@ ORC-029 is about coding agents that are not Axio's own.
   1. Desktop can ask which agents can run here, and what is missing for one
      that cannot. Listing and sending skip the project, enclosing
      repositories and their linked checkouts, including links through
-     them. Opening home itself still permits the person's own programs. Launchers inherit
-     the filtered search path. A dialogue starts only after a successful
-     version check.
+     them. Opening home itself still permits the person's own programs. For
+     a launcher of Volta, asdf or mise, Axio starts the program that it
+     stands for in the home folder, and refuses it if none can be found. The
+     same holds for the Node of an agent that npm installed. One that Volta
+     installed and that needs Node is refused, as Axio does not ask with
+     which Node it was installed. All of them inherit the filtered search
+     path. A dialogue starts only after a successful version check, with the
+     files that were checked. The turn's record names them.
   2. A turn's record holds the agent's replies, steps, plan, questions and
      limits, and ends with a result. Codex warnings appear as plain notices
      beside the answer. A failed turn names its cause and the next step.
@@ -575,7 +580,9 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_version_comes_from_the_agents_own_line_on_standard_output`,
   `a_version_on_standard_error_cannot_start_a_turn`,
   `a_failed_version_command_cannot_start_a_dialogue` and
-  `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
+  `the_middle_of_a_link_chain_must_stay_outside_the_project`, `checkouts.rs`
+  for the layouts of a repository and `launchers.rs` for launchers, with
+  made-up managers only; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
   `a_codex_warning_reaches_the_turn_as_a_notice_only`,
   `settings_warnings_are_quoted_once_without_configuration_details`,

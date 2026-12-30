@@ -19,6 +19,7 @@ EXCEPTIONS = {
 # merge unless they have code for it. Each file is named, never a whole folder.
 SAME_ON_A_MAC = {
     "apps/cli/src/agent/program.rs",
+    "apps/cli/src/agent/program/launcher.rs",
     "apps/cli/src/sessions.rs",
     "apps/desktop/dictation/src/model.rs",
     "apps/desktop/src/agent/lifetime.rs",

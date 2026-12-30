@@ -35,7 +35,9 @@ impl Other {
     }
 
     // Whether nothing got to the agent, which is certain. If it did not get
-    // the message, a later word may still have arrived.
+    // the message, a later word may still have arrived. Answers to its
+    // questions count here too. The turn's process goes only by the message
+    // and later words.
     fn unsent(&self) -> bool {
         let not = |state| state == Delivery::NotArrived;
         self.message.is_some_and(not) && self.words.iter().all(|word| not(word.state))

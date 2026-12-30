@@ -50,6 +50,17 @@ impl Answer {
     pub(super) fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
         let kind = EventName::parse(v["type"].as_str().ok_or(())?);
+        let ends = kind == EventName::ItemCompleted;
+        if (ends || kind == EventName::ItemStarted)
+            && let Some(id) = v["id"].as_u64()
+        {
+            // What comes after the end of the turn does not show here.
+            let whole = ends && self.items.contains_key(&id) && self.ended.is_none();
+            self.items.insert(id, whole);
+        }
+        if kind == EventName::Result {
+            (self.numbered, self.steered) = (v["items"].as_u64(), v["steers"].as_u64());
+        }
         if self.other.is_some() && self.outcome.is_none() {
             return self.other_event(&v, kind);
         }
@@ -269,6 +280,8 @@ impl Answer {
             EventName::StepRetrying => {
                 let void = v["discarded"].as_array().ok_or(())?;
                 let gone = |id: u64| void.iter().any(|v| v.as_u64() == Some(id));
+                self.items
+                    .extend(void.iter().filter_map(Value::as_u64).map(|id| (id, true)));
                 self.tools.retain(|s| !gone(s.id));
                 self.unlisted.retain(|id| !gone(*id));
                 self.messages.retain(|(id, _)| !id.is_some_and(gone));

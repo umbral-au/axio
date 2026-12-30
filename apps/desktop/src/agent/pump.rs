@@ -45,7 +45,7 @@ impl Agent {
                 Ok(run::Output::Line(line)) => {
                     f.read += line.len() as u64;
                     self.last_update = seconds;
-                    answer.see_answer(&f.run);
+                    f.see_answer(answer);
                     if answer.event(&line).is_err()
                         || answer.review.as_ref().is_some_and(|review| match f.mode {
                             Mode::ReadOnly => true,
@@ -95,7 +95,7 @@ impl Agent {
                     f.diagnostic = redact(&text, std::env::home_dir().as_deref());
                 }
                 Err(TryRecvError::Empty) => {
-                    changed |= answer.see_answer(&f.run);
+                    changed |= f.see_answer(answer);
                     // Nothing in the record says that another program asked
                     // for a stop while the question was open.
                     if answer.waits() {
@@ -125,7 +125,13 @@ impl Agent {
                     if f.error.is_some() || f.mode == Mode::ReadOnly {
                         answer.receipt = None;
                     }
-                    answer.status = if f.told && !finished {
+                    // A stop that got lost ended nothing. One that is there
+                    // counts, also if this window could not see it for a while.
+                    let told = match f.child {
+                        Some(_) => f.told,
+                        None => f.run.stopping() && (f.stopped.is_some() || answer.unstopped),
+                    };
+                    answer.status = if told && !finished {
                         "Stopped"
                     } else if let Some(e) = f.error {
                         e

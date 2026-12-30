@@ -241,6 +241,11 @@ fn a_whole_turn_leaves_exactly_this_record() {
     for at in [0, place] {
         events[at]["session"] = "SESSION".into();
     }
+    let program = json!(file(&w.0.join("bin"), "claude"));
+    assert_eq!(events[1]["program"], program);
+    assert_eq!(events[1]["started"], json!([program]));
+    events[1]["program"] = "PROGRAM".into();
+    events[1]["started"] = json!(["PROGRAM"]);
     let record: Vec<String> = events.iter().map(Value::to_string).collect();
     let golden = include_str!("../../fixtures/agent-record.jsonl");
     let golden: Vec<&str> = golden.lines().collect();

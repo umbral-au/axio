@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::{
     Body, Checkpoint, CommandChanges, Conversation, Damage, Delivery, Error, FileChange, Header,
-    Listed, Reasoning, Record, Seen, TurnEnd, UndoRecord,
+    Listed, Reasoning, Record, Seen, TurnEnd, UndoRecord, storage,
 };
 use crate::digest::Digest;
 use crate::reasoning::Level;
@@ -51,7 +51,14 @@ pub(super) fn crc32c(bytes: &[u8]) -> u32 {
 /// A record to write, borrowing its content.
 pub(super) enum Entry<'a> {
     Header(&'a Header),
-    Prompt(&'a str, &'a str, &'a [Seen], Option<&'a str>, &'a [Picture]),
+    Prompt(
+        &'a str,
+        &'a str,
+        &'a [Seen],
+        Option<&'a str>,
+        &'a [Picture],
+        Option<&'a str>,
+    ),
     Item(&'a Item, Option<&'a Seen>),
     Interrupted(Stop),
     Instructions(&'a [Listed]),
@@ -89,6 +96,8 @@ struct Text<'a> {
     reads: Vec<SeenOut<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pictures: Vec<PictureOut<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -506,7 +515,7 @@ pub(super) fn encode(
     )?;
     match entry {
         Entry::Header(header) => serde_json::to_writer(&mut *line, header),
-        Entry::Prompt(text, attachments, reads, model, pictures) => serde_json::to_writer(
+        Entry::Prompt(text, attachments, reads, model, pictures, run) => serde_json::to_writer(
             &mut *line,
             &Text {
                 text,
@@ -522,6 +531,7 @@ pub(super) fn encode(
                         height: picture.height,
                     })
                     .collect(),
+                run: *run,
             },
         ),
         Entry::Item(item, seen) => {
@@ -675,6 +685,7 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
                 reads: Vec<Value>,
                 #[serde(default)]
                 pictures: Vec<Value>,
+                run: Option<Value>,
             }
             let TextIn {
                 text,
@@ -682,6 +693,7 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
                 attachments,
                 reads,
                 pictures,
+                run,
             } = serde_json::from_value(envelope.body).map_err(|_| malformed)?;
             Body::Prompt {
                 text,
@@ -693,6 +705,11 @@ fn decode(line: &[u8], expected: u64) -> Result<Decoded, &'static str> {
                     .collect::<Option<Vec<_>>>()
                     .ok_or(malformed)?,
                 pictures: pictures_in(pictures).ok_or(malformed)?,
+                // It only helps to show the chat, so a wrong one is no damage.
+                run: run.map(|id| match id {
+                    Value::String(id) if storage::valid_id(&id) => id,
+                    _ => String::new(),
+                }),
             }
         }
         "item" => decode_item(envelope.body).ok_or(malformed)?,

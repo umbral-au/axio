@@ -4,7 +4,8 @@ use super::access::{answer, choose, next_question, until};
 use super::agents::{asks, continues, passes_once_closed, ready};
 use super::interaction::{draw, press_approve, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::{chats, turns};
+use crate::closing::{Agents, End};
+use crate::{chats, prompt, turns};
 use serde_json::{Value, json};
 use std::fs::{File, Permissions};
 use std::io::Write;
@@ -277,10 +278,12 @@ async fn loses(cx: &mut AsyncApp, dirs: &[&Path]) {
     cx.background_executor()
         .timer(Duration::from_millis(3600))
         .await;
-    for dir in dirs {
-        std::fs::remove_file(dir.join("stop")).unwrap();
-        set(dir, 0o500);
-    }
+    dirs.iter().for_each(|dir| takes_back(dir));
+}
+
+fn takes_back(dir: &Path) {
+    std::fs::remove_file(dir.join("stop")).unwrap();
+    set(dir, 0o500);
 }
 
 // Each agent has its own place in the line about them, and closing does to each
@@ -336,18 +339,9 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
             app.display(w, cx);
         })
         .unwrap();
-    let (dir, engine) = begins(handle, cx, &reef, 4, &[]);
     let script = std::env::var_os("AXIO_DEV_SCRIPT").unwrap();
     std::fs::write(script, r#"{"replies":[[{"text":"Low."}]]}"#).unwrap();
-    handle
-        .update(cx, |app, _, _| {
-            let chat = app.project_mut().chat_mut();
-            chat.agent.access = Some(crate::agent::Mode::ReadOnly);
-            chat.agent.consent = Some(String::new());
-            chat.note = "And the low tide?".into();
-            chat.queue().unwrap();
-        })
-        .unwrap();
+    let (dir, engine) = goes_before(handle, cx, &reef, 4);
     close(handle, cx);
     continues(handle, cx, 1).await;
     ends(&dir, 4, &engine);
@@ -358,37 +352,145 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
     .await;
     answer(handle, cx, 1).await;
     says(handle, cx, "watch tide 3: Axio could not pass on your stop").await;
+    keeps_its_message(handle, cx).await;
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().follow_ups.clear()
+        })
+        .unwrap();
+
+    // Another turn began behind the question, so nobody tells this one to stop
+    // and it ends later.
+    chat(handle, cx, chats::Command::New);
+    let (dir, engine) = goes_before(handle, cx, &reef, 5);
+    handle
+        .update(cx, |app, w, _| {
+            let asked = [app.project().chat().agent.latest_id].into();
+            let end = app.finish_closing(&Default::default(), &asked, &Agents::Stop, w);
+            assert_eq!(end, End::Open);
+            let problem = app.notice.problem.take().unwrap();
+            assert!(problem.starts_with("Another turn started."), "{problem}");
+            assert!(app.project().chat().agent.running());
+        })
+        .unwrap();
+    assert!(!dir.join("stop").exists());
+    ends(&dir, 5, &engine);
+    until(handle, cx, "the end of the turn", |app| {
+        !app.project().chat().agent.running()
+    })
+    .await;
+    keeps_its_message(handle, cx).await;
+    resumes_once(handle, cx).await;
+
+    // Closing anyway holds for the turns that its question named. The first
+    // question did not name one that the user had just stopped.
+    chat(handle, cx, chats::Command::Show(project, 0));
+    let (late, _other) = waits_in_a_new_chat(handle, cx, shore, 6).await;
+    let (lost, _engine) = waits_in_a_new_chat(handle, cx, shore, 7).await;
+    for dir in [&lost, &late] {
+        set(dir, 0o700);
+    }
+    stop(handle, cx).await;
+    close(handle, cx);
+    names(handle, cx, &[3, 6]);
+    choose(handle, cx, 1);
+    next_question(handle, cx, "Close Axio anyway?").await;
+    names(handle, cx, &[3]);
+    assert!(lost.join("stop").exists() && late.join("stop").exists());
+    // Their stops get lost while it is open. Axio has noticed only the second.
+    for (dir, noticed, named) in [(&lost, 1, &[3, 7][..]), (&late, 3, &[3, 6, 7])] {
+        if noticed > 1 {
+            loses(cx, &[dir]).await;
+        } else {
+            takes_back(dir);
+        }
+        until(handle, cx, "what Axio noticed", |app| {
+            let untold = app.chats().filter(|it| it.agent.untold().is_some());
+            untold.count() == noticed
+        })
+        .await;
+        choose(handle, cx, 1);
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+        next_question(handle, cx, "Close Axio anyway?").await;
+        names(handle, cx, named);
+    }
+    goes(handle, cx, &[&stays, &lost, &late]).await;
+}
+
+// The question on screen is about exactly these turns.
+fn names(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turns: &[usize]) {
+    handle
+        .read_with(cx, |_, cx| {
+            let detail = crate::decision::latest_detail(cx);
+            let named = (1..10).filter(|n| detail.contains(&format!("watch tide {n}: ")));
+            assert_eq!(named.collect::<Vec<_>>(), turns, "{detail}");
+        })
+        .unwrap();
+}
+
+// A turn in the chat on screen, with a message behind it.
+fn goes_before(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    root: &Path,
+    n: usize,
+) -> (PathBuf, File) {
+    let turn = begins(handle, cx, root, n, &[]);
+    handle
+        .update(cx, |app, _, _| {
+            let chat = app.project_mut().chat_mut();
+            chat.agent.access = Some(crate::agent::Mode::ReadOnly);
+            chat.agent.consent = Some(String::new());
+            chat.note = "And the low tide?".into();
+            chat.queue().unwrap();
+        })
+        .unwrap();
+    turn
+}
+
+async fn keeps_its_message(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(300))
         .await;
     handle
         .update(cx, |app, _, _| {
-            let chat = app.project_mut().chat_mut();
+            let chat = app.project().chat();
             assert!(chat.queue_paused() && !chat.agent.running());
             assert_eq!(chat.follow_ups.len(), 1, "a message went out");
-            chat.follow_ups.clear();
+            assert_eq!(chat.agent.history.len(), 1);
         })
         .unwrap();
+}
 
-    // Closing anyway holds for the turns that its question named.
-    chat(handle, cx, chats::Command::Show(project, 0));
-    let (lost, _engine) = waits_in_a_new_chat(handle, cx, shore, 5).await;
-    set(&lost, 0o700);
-    close(handle, cx);
-    choose(handle, cx, 1);
-    next_question(handle, cx, "Close Axio anyway?").await;
-    assert!(lost.join("stop").exists() && !stays.join("stop").exists());
-    loses(cx, &[&lost]).await;
-    until(handle, cx, "the lost stop", |app| {
-        app.project().chat().agent.untold().is_some()
+async fn resumes_once(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            // No saved chat stands behind a made-up turn.
+            app.project_mut().chat_mut().agent.session = None;
+            app.act(Command::Prompt(prompt::Command::SendQueued), w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "the message", |app| {
+        let agent = &app.project().chat().agent;
+        agent.history.len() > 1 && !agent.running()
     })
     .await;
-    choose(handle, cx, 1);
     cx.background_executor()
-        .timer(Duration::from_millis(100))
+        .timer(Duration::from_millis(300))
         .await;
-    next_question(handle, cx, "Close Axio anyway?").await;
-    goes(handle, cx, &[&stays, &lost]).await;
+    handle
+        .read_with(cx, |app, _| {
+            let chat = app.project().chat();
+            assert!(chat.follow_ups.is_empty() && !chat.agent.running());
+            let [_, sent] = &chat.agent.history[..] else {
+                panic!("it went out more than once");
+            };
+            assert_eq!(sent.prompt, "And the low tide?");
+            assert!(sent.complete(), "{}", sent.status);
+        })
+        .unwrap();
 }
 
 async fn waits_in_a_new_chat(
