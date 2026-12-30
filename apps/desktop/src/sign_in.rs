@@ -405,11 +405,11 @@ mod tests {
             ),
             (
                 "The ChatGPT account changed. Select the model again before sending.",
-                DIFFERENT,
+                "The ChatGPT account changed, so nothing was saved. For a second account, choose “Use another account”.",
             ),
             (
                 "That ChatGPT account is unavailable. Check axio auth list.",
-                UNFINISHED,
+                "ChatGPT sign-in did not finish. Nothing was changed. Try again.",
             ),
         ] {
             assert!(engine.contains(said), "{said}");
