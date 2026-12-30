@@ -33,14 +33,31 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
                 app.editor.raw.borrow_mut().insert("later question");
                 app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
                 assert!(app.editor.text().is_empty());
+                assert!(app.editor.append_context("first draft"));
+                assert!(app.project().chat().note.is_empty());
+                app.act(Command::NewChatHere, w, cx);
+                assert!(app.editor.text().is_empty(), "draft followed the new chat");
                 app.document.raw.borrow_mut().insert("last edit");
-                app.editor.raw.borrow_mut().insert("last question");
+                assert!(app.editor.append_context("last question"));
+                assert!(app.project().chat().note.is_empty());
                 // Quit in this event, before the next capture or recovery tick.
             } else {
                 assert!(app.project().recoverable);
                 assert!(app.project().queues_found);
                 app.begin_recovery(&data, true, false, w, cx);
                 assert_eq!(app.editor.text(), "last question");
+                let drafts: Vec<_> = app
+                    .work()
+                    .chats
+                    .iter()
+                    .map(|chat| chat.note.as_str())
+                    .filter(|note| !note.is_empty())
+                    .collect();
+                assert_eq!(
+                    drafts,
+                    ["first draft", "last question"],
+                    "drafts crossed chats at quit"
+                );
                 assert!(app.work().chats.iter().all(|c| c.follow_ups.is_empty()));
                 assert_eq!(
                     app.project_mut()

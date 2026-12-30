@@ -25,6 +25,21 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let span = |s: &str| s.rfind('🌊').unwrap()..s.rfind("reef\r\n").unwrap() + 6;
     let path = handle
         .update(cx, |app, w, cx| {
+            let editor = crate::editor::Editor::new(w, cx);
+            let text = "a\r\ne\u{301}🌊x";
+            editor.set(text, (1, "File editor"), 0, "", cx);
+            let wave = Selection::from_bytes(text, 6..10, false).unwrap();
+            assert!(editor.restore_location(wave));
+            assert_eq!(editor.location(), Some(wave));
+            assert_eq!(editor.selection(), Some(6..10), "selection must use bytes");
+            assert!(editor.jump_to(2, 3));
+            assert_eq!(editor.cursor(), 7, "cursor must use UTF-16");
+            assert_eq!(
+                (editor.line(), editor.column()),
+                (2, 3),
+                "column must count graphemes"
+            );
+
             let path = app.project().root.join("lines.rs");
             std::fs::write(&path, SOURCE).unwrap();
             app.act(
