@@ -7,6 +7,8 @@ mod pages;
 #[cfg(test)]
 mod repo;
 mod rows;
+#[cfg(test)]
+mod samples;
 use crate::lines::diff;
 #[cfg(test)]
 use crate::run::git_command;
@@ -21,6 +23,8 @@ use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+#[cfg(test)]
+use tests::{inspect_scope, inspect_since};
 
 pub const LIMIT: usize = 1024 * 1024;
 pub const BUDGET: usize = 32 * 1024 * 1024;
