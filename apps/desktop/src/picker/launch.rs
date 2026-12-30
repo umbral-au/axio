@@ -335,7 +335,7 @@ impl Axio {
         };
         picker.search(&name);
         self.focus_editor(window, cx);
-        self.show_choice(picker, &name, 27, window, cx);
+        self.show_choice(picker, &name, (27, "New branch name"), window, cx);
         cx.notify();
     }
 

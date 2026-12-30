@@ -88,7 +88,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.capture();
             let duplicate = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
                 app.act(Command::Commands, w, cx);
-                app.field.set("duplicate lines", 8, 15, "", cx);
+                app.field
+                    .set("duplicate lines", (8, "Search commands"), 15, "", cx);
                 app.update_picker(0, w, cx);
                 assert_eq!(app.picker.as_ref().unwrap().total, 1);
             };
@@ -109,7 +110,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.picker.is_none() && app.document.focused(w, cx));
             history(app, false);
             app.act(Command::ShowFind, w, cx);
-            app.find_box.set("tide", 6, 4, "", cx);
+            app.find_box.set("tide", (6, "Find"), 4, "", cx);
             app.update_find(0);
             assert_eq!(app.find_count, "1 of 1");
             app.focus_surface(w, cx);

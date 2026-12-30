@@ -432,7 +432,7 @@ impl Axio {
         // A project result must land on the exact substring the scan found.
         self.document_search = results.options;
         self.find = Some(find::Surface::Document);
-        self.find_box.set(&results.query, 6, 0, "", cx);
+        self.find_box.set(&results.query, (6, "Find"), 0, "", cx);
         self.update_find(1);
     }
 }

@@ -57,7 +57,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
                     let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
                     if option == "--test-quit" {
                         app.act(Command::NewFolder, w, cx);
-                        app.field.set("tide", 20, 4, "", cx);
+                        app.field.set("tide", (20, "New folder path"), 4, "", cx);
                         app.update_picker(0, w, cx);
                         app.choose(w, cx);
                         assert!(app.project().root.join("tide").is_dir());
@@ -275,7 +275,8 @@ async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ] {
         handle
             .update(cx, |app, w, cx| {
-                app.field.set(query, 15, query.len(), "", cx);
+                app.field
+                    .set(query, (15, "Search settings"), query.len(), "", cx);
                 app.update_picker(0, w, cx);
                 assert_eq!(app.picker.as_ref().unwrap().total, 1);
             })
@@ -646,7 +647,13 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_some());
-            app.field.set(":3:5", 7, 4, "", cx);
+            app.field.set(
+                ":3:5",
+                (7, "File name or path, optional line and column"),
+                4,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert_eq!((app.document.line(), app.document.column()), (3, 5));
             app.follow("wave.txt:1:3", w, cx);
@@ -658,7 +665,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, super::keys::hint("cmd-f", "ctrl-f"));
     handle
         .update(cx, |app, _, cx| {
-            app.find_box.set("lagoon", 6, 6, "", cx);
+            app.find_box.set("lagoon", (6, "Find"), 6, "", cx);
             app.update_find(0);
             assert_eq!(app.find_count, "1 of 2");
         })
@@ -678,7 +685,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, super::keys::hint("cmd-shift-p", "ctrl-shift-p"));
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("Larger text", 16, 11, "", cx);
+            app.field
+                .set("Larger text", (16, "Search changed lines"), 11, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -728,7 +736,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("background reviews", 15, 18, "", cx);
+            app.field
+                .set("background reviews", (15, "Search settings"), 18, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -750,7 +759,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     for off in [true, false] {
         handle
             .update(cx, |app, w, cx| {
-                app.field.set("startup files", 15, 13, "", cx);
+                app.field
+                    .set("startup files", (15, "Search settings"), 13, "", cx);
                 app.update_picker(0, w, cx);
             })
             .unwrap();
@@ -768,7 +778,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("Wrap editor", 15, 11, "", cx);
+            app.field
+                .set("Wrap editor", (15, "Search settings"), 11, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -789,7 +800,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("Keyboard shortcuts", 15, 18, "", cx);
+            app.field
+                .set("Keyboard shortcuts", (15, "Search settings"), 18, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -797,7 +809,13 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.picker.as_ref().unwrap().shortcuts && app.field.focused(w, cx));
-            app.field.set("close window", 18, 12, "", cx);
+            app.field.set(
+                "close window",
+                (18, "Search keyboard shortcuts"),
+                12,
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
@@ -895,7 +913,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().entries.len(), 3);
-            app.field.set("wave.txt:2", 16, 10, "", cx);
+            app.field
+                .set("wave.txt:2", (16, "Search changed lines"), 10, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -958,7 +977,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(cx, Command::FollowUps);
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("second", 19, 6, "", cx);
+            app.field
+                .set("second", (19, "Search queued follow-ups"), 6, "", cx);
             app.update_picker(1, w, cx);
             let item = app.picker.as_ref().unwrap().selected_follow_up().unwrap();
             assert_eq!(item.index, 2);
@@ -1001,7 +1021,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_some() && app.field.focused(w, cx));
-            app.field.set("SECOND", 19, 6, "", cx);
+            app.field
+                .set("SECOND", (19, "Search queued follow-ups"), 6, "", cx);
             app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
@@ -1075,7 +1096,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().total, 2);
-            app.field.set("other", 10, 5, "", cx);
+            app.field
+                .set("other", (10, "Search agent activity"), 5, "", cx);
             app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
@@ -1190,7 +1212,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(cx, Command::Commands);
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("decline with note", 8, 17, "", cx);
+            app.field
+                .set("decline with note", (8, "Search commands"), 17, "", cx);
             app.update_picker(0, w, cx);
             assert_eq!(
                 app.picker.as_ref().unwrap().total,
@@ -1205,7 +1228,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             for invalid in ["", "hidden\u{2069}", &"山".repeat(342)] {
-                app.field.set(invalid, 25, 0, "", cx);
+                app.field
+                    .set(invalid, (25, "Note for the agent"), 0, "", cx);
                 app.choose(w, cx);
                 assert!(!app.confirming && !w.has_active_prompt());
                 assert_eq!(app.field.text(), invalid);
@@ -1228,13 +1252,19 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     for attempt in 0..3 {
         crate::runner::shipped(handle, cx, |app, w, cx| {
             if attempt != 1 {
-                app.field.set(note, 25, 0, "", cx);
+                app.field.set(note, (25, "Note for the agent"), 0, "", cx);
             }
             assert_eq!(app.field.text(), note);
             app.choose(w, cx);
             assert!(app.confirming && w.has_active_prompt());
             if attempt == 1 {
-                app.field.set("changed during confirmation", 25, 0, "", cx);
+                app.field.set(
+                    "changed during confirmation",
+                    (25, "Note for the agent"),
+                    0,
+                    "",
+                    cx,
+                );
             }
         });
         interaction::draw(handle, cx);
@@ -1298,7 +1328,13 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .update(cx, |app, w, cx| {
                 assert_eq!(app.picker.as_ref().unwrap().creating, Some(app.index));
-                app.field.set(path, 14, path.encode_utf16().count(), "", cx);
+                app.field.set(
+                    path,
+                    (14, "New file path"),
+                    path.encode_utf16().count(),
+                    "",
+                    cx,
+                );
                 app.update_picker(0, w, cx);
             })
             .unwrap();
@@ -1834,7 +1870,13 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, w, cx| {
-            app.field.set(nested, 7, nested.len(), "", cx);
+            app.field.set(
+                nested,
+                (7, "File name or path, optional line and column"),
+                nested.len(),
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert_eq!(app.document.text(), "coral");
         })
@@ -1922,7 +1964,7 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
     key(cx, search);
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("qa", 12, 2, "", cx);
+            app.field.set("qa", (12, "Find text in project"), 2, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();

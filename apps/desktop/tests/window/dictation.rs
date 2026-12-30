@@ -70,13 +70,20 @@ fn own_words(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::DictationWords, w, cx);
-            app.field.set("tide tables = TideTables", 31, 24, "", cx);
+            app.field.set(
+                "tide tables = TideTables",
+                (31, "Dictation words"),
+                24,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert!(app.picker.as_ref().is_some_and(|p| p.is_dictionary()));
             assert!(app.writing.words.len() == 1 && app.field.text().is_empty());
             app.act(Command::CancelField, w, cx);
             assert!(app.picker.is_none());
-            app.editor.set("fix the", 3, 7, "hold", cx);
+            app.editor
+                .set("fix the", (3, "Agent prompt"), 7, "hold", cx);
             app.focus_editor(w, cx);
         })
         .unwrap();
@@ -91,7 +98,7 @@ fn own_words(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let effect = app.voice.event(id, 1, true, now, "Um, tide tables.");
             app.apply_voice(effect, false, Ended::Released, w, cx);
             assert_eq!(app.editor.text(), "fix the TideTables.");
-            app.editor.set("", 3, 0, "hold", cx);
+            app.editor.set("", (3, "Agent prompt"), 0, "hold", cx);
         })
         .unwrap();
 }
@@ -139,7 +146,8 @@ async fn speak(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, cx| {
             assert!(!app.recording && app.kept_words.is_none());
             assert_eq!(app.editor.text(), expected);
-            app.editor.set("a draft", 3, 7, "hold", cx);
+            app.editor
+                .set("a draft", (3, "Agent prompt"), 7, "hold", cx);
         })
         .unwrap();
 }
@@ -230,7 +238,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             }
             assert!(app.open(&project, w, cx) && app.index != 0);
             app.space_key = true;
-            app.editor.set("a draft", 3, 7, "hold", cx);
+            app.editor
+                .set("a draft", (3, "Agent prompt"), 7, "hold", cx);
             app.focus_editor(w, cx);
             cx.notify();
         })
@@ -317,7 +326,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(idle(app) && app.kept_words.is_none());
             app.act(Command::Commands, w, cx);
             assert!(!offered(app));
-            app.editor.set("", 3, 0, "hold", cx);
+            app.editor.set("", (3, "Agent prompt"), 0, "hold", cx);
         })
         .unwrap();
     list_key(handle, cx, "escape");

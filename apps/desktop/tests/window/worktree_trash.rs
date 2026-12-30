@@ -19,7 +19,8 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) {
     act(handle, cx, Command::Commands);
     handle
         .update(cx, |app, w, cx| {
-            app.field.set(command, 8, command.len(), "", cx);
+            app.field
+                .set(command, (8, "Search commands"), command.len(), "", cx);
             app.update_picker(0, w, cx);
             app.choose(w, cx);
             assert!(app.picker.as_ref().is_some_and(|p| p.removal));
@@ -34,7 +35,13 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, branch: &str) {
         .update(cx, |app, w, cx| {
             let list = app.picker.as_ref().unwrap();
             assert!(!list.entries.iter().any(|e| e.label.contains("shore-main")));
-            app.field.set(branch, 24, branch.len(), "", cx);
+            app.field.set(
+                branch,
+                (24, "Branch, folder or commit"),
+                branch.len(),
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
             app.choose(w, cx);
@@ -123,7 +130,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(projects(handle, cx), 2);
     handle
         .update(cx, |app, _, cx| {
-            app.editor.set("", 3, 0, "", cx);
+            app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.capture();
         })
         .unwrap();
@@ -151,7 +158,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             };
             assert_eq!(note(&root), "Only for the shore");
             assert_eq!(note(&work), "");
-            app.editor.set("", 3, 0, "", cx);
+            app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.capture();
         })
         .unwrap();

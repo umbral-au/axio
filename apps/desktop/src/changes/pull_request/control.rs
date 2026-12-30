@@ -565,7 +565,7 @@ impl Axio {
         });
         let words = kept.unwrap_or_else(|| plan.words.clone());
         let fields = plan.pull.is_none().then(|| {
-            let make = |text: &str, mode, w: &mut Window, cx: &mut Context<Self>| {
+            let make = |text: &str, field, w: &mut Window, cx: &mut Context<Self>| {
                 let editor = Editor::new(w, cx);
                 #[cfg(axio_appkit)]
                 {
@@ -573,12 +573,12 @@ impl Axio {
                     editor.view.reserve_action::<crate::CancelField>();
                     editor.set_scale(self.text_size.factor());
                 }
-                editor.set(text, mode, text.encode_utf16().count(), "", cx);
+                editor.set(text, field, text.encode_utf16().count(), "", cx);
                 editor
             };
             Fields {
-                title: make(&words.title, 32, w, cx),
-                text: make(&words.text, 33, w, cx),
+                title: make(&words.title, (32, "Pull request title"), w, cx),
+                text: make(&words.text, (33, "Pull request text"), w, cx),
             }
         });
         self.pulls.form = Some(Form {

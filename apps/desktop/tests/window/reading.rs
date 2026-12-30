@@ -214,7 +214,7 @@ New paragraph",
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::ShowFind, w, cx);
-            app.find_box.set("Message 008", 6, 0, "", cx);
+            app.find_box.set("Message 008", (6, "Find"), 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find_count, "1 of 1");
             app.project_mut().chat_mut().agent.history[0].status = "Updated";
@@ -262,7 +262,7 @@ fn change_room(app: &mut Axio, w: &gpui::Window, room: Room, cx: &mut gpui::App)
             assert!(app.editor.insert(app.editor.draft_stamp(), &prompt));
         }
         Room::Back | Room::PaneCloses => {
-            app.editor.set("", 3, 0, "", cx);
+            app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.project_mut().dock = None;
         }
     }

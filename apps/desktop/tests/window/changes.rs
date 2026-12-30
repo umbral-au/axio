@@ -217,7 +217,8 @@ fn back_by_name(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::NewChat, w, cx);
             assert_ne!(app.project().selected, chat);
             app.act(Command::Commands, w, cx);
-            app.field.set(&name, 8, name.len(), "", cx);
+            app.field
+                .set(&name, (8, "Search commands"), name.len(), "", cx);
             app.update_picker(0, w, cx);
             app.choose(w, cx);
             assert!(app.picker.is_none(), "Commands did not find {name}");
@@ -366,7 +367,7 @@ async fn stage_and_commit(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
     handle
         .update(cx, |app, w, cx| {
             let text = "feat: chart the reef";
-            app.field.set(text, 0, text.len(), "", cx);
+            app.field.set(text, (0, "Draft"), text.len(), "", cx);
             app.choose(w, cx);
         })
         .unwrap();
