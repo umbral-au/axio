@@ -67,7 +67,8 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             "apps/desktop/src/speech_model.rs", "apps/desktop/src/ui/conversation.rs",
             "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/voice.rs", "apps/desktop/src/writing.rs",
             "apps/desktop/tests/ConversationTrial.swift", "apps/desktop/tests/SpeechTrial.swift",
-            "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py")
+            "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py",
+            "apps/desktop/tests/window/voice_settings.rs")
 # These need a Mac before the merge whatever changes in them, except tests: each
 # system does them in its own way, or the release depends on them. A path covers
 # everything that starts with it. test_sources.py finds files that delete,
