@@ -132,6 +132,17 @@ class GateTests(unittest.TestCase):
                               self.judge(results({}, *left, classify="skipped"), event))
         self.assertIn("classify: skipped", self.judge(results({}, *JOBS, classify="skipped")))
 
+    def test_the_question_of_the_daily_run_is_no_check(self):
+        # If it fails, everything runs, and that is what the gate judges.
+        for event, classify in (("pull_request", "success"), ("schedule", "skipped")):
+            for result in ("success", "skipped", "failure", "cancelled"):
+                with self.subTest(event=event, result=result):
+                    needs = results(EVERYTHING, *JOBS, classify=classify) | dict(tested=dict(result=result, outputs={}))
+                    self.assertEqual(self.judge(needs, event), "")
+                    self.assertNotIn("tested", self.printed)
+                    needs["linux"]["result"] = "skipped"
+                    self.assertIn("linux: skipped", self.judge(needs, event))
+
     def test_every_fault_is_named(self):
         found = self.judge(results(EVERYTHING, linux="skipped", windows="failure",
                                    desktop="cancelled"))
