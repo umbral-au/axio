@@ -17,6 +17,7 @@ pub(crate) mod notifications;
 pub(crate) mod setup;
 pub(crate) mod speech;
 mod store;
+pub(crate) mod unfinished;
 #[cfg(windows)]
 pub(crate) mod windows;
 pub(crate) use store::{Store, Version};
