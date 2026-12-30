@@ -2,6 +2,7 @@
 //! in its chat until the engine has started, so a failure never moves it. One
 //! that waited for a set-up stays until the engine says that its turn began.
 use super::branches::CHECKOUT;
+use super::name::name_for;
 use crate::models::list::{Check, Purpose};
 use crate::pictures::Message;
 use crate::*;
@@ -275,7 +276,7 @@ impl Axio {
         let check = cx.background_executor().spawn(async move {
             let task = match &wanted {
                 Some(name) => task::prepare(&root, name, ""),
-                None => task::propose(&root, &prompt),
+                None => task::propose(&root, &name_for(&prompt)),
             }?;
             Ok::<_, &'static str>(Facts {
                 changed: task::uncommitted(&root)? || unsaved,
@@ -529,7 +530,7 @@ mod tests {
         let repo = task::fixture();
         let main = repo.0.join("two words").join("main");
         let facts = |changed, rules_stay, recovery| Facts {
-            task: task::propose(&main, "Fix the tide").unwrap(),
+            task: task::propose(&main, &name_for("Fix the tide")).unwrap(),
             changed,
             rules_stay,
             recovery,
