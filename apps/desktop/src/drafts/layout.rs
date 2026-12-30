@@ -88,7 +88,7 @@ impl Axio {
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Layout {
+pub(crate) struct Layout {
     panes: Panes,
     tabs: Vec<(String, usize)>,
     active: Option<String>,
