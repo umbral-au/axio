@@ -194,6 +194,16 @@ impl Request {
         })
     }
 
+    /// Whether the request goes over TLS.
+    pub fn https(&self) -> bool {
+        self.https
+    }
+
+    /// The host it connects to, an IPv6 address without its brackets.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
     /// Adds a header. A second value for the same name is sent as well.
     /// A `host` header replaces the one taken from the URL.
     pub fn header(mut self, name: &str, value: &str) -> Result<Self, Error> {
