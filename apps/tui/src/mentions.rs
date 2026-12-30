@@ -196,3 +196,7 @@ fn place_text(token: &Token<'_>, path: &str) -> String {
     }
     replacement
 }
+
+pub(super) fn refresh_due(stale: bool, indexing: bool, closing: bool) -> bool {
+    stale && !indexing && !closing
+}
