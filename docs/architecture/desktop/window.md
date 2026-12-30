@@ -27,7 +27,9 @@ Return would send or write something. So
 the keyboard together with the request that it was for. It keeps both while a
 list, a page or a question of Axio's own is in front, which gives the keyboard
 back to that control later. `follow_card` looks at every draw whether the
-request is still the same. `keep_keyboard` asks `lost_card` first when a control is gone.
+request is still the same. A whole click can come between two draws, so
+`use_button` notes the button before it runs the command. `keep_keyboard` asks
+`lost_card` first when a control is gone.
 
 After a key the keyboard then goes to the conversation, where a link is
 unselected. After a whole click on a button it goes to the message box. The button itself tells which of the two it was. A mouse that

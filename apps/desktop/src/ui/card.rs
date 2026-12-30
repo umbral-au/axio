@@ -41,6 +41,14 @@ impl<Control: PartialEq> Last<Control> {
         asked.is_some() && self.on.is_none()
     }
 
+    /// The keyboard may be on this control since the last draw, and about to
+    /// leave it for something in front.
+    fn note(&mut self, control: Control) {
+        if self.on.as_ref().is_none_or(|(on, _)| *on != control) {
+            self.on = self.asked.map(|asked| (control, asked));
+        }
+    }
+
     /// Whether this control was one of the card. It is gone now.
     fn lost(&mut self, control: Option<Control>) -> bool {
         self.on
@@ -85,9 +93,6 @@ impl Axio {
     pub(super) fn follow_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.project().chat().agent.asks();
         let focused = window.focused(cx);
-        let inside = self.card.buttons.contains_focused(window, cx)
-            || self.card.choices.contains_focused(window, cx)
-            || self.answer.focused(window, cx);
         // What is in front gives the keyboard back when it closes.
         let front = [
             self.picker.as_ref().and_then(|picker| picker.restore()),
@@ -96,9 +101,25 @@ impl Axio {
         ];
         let asks = window.has_active_prompt();
         let returns = |control: &gpui::FocusHandle| asks || front.contains(&Some(control));
-        let on = focused.clone().filter(|_| inside);
+        let on = self.on_card(window, cx);
         if self.card.last.left(now, on, returns) {
             self.leave_card(window, cx);
+        }
+    }
+
+    // The control of the card that has the keyboard.
+    fn on_card(&self, window: &Window, cx: &App) -> Option<gpui::FocusHandle> {
+        let inside = self.card.buttons.contains_focused(window, cx)
+            || self.card.choices.contains_focused(window, cx)
+            || self.answer.focused(window, cx);
+        window.focused(cx).filter(|_| inside)
+    }
+
+    /// Keeps the control that has the keyboard, and the request that it was
+    /// drawn for. A whole click can come between two draws.
+    pub(super) fn note_card(&mut self, window: &Window, cx: &App) {
+        if let Some(control) = self.on_card(window, cx) {
+            self.card.last.note(control);
         }
     }
 
@@ -194,6 +215,28 @@ mod tests {
             assert!(!gone.lost(Some('b')) && gone.lost(Some('a')));
             assert!(!gone.lost(Some('a')), "only once");
         }
+    }
+
+    #[test]
+    fn a_button_that_was_clicked_between_two_draws_is_known() {
+        for now in OTHERS {
+            let mut last = at(None);
+            last.note('a');
+            assert!(!last.left(now, None, |control| *control == 'a'));
+            assert!(last.left(now, Some('a'), |_| false), "{now:?}");
+        }
+        // The request came after the draw that the click was made on.
+        let mut last = Last {
+            asked: None,
+            on: None,
+        };
+        last.note('a');
+        assert_eq!(last.on, None);
+        // One that had the keyboard before belongs to the request of then.
+        let mut last = at(Some('a'));
+        last.asked = OTHERS[0];
+        last.note('a');
+        assert_eq!(last.on, Some('a').zip(ONE));
     }
 
     #[test]

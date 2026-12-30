@@ -78,7 +78,8 @@ pub(crate) fn button_in(
 }
 
 impl Axio {
-    /// Does what a button says, and remembers how it was used.
+    /// Does what a button says. That can open something which takes the
+    /// keyboard before the next draw, so the card notes its button first.
     pub(super) fn use_button(
         &mut self,
         event: &gpui::ClickEvent,
@@ -87,6 +88,7 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         question::used(event, cx);
+        self.note_card(window, cx);
         self.act(cmd, window, cx);
     }
 }
