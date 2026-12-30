@@ -1,6 +1,7 @@
 //! Which model answers in a chat and how hard it thinks.
 use super::*;
 pub mod choice;
+pub mod list;
 mod view;
 
 #[derive(Clone)]
@@ -9,7 +10,14 @@ pub enum Command {
     Choose(choice::Pick),
 }
 
-impl areas::Act for Command {}
+impl areas::Act for Command {
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Open => ui::Icon::Search,
+            Command::Choose(_) => ui::Icon::Chat,
+        }
+    }
+}
 
 pub struct Here;
 

@@ -1,8 +1,13 @@
 //! The chat's model and reasoning lists. The CLI lists both offline, and
 //! choosing only changes the flags of this chat's next turn.
 use super::*;
+use crate::Command;
 use crate::choice::{Catalogue, Choice, Lacks, Pick};
 use crate::pictures::Message;
+use crate::ui::muted;
+use gpui::{Div, ParentElement as _};
+use picker::{Entry, Picker, Place, ROW_LIMIT, Rows, list::Fill};
+use std::{borrow::Cow, sync::Arc};
 
 /// Which of a chat's choices a list offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -11,21 +16,117 @@ pub enum List {
     Levels,
 }
 
-impl List {
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Models => "Model for this chat",
-            Self::Levels => "Reasoning for this chat",
-        }
+const FIELD: (i32, &str) = (22, "Search choices for this chat");
+const NOTHING: &str = "Try a shorter search or clear the field.";
+const CHOOSE: Option<&str> = Some("↵  Choose");
+
+/// The models, and behind the first `listed` rows one that a person has typed.
+struct Models {
+    catalogue: Arc<Catalogue>,
+    listed: usize,
+}
+
+impl picker::List for Models {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Model for this chat".into()
     }
-    pub fn note(self) -> &'static str {
-        match self {
-            Self::Models => {
-                "Choosing sends nothing. New chats here use it too. To use an unlisted model, type PROVIDER:ID."
+    fn field(&self) -> (i32, &'static str) {
+        FIELD
+    }
+    fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
+        NOTHING
+    }
+    fn fill(&self) -> Option<Fill> {
+        Some(|app, _, _| {
+            let typed = app.field.text();
+            if let Some((list, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
+                list.search(rows, &typed);
             }
-            Self::Levels => "Choosing sends nothing. It applies from this chat's next turn.",
+        })
+    }
+    fn returns(&self) -> Option<&'static str> {
+        CHOOSE
+    }
+    fn add(&self, place: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
+        match place {
+            Place::Note => to.child(muted(
+                "Choosing sends nothing. New chats here use it too. To use an unlisted model, type PROVIDER:ID.",
+            )),
+            _ => to,
         }
     }
+}
+
+impl Models {
+    // Offers an explicit id the list lacks as the last row.
+    fn search(&self, rows: &mut Rows, typed: &str) {
+        let before = rows.entries.len();
+        rows.entries.truncate(self.listed);
+        if let Some(spec) = self.catalogue.typed(typed) {
+            rows.entries.push(entry(
+                spec.clone(),
+                "Not in the list".into(),
+                Pick::Model(self.catalogue.clone(), Some(spec)),
+            ));
+        }
+        // Ids that differ only in case can add or drop the row.
+        if rows.entries.len() != before {
+            rows.query = None;
+        }
+        sift(rows, typed);
+    }
+}
+
+/// The reasoning levels of one model.
+struct Levels;
+
+impl picker::List for Levels {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Reasoning for this chat".into()
+    }
+    fn field(&self) -> (i32, &'static str) {
+        FIELD
+    }
+    fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
+        NOTHING
+    }
+    fn fill(&self) -> Option<Fill> {
+        Some(|app, _, _| {
+            let typed = app.field.text();
+            if let Some((_, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
+                sift(rows, &typed);
+            }
+        })
+    }
+    fn returns(&self) -> Option<&'static str> {
+        CHOOSE
+    }
+    fn add(&self, place: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
+        match place {
+            Place::Note => to.child(muted(
+                "Choosing sends nothing. It applies from this chat's next turn.",
+            )),
+            _ => to,
+        }
+    }
+}
+
+/// Keeps the rows that have every word, in their order.
+fn sift(rows: &mut Rows, typed: &str) {
+    let words = typed.trim().to_lowercase();
+    if rows.query.as_ref() == Some(&words) {
+        return;
+    }
+    let fits = |entry: &Entry| {
+        words
+            .split_whitespace()
+            .all(|word| entry.searchable.contains(word))
+    };
+    let hits: Vec<_> = (0..rows.entries.len())
+        .filter(|&i| fits(&rows.entries[i]))
+        .collect();
+    let total = hits.len();
+    rows.show(words, hits.into_iter().take(ROW_LIMIT).collect(), total);
 }
 
 const SIGN_IN: &str = "Sign in with ChatGPT…";
@@ -76,18 +177,9 @@ impl Picker {
             ));
         }
         offer(&mut entries, false);
-        let mut picker = Self {
-            choosing: Some(List::Models),
-            listed: entries.len(),
-            catalogue: Some(list),
-            rows: Rows {
-                entries,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        picker.search("");
-        picker
+        let listed = entries.len();
+        let catalogue = list;
+        Self::choices(Models { catalogue, listed }, entries)
     }
 
     fn levels(configured: Option<&str>, levels: &[&'static str], choice: &Choice) -> Self {
@@ -110,36 +202,14 @@ impl Picker {
                 Pick::Level(Some(level)),
             )
         }));
-        let mut picker = Self {
-            choosing: Some(List::Levels),
-            rows: Rows {
-                entries,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        picker.search("");
-        picker
+        Self::choices(Levels, entries)
     }
 
-    // Offers an explicit id the list lacks as the last row.
-    pub(super) fn offer_typed(&mut self, query: &str) {
-        let Some(list) = self.catalogue.clone() else {
-            return;
-        };
-        let before = self.entries.len();
-        self.rows.entries.truncate(self.listed);
-        if let Some(spec) = list.typed(query) {
-            self.entries.push(entry(
-                spec.clone(),
-                "Not in the list".into(),
-                Pick::Model(list, Some(spec)),
-            ));
-        }
-        // Ids that differ only in case can add or drop the row.
-        if self.entries.len() != before {
-            self.query = None;
-        }
+    fn choices(list: impl picker::List, entries: Vec<Entry>) -> Self {
+        let mut rows = Rows::default();
+        rows.entries = entries;
+        sift(&mut rows, "");
+        Self::with(list, rows)
     }
 }
 
@@ -162,7 +232,7 @@ const CHECKING: &str = "Checking the model…";
 const REPLACED: &str = "Checking the model… Your earlier send was cancelled. Nothing was sent.";
 
 #[derive(PartialEq)]
-pub(super) enum Purpose {
+pub(crate) enum Purpose {
     Send(Message),
     // Reviews this prompt for a new worktree.
     Worktree(Message),
@@ -178,7 +248,7 @@ pub struct Check {
 }
 
 impl Check {
-    pub(super) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
+    pub(crate) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
         Self {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),
@@ -196,7 +266,7 @@ impl Check {
             && self.purpose == other.purpose
     }
 
-    pub(super) fn owns(&self, chat: &crate::project::Chat) -> bool {
+    pub(crate) fn owns(&self, chat: &crate::project::Chat) -> bool {
         Arc::ptr_eq(&chat.queue_version, &self.owner)
     }
 
@@ -219,7 +289,7 @@ impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
     // Stop and approvals stay available, since the CLI can take seconds.
-    pub(super) fn list_models(
+    pub(crate) fn list_models(
         &mut self,
         purpose: Purpose,
         window: &mut Window,
@@ -266,7 +336,7 @@ impl Axio {
         .detach();
     }
 
-    pub(super) fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
+    pub(crate) fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
         if let Some(reason) = check.left(self.project().chat()) {
             return Some(reason);
         }
@@ -436,31 +506,12 @@ impl Axio {
             app.show_choice(picker, "", (22, "Search choices for this chat"), window, cx);
         });
     }
+}
 
-    pub(super) fn show_choice(
-        &mut self,
-        mut picker: Picker,
-        text: &str,
-        field: (i32, &'static str),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        picker.restore = window.focused(cx);
-        self.picker = Some(picker);
-        self.field
-            .set(text, field, text.encode_utf16().count(), "", cx);
-        window.focus(&self.field.view.focus_handle(cx), cx);
-        // The native field attaches on the next frame.
-        let this = cx.weak_entity();
-        window.on_next_frame(move |window, cx| {
-            let _ = this.update(cx, |app, cx| {
-                if app.picker.is_some() {
-                    window.focus(&app.field.view.focus_handle(cx), cx);
-                    app.field.focus_text();
-                }
-            });
-        });
-    }
+#[cfg(test)]
+fn search(picker: &mut Picker, typed: &str) {
+    let (list, rows) = picker.shown_mut::<Models>().unwrap();
+    list.search(rows, typed);
 }
 
 #[test]
@@ -478,17 +529,17 @@ fn a_typed_model_id_is_offered_last_and_follows_the_query() {
     );
     assert_eq!(picker.entries[0].hint, "Chosen · openai:gpt-tide");
     assert_eq!(picker.entries[2].hint, "Needs an OpenAI API key");
-    picker.search("openai:gpt-TIDE");
+    search(&mut picker, "openai:gpt-TIDE");
     assert_eq!(labels(&picker), ["openai:gpt-tide", "openai:gpt-TIDE"]);
-    picker.search("openai:gpt-tide");
+    search(&mut picker, "openai:gpt-tide");
     assert_eq!(labels(&picker), ["openai:gpt-tide"]);
-    picker.search("openai:reef");
+    search(&mut picker, "openai:reef");
     assert_eq!(labels(&picker), ["openai:reef"]);
     assert!(matches!(
         picker.choice(),
         Some(Command::Models(crate::models::Command::Choose(Pick::Model(_, Some(spec))))) if spec == "openai:reef"
     ));
-    picker.search("elsewhere:reef");
+    search(&mut picker, "elsewhere:reef");
     assert!(picker.matches.is_empty());
 }
 
@@ -533,7 +584,7 @@ fn the_list_offers_what_can_be_used_at_once_before_what_needs_a_key() {
         let none = r#"{"key":"reasoning","value":null}"#;
         let list = Catalogue::parse(&rows.join("\n"), none).unwrap();
         let mut picker = Picker::models(Arc::new(list), &Choice::default());
-        picker.search(query);
+        search(&mut picker, query);
         let label = |i: &usize| picker.entries[*i].label.clone();
         picker.matches.iter().map(label).collect::<Vec<_>>()
     };

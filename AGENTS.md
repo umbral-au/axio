@@ -1,9 +1,9 @@
 # Axio
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing. This standalone
-Rust workspace contains the `axio` CLI in `apps/cli` and the engine, runtime,
-terminal renderer and provider codecs under `crates/`. Desktop in
-`apps/desktop` is a workspace of its own. See
+Rust workspace contains the `axio` CLI in `apps/cli`, interactive sessions in
+`apps/tui` and the engine, runtime, terminal renderer and provider codecs
+under `crates/`. Desktop in `apps/desktop` is a workspace of its own. See
 [architecture](docs/architecture.md) for ownership and interruption
 limits. CLI tests are in `apps/cli/tests/cli.rs`.
 
@@ -11,11 +11,13 @@ limits. CLI tests are in `apps/cli/tests/cli.rs`.
 
 | Path | What lives there | Read |
 | --- | --- | --- |
-| `apps/cli/src/` | CLI and interactive session | [CLI](docs/architecture/cli.md) |
+| `apps/cli/src/` | Arguments, headless tasks and output | [CLI](docs/architecture/cli.md) |
+| `apps/tui/src/` | Interactive sessions in the terminal | [Interactive session](docs/architecture/cli.md#interactive-session) |
 | `crates/` | Engine, runtime, terminal, providers and agent drivers | [Packages](docs/architecture.md#packages-in-this-checkout) |
-| `apps/desktop/src/` | Desktop window, projects and agent turns | [Desktop architecture](docs/architecture.md#desktop) |
+| `apps/desktop/src/` | Desktop window, with a folder for each area | [What each folder owns](docs/architecture.md#desktop) |
 | `apps/desktop/dictation/` | Local speech recognition | [Dictation and voice](docs/architecture/desktop/voice.md) |
 | `apps/cli/tests/cli.rs`, `apps/cli/tests/cli/` | Command tests | [Verification](docs/architecture/operations.md#verification) |
+| `apps/desktop/tests/tables/` | The commands, rows, keys and lists a person sees | [Add a list](docs/architecture/desktop/window.md#add-a-list) |
 | `apps/desktop/tests/window/` | Window trials | [Check the build](apps/desktop/docs/building.md#check-the-build) |
 | `docs/architecture/`, `apps/desktop/docs/` | Internals and user guides | [Architecture](docs/architecture.md), [Desktop guide](apps/desktop/README.md#desktop-guide) |
 | `docs/capabilities/` | Behaviour, status and evidence | [Capabilities](docs/capabilities/README.md) |

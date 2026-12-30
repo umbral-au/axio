@@ -614,8 +614,7 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
                 app.picker
                     .as_ref()
                     .unwrap()
-                    .task_error
-                    .as_ref()
+                    .task_error()
                     .is_some_and(|(text, m)| text == "shutdown" && m.contains("exists"))
             );
             app.field
@@ -720,7 +719,10 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     w.has_active_prompt(),
                     "Missing confirmation. {} {:?}",
                     app.notice.text,
-                    app.picker.as_ref().and_then(|p| p.commit_error.as_ref())
+                    app.picker
+                        .as_ref()
+                        .and_then(|p| p.shown::<changes::CommitMessage>())
+                        .and_then(|(message, _)| message.error.as_ref())
                 );
             })
             .unwrap();

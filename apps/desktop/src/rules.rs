@@ -3,7 +3,7 @@
 //! what each command does differently.
 use crate::keys::Region;
 use crate::project::Dock;
-use crate::{Axio, Command, picker};
+use crate::{Axio, Command};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -83,7 +83,7 @@ impl Open {
     pub fn now(app: &Axio) -> Self {
         let project = app.project();
         Self {
-            settings: app.picker.as_ref().is_some_and(|p| p.settings),
+            settings: app.settings_open(),
             project: app.index,
             dock: project.dock,
             terminal: app.work().panel,
@@ -111,7 +111,7 @@ impl Command {
         Rules {
             list: match self {
                 Command::CancelField | Command::Close => OnList::Ends,
-                Command::Commands | Command::Shortcuts | Command::ProjectEdit(_) => OnList::Stays,
+                Command::Commands | Command::Shortcuts => OnList::Stays,
                 _ => OnList::Closes,
             },
             page: match self {
@@ -136,10 +136,6 @@ impl Command {
                 Command::CancelField => OnField::Stays,
                 _ => OnField::Clears,
             },
-            once: matches!(
-                self,
-                Command::ProjectEdit(picker::search::replace::Action::Apply(_))
-            ),
             ..Rules::default()
         }
     }

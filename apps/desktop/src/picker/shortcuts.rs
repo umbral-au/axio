@@ -1,5 +1,70 @@
 //! A read-only view of the bindings installed by this build.
 use super::*;
+use list::Fill;
+use std::borrow::Cow;
+
+pub(super) struct Shortcuts;
+
+impl List for Shortcuts {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Keyboard shortcuts".into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (18, "Search keyboard shortcuts")
+    }
+
+    fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
+        "Try a shorter search or clear the field."
+    }
+
+    fn fill(&self) -> Option<Fill> {
+        Some(|app, _, _| {
+            let typed = app.field.text();
+            if let Some((_, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
+                sift(rows, &typed);
+            }
+        })
+    }
+
+    fn choice(&self, _: &Rows) -> Option<Command> {
+        None
+    }
+
+    fn returns(&self) -> Option<&'static str> {
+        None
+    }
+}
+
+/// Keeps every shortcut with this title or, if there is none, those that have
+/// every word.
+fn sift(rows: &mut Rows, typed: &str) {
+    let words = typed.trim().to_lowercase();
+    if rows.query.as_ref() == Some(&words) {
+        return;
+    }
+    let titled = |entry: &Entry| {
+        entry
+            .label
+            .split_once(" · ")
+            .is_some_and(|(title, _)| title.eq_ignore_ascii_case(&words))
+    };
+    let exact = rows.entries.iter().any(titled);
+    let fits = |entry: &Entry| {
+        if exact {
+            titled(entry)
+        } else {
+            words
+                .split_whitespace()
+                .all(|word| entry.searchable.contains(word))
+        }
+    };
+    let matches: Vec<_> = (0..rows.entries.len())
+        .filter(|&i| fits(&rows.entries[i]))
+        .collect();
+    let total = matches.len();
+    rows.show(words, matches, total);
+}
 
 fn title(name: &str) -> String {
     if let Some(title) = areas::title(name) {
@@ -9,8 +74,6 @@ fn title(name: &str) -> String {
         "Open" => "Open project",
         "NextReview" => "Next chat that needs you",
         "NextUnread" => "Next unread reply",
-        "PreviewProjectReplace" => "Preview replacements",
-        "ApplyProjectReplace" => "Review selected edits",
         "AddOutput" => "Add terminal selection to draft",
         "OpenOutput" => "Open selected terminal location",
         "InsertPath" => "Insert file path",
@@ -67,7 +130,6 @@ fn scope(context: &str) -> &str {
         "!Terminal && !FileEditor && !Picker" => "Outside terminal, editor or picker",
         "!Picker" => "Outside picker",
         "Picker && !DraftPicker && !ProjectReplace" => "Openable picker results",
-        "ProjectReplace" => "Project replacement preview",
         "TerminalGrid" => "Terminal",
         "ProjectFiles" => "Files list",
         "TerminalReader" => "Terminal reader",
@@ -126,12 +188,9 @@ fn stroke(key: &gpui::KeybindingKeystroke) -> (String, String) {
     (label, raw)
 }
 
-impl Picker {
-    pub(super) fn shortcuts() -> Self {
-        let mut picker = Self {
-            shortcuts: true,
-            ..Default::default()
-        };
+impl Shortcuts {
+    pub(super) fn rows() -> Rows {
+        let mut rows = Rows::default();
         for binding in keys::bindings() {
             // It only keeps the dictation key's repeats out of the draft.
             if binding.action().as_any().is::<HeldSpace>() {
@@ -152,10 +211,40 @@ impl Picker {
             entry.hint = labels.join(" ");
             entry.searchable =
                 format!("{} {} {}", entry.label, entry.hint, raw.join(" ")).to_lowercase();
-            picker.entries.push(entry);
+            rows.entries.push(entry);
         }
-        picker.entries.sort_by(|a, b| a.label.cmp(&b.label));
-        picker.search("");
-        picker
+        rows.entries.sort_by(|a, b| a.label.cmp(&b.label));
+        rows
     }
+}
+
+#[test]
+fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
+    let mut list = Shortcuts::rows();
+    sift(&mut list, "");
+    // The repeats of the dictation key are nothing to press.
+    assert_eq!(list.matches.len(), keys::bindings().len() - 1);
+    for entry in &list.entries {
+        assert!(!entry.label.contains("SpaceDown"));
+        assert!(!entry.hint.is_empty());
+        assert!(!entry.label.contains("::"));
+    }
+    sift(&mut list, "save all");
+    assert_eq!(list.total, 1);
+    assert!(Shortcuts.choice(&list).is_none());
+    let save = &list.entries[list.matches[0]];
+    assert_eq!(save.hint, keys::hint("⌥⌘S", "Ctrl+Alt+S"));
+    for query in [
+        keys::hint("cmd-alt-s", "ctrl-alt-s"),
+        keys::hint("⌥⌘s", "Ctrl+Alt+S"),
+        "terminal find",
+        "picker enter",
+        "minus",
+    ] {
+        sift(&mut list, query);
+        assert!(list.total > 0, "{query}");
+        assert!(Shortcuts.choice(&list).is_none());
+    }
+    sift(&mut list, "impossible shortcut");
+    assert!(list.matches.is_empty());
 }

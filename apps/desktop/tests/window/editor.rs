@@ -892,7 +892,11 @@ fn click_location(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert!(app.field.focused(w, cx));
-            assert!(app.picker.as_ref().is_some_and(|p| p.go_to.is_some()));
+            assert!(
+                app.picker
+                    .as_ref()
+                    .is_some_and(|p| p.shown::<files::GoTo>().is_some())
+            );
             app.field
                 .set("1:2", (17, "Line and optional column"), 3, "", cx);
             app.choose(w, cx);

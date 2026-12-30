@@ -2,7 +2,10 @@
 use super::*;
 use rules::{OnField, OnList, OnPage, Rules};
 
+mod decline;
 pub mod plan;
+pub(crate) mod queue;
+pub(crate) use decline::Decline;
 
 #[derive(Clone)]
 pub enum Command {
@@ -50,6 +53,13 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Access => ui::Icon::Chat,
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         match self {
             Command::SendDecline(run, request) => {
@@ -90,7 +100,11 @@ impl Axio {
     pub fn run_turns(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {
             Command::SendDecline(..) => unreachable!(),
-            Command::DeclineNote(..) => self.open_picker(crate::Command::Turns(cmd), window, cx),
+            Command::DeclineNote(run, request) => {
+                if let Some(back) = self.leave_list(window, cx) {
+                    self.show_list(Decline { run, request }, "", back, window, cx);
+                }
+            }
             Command::GoOn(turn) => {
                 let free = !self.decision_pending(window);
                 let agent = &mut self.project_mut().chat_mut().agent;

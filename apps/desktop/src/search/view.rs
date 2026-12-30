@@ -7,6 +7,16 @@ use crate::ui::{Icon, button, muted, row};
 use gpui::{Div, div};
 
 impl Found {
+    pub(super) fn replacing(title: Div, app: &Axio, cx: &mut Context<Axio>) -> Div {
+        let start = app.picker.as_ref().and_then(|p| p.start_replace());
+        title.when_some(start, |s, cmd| {
+            s.child(
+                button("project-replace", "Replace…", Icon::Pen, cmd, cx)
+                    .child(muted(keys::hint("⌥⌘F", "Ctrl+Alt+F"))),
+            )
+        })
+    }
+
     pub(super) fn switches(&self, field: Div, cx: &mut Context<Axio>) -> Div {
         let field = find::filters(field, self.options, true, cx);
         #[cfg(feature = "navigation-trial")]

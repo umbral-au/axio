@@ -75,7 +75,7 @@ impl Axio {
     }
 
     // Opens the terminal with the setup check typed at an idle prompt.
-    pub fn check_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn check_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.work().shell().is_some_and(|t| !t.running()) && !self.launch_shell(true) {
             return;
         }

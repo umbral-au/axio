@@ -77,7 +77,7 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
     handle
         .update(cx, |app, w, cx| {
             let settings = app.picker.as_ref().unwrap();
-            assert!(settings.settings && app.field.focused(w, cx));
+            assert!(app.settings_open() && app.field.focused(w, cx));
             assert!(
                 !settings.entries.iter().any(|e| matches!(
                     e.command,

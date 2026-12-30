@@ -28,6 +28,13 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Toggle | Command::Taller | Command::Shorter => ui::Icon::Terminal,
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         if !app.terminal_action_current(self, window) {
             return None;
@@ -73,7 +80,7 @@ impl areas::Area for Here {}
 impl Axio {
     pub fn run_terminal(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {
-            Command::Rename(_) => self.open_picker(crate::Command::Terminal(cmd), window, cx),
+            Command::Rename(id) => self.name_terminal(id, window, cx),
             Command::Toggle => self.toggle_terminal(window, cx),
             Command::Taller | Command::Shorter if self.work().panel => {
                 let height = window.viewport_size().height;

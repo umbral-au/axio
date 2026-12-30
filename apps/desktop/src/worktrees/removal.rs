@@ -268,7 +268,7 @@ fn removed(plan: &Plan) -> String {
 }
 
 /// What this window still does with the folder.
-pub(super) fn uses(
+pub(crate) fn uses(
     projects: &[Project],
     away: &[meanwhile::Returned],
     folder: &Path,

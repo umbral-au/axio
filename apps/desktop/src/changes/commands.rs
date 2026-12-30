@@ -22,6 +22,15 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::CompareScope(_) | Command::Toggle | Command::Lines | Command::Open(..) => {
+                ui::Icon::Diff
+            }
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         match self {
             Command::ReviewCommit(message) => {
@@ -70,9 +79,8 @@ impl Axio {
         match cmd {
             Command::ReviewCommit(_) => unreachable!(),
             Command::IndexFile(target) => self.review_file((*target).clone(), window, cx),
-            Command::CommitStaged | Command::Lines => {
-                self.open_picker(crate::Command::Changes(cmd), window, cx)
-            }
+            Command::Lines => self.open_changed_lines(window, cx),
+            Command::CommitStaged => self.open_commit_message(window, cx),
             Command::AddPatch(target) => {
                 if !self.confirming && !self.work().expanded && self.index != 0 {
                     let block = self.project().patch_context(self.index, &target);

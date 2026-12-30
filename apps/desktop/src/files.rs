@@ -1,10 +1,16 @@
 //! Create a folder, or move or delete one file, from Files and the command
 //! list. The project module checks every path again before it changes disk.
+mod go_to;
+mod naming;
+mod outline;
 pub(crate) mod quick;
 mod refresh;
 mod view;
 
 use super::*;
+pub(crate) use go_to::GoTo;
+pub(crate) use naming::Naming;
+pub use outline::SymbolJump;
 use project::Target;
 use rules::{OnList, OnPage, Rules};
 #[cfg(test)]
@@ -95,6 +101,24 @@ impl areas::Act for Command {
         }
     }
 
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Create(..) | Command::New | Command::Open(_) | Command::Focus => {
+                ui::Icon::File
+            }
+            Command::NewFolder | Command::CreateFolder(..) | Command::Toggle => ui::Icon::Folder,
+            Command::Delete => ui::Icon::Close,
+            Command::GoToLine
+            | Command::JumpTo(..)
+            | Command::GoToSymbol
+            | Command::JumpToSymbol(_) => ui::Icon::Location,
+            Command::LocationBack => ui::Icon::Back,
+            Command::LocationForward => ui::Icon::Forward,
+            Command::Move | Command::MoveTo(..) => ui::Icon::Pen,
+            _ => ui::Icon::Search,
+        }
+    }
+
     fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
         let mut held = Held::default();
         match self {
@@ -120,7 +144,7 @@ impl areas::Act for Command {
                     || !app
                         .picker
                         .as_ref()
-                        .is_some_and(|p| p.creating == Some(*owner))
+                        .is_some_and(|p| p.creating() == Some(*owner))
                     || app.field.text() != *path =>
             {
                 return None;
@@ -134,7 +158,10 @@ impl areas::Act for Command {
                     || !app.project().editing()
                     || app.project().review
                     || app.project().active.as_ref() != Some(path)
-                    || !app.picker.as_ref().is_some_and(|p| p.go_to.is_some())
+                    || !app
+                        .picker
+                        .as_ref()
+                        .is_some_and(|p| p.shown::<GoTo>().is_some())
                     || picker::line_column(&app.field.text()) != Some((*line, *column)) =>
             {
                 return None;
@@ -152,6 +179,26 @@ pub struct Here;
 impl areas::Area for Here {}
 
 impl Axio {
+    /// Whether there is no editor location to go to that way, and says so. Asked
+    /// once the list and the page have closed, before anything else ends.
+    pub fn lacks_location(&mut self, cmd: &crate::Command, cx: &mut Context<Self>) -> bool {
+        let forward = match cmd {
+            crate::Command::Files(Command::LocationBack) => false,
+            crate::Command::Files(Command::LocationForward) => true,
+            _ => return false,
+        };
+        if self.project().navigation.can_go(forward) {
+            return false;
+        }
+        self.tell(if forward {
+            "No later editor location."
+        } else {
+            "No earlier editor location."
+        });
+        cx.notify();
+        true
+    }
+
     /// Whether the file has to be shown again. Nothing if the command stopped before its end.
     pub fn run_files(
         &mut self,
@@ -205,11 +252,12 @@ impl Axio {
                     self.field.select_all();
                 }
             }
-            Command::QuickOpen
-            | Command::GoToLine
-            | Command::GoToSymbol
-            | Command::New
-            | Command::NewFolder => self.open_picker(crate::Command::Files(cmd), window, cx),
+            Command::GoToLine => self.open_go_to(window, cx),
+            Command::GoToSymbol => self.open_outline(window, cx),
+            Command::New | Command::NewFolder => {
+                self.open_naming(crate::Command::Files(cmd), window, cx)
+            }
+            Command::QuickOpen => self.open_picker(crate::Command::Files(cmd), window, cx),
             Command::EditLines(action, target) => {
                 let text = self.document.text();
                 match project::lines::plan(&text, &target.path, target.selection, action) {
@@ -457,54 +505,6 @@ impl Axio {
     }
 }
 
-// What the open path field is for. Only this field can start its command.
-#[derive(Clone, PartialEq)]
-pub enum Naming {
-    Folder(usize),
-    Move(usize, Target),
-}
-
-impl Naming {
-    pub fn from_command(cmd: &crate::Command, project: usize) -> Option<Self> {
-        match cmd {
-            crate::Command::Files(Command::NewFolder) => Some(Self::Folder(project)),
-            crate::Command::Files(Command::MoveTo(owner, target, _)) => {
-                Some(Self::Move(*owner, target.clone()))
-            }
-            _ => None,
-        }
-    }
-
-    pub fn choice(&self, path: &str) -> Option<(String, &'static str, crate::Command)> {
-        if path.trim().is_empty() || path.ends_with('/') || path.chars().any(char::is_control) {
-            return None;
-        }
-        match self {
-            Self::Folder(owner) => Some((
-                format!("Create {path}"),
-                "Folder",
-                crate::Command::Files(Command::CreateFolder(*owner, path.into())),
-            )),
-            Self::Move(_, target) if target.path == path => None,
-            Self::Move(owner, target) => Some((
-                format!("Move to {path}"),
-                "Asks first",
-                crate::Command::Files(Command::MoveTo(*owner, target.clone(), path.into())),
-            )),
-        }
-    }
-
-    // Start before the extension, since a rename usually keeps it.
-    pub fn cursor(path: &str) -> usize {
-        let name = path.rfind('/').map_or(0, |i| i + 1);
-        let end = path[name..]
-            .rfind('.')
-            .filter(|i| *i > 0)
-            .map_or(path.len(), |i| name + i);
-        path[..end].encode_utf16().count()
-    }
-}
-
 impl Axio {
     // A click can arrive from an earlier paint. The field must still be open
     // for the same file and still hold the path that the row showed.
@@ -518,7 +518,12 @@ impl Axio {
             _ => Naming::Folder(*owner),
         };
         self.index == *owner
-            && self.picker.as_ref().and_then(|p| p.naming.as_ref()) == Some(&expected)
+            && self
+                .picker
+                .as_ref()
+                .and_then(|p| p.shown::<Naming>())
+                .map(|(naming, _)| naming)
+                == Some(&expected)
             && self.field.text() == *path
     }
 
@@ -565,7 +570,7 @@ impl Axio {
             Ok(target) => {
                 let cmd =
                     crate::Command::Files(Command::MoveTo(self.index, target, path.to_owned()));
-                self.open_picker(cmd, window, cx);
+                self.open_naming(cmd, window, cx);
             }
             Err(error) => self.fail(format!("Could not choose {path}. {error}")),
         }

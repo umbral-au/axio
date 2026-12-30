@@ -71,8 +71,9 @@ impl List for Found {
         false
     }
 
-    fn add(&self, place: Place, to: gpui::Div, _: &Axio, cx: &mut Context<Axio>) -> gpui::Div {
+    fn add(&self, place: Place, to: gpui::Div, app: &Axio, cx: &mut Context<Axio>) -> gpui::Div {
         match place {
+            Place::Title => Self::replacing(to, app, cx),
             Place::Field => self.switches(to, cx),
             Place::Note => self.warnings(to),
             Place::Foot => Self::quick_open(to, cx),

@@ -1,54 +1,37 @@
 //! Keyboard navigation in the current window. A picker owns its directory
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
+pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
+pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
-#[path = "activity/list.rs"]
-mod activity_list;
-#[path = "worktrees/branches.rs"]
-pub mod branches;
-#[path = "changes/lines.rs"]
-mod changed_lines;
-mod decline;
-#[path = "voice/dictionary.rs"]
-mod dictionary;
-#[path = "worktrees/launch.rs"]
-mod launch;
 pub mod list;
-pub mod models;
 mod outline;
 mod paths;
 mod quick;
 #[path = "worktrees/removal.rs"]
-mod removal;
-pub mod search;
-mod setting_rows;
-#[path = "worktrees/setup.rs"]
-pub mod setup;
+pub(crate) mod removal;
 mod shortcuts;
-pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
+pub use crate::files::SymbolJump;
 pub use list::{Back, List, Look, Place};
-pub use outline::{SymbolJump, folded};
-mod transfer;
+pub use outline::folded;
+use shortcuts::Shortcuts;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
-pub use transfer::DraftTarget;
 
-const ROW_LIMIT: usize = 80;
+pub(crate) const ROW_LIMIT: usize = 80;
 
 pub struct Entry {
     pub label: String,
     pub hint: String,
     pub command: Command,
     pub searchable: String,
-    hidden: bool,
 }
 
 impl Entry {
     pub(crate) fn new(label: String, hint: &str, command: Command) -> Self {
         Self {
             searchable: label.to_lowercase(),
-            hidden: false,
             label,
             hint: hint.into(),
             command,
@@ -81,43 +64,15 @@ pub struct Rows {
 pub struct Picker {
     pub rows: Rows,
     list: Option<Box<dyn List>>,
-    pub recent: bool,
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
     pub removal: bool,
-    pub branches: Option<branches::Purpose>,
-    pub task: Option<Arc<branches::Choice>>,
-    // The prompt that waits for this task's name.
-    launch: Option<Arc<launch::Launch>>,
-    pub terminal_name: Option<u64>,
-    pub commit: bool,
-    pub commit_error: Option<(u64, String)>,
-    pub task_error: Option<(String, &'static str)>,
-    pub decline: Option<(u64, u64)>,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
     active_file: Option<String>,
     pub files: bool,
     destination: Option<paths::Destination>,
-    pub activity: Option<Filter>,
-    pub settings: bool,
-    pub dictionary: Option<Vec<dictation::text::Entry>>,
-    /// What new worktrees get, to choose from.
-    pub setup: Option<setup::Chooser>,
-    /// The steps of the newest set-up are shown above the list.
-    pub setting_up: bool,
-    pub shortcuts: bool,
-    pub queue: bool,
-    pub moving_draft: bool,
-    pub changed_lines: bool,
-    pub choosing: Option<models::List>,
-    catalogue: Option<Arc<choice::Catalogue>>,
-    listed: usize,
-    pub creating: Option<usize>,
-    pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
-    pub go_to: Option<(usize, String)>,
-    pub symbols: Option<Arc<project::lines::Target>>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
 }
@@ -137,39 +92,16 @@ impl std::ops::DerefMut for Picker {
 impl Picker {
     /// Whether closing it would lose something the user types.
     pub fn holds(&self, text: &str) -> bool {
-        self.commit || self.decline.is_some() || !text.is_empty()
+        self.written().is_some() || !text.is_empty()
+    }
+
+    /// The field, if its text is something a person writes.
+    fn written(&self) -> Option<(i32, &'static str)> {
+        self.list().filter(|list| list.writes()).map(List::field)
     }
 }
 
 impl Picker {
-    pub fn is_dictionary(&self) -> bool {
-        self.dictionary.is_some()
-    }
-
-    fn follow_ups(chat: &project::Chat) -> Self {
-        let mut picker = Self {
-            queue: true,
-            ..Default::default()
-        };
-        for (index, item) in chat.follow_ups.iter().enumerate() {
-            let words = item.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let preview: String = words
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(160)
-                .collect();
-            let mut entry = Entry::new(
-                format!("{}. {preview}", index + 1),
-                if index == 0 { "Next" } else { "" },
-                Command::Prompt(prompt::Command::LoadFollowUp(chat.queued(index))),
-            );
-            entry.searchable = words.to_lowercase();
-            picker.entries.push(entry);
-        }
-        picker.search("");
-        picker
-    }
-
     fn commands(project: bool) -> Self {
         let mut choices = vec![
             ("Keyboard shortcuts…", "", Command::Shortcuts),
@@ -259,11 +191,7 @@ impl Picker {
                 keys::hint("⌘B", "Ctrl+B"),
                 Command::Sidebar,
             ),
-            (
-                "Toggle terminal",
-                keys::hint("⌘J", "Ctrl+J"),
-                Command::Terminal(terminal::Command::Toggle),
-            ),
+            terminal::TOGGLE,
             (
                 "Focus prompt",
                 keys::hint("⌘L", "Ctrl+L"),
@@ -519,120 +447,8 @@ impl Picker {
         picker
     }
 
-    fn search(&mut self, query: &str) {
-        if let Some(words) = self.dictionary.take() {
-            self.search_dictionary(&words, query);
-            self.dictionary = Some(words);
-            return;
-        }
-        if let Some(chooser) = self.setup.take() {
-            self.search_setup(&chooser, query);
-            self.setup = Some(chooser);
-            return;
-        }
-        if let Some(id) = self.terminal_name {
-            self.entries.clear();
-            if let Some(name) = terminal::terminal_label(query) {
-                let title = if name.is_empty() {
-                    "Restore terminal number"
-                } else {
-                    "Rename terminal"
-                };
-                self.entries.push(Entry::new(
-                    title.to_owned(),
-                    "This tab only",
-                    Command::Terminal(terminal::Command::SetName(id, query.to_owned())),
-                ));
-            }
-            self.selected = 0;
-            self.total = self.entries.len();
-            self.matches = (0..self.total).collect();
-            return;
-        }
-        if self.commit {
-            self.entries.clear();
-            self.matches.clear();
-            self.selected = 0;
-            if !query.trim().is_empty() && !query.chars().any(char::is_control) {
-                self.entries.push(Entry::new(
-                    "Review staged changes…".into(),
-                    "Confirm first",
-                    Command::Changes(changes::Command::ReviewCommit(query.to_owned())),
-                ));
-                self.matches.push(0);
-            }
-            self.total = self.matches.len();
-            return;
-        }
-        if let Some(base) = &self.task {
-            self.rows.entries.clear();
-            if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
-                self.rows.entries.push(Entry::new(
-                    format!("Review new worktree from {}…", base.label()),
-                    "Confirm first",
-                    Command::Worktrees(crate::worktrees::Command::ReviewTask(
-                        base.clone(),
-                        query.to_owned(),
-                    )),
-                ));
-            }
-            self.selected = 0;
-            self.total = self.entries.len();
-            self.matches = (0..self.total).collect();
-            return;
-        }
-        if self.decline.is_some() {
-            return;
-        }
-        if let Some((owner, path)) = &self.go_to {
-            if self.query.as_deref() == Some(query) {
-                return;
-            }
-            self.rows.query = Some(query.to_owned());
-            self.rows.selected = 0;
-            self.rows.entries.clear();
-            self.rows.matches.clear();
-            if let Some((line, column)) = line_column(query) {
-                self.rows.entries.push(Entry::new(
-                    format!("Line {line}, column {column}"),
-                    "",
-                    Command::Files(files::Command::JumpTo(*owner, path.clone(), line, column)),
-                ));
-                self.matches.push(0);
-            }
-            self.total = self.matches.len();
-            return;
-        }
-        if let Some(owner) = self.creating {
-            self.selected = 0;
-            self.entries.clear();
-            self.matches.clear();
-            if !query.trim().is_empty()
-                && !query.ends_with('/')
-                && !query.chars().any(char::is_control)
-            {
-                self.entries.push(Entry::new(
-                    format!("Create {query}"),
-                    "Empty file",
-                    Command::Files(files::Command::Create(owner, query.into())),
-                ));
-                self.matches.push(0);
-            }
-            self.total = self.matches.len();
-            return;
-        }
-        if let Some(naming) = &self.naming {
-            let choice = naming.choice(query);
-            self.selected = 0;
-            self.entries.clear();
-            self.entries
-                .extend(choice.map(|(label, hint, cmd)| Entry::new(label, hint, cmd)));
-            self.total = self.entries.len();
-            self.matches = (0..self.total).collect();
-            return;
-        }
-        self.offer_typed(query);
-        let query = if self.symbols.is_some() || self.worktrees || self.branches.is_some() {
+    pub(crate) fn search(&mut self, query: &str) {
+        let query = if self.worktrees {
             outline::folded(query)
         } else {
             query.trim().to_lowercase()
@@ -643,15 +459,6 @@ impl Picker {
         self.position = None;
         let normalized;
         let mut search = query.as_str();
-        let mut symbol_line = None;
-        if self.symbols.is_some()
-            && let Some((name, suffix)) = search.rsplit_once(':')
-            && let Ok(line) = suffix.parse::<usize>()
-            && !self.entries.iter().any(|e| e.searchable == search)
-        {
-            symbol_line = Some(line);
-            search = name.trim_end();
-        }
         if self.files {
             normalized = query.replace('\\', "/");
             search = normalized.strip_prefix("./").unwrap_or(&normalized);
@@ -680,41 +487,18 @@ impl Picker {
             search = &normalized;
         }
         let current_only = self.position.is_some() && search.is_empty();
-        let exact_title = |entry: &Entry| {
-            entry
-                .label
-                .split_once(" · ")
-                .is_some_and(|(title, _)| title.eq_ignore_ascii_case(search))
-        };
-        let exact = self.shortcuts && self.entries.iter().any(exact_title);
         let mut hits: Vec<_> = self
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| {
-                !e.hidden && (!current_only || self.active_file.as_ref() == Some(&e.label))
-            })
+            .filter(|(_, e)| !current_only || self.active_file.as_ref() == Some(&e.label))
             .filter_map(|(i, e)| {
-                if let (Some(line), Command::Files(files::Command::JumpToSymbol(jump))) =
-                    (symbol_line, &e.command)
-                    && line != jump.line
-                {
-                    return None;
-                }
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
-                let score = if exact {
-                    exact_title(e).then_some(quick::Score::default())
-                } else if self.branches.is_some() {
-                    e.searchable.contains(search).then_some((
-                        u8::from(!search.is_empty() && search != e.searchable),
-                        0,
-                        false,
-                        0,
-                    ))
-                } else if let Command::Worktrees(crate::worktrees::Command::Visit(at))
-                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at)) =
-                    &e.command
+                let score = if let Command::Worktrees(crate::worktrees::Command::Visit(at))
+                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(
+                    at,
+                )) = &e.command
                 {
                     let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
                     search
@@ -724,15 +508,6 @@ impl Picker {
                                 || (word.len() >= 4 && at.row.head.starts_with(word))
                         })
                         .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.shortcuts || self.choosing.is_some() {
-                    search
-                        .split_whitespace()
-                        .all(|word| e.searchable.contains(word))
-                        .then_some(quick::Score::default())
-                } else if self.activity.is_some() || self.changed_lines || self.queue {
-                    e.searchable
-                        .contains(search)
-                        .then_some(quick::Score::default())
                 } else if self.files {
                     quick::score(&e.label, &e.searchable, search)
                 } else {
@@ -743,12 +518,11 @@ impl Picker {
             .collect();
         hits.sort_unstable();
         let total = hits.len();
-        let limit = if self.shortcuts { total } else { ROW_LIMIT };
-        let matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
+        let matches = hits.into_iter().take(ROW_LIMIT).map(|(_, i)| i).collect();
         self.show(query, matches, total);
     }
 
-    fn step(&mut self, forward: bool) {
+    pub(crate) fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
         self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
     }
@@ -764,7 +538,10 @@ impl Picker {
     fn announce_selection(&self) {
         if let Some(index) = self.matches.get(self.selected) {
             let entry = &self.entries[*index];
-            if self.symbols.is_some() {
+            if matches!(
+                entry.command,
+                Command::Files(files::Command::JumpToSymbol(_))
+            ) {
                 transcript::announce(&format!("{}, {}", entry.label, entry.hint));
             } else {
                 transcript::announce(&entry.label);
@@ -772,44 +549,15 @@ impl Picker {
         }
     }
 
-    pub fn shows_queued(&self, index: usize, query: &str) -> bool {
-        self.queue
-            && self.matches.contains(&index)
-            && self
-                .query
-                .as_ref()
-                .is_some_and(|q| *q == query.trim().to_lowercase())
-    }
-
-    pub fn selected_follow_up(&self) -> Option<project::Queued> {
-        match self.choice()? {
-            Command::Prompt(prompt::Command::LoadFollowUp(item)) if self.queue => Some(item),
-            _ => None,
-        }
-    }
-
-    pub fn prioritize(&self) -> Option<Command> {
-        self.selected_follow_up()
-            .filter(|item| item.index > 0)
-            .map(|it| Command::Prompt(prompt::Command::MakeNext(it)))
-    }
-
-    fn choice(&self) -> Option<Command> {
+    pub(crate) fn choice(&self) -> Option<Command> {
         if let Some(list) = self.list() {
             return list.choice(self);
-        }
-        // Held Return from Commands must not move a draft or pick a branch.
-        if self.shortcuts
-            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
-                && self.untouched())
-        {
-            return None;
         }
         self.command()
     }
 }
 
-fn rank(path: &str, query: &str) -> Option<u8> {
+pub(crate) fn rank(path: &str, query: &str) -> Option<u8> {
     let file = path.rsplit('/').next()?;
     if query.is_empty() || file == query || path == query {
         Some(0)
@@ -827,101 +575,16 @@ fn rank(path: &str, query: &str) -> Option<u8> {
 
 impl Axio {
     pub fn open_picker(&mut self, kind: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if let Command::Activity(activity::Command::Filter(filter)) = kind
-            && !self.confirming
-            && let Some(picker) = self.picker.as_mut().filter(|p| p.activity.is_some())
-        {
-            picker.filter_activity(filter, &self.projects, &self.returned);
-            window.focus(&self.field.view.focus_handle(cx), cx);
-            self.field.focus_text();
-            cx.notify();
-            return;
-        }
-        let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
+        let Some(back) = self.leave_list(window, cx) else {
             return;
         };
-        let jumping = matches!(kind, Command::Files(files::Command::GoToLine));
-        let outline = matches!(kind, Command::Files(files::Command::GoToSymbol));
-        if jumping || outline {
-            if !self.project().editing() || self.project().review || self.work().expanded {
-                self.tell("Open a file in the editor to go to a line.");
-                if let Some(handle) = restore {
-                    window.focus(&handle, cx);
-                }
-                return;
-            }
-            restore = Some(self.document.view.focus_handle(cx));
+        if matches!(kind, Command::Shortcuts) {
+            return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
         }
+        let Back { row, mut restore } = back;
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
-        let activity = matches!(kind, Command::Activity(activity::Command::Filter(_)));
-        let creating = matches!(kind, Command::Files(files::Command::New));
-        let naming = files::Naming::from_command(&kind, self.index);
-        let snapshot = self
-            .project()
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.as_ref().ok())
-            .filter(|s| !self.project().comparing && s.files.iter().any(|f| f.added > 0));
-        let mut picker = if let Command::Terminal(terminal::Command::Rename(id)) = kind {
-            Picker {
-                terminal_name: Some(id),
-                ..Default::default()
-            }
-        } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
-            if !self.project().can_commit() {
-                let reason = self.project().commit_refusal();
-                self.tell(reason.unwrap_or_else(|| {
-                    "Open Staged in Changes and review the files first.".into()
-                }));
-                self.focus_surface(window, cx);
-                return;
-            }
-            Picker {
-                commit: true,
-                ..Default::default()
-            }
-        } else if let Command::Turns(turns::Command::DeclineNote(run, request)) = kind {
-            Picker {
-                decline: Some((run, request)),
-                ..Default::default()
-            }
-        } else if matches!(kind, Command::Changes(changes::Command::Lines)) {
-            let Some(snapshot) = snapshot else {
-                self.tell("Open Changes and select a comparison with added lines first.");
-                return;
-            };
-            Picker::changes(self.index, snapshot)
-        } else if outline {
-            let Some(target) = self.line_target() else {
-                return;
-            };
-            let Some(list) = Picker::outline(target, &self.document.text()) else {
-                self.tell(
-                    "Symbol search supports Rust, Python, JavaScript, TypeScript and Markdown.",
-                );
-                self.focus_surface(window, cx);
-                return;
-            };
-            list
-        } else if jumping {
-            Picker {
-                go_to: Some((self.index, self.project().active.clone().unwrap())),
-                ..Default::default()
-            }
-        } else if creating {
-            Picker {
-                creating: Some(self.index),
-                ..Default::default()
-            }
-        } else if naming.is_some() {
-            Picker {
-                naming: naming.clone(),
-                ..Default::default()
-            }
-        } else if let Command::Worktrees(crate::worktrees::Command::Branches(purpose)) = kind {
-            self.branch_picker(purpose, window, cx)
-        } else if matches!(
+        let mut picker = if matches!(
             kind,
             Command::Worktrees(crate::worktrees::Command::Switch)
                 | Command::Worktrees(crate::worktrees::Command::Remove)
@@ -931,47 +594,6 @@ impl Axio {
                 window,
                 cx,
             )
-        } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
-            self.setup_picker(window, cx)
-        } else if matches!(kind, Command::Chats(chats::Command::RecentProjects)) {
-            let mut picker = Picker {
-                recent: true,
-                ..Default::default()
-            };
-            if self.recent.len() > 1 {
-                picker.entries.push(Entry::new(
-                    "Resume all remembered projects".into(),
-                    "Restore copies",
-                    Command::Chats(chats::Command::ResumeAll(self.recent.clone())),
-                ));
-            }
-            for entry in &self.recent {
-                let label = entry.path.display().to_string();
-                picker.entries.push(Entry::new(
-                    label,
-                    if entry.chat.is_some() {
-                        "With chat"
-                    } else {
-                        "Project"
-                    },
-                    Command::Chats(chats::Command::Resume(entry.clone())),
-                ));
-            }
-            picker.search("");
-            picker
-        } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-            restore = Some(self.editor.view.focus_handle(cx));
-            Picker::draft_targets(self.index, self.project(), self.editor.revision())
-        } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
-            Picker::follow_ups(self.project().chat())
-        } else if matches!(kind, Command::Shortcuts) {
-            Picker::shortcuts()
-        } else if matches!(kind, Command::Settings(settings::Command::Open)) {
-            self.settings()
-        } else if matches!(kind, Command::Voice(voice::Command::Words)) {
-            Picker::dictionary(&self.writing.words)
-        } else if activity {
-            Picker::activity(&self.projects, &self.returned)
         } else if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
@@ -1129,78 +751,8 @@ impl Axio {
                     Command::Turns(turns::Command::ForgetAllowed),
                 ));
             }
-            let tabs = &self.work().terminals;
-            if self.index != 0 && !tabs.full() {
-                picker.entries.push(Entry::new(
-                    "New terminal".into(),
-                    "",
-                    Command::Terminal(terminal::Command::New(self.index, tabs.current())),
-                ));
-            }
-            if let Some(current) = tabs.current() {
-                picker.entries.push(Entry::new(
-                    "Rename terminal…".into(),
-                    "",
-                    Command::Terminal(terminal::Command::Rename(current)),
-                ));
-                if let Some(partner) = tabs.partner() {
-                    picker.entries.push(Entry::new(
-                        "Unsplit terminal".into(),
-                        "Keep both tabs",
-                        Command::Terminal(terminal::Command::Single(current, partner)),
-                    ));
-                    picker.entries.push(Entry::new(
-                        "Focus other terminal pane".into(),
-                        "",
-                        Command::Terminal(terminal::Command::Select(partner)),
-                    ));
-                } else if !tabs.full() {
-                    picker.entries.push(Entry::new(
-                        "Split terminal".into(),
-                        "Start another shell",
-                        Command::Terminal(terminal::Command::Split(current, None)),
-                    ));
-                }
-            }
-            for (n, id, running) in tabs.list() {
-                let name = tabs
-                    .label(id)
-                    .map_or_else(|| n.to_string(), |label| format!("{n} · {label}"));
-                if let Some(current) = tabs.current()
-                    && current != id
-                    && tabs.pair().is_none()
-                {
-                    picker.entries.push(Entry::new(
-                        format!("Show terminal {name} beside current"),
-                        "Split view",
-                        Command::Terminal(terminal::Command::Split(current, Some(id))),
-                    ));
-                }
-                let hint = if running {
-                    tabs.shell_name(id)
-                } else {
-                    "Exited"
-                };
-                picker.entries.push(Entry::new(
-                    format!("Switch to terminal {name}"),
-                    hint,
-                    Command::Terminal(terminal::Command::Select(id)),
-                ));
-                if tabs.current() == Some(id) {
-                    picker.entries.push(Entry::new(
-                        format!("Close terminal {name}…"),
-                        hint,
-                        Command::Terminal(terminal::Command::Close(id)),
-                    ));
-                }
-            }
-            if let Some(batch) = &self.project().undo_replace {
-                picker.entries.push(Entry::new(
-                    "Undo project replacement".into(),
-                    "Unsaved edits",
-                    Command::ProjectEdit(search::replace::Action::Undo(batch.clone())),
-                ));
-            }
+            picker.entries.extend(self.terminal_rows());
+            picker.entries.extend(self.undo_replace_row());
             if let Some(target) = self.line_target() {
                 if symbols::supported(&target.path) {
                     picker.entries.push(Entry::new(
@@ -1303,7 +855,7 @@ impl Axio {
                     ));
                 }
             }
-            if snapshot.is_some() {
+            if self.project().has_changed_lines() {
                 picker.entries.push(Entry::new(
                     "Jump to changed line".into(),
                     "",
@@ -1311,7 +863,7 @@ impl Axio {
                 ));
             }
             picker.query = None;
-            for entry in self.settings().rows.entries {
+            for entry in self.setting_rows() {
                 if !picker.entries.iter().any(|e| e.label == entry.label) {
                     picker.entries.push(entry);
                 }
@@ -1320,112 +872,33 @@ impl Axio {
             picker.search("");
             picker
         };
-        if let Command::Activity(activity::Command::Filter(filter)) = kind {
-            picker.filter_activity(filter, &self.projects, &self.returned);
-        }
         picker.restore = restore;
         picker.row = row;
-        let mut initial = picker
+        let initial = picker
             .destination
             .as_ref()
             .map(|at| at.initial(&self.editor.text()))
             .unwrap_or_default();
-        if let Some(id) = picker.terminal_name {
-            initial = self
-                .work()
-                .terminals
-                .label(id)
-                .unwrap_or_default()
-                .to_owned();
-        }
-        let words = picker.is_dictionary();
         self.picker = Some(picker);
-        if jumping {
-            initial = format!("{}:{}", self.document.line(), self.document.column());
-        }
-        if let Command::Files(files::Command::MoveTo(_, target, _)) = &kind {
-            initial.clone_from(&target.path);
-        }
-        if creating || matches!(kind, Command::Files(files::Command::NewFolder)) {
-            let focused = self.file_browser.focused_index(window, cx);
-            let folder = self.project().new_file_folder(focused);
-            if !folder.as_os_str().is_empty() {
-                initial = format!("{}/", project::relative_name(folder));
-            }
-        }
         self.field.set(
             &initial,
-            if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-                (4, "Search chats")
-            } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
-                (19, "Search queued follow-ups")
-            } else if matches!(kind, Command::Shortcuts) {
-                (18, "Search keyboard shortcuts")
-            } else if jumping {
-                (17, "Line and optional column")
-            } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
-                (25, "Note for the agent")
-            } else if matches!(kind, Command::Terminal(terminal::Command::Rename(_))) {
-                (29, "Terminal name")
-            } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
-                (28, "Commit message")
-            } else if matches!(
-                kind,
-                Command::Worktrees(crate::worktrees::Command::Branches(_))
-            ) {
-                (26, "Local branch")
-            } else if matches!(
+            if matches!(
                 kind,
                 Command::Worktrees(crate::worktrees::Command::Switch)
                     | Command::Worktrees(crate::worktrees::Command::Remove)
             ) {
                 (24, "Branch, folder or commit")
-            } else if outline {
-                (23, "Search symbols in this file")
-            } else if matches!(kind, Command::Changes(changes::Command::Lines)) {
-                (16, "Search changed lines")
-            } else if creating {
-                (14, "New file path")
-            } else if matches!(naming, Some(files::Naming::Folder(_))) {
-                (20, "New folder path")
-            } else if naming.is_some() {
-                (21, "New path for this file")
-            } else if words {
-                (31, "Dictation words")
-            } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
-                (34, "What new worktrees get")
-            } else if matches!(
-                kind,
-                Command::Settings(settings::Command::Open)
-                    | Command::Chats(chats::Command::RecentProjects)
-            ) {
-                (15, "Search settings")
             } else if files_only {
                 (7, "File name or path, optional line and column")
-            } else if activity {
-                (10, "Search agent activity")
             } else {
                 (8, "Search commands")
             },
-            if matches!(kind, Command::Files(files::Command::MoveTo(..))) {
-                files::Naming::cursor(&initial)
-            } else {
-                initial.encode_utf16().count()
-            },
+            initial.encode_utf16().count(),
             "",
             cx,
         );
-        // Before a message is typed, not only after it is sent.
-        if matches!(kind, Command::Changes(changes::Command::CommitStaged))
-            && let Some(reason) = self.project().commit_refusal()
-        {
-            self.git_error(reason);
-        }
-        if jumping || inserting || matches!(kind, Command::Terminal(terminal::Command::Rename(_))) {
+        if inserting {
             self.update_picker(0, window, cx);
-            if !inserting && !initial.is_empty() {
-                self.field.select_all();
-            }
         }
         self.type_in_list(window, cx);
     }
@@ -1477,14 +950,6 @@ impl Axio {
     }
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((run, request)) = self.picker.as_ref().and_then(|p| p.decline) {
-            self.act(
-                Command::Turns(turns::Command::SendDecline(run, request)),
-                window,
-                cx,
-            );
-            return;
-        }
         self.update_picker(0, window, cx);
         if let Some(cmd) = self
             .picker
@@ -1499,7 +964,7 @@ impl Axio {
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
             && (picker.list().is_some_and(|list| list.waits(&picker.rows))
-                || (!picker.moved && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
+                || (!picker.moved() && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
         {
             picker.pending_open = Some((self.field.revision(), Pending::Choice));
             cx.notify();
@@ -1546,78 +1011,6 @@ impl Axio {
         self.act(command, window, cx);
     }
 
-    fn removal_current(&self, item: &project::Queued) -> bool {
-        self.project().chat().contains_queued(item)
-            && self.picker.as_ref().is_some_and(|picker| {
-                picker.shows_queued(item.index, &self.field.text())
-                    && picker.matches.get(picker.selected) == Some(&item.index)
-            })
-    }
-
-    pub fn confirm_removal(
-        &mut self,
-        item: project::Queued,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.decision_pending(window) || !self.removal_current(&item) {
-            return;
-        }
-        let detail = if self.project().queues.is_some() {
-            "This removes the selected message and any queue recovery copy. Your current draft stays as it is."
-        } else {
-            "This removes the selected message from this window. Your current draft stays as it is."
-        };
-        let title = format!("Remove follow-up {} from this chat?", item.index + 1);
-        let answer = decision::ask(&title, detail, vec![("Remove", ())], window, cx);
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let accepted = answer.await.is_some();
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
-                app.finish_removal(&item, accepted, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn finish_removal(
-        &mut self,
-        item: &project::Queued,
-        accepted: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.removal_current(item) {
-            if accepted {
-                self.tell("The queue or selection changed. Nothing removed.");
-            }
-            return;
-        }
-        if accepted {
-            if let Err(reason) = self.project_mut().remove_follow_up(item) {
-                self.dismiss_picker(window, cx);
-                self.fail(reason);
-                return;
-            }
-            self.tell("Follow-up removed. Draft unchanged.");
-            let mut next = Picker::follow_ups(self.project().chat());
-            next.search(&self.field.text());
-            if next.matches.is_empty() {
-                self.dismiss_picker(window, cx);
-                return;
-            }
-            let old = self.picker.take().unwrap();
-            next.restore = old.restore;
-            next.selected = old.rows.selected.min(next.matches.len() - 1);
-            next.scroll.scroll_to_item(next.selected);
-            self.picker = Some(next);
-        }
-        window.focus(&self.field.view.focus_handle(cx), cx);
-        self.field.focus_text();
-    }
-
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
         let picker = self.picker.take()?;
         if let Some(list) = picker.list() {
@@ -1627,10 +1020,8 @@ impl Axio {
     }
 
     pub fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.as_ref().is_some_and(|p| p.commit) {
-            self.field.set("", (28, "Commit message"), 0, "", cx);
-        } else if self.picker.as_ref().is_some_and(|p| p.decline.is_some()) {
-            self.field.set("", (25, "Note for the agent"), 0, "", cx);
+        if let Some(field) = self.picker.as_ref().and_then(Picker::written) {
+            self.field.set("", field, 0, "", cx);
         }
         if let Some(restore) = self.finish_picker() {
             window.focus(&restore, cx);
@@ -1643,36 +1034,6 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
-        let mut list = Picker::shortcuts();
-        // The repeats of the dictation key are nothing to press.
-        assert_eq!(list.matches.len(), keys::bindings().len() - 1);
-        for entry in &list.entries {
-            assert!(!entry.label.contains("SpaceDown"));
-            assert!(!entry.hint.is_empty());
-            assert!(!entry.label.contains("::"));
-        }
-        list.search("save all");
-        assert_eq!(list.total, 1);
-        assert!(list.choice().is_none());
-        let save = &list.entries[list.matches[0]];
-        assert_eq!(save.hint, keys::hint("⌥⌘S", "Ctrl+Alt+S"));
-        for query in [
-            keys::hint("cmd-alt-s", "ctrl-alt-s"),
-            keys::hint("⌥⌘s", "Ctrl+Alt+S"),
-            "terminal find",
-            "picker enter",
-            "minus",
-        ] {
-            list.search(query);
-            assert!(list.total > 0, "{query}");
-            assert!(list.choice().is_none());
-        }
-        list.search("impossible shortcut");
-        assert!(list.matches.is_empty());
-    }
 
     #[test]
     fn go_to_line_only_accepts_positive_positions_in_the_current_file() {
@@ -1700,17 +1061,14 @@ mod tests {
     fn a_path_field_never_falls_back_to_a_file_or_command() {
         let root = project::fixture();
         let target = Project::open(&root).unwrap().target("README.md").unwrap();
-        let mut picker = Picker {
-            naming: Some(files::Naming::Move(1, target)),
-            ..Default::default()
-        };
-        picker.search("README.md");
+        let mut picker = Picker::with(files::Naming::Move(1, target), Rows::default());
+        picker.fill_naming("README.md");
         assert!(picker.choice().is_none());
-        picker.search("docs.md");
+        picker.fill_naming("docs.md");
         assert!(
             matches!(picker.choice(), Some(Command::Files(files::Command::MoveTo(1, _, to))) if to == "docs.md")
         );
-        picker.search("src/");
+        picker.fill_naming("src/");
         assert!(picker.choice().is_none() && picker.total == 0);
     }
 
@@ -1724,19 +1082,20 @@ mod tests {
         chat.note = "unsubmitted composer text".into();
         let mut list = Picker::activity(&projects, &[]);
         assert_eq!(list.total, 1);
-        list.search("unsubmitted");
+        list.search_activity("unsubmitted");
         assert_eq!(list.total, 0);
-        list.search("");
+        list.search_activity("");
         list.filter_activity(Filter::Queued, &projects, &[]);
         assert_eq!(list.total, 1);
-        let mut queue = Picker::follow_ups(projects[1].chat());
-        queue.search("queue text");
+        use crate::turns::queue::FollowUps;
+        let mut queue = Picker::with(FollowUps, FollowUps::rows(projects[1].chat()));
+        FollowUps::search(&mut queue, "queue text");
         assert_eq!(queue.total, 1);
         assert!(matches!(
             queue.choice(),
             Some(Command::Prompt(prompt::Command::LoadFollowUp(_)))
         ));
-        queue.search("composer");
+        FollowUps::search(&mut queue, "composer");
         assert_eq!(queue.total, 0);
     }
 
@@ -1774,7 +1133,7 @@ mod tests {
         let mut activity = Picker::activity(&projects, &[]);
         activity.filter_activity(filter, &projects, &[]);
         assert_eq!(activity.total, 3);
-        activity.search("review 1");
+        activity.search_activity("review 1");
         assert_eq!(activity.total, 1);
         assert!(matches!(
             activity.choice(),
@@ -1878,7 +1237,7 @@ mod tests {
             chat.unread = n > 0;
         }
         let mut picker = Picker::activity(&projects, &[]);
-        picker.search("check");
+        picker.search_activity("check");
         assert_eq!(picker.total, 3);
         picker.filter_activity(Filter::Unread, &projects, &[]);
         assert_eq!(picker.total, 2);
@@ -1900,7 +1259,7 @@ mod tests {
         assert!(picker.choice().is_none());
         picker.filter_activity(Filter::All, &projects, &[]);
         assert_eq!(picker.total, 3);
-        picker.search("");
+        picker.search_activity("");
         assert_eq!(picker.total, 4);
     }
 
@@ -1931,7 +1290,7 @@ mod tests {
             picker.choice(),
             Some(Command::Chats(chats::Command::Show(2, 0)))
         ));
-        picker.search("private");
+        picker.search_activity("private");
         assert_eq!(picker.total, 0);
         projects[1].new_chat();
         #[cfg(unix)]
@@ -1967,7 +1326,7 @@ mod tests {
             picker.choice(),
             Some(Command::Chats(chats::Command::Show(1, 1)))
         ));
-        picker.search("health");
+        picker.search_activity("health");
         assert_eq!(picker.total, 2);
         projects[2].choose_chat(0);
         assert!(!projects[2].chat().unread);
@@ -2414,7 +1773,7 @@ mod tests {
     #[test]
     fn held_return_cannot_choose_an_arbitrary_comparison() {
         let mut p = Picker {
-            branches: Some(branches::Purpose::Compare),
+            list: Some(Box::new(branches::Purpose::Compare)),
             rows: Rows {
                 entries: vec![Entry::new(
                     "main".into(),
@@ -2425,37 +1784,12 @@ mod tests {
             },
             ..Picker::default()
         };
-        p.search("");
+        branches::sift(&mut p.rows, "");
         assert!(p.choice().is_none());
         p.step(true);
         assert!(p.choice().is_some());
-        p.search("main");
+        branches::sift(&mut p.rows, "main");
         assert!(p.choice().is_some());
-    }
-
-    #[test]
-    fn jumping_to_a_line_leaves_out_lines_hidden_for_credentials() {
-        for (held, listed) in [(false, 900), (true, changes::PREVIEW_LINES - 1)] {
-            let picker = Picker::changes(1, &changes::long_snapshot(held));
-            assert_eq!(picker.entries.len(), listed);
-            assert_eq!(picker.partial, held);
-        }
-    }
-
-    #[test]
-    fn a_commit_subject_only_opens_review() {
-        let mut p = Picker {
-            commit: true,
-            ..Picker::default()
-        };
-        p.search("fix: spare the next draft");
-        assert_eq!(p.matches.len(), 1);
-        assert!(matches!(
-            p.choice(),
-            Some(Command::Changes(changes::Command::ReviewCommit(_)))
-        ));
-        p.search("");
-        assert!(p.choice().is_none());
     }
 
     #[test]

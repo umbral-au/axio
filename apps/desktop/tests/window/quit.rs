@@ -11,7 +11,10 @@ pub(super) async fn interact(handle: WindowHandle<Axio>, target: Size<Pixels>, c
     notify::run(handle, cx).await;
 }
 
-pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
+pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
+    // Too narrow for a chat and a file side by side, as on a small screen.
+    let narrow = gpui::size(gpui::px(1024.), gpui::px(720.));
+    super::prepare_viewport(handle.into(), narrow, cx).await;
     handle
         .update(cx, |app, w, cx| {
             let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
@@ -35,8 +38,18 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
                 assert!(app.editor.text().is_empty());
                 assert!(app.editor.append_context("first draft"));
                 assert!(app.project().chat().note.is_empty());
+                assert!(app.project().editing());
+                app.document.raw.borrow_mut().insert("early edit");
                 app.act(Command::Chats(chats::Command::NewHere), w, cx);
                 assert!(app.editor.text().is_empty(), "draft followed the new chat");
+                // In a narrow window a new chat closes the files.
+                assert!(!app.project().editing());
+                app.act(
+                    Command::Files(files::Command::Open("wave.txt".into())),
+                    w,
+                    cx,
+                );
+                assert!(app.project().editing());
                 app.document.raw.borrow_mut().insert("last edit");
                 assert!(app.editor.append_context("last question"));
                 assert!(app.project().chat().note.is_empty());
@@ -77,7 +90,9 @@ pub(super) fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
                     w,
                     cx,
                 );
-                assert!(app.document.text().contains("last edit"));
+                let text = app.document.text();
+                assert!(text.contains("early edit"), "the new chat lost an edit");
+                assert!(text.contains("last edit"));
                 assert_eq!(app.editor.text(), "last question");
                 eprintln!("Quit recovery passed.");
             }

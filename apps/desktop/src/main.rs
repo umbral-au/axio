@@ -88,8 +88,6 @@ actions!(
         QuickOpen,
         SwitchWorktree,
         InsertPath,
-        PreviewProjectReplace,
-        ApplyProjectReplace,
         Commands,
         Settings,
         Shortcuts,
@@ -180,7 +178,6 @@ enum Command {
     Prompt(prompt::Command),
     ProjectSearch(search::Command),
     Commits(commits::Command),
-    ProjectEdit(picker::search::replace::Action),
     Commands,
     Shortcuts,
     Worktrees(worktrees::Command),
@@ -324,7 +321,7 @@ struct Axio {
     terminal_focus: gpui::FocusHandle,
     terminal_height: Option<gpui::Pixels>,
     grid_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
-    grid_press: Option<ui::TerminalPress>,
+    grid_press: Option<terminal::TerminalPress>,
     grid_link: bool,
     sidebar_focus: gpui::FocusHandle,
     chat_browser: ui::Browser,
@@ -334,12 +331,12 @@ struct Axio {
     confirming: bool,
     restoring_files: bool,
     creating_worktree: bool,
-    setting_up: Option<picker::setup::SetUp>,
+    setting_up: Option<worktrees::setup::SetUp>,
     file_offer: std::rc::Rc<std::cell::RefCell<Option<Vec<PathBuf>>>>,
     path_drop: Option<gpui::Task<()>>,
     git_check: Option<std::sync::Arc<()>>,
     // The newest model check. Unlike a prompt, it blocks nothing.
-    checking: Option<std::sync::Arc<picker::models::Check>>,
+    checking: Option<std::sync::Arc<models::list::Check>>,
     watching: bool,
     badge: attention::Badge,
     tell_me: notify::TellMe<notify::Os>,
@@ -490,8 +487,8 @@ impl Axio {
                 native.reserve_action::<PickPageUp>();
                 native.reserve_action::<PickPageDown>();
                 native.reserve_action::<PickSelected>();
-                native.reserve_action::<PreviewProjectReplace>();
-                native.reserve_action::<ApplyProjectReplace>();
+                native.reserve_action::<search::PreviewProjectReplace>();
+                native.reserve_action::<search::ApplyProjectReplace>();
                 native.reserve_action::<PrioritizeFollowUp>();
                 native.reserve_action::<RemoveFollowUp>();
             }
@@ -1516,14 +1513,7 @@ impl Axio {
         self.git_check = None;
         self.file_offer.take();
         self.path_drop = None;
-        if matches!(cmd, Command::CancelField)
-            && self
-                .picker
-                .as_ref()
-                .and_then(|p| p.preview.as_ref())
-                .is_some_and(|panel| panel.confirming())
-        {
-            self.cancel_project_review(window, cx);
+        if self.leave_review(&cmd, window, cx) {
             return;
         }
         let own = cmd.of().map(|own| own.ready(self, window, cx));
@@ -1542,22 +1532,7 @@ impl Axio {
         if self.uncover(rules.page, window, cx) {
             return;
         }
-        if matches!(
-            cmd,
-            Command::Files(files::Command::LocationBack)
-                | Command::Files(files::Command::LocationForward)
-        ) && !self.project().navigation.can_go(matches!(
-            cmd,
-            Command::Files(files::Command::LocationForward)
-        )) {
-            self.tell(
-                if matches!(cmd, Command::Files(files::Command::LocationForward)) {
-                    "No later editor location."
-                } else {
-                    "No earlier editor location."
-                },
-            );
-            cx.notify();
+        if self.lacks_location(&cmd, cx) {
             return;
         }
         self.prepare(&cmd);
@@ -1592,7 +1567,6 @@ impl Axio {
             Command::ProjectSearch(cmd) => self.run_search(cmd, window, cx),
             // Picking one ends before this.
             Command::Commits(_) => self.open_commits(window, cx),
-            Command::ProjectEdit(action) => self.project_edit(action, window, cx),
             Command::Commands | Command::Shortcuts => self.open_picker(cmd, window, cx),
             Command::CancelField => self.cancel_field(window, cx),
             Command::HideDock => {
