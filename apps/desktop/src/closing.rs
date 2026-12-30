@@ -318,7 +318,7 @@ impl Axio {
             for (n, chat) in p.work.chats.iter_mut().enumerate() {
                 let writes = chat.agent.writes();
                 let ended = chat.catch_up(end, (Some(i), n) == (front, p.selected), |review| {
-                    work::meets_edits(&p.root, &p.buffers, review)
+                    work::meets_edits(&p.open.root, &p.open.buffers, review)
                 });
                 keep(chat);
                 p.changes.stale |= ended || chat.agent.writes() != writes;

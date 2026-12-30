@@ -145,8 +145,8 @@ impl Project {
         // appeared between confirmation and the filesystem operation.
         crate::disk::move_new(&from, &path).map_err(taken)?;
         self.follow_move(&target.path, to);
-        if let Some(buffer) = self.buffers.get_mut(to) {
-            buffer.observe_disk(regular(&self.root, to).and_then(|path| read_text(&path)));
+        if let Some(buffer) = self.open.buffers.get_mut(to) {
+            buffer.observe_disk(regular(&self.open.root, to).and_then(|path| read_text(&path)));
         }
         self.changes.stale = true;
         let _ = self.browse(Path::new(to).parent().unwrap_or(Path::new("")));
@@ -164,11 +164,11 @@ impl Project {
         if let Some(cursor) = self.positions.remove(from) {
             self.positions.insert(to.into(), cursor);
         }
-        let names = self.tabs.iter_mut();
+        let names = self.open.tabs.iter_mut();
         let names = names
-            .chain(self.closed.iter_mut().map(|tab| &mut tab.path))
-            .chain(&mut self.recent);
-        for name in names.chain(&mut self.active) {
+            .chain(self.open.closed.iter_mut().map(|tab| &mut tab.path))
+            .chain(&mut self.open.recent);
+        for name in names.chain(&mut self.open.active) {
             if *name == from {
                 *name = to.into();
             }

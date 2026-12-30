@@ -69,6 +69,19 @@ pub struct Project {
     pub positions: BTreeMap<String, usize>,
     pub panes: Option<crate::drafts::Panes>,
     pub work: crate::work::Work,
+    pub open: OpenProject,
+    pub selected: usize,
+    pub collapsed: bool,
+    pub dock: Option<Dock>,
+    pub review: bool,
+    pub history: crate::chats::History,
+    pub changes: crate::changes::Comparison,
+}
+
+/// What is open of a project: its folder, the list of its files, the tabs with
+/// their text and what was visited. It knows no chat, and nothing of recovery.
+#[derive(Default)]
+pub struct OpenProject {
     pub root: PathBuf,
     /// Git kept its records at the top of this folder when it was opened.
     pub git: bool,
@@ -85,12 +98,19 @@ pub struct Project {
     pub recent: Vec<String>,
     pub navigation: navigation::History,
     pub search: crate::search::Latest,
-    pub selected: usize,
-    pub collapsed: bool,
-    pub dock: Option<Dock>,
-    pub review: bool,
-    pub history: crate::chats::History,
-    pub changes: crate::changes::Comparison,
+}
+
+impl std::ops::Deref for Project {
+    type Target = OpenProject;
+    fn deref(&self) -> &OpenProject {
+        &self.open
+    }
+}
+
+impl std::ops::DerefMut for Project {
+    fn deref_mut(&mut self) -> &mut OpenProject {
+        &mut self.open
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Dock {
@@ -138,8 +158,12 @@ impl Project {
     }
     pub fn with_files(root: PathBuf, files: Files) -> Self {
         let mut project = Self {
-            root,
-            files,
+            open: OpenProject {
+                root,
+                files,
+                ..Default::default()
+            },
+
             ..Self::default()
         };
         project.git = project.root.join(".git").symlink_metadata().is_ok();

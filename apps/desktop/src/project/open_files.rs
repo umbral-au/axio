@@ -31,9 +31,9 @@ impl Project {
     // files actually shown in the editor, independently of tab order.
     pub fn record_visit(&mut self) {
         if self.editing() && self.active.as_ref() != self.recent.first() {
-            let name = self.active.as_ref().unwrap();
-            self.recent.retain(|p| p != name);
-            self.recent.insert(0, name.clone());
+            let name = self.open.active.as_ref().unwrap();
+            self.open.recent.retain(|p| p != name);
+            self.open.recent.insert(0, name.clone());
             self.recent.truncate(32);
         }
     }
@@ -168,17 +168,19 @@ impl Project {
 
     pub fn recreate_file(&mut self) -> io::Result<()> {
         let name = self
+            .open
             .active
             .as_ref()
             .ok_or_else(|| problem("No open file."))?;
         let buf = self
+            .open
             .buffers
             .get_mut(name)
             .ok_or_else(|| problem("No open file."))?;
-        let path = self.root.join(name);
+        let path = self.open.root.join(name);
         let parent = path.parent().ok_or_else(|| problem("Missing folder."))?;
         if buf.conflict != Some(Conflict::Unavailable)
-            || self.root.as_os_str().is_empty()
+            || self.open.root.as_os_str().is_empty()
             || !visible(Path::new(name))
             || relative_name(Path::new(name)) != *name
             || parent.canonicalize()? != parent
@@ -236,17 +238,17 @@ impl Project {
     pub fn close_other_saved(&mut self) -> Vec<String> {
         let mut closed = Vec::new();
         for i in (0..self.tabs.len()).rev() {
-            let name = &self.tabs[i];
+            let name = &self.open.tabs[i];
             if self.active.as_ref() == Some(name) {
                 continue;
             }
-            let Some(buf) = self.buffers.get_mut(name) else {
+            let Some(buf) = self.open.buffers.get_mut(name) else {
                 continue;
             };
             if buf.dirty() {
                 continue;
             }
-            buf.observe_disk(regular(&self.root, name).and_then(|p| read_text(&p)));
+            buf.observe_disk(regular(&self.open.root, name).and_then(|p| read_text(&p)));
             if buf.conflict.is_none() {
                 closed.push(name.clone());
                 self.retire_tab(i);
@@ -263,7 +265,7 @@ impl Project {
         let text = read_text(&regular(&self.root, name)?)?;
         let target = verify(&text)?;
         if let Some(cursor) = self.positions.get_mut(name)
-            && let Some(buffer) = self.buffers.get(name)
+            && let Some(buffer) = self.open.buffers.get(name)
             && !buffer.keep_edits()
             && buffer.text != text
         {
@@ -302,8 +304,8 @@ impl Project {
     }
 
     pub fn edit(&mut self, text: String) {
-        match &self.active {
-            Some(name) => self.buffers.get_mut(name).unwrap().text = text,
+        match &self.open.active {
+            Some(name) => self.open.buffers.get_mut(name).unwrap().text = text,
             None => self.chat_mut().note = text,
         }
     }
@@ -333,13 +335,13 @@ impl Project {
     // Saves and explicit reviews must see conflicts even for clean files.
     pub fn check_disk(&mut self) -> bool {
         self.editor_scan = None;
-        let Some(name) = self.active.as_ref() else {
+        let Some(name) = self.open.active.as_ref() else {
             return false;
         };
-        let Some(buffer) = self.buffers.get_mut(name) else {
+        let Some(buffer) = self.open.buffers.get_mut(name) else {
             return false;
         };
-        buffer.observe_disk(regular(&self.root, name).and_then(|path| read_text(&path)))
+        buffer.observe_disk(regular(&self.open.root, name).and_then(|path| read_text(&path)))
     }
 
     pub fn save(&mut self) -> io::Result<()> {
@@ -375,15 +377,15 @@ impl Project {
 
     fn save_named(&mut self, name: &str, preflight: bool) -> io::Result<()> {
         self.editor_scan = None;
-        let buf = self.buffers.get_mut(name).unwrap();
-        buf.observe_disk(regular(&self.root, name).and_then(|path| read_text(&path)));
+        let buf = self.open.buffers.get_mut(name).unwrap();
+        buf.observe_disk(regular(&self.open.root, name).and_then(|path| read_text(&path)));
         if buf.conflict.is_some() {
             return Err(problem(CONFLICT));
         }
         if !buf.dirty() {
             return Ok(());
         }
-        let path = regular(&self.root, name)?;
+        let path = regular(&self.open.root, name)?;
         if buf.text.len() as u64 > LIMIT || buf.text.contains('\0') {
             return Err(problem("Only UTF-8 text up to 1 MiB can be saved."));
         }
@@ -405,7 +407,7 @@ impl Project {
             out.write_all(buf.text.as_bytes())?;
             out.set_permissions(meta.permissions())?;
             out.sync_all()?;
-            if regular(&self.root, name)? != path || read_text(&path)? != buf.original {
+            if regular(&self.open.root, name)? != path || read_text(&path)? != buf.original {
                 return Err(problem(CONFLICT));
             }
             fs::rename(&temp, &path)

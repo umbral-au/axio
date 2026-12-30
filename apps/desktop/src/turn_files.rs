@@ -253,7 +253,10 @@ mod tests {
         let mut projects: Vec<_> = ["", "app", "app/lib", "app/lib/src", "other"]
             .iter()
             .map(|name| project::Project {
-                root: name.into(),
+                open: crate::project::OpenProject {
+                    root: name.into(),
+                    ..Default::default()
+                },
                 ..Default::default()
             })
             .collect();

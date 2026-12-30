@@ -375,7 +375,7 @@ impl Axio {
             }
             Command::Folder(dir) => {
                 let p = self.project_mut();
-                if let Err(e) = p.files.toggle(&p.root, &dir) {
+                if let Err(e) = p.open.files.toggle(&p.open.root, &dir) {
                     self.fail(e.to_string())
                 } else {
                     p.file_scan = None;

@@ -42,7 +42,7 @@ impl Axio {
             self.capture_file();
         }
         let p = &mut self.projects[self.index];
-        let b = p.buffers.get_mut(name).unwrap();
+        let b = p.open.buffers.get_mut(name).unwrap();
         let changed = b.observe_disk(data);
         p.changes.stale |= changed;
         if p.review {

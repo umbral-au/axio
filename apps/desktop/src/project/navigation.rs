@@ -297,7 +297,10 @@ impl Project {
                 .ok_or_else(|| super::problem("The editor location changed."))
         }) else {
             // Other lines in the same version may still be reachable.
-            for stack in [&mut self.navigation.back, &mut self.navigation.forward] {
+            for stack in [
+                &mut self.open.navigation.back,
+                &mut self.open.navigation.forward,
+            ] {
                 stack.retain(|p| {
                     p.path != target.path
                         || p.stamp != target.stamp

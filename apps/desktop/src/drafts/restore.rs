@@ -5,10 +5,10 @@ impl Store {
     pub(super) fn restore(&mut self, p: &mut Project) -> io::Result<usize> {
         let mut blocked = fingerprint(p.root.as_os_str().as_encoded_bytes()) != self.id();
         for name in self.entries.keys().filter_map(|k| k.strip_prefix("f:")) {
-            if let Some(b) = p.buffers.get_mut(name) {
+            if let Some(b) = p.open.buffers.get_mut(name) {
                 // An unmodified buffer can hold the last copy of a missing file.
                 b.observe_disk(
-                    project::regular(&p.root, name).and_then(|path| project::read_text(&path)),
+                    project::regular(&p.open.root, name).and_then(|path| project::read_text(&path)),
                 );
                 blocked |= b.dirty() || b.conflict == Some(Conflict::Unavailable);
             }

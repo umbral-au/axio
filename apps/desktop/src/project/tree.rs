@@ -232,8 +232,8 @@ mod tests {
         p.select("src/clock.rs").unwrap();
         p.edit("keep".into());
         p.browse(Path::new("src/夜")).unwrap();
-        p.files.toggle(&p.root, "src2").unwrap();
-        p.files.toggle(&p.root, "src").unwrap();
+        p.open.files.toggle(&p.open.root, "src2").unwrap();
+        p.open.files.toggle(&p.open.root, "src").unwrap();
         assert_eq!(
             p.files
                 .entries
@@ -245,9 +245,9 @@ mod tests {
         assert!(p.files.expanded("src2"));
         assert!(!p.files.expanded("src/夜"));
         assert_eq!(p.current().unwrap().text, "keep");
-        assert!(p.files.toggle(&p.root, "src/夜").is_err());
-        assert!(p.files.toggle(&p.root, "../outside").is_err());
-        p.files.toggle(&p.root, "src").unwrap();
+        assert!(p.open.files.toggle(&p.open.root, "src/夜").is_err());
+        assert!(p.open.files.toggle(&p.open.root, "../outside").is_err());
+        p.open.files.toggle(&p.open.root, "src").unwrap();
         assert!(!p.files.expanded("src/夜"));
     }
 
@@ -258,7 +258,7 @@ mod tests {
             fs::write(root.join(format!("src/f{i}.txt")), "").unwrap();
         }
         let mut p = Project::open(&root).unwrap();
-        p.files.toggle(&p.root, "src").unwrap();
+        p.open.files.toggle(&p.open.root, "src").unwrap();
         assert!(p.files.partial("src"));
         assert!(!p.files.partial(""));
         assert_eq!(p.files.entries.len(), PER_FOLDER + 2);
@@ -278,12 +278,12 @@ mod tests {
         fs::write(outside.join("unrelated"), "other").unwrap();
         fs::write(root.join("src/.hidden"), "").unwrap();
         let mut p = Project::open(&root).unwrap();
-        p.files.toggle(&p.root, "src").unwrap();
+        p.open.files.toggle(&p.open.root, "src").unwrap();
         assert_eq!(p.files.entries.len(), 3);
         fs::remove_dir_all(root.join("src")).unwrap();
         std::os::unix::fs::symlink(&*outside, root.join("src")).unwrap();
-        p.files.toggle(&p.root, "src").unwrap();
-        assert!(p.files.toggle(&p.root, "src").is_err());
+        p.open.files.toggle(&p.open.root, "src").unwrap();
+        assert!(p.open.files.toggle(&p.open.root, "src").is_err());
         p.browse(Path::new("")).unwrap();
         assert_eq!(p.files.entries, [("README.md".into(), false)]);
     }
@@ -316,14 +316,17 @@ mod tests {
         }
         let mut p = Project::open(&root).unwrap();
         for i in 0..MAX_OPEN {
-            p.files.toggle(&p.root, &format!("dir{i}")).unwrap();
+            p.open
+                .files
+                .toggle(&p.open.root, &format!("dir{i}"))
+                .unwrap();
         }
         let original = p.files.entries.clone();
-        assert!(p.files.toggle(&p.root, "src").is_err());
+        assert!(p.open.files.toggle(&p.open.root, "src").is_err());
         assert_eq!(p.files.entries, original);
         assert!(!p.files.expanded("src"));
-        p.files.toggle(&p.root, "dir0").unwrap();
-        p.files.toggle(&p.root, "src").unwrap();
+        p.open.files.toggle(&p.open.root, "dir0").unwrap();
+        p.open.files.toggle(&p.open.root, "src").unwrap();
         assert!(
             p.files
                 .entries
