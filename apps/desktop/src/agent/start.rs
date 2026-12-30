@@ -269,7 +269,7 @@ impl Agent {
             prompt: about.prompt,
             shown: about.shown,
             used: about.used,
-            context_model: self.choice.model.clone(),
+            model: self.choice.model.clone(),
             status: if about.known { "Starting" } else { UNREADABLE },
             root: about.project,
             read_only: about.mode == Mode::ReadOnly,

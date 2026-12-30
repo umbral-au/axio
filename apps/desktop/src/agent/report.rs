@@ -177,20 +177,20 @@ pub(super) fn wait(v: &Value, discarded: bool) -> String {
 
 // The turn's tokens and estimated cost in the CLI's words. What the engine
 // did not report is left out, never added up here or shown as zero.
-pub(super) fn spent(usage: &usage::Totals, cost: &Value) -> String {
+pub(super) fn spent(usage: &Value, cost: &Value) -> String {
+    let count = |key: &str| usage[key].as_u64();
     let mut parts = Vec::new();
-    if let Some(input) = usage.input {
-        let cached = usage
-            .cached
+    if let Some(input) = count("input_tokens") {
+        let cached = count("cached_tokens")
             .filter(|&n| n > 0)
             .map_or(String::new(), |n| format!(" ({} cached)", grouped(n)));
         parts.push(format!("{} tokens in{cached}", grouped(input)));
     }
-    if let Some(output) = usage.output {
+    if let Some(output) = count("output_tokens") {
         let unit = if parts.is_empty() { " tokens" } else { "" };
         parts.push(format!("{}{unit} out", grouped(output)));
     }
-    match usage.searches.unwrap_or_default() {
+    match count("web_searches").unwrap_or_default() {
         0 => {}
         1 => parts.push("1 web search".into()),
         n => parts.push(format!("{} web searches", grouped(n))),

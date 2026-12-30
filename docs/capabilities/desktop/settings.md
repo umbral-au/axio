@@ -31,9 +31,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       declines, blocks, errors and stops. Show reported usage and cost.
       Show how full the current model’s context window is when known.
       Mark estimates and warn from 80% in words as well as colour.
-- **Verification for context in 31.** [Usage tests](../../../apps/desktop/src/agent/usage/tests.rs)
-  check both kinds of turn, replacement counts, model and chat changes,
-  unknown sizes, large counts and reading an existing turn. The
+- **Verification for context in 31.** [Report tests](../../../apps/desktop/src/agent/fullness/tests.rs)
+  check both kinds of turn, replacement counts, model and chat changes, a
+  turn that has only begun, unknown sizes, large counts and reading an
+  existing turn. The
   [context table](../../../apps/desktop/tests/tables/context.txt) checks
   the visible and spoken text. [Conversation tests](../../../apps/desktop/src/ui/conversation.rs)
   cover when the label gives way to the controls.
