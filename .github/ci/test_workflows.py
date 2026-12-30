@@ -76,10 +76,12 @@ def cache_faults(texts):
     """Where the workflows break the rule for the cache of built dependencies.
 
     Only the run after a merge saves it, from a build that started with nothing,
-    and only if no entry has that name yet. Only pull requests read it. Both may
-    ask what is there. The daily run, the rehearsal and the release do nothing of
-    this. Axio's own packages are taken out before saving and before use, and a
-    failed answer or download never fails the job.
+    and only if no entry has that name yet. Only pull requests read it. If none
+    fits exactly they may take an older one that differs in lockfiles and
+    manifests alone, since Cargo sees what those change. Both may ask what is
+    there. The daily run, the rehearsal and the release do nothing of this.
+    Axio's own packages are taken out before saving and before use, and a failed
+    answer or download never fails the job.
     """
     faults = []
     for file, text in texts.items():
@@ -99,7 +101,8 @@ def cache_faults(texts):
                 saving = kind == "actions/cache/save"
                 known = dict(steps_fetch_outcome="success", steps_key_outcome="success",
                              steps_key_outputs_key="dependencies-1", steps_strip_outputs_ready="true",
-                             steps_look_outputs_cache_hit="true")
+                             steps_look_outputs_cache_hit="true",
+                             steps_look_outputs_cache_matched_key="dependencies-1")
 
                 def on(lines, event, **changed):
                     when = re.search(r"(?m)^        if: (?:\$\{\{ )?(.+?)(?: \}\})?$", lines)
@@ -116,11 +119,11 @@ def cache_faults(texts):
                            "actions/cache/save": ["merged"]}.get(kind)
                 if file != "desktop.yml" or runs != allowed:
                     faults.append(f"{where}: {kind} on {runs}")
-                needed = {"actions/cache/restore": "steps_look_outputs_cache_hit",
+                needed = {"actions/cache/restore": "steps_look_outputs_cache_matched_key",
                           "actions/cache/save": "steps_strip_outputs_ready"}
                 for missing in {"steps_key_outputs_key", needed.get(kind, "steps_key_outputs_key")}:
                     # Without a name nothing was looked up.
-                    gone = {missing: ""} | ({"steps_look_outputs_cache_hit": ""}
+                    gone = {missing: ""} | ({"steps_look_outputs_cache_matched_key": ""}
                                             if kind == "actions/cache/restore" else {})
                     if any(on(part, event, **gone) for event in (PULL, MERGED)):
                         faults.append(f"{where}: {kind} without {missing}")
@@ -130,9 +133,16 @@ def cache_faults(texts):
                     faults.append(f"{where}: another key")
                 if not saving and "        continue-on-error: true\n" not in part:
                     faults.append(f"{where}: {kind} can fail the job")
-                # An older entry may be named, never loaded.
-                if ("restore-keys: ${{ steps.key.outputs.prefix }}\n" in part) != kind.endswith("look") \
-                        or part.count("restore-keys") != kind.endswith("look"):
+                # Any entry of this system may be named, to say what changed. Only
+                # one with the same machine and settings may be loaded.
+                named = {
+                    "actions/cache/restore to look":
+                        "restore-keys: |\n            ${{ steps.key.outputs.older }}\n"
+                        "            ${{ steps.key.outputs.system }}\n          lookup-only: true\n",
+                    "actions/cache/restore": "restore-keys: ${{ steps.key.outputs.older }}\n",
+                }.get(kind, "")
+                if not (part + "\n").replace("\n\n", "\n").endswith(f"          {named}" if named else "") \
+                        or part.count("restore-keys") != bool(named):
                     faults.append(f"{where}: {kind} with another entry")
                 if kind.endswith("look"):
                     continue
@@ -140,10 +150,14 @@ def cache_faults(texts):
                 if saving:
                     if "dependencies.py strip" not in beside:
                         faults.append(f"{where}: Axio's own packages are left in")
-                    if on(beside, MERGED) or not on(beside, MERGED, steps_look_outputs_cache_hit=""):
+                    if on(beside, MERGED) or not all(
+                            on(beside, MERGED, steps_look_outputs_cache_hit=hit) for hit in ("", "false")):
                         faults.append(f"{where}: saves an entry that exists, or never saves")
                 elif "dependencies.py use" not in beside or not all(
-                        on(beside, PULL, steps_look_outputs_cache_hit=hit) for hit in ("true", "")):
+                        on(beside, PULL, steps_look_outputs_cache_hit=hit, steps_restore_outputs_cache_hit=hit,
+                           steps_restore_outcome=outcome, steps_look_outputs_cache_matched_key=found)
+                        for hit in ("true", "false", "") for outcome in ("success", "failure", "skipped")
+                        for found in ("dependencies-1", "")):
                     faults.append(f"{where}: Axio's own packages are left in")
     return faults
 
@@ -224,11 +238,24 @@ class WorkflowTests(unittest.TestCase):
             ("one action that also saves", "actions/cache/restore@", "actions/cache@"),
             ("our own packages are saved", "dependencies.py strip", "dependencies.py key"),
             ("our own packages are used", "dependencies.py use", "dependencies.py key"),
-            ("an older cache that nearly fits", "          key: ${{ steps.key.outputs.key }}\n",
-             "          key: ${{ steps.key.outputs.key }}\n          restore-keys: dependencies-\n"),
+            ("an older set from other compilers", "restore-keys: ${{ steps.key.outputs.older }}",
+             "restore-keys: ${{ steps.key.outputs.system }}"),
+            ("an older set from any job", "restore-keys: ${{ steps.key.outputs.older }}",
+             "restore-keys: dependencies-"),
+            ("a second, shorter name", "restore-keys: ${{ steps.key.outputs.older }}",
+             "restore-keys: |\n            ${{ steps.key.outputs.older }}\n"
+             "            ${{ steps.key.outputs.system }}"),
+            ("main loads an older set", f"{restore} && steps.look", f"({restore} || {save}) && steps.look"),
+            ("a release loads an older set", f"{restore} && steps.look",
+             "github.event_name != 'push' && steps.look"),
+            ("an older set is used as it came", f"{restore} && steps.key.outputs.key != '' }}}}\n        env:",
+             f"{restore} && steps.key.outputs.key != '' && steps.restore.outputs.cache-hit == 'true' }}}}\n"
+             "        env:"),
+            ("main saves nothing beside an older set", "steps.look.outputs.cache-hit != 'true'",
+             "steps.look.outputs.cache-matched-key == ''"),
             ("loading what was only looked for", "          lookup-only: true\n", ""),
             ("reading without a key", " && steps.key.outputs.key != ''", ""),
-            ("fetching what is not there", " && steps.look.outputs.cache-hit == 'true'", ""),
+            ("fetching what is not there", " && steps.look.outputs.cache-matched-key != ''", ""),
             ("a failed answer or download fails the job", "        continue-on-error: true\n", ""),
             ("saving what is saved already", " && steps.look.outputs.cache-hit != 'true'", ""),
             ("saving what was not cleaned", " && steps.strip.outputs.ready == 'true'", ""),
@@ -237,6 +264,23 @@ class WorkflowTests(unittest.TestCase):
         ):
             with self.subTest(why):
                 self.assertTrue(changed("desktop.yml", old, new))
+
+    def test_the_files_of_a_release_never_come_from_a_saved_set(self):
+        for name in ("release.yml", "rehearse.yml"):
+            text = workflow(name)
+            self.assertNotRegex(text, r"actions/cache|dependencies\.py|sccache|rust-cache")
+            self.assertRegex(text, r"(?m)^on:\n  workflow_dispatch:")
+            self.assertNotRegex(text, r"(?m)^  (push|pull_request\w*|workflow_call|schedule):")
+        # They call the checks of Desktop, which then leave every set alone.
+        for job, lines in jobs(expanded(workflow("desktop.yml"))).items():
+            for part in re.split(r"(?m)^      - ", lines)[1:]:
+                if "actions/cache" in part:
+                    for ref in ("refs/heads/main", "refs/tags/v1"):
+                        self.assertFalse(condition(
+                            part, github_event_name="workflow_dispatch", github_ref=ref,
+                            steps_key_outputs_key="a", steps_look_outputs_cache_hit="true",
+                            steps_look_outputs_cache_matched_key="a",
+                            steps_strip_outputs_ready="true"), job)
 
     def test_workflows_are_pinned_and_only_the_release_job_writes(self):
         self.assertEqual({p.name for p in WORKFLOWS.iterdir()},

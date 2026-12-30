@@ -85,6 +85,39 @@ class DependencyTests(unittest.TestCase):
         self.assertNotEqual(self.key(rustc="rustc 1.0.1"), first)
         self.assertNotEqual(self.key(machine="cc 2"), first)
 
+    def test_only_lockfiles_and_manifests_leave_an_older_set_in_reach(self):
+        def older(*args, **options):
+            return dependencies.older(self.key(*args, **options))
+        first = older()
+        self.assertTrue(self.key().startswith(first))
+        self.assertRegex(first, r"\Adependencies-tests-win25-[0-9a-f]{12}-[0-9a-f]{12}-\Z")
+
+        def change(name, line="# changed\n"):
+            path = self.root / name
+            before = path.read_text(encoding="utf-8")
+            self.put(path, before + line)
+            changed = older()
+            self.put(path, before)
+            return changed
+
+        for name in ("Cargo.toml", "Cargo.lock", "crates/axio-core/Cargo.toml",
+                     "desktop/Cargo.toml", "desktop/Cargo.lock", "desktop/dictation/Cargo.toml"):
+            with self.subTest(name):
+                self.assertEqual(change(name), first)
+        for name, line in (("rust-toolchain.toml", "2"), ("desktop/rust-toolchain.toml", "3"),
+                           ("desktop/.cargo/config.toml", "CL = 1\n"),
+                           ("desktop/check.sh", "lint --features other\n"),
+                           ("desktop/build.sh", "export CARGO_PROFILE_DEV_DEBUG=1\n"),
+                           ("desktop/fetch.sh", "export RUSTFLAGS=-g\n"),
+                           (".github/ci/linux_packages.sh", "libssl-dev\n"),
+                           (".github/ci/dependencies.py", "# that\n")):
+            with self.subTest(name):
+                self.assertNotEqual(change(name, line), first)
+        for changed in (older({"ImageOS": "win28"}), older({"RUNNER_ARCH": "ARM64"}),
+                        older({"GITHUB_JOB": "window"}), older({"RUSTFLAGS": "-g"}),
+                        older(rustc="rustc 1.0.1"), older(machine="cc 2")):
+            self.assertNotEqual(changed, first)
+
     def test_a_new_image_with_the_same_compilers_keeps_the_key(self):
         self.assertEqual(self.key({"ImageVersion": "20261220.1"}), self.key())
 
@@ -142,8 +175,8 @@ class DependencyTests(unittest.TestCase):
         dependencies.main(["key"], {**{name.upper(): value for name, value in self.env.items()},
                                     "GITHUB_OUTPUT": str(output)}, lambda folder: "rustc 1.0.0",
                           lambda env: ["cc 1"])
-        self.assertRegex(output.read_bytes(), rb"\Akey=(dependencies-tests-win25-)[0-9a-f]{12}"
-                                              rb"-[0-9a-f]{12}-[0-9a-f]{12}\nprefix=\1\n\Z")
+        self.assertRegex(output.read_bytes(), rb"\Akey=(((dependencies-tests-win25-)[0-9a-f]{12}-[0-9a-f]{12}-)"
+                                              rb"[0-9a-f]{12}-[0-9a-f]{12})\nolder=\2\nsystem=\3\n\Z")
 
     def test_every_compiler_setting_counts(self):
         first = self.key()
@@ -176,11 +209,11 @@ class DependencyTests(unittest.TestCase):
             self.put(self.target / name)
         return sorted(outside)
 
-    def use(self, hit, **env):
+    def use(self, loaded="", **env):
         # GitHub would show a notice that a test prints.
         with contextlib.redirect_stdout(io.StringIO()) as said:
-            dependencies.use(self.root, self.target, {"HIT": hit, "LOOKED": "success", "FOUND": "",
-                                                      "NEAREST": "", "KEY": self.key(), **env})
+            dependencies.use(self.root, self.target, {"LOADED": loaded, "LOOKED": "success", "NEAREST": "",
+                                                      "KEY": self.key(), **env})
         return said.getvalue()
 
     def left(self):
@@ -200,36 +233,79 @@ class DependencyTests(unittest.TestCase):
 
     def test_a_found_cache_is_stripped_again_before_it_is_used(self):
         outside = self.built()
-        self.assertNotIn("::", self.use("true"))
+        said = self.use(self.key())
+        self.assertIn("exactly these", said)
+        self.assertNotIn("::", said)
         self.assertEqual(self.left(), outside)
 
-    def test_half_a_cache_is_thrown_away(self):
-        for hit in ("", "false"):
-            with self.subTest(hit=hit):
+    def test_an_older_set_is_stripped_by_the_lockfiles_of_the_pull_request(self):
+        old = self.key()
+        self.built()
+        for name in ("gone", "libc-extra"):
+            self.put(self.target / f"debug/build/{name}/{HASH}/out/a")
+        # serde-json is now ours, libc has two versions, and gone left.
+        second = LOCK[LOCK.rindex("[[package]]"):].replace("0.2.0", "0.3.0")
+        ours = '[[package]]\nname = "serde-json"\nversion = "1.0.0"\n'
+        kept = "version = 4\n" + LOCK[LOCK.rindex("[[package]]"):] + second + ours
+        self.put(self.root / "Cargo.lock", kept + OWN)
+        self.put(self.root / "desktop/Cargo.lock", kept)
+        said = self.use(old)
+        self.assertIn("::notice::", said)
+        self.assertIn("an older set", said)
+        self.assertEqual(self.left(), sorted([
+            f"debug/build/libc/{HASH}/out/a", f"engine/debug/build/libc-{HASH}/out/a",
+            f"engine/debug/deps/liblibc-{HASH}.rmeta"]))
+
+    def test_an_older_set_says_what_changed_since(self):
+        old = self.key()
+        _, _, locks, manifests = dependencies.CHANGES
+        for names, whys in ((["desktop/Cargo.lock"], [locks]), (["desktop/Cargo.toml"], [manifests]),
+                            (["Cargo.lock", "crates/axio-core/Cargo.toml"], [locks, manifests])):
+            before = {name: (self.root / name).read_text(encoding="utf-8") for name in names}
+            for name, text in before.items():
+                self.put(self.root / name, text + "# changed\n")
+            self.built()
+            said = self.use(old)
+            self.assertEqual([why for why in dependencies.CHANGES if why in said], whys)
+            self.assertTrue(self.left())
+            for name, text in before.items():
+                self.put(self.root / name, text)
+
+    def test_a_set_with_other_settings_is_never_used(self):
+        # GitHub is only asked for others by name, but this is the last look.
+        for loaded in (self.key(machine="cc 2"), self.key({"RUSTFLAGS": "-g"}),
+                       self.key({"GITHUB_JOB": "window"}), "dependencies-"):
+            with self.subTest(loaded):
                 self.built()
-                self.assertIn("::notice::", self.use(hit))
+                self.assertIn("builds everything", self.use(loaded, NEAREST=loaded))
                 self.assertFalse(self.target.exists())
-                self.assertIn("builds everything", self.use(hit))
+
+    def test_half_a_cache_is_thrown_away(self):
+        self.built()
+        self.assertIn("::notice::", self.use())
+        self.assertFalse(self.target.exists())
+        self.assertIn("builds everything", self.use())
 
     def test_a_job_says_why_it_builds_from_nothing(self):
         old = self.key()
-        self.assertIn("::notice::", self.use(""))
-        self.assertIn("None are saved for this job and system yet", self.use(""))
+        self.assertIn("::notice::", self.use())
+        self.assertIn("None are saved for this job and system yet", self.use())
         for env, why in (({"LOOKED": "failure"}, "GitHub's cache could not be asked"),
-                         ({"FOUND": "true", "NEAREST": old}, "could not be fetched")):
+                         ({"NEAREST": old}, "could not be fetched")):
             with self.subTest(why):
-                self.assertIn("::warning::", self.use("", **env))
-                self.assertIn(why, self.use("", **env))
-        machine, locks, settings = dependencies.CHANGES
+                self.assertIn("::warning::", self.use(**env))
+                self.assertIn(why, self.use(**env))
+        machine, settings, locks, _ = dependencies.CHANGES
         for key, whys in ((self.key(machine="cc 2"), [machine]), (self.key(rustc="rustc 2"), [settings]),
                           (self.key({"RUSTFLAGS": "-g"}, machine="cc 2"), [machine, settings])):
             with self.subTest(whys):
-                said = self.use("", KEY=key, FOUND="false", NEAREST=old)
+                said = self.use(KEY=key, NEAREST=old)
                 self.assertIn("::notice::", said)
                 self.assertEqual([why for why in dependencies.CHANGES if why in said], whys)
         self.put(self.root / "Cargo.lock", LOCK)
-        said = self.use("", NEAREST=old)
-        self.assertEqual([why for why in dependencies.CHANGES if why in said], [locks])
+        self.assertIn("could not be fetched", self.use(NEAREST=old))
+        said = self.use(KEY=self.key(machine="cc 2"), NEAREST=old)
+        self.assertEqual([why for why in dependencies.CHANGES if why in said], [machine, locks])
 
     def test_the_real_repository_names_its_own_packages(self):
         own, outside = dependencies.packages(Path(__file__).resolve().parents[2])
