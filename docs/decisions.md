@@ -689,6 +689,12 @@ required, a skipped one counts as passed, and `gate` has been required with them
   systems, on GitHub's own machines. The Mac waits in queues of its own. A
   run that has started is never cancelled, and a newer commit replaces one
   that still waits.
+- **No commit tested twice by the daily run.** Changed 30 December 2026. It
+  leaves out a commit for which one run on `main` has every job green, the
+  Mac's too. A job that was cancelled, skipped or is missing counts as not
+  tested, and without a clear answer from GitHub everything runs. On a day
+  without a merge a new machine image is therefore first met by the next
+  change or a run by hand.
 - **The engine or Desktop.** An engine change runs the engine's checks and
   a Desktop change runs Desktop's. A file that both read runs both. A test
   compares the list of those files with the paths in the code. The two

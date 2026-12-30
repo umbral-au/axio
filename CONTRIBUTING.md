@@ -319,7 +319,11 @@ Desktop change and the other way round, or the variant with local voice. The
 next push does, for which the label asks for everything, or the merge.
 
 Every merge to `main` and the daily run check everything: the engine and
-Desktop on Linux, Windows and macOS. A run that has started finishes. A
+Desktop on Linux, Windows and macOS. The daily run leaves out a commit that
+one run on `main` has [tested completely](.github/ci/tested.py): every job
+passed, also the three on the Mac, and none was cancelled or skipped. If
+GitHub gives no clear answer, everything runs, and by hand it always does.
+A run that has started finishes. A
 newer commit replaces one that still waits, which GitHub shows as
 cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.

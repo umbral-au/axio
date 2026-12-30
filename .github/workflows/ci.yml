@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  # After a merge, every day and by hand, everything runs.
+  # After a merge and by hand everything runs. So it does every day, unless a
+  # run on main has tested the commit completely.
   push:
     branches: [main]
   schedule:
@@ -40,10 +41,30 @@ jobs:
       - id: classify
         run: python3 -B .github/ci/changes.py classify
 
+  # Only the daily run asks. Anything but a clear yes runs everything. Reading
+  # the runs of this repository needs a right that no other job has.
+  tested:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.tested.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/ci/tested.py
+
   linux:
     name: check (ubuntu-latest)
-    needs: classify
-    if: ${{ !cancelled() }}
+    needs: [classify, tested]
+    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-linux
       cancel-in-progress: false
@@ -74,8 +95,8 @@ jobs:
   # Mac runs after the merge. GitHub counts a skipped check as passed.
   windows:
     name: check (windows-latest)
-    needs: classify
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || (needs.classify.outputs.engine != 'false' && needs.classify.outputs.windows != 'false')) }}
+    needs: [classify, tested]
+    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' && (needs.classify.result != 'success' || (needs.classify.outputs.engine != 'false' && needs.classify.outputs.windows != 'false')) }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-windows
       cancel-in-progress: false
@@ -89,8 +110,8 @@ jobs:
 
   macos:
     name: check (macos-latest)
-    needs: classify
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || (needs.classify.outputs.engine != 'false' && needs.classify.outputs.mac != 'false')) }}
+    needs: [classify, tested]
+    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' && (needs.classify.result != 'success' || (needs.classify.outputs.engine != 'false' && needs.classify.outputs.mac != 'false')) }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-mac
       cancel-in-progress: false
@@ -105,8 +126,8 @@ jobs:
       - run: python -B .github/ci/verify.py
 
   desktop:
-    needs: classify
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.desktop != 'false') }}
+    needs: [classify, tested]
+    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' && (needs.classify.result != 'success' || needs.classify.outputs.desktop != 'false') }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-desktop
       cancel-in-progress: false
@@ -118,8 +139,8 @@ jobs:
       variants: ${{ needs.classify.result != 'success' || needs.classify.outputs.variants != 'false' }}
 
   desktop-mac:
-    needs: classify
-    if: ${{ !cancelled() && (needs.classify.result != 'success' || (needs.classify.outputs.desktop != 'false' && needs.classify.outputs.mac != 'false')) }}
+    needs: [classify, tested]
+    if: ${{ !cancelled() && needs.tested.outputs.tested != 'true' && (needs.classify.result != 'success' || (needs.classify.outputs.desktop != 'false' && needs.classify.outputs.mac != 'false')) }}
     concurrency:
       group: ${{ github.event_name }}-${{ github.ref }}-desktop-mac
       cancel-in-progress: false
@@ -132,11 +153,12 @@ jobs:
 
   # The check that every pull request needs. `always()` runs it even if other
   # jobs failed, were skipped or were cancelled. After a merge a newer commit
-  # may replace a waiting job, which is no fault, so it does not run there.
+  # may replace a waiting job, which is no fault, so it does not run there, nor
+  # in a daily run that left the commit out. On a pull request nobody asks that.
   # A Mac can be hard to get, so the gate names its checks and does not wait.
   gate:
-    if: ${{ always() && github.event_name != 'push' }}
-    needs: [classify, linux, windows, desktop]
+    if: ${{ always() && github.event_name != 'push' && needs.tested.outputs.tested != 'true' }}
+    needs: [classify, tested, linux, windows, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import changes
 import gate
+import tested
 import try_tests
 import verdict as verdicts
 
@@ -414,14 +415,15 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(condition(job, github_event_name=event))
         # A newer commit on main replaces a waiting job. That is no fault.
         self.assertFalse(condition(job, github_event_name="push"))
-        self.assertIn("    if: ${{ always() && github.event_name != 'push' }}\n", job)
+        self.assertIn("    if: ${{ always() && github.event_name != 'push' && "
+                      "needs.tested.outputs.tested != 'true' }}\n", job)
         # The rule on main knows the job by this name, and no other job may have it.
         self.assertNotRegex(job, r"(?m)^    name:")
         self.assertEqual([path.name for path in WORKFLOWS.iterdir()
                           if re.search(r"(?m)^  gate:$|^    name: gate$", workflow(path.name))],
                          ["ci.yml"])
         needs = re.search(r"(?m)^    needs: \[(.+)\]$", job)[1].split(", ")
-        self.assertEqual(needs, ["classify", *gate.JOBS])
+        self.assertEqual(needs, ["classify", "tested", *gate.JOBS])
         # A new job must join the gate. Only the Mac's may be left out, since a
         # Mac can be hard to get, and the gate names those by their checks.
         self.assertEqual(set(ci) - set(needs), {"gate", "macos", "desktop-mac"})
@@ -435,6 +437,52 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("    runs-on: ubuntu-latest\n", job)
         for text in ("vars.", "head.repo", "token", "concurrency", "continue-on-error"):
             self.assertNotIn(text, job)
+
+    def test_the_daily_run_leaves_out_only_a_commit_that_was_tested_completely(self):
+        ci = jobs(workflow("ci.yml"))
+        checks = (*gate.JOBS, "macos", "desktop-mac")
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            # Nobody else asks. A job that was skipped hands out nothing.
+            self.assertEqual(condition(ci["tested"], github_event_name=event), event == "schedule")
+            for name in (*checks, *(["gate"] if event != "push" else [])):
+                with self.subTest(event=event, job=name):
+                    known = dict(github_event_name=event, needs_classify_result="skipped")
+                    self.assertTrue(condition(ci[name], **known))
+                    # Any other answer, also none, runs everything.
+                    for answer in ("false", "no", "True"):
+                        self.assertTrue(condition(ci[name], **known, needs_tested_outputs_tested=answer))
+                    self.assertFalse(condition(ci[name], **known, needs_tested_outputs_tested="true"))
+        for name in checks:
+            self.assertIn("    needs: [classify, tested]\n", ci[name])
+        self.assertIn("      tested: ${{ steps.tested.outputs.tested }}\n", ci["tested"])
+        self.assertIn("        run: python3 -B .github/ci/tested.py\n", ci["tested"])
+        # It may read runs. No other job of any workflow may.
+        self.assertIn("    permissions:\n      contents: read\n      actions: read\n    outputs:\n", ci["tested"])
+        self.assertEqual([path.name for path in WORKFLOWS.iterdir()
+                          for _ in re.findall(r"actions: (?:read|write)", workflow(path.name))], ["ci.yml"])
+        self.assertEqual([name for name, job in ci.items() if "permissions:" in job], ["tested"])
+
+    def test_a_complete_run_has_every_job_that_runs_after_a_merge(self):
+        inner = jobs(workflow("desktop.yml"))
+
+        def shown(name, job):
+            return (re.search(r"(?m)^    name: (.+)$", job) or [0, name])[1]
+
+        ran = set()
+        for name, job in jobs(workflow("ci.yml")).items():
+            if not condition(job, **MERGED, needs_classify_result="skipped"):
+                continue
+            switches = uses(job, "desktop.yml")
+            if switches is None:
+                ran.add(shown(name, job))
+                continue
+            for key, value in switches.items():
+                ask = re.fullmatch(r"\$\{\{ (.+) \}\}", value)
+                switches[key] = evaluate(ask[1], needs_classify_result="skipped") if ask else value == "true"
+            ran |= {f"{name} / {shown(part, lines)}" for part, lines in inner.items()
+                    if condition(lines, **{f"inputs_{key}": value for key, value in switches.items()})}
+        self.assertEqual(ran, set(tested.JOBS))
+        self.assertEqual(len([name for name in ran if "macos-latest" in name]), 3)
 
     def test_main_never_cancels_a_run_and_a_missing_mac_holds_nothing_up(self):
         text = workflow("ci.yml")

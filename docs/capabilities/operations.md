@@ -63,7 +63,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   once. The Mac always runs the voice trial. Linux alone checks
   documentation-only changes, including privacy and public guide tests.
   One job, `gate`, reports on every PR. Each merge to main and the daily
-  run check everything. Rehearsal and release require the engine and
+  run check everything, but the daily one leaves out a commit that a run on
+  main has tested completely. Rehearsal and release require the engine and
   Desktop on all three platforms. By hand, a person can repeat a few
   chosen tests on Windows or Linux.
 - **Scope.** Routine CI. Benchmarks are separate (OPS-019).
@@ -77,7 +78,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
      changed file is documentation or belongs to the other part. An
      unknown path, an empty diff, a doubt or an error runs everything.
   6. Verification after a merge, daily and by hand runs in full even
-     after a green PR.
+     after a green PR. Only the daily run leaves out a commit, and only if
+     every job of one run on main passed for it, also on the Mac.
   7. Each rehearsal job checks the workspace before packaging.
   8. The draft release is not created unless every Desktop job passed on
      the same commit. A job that failed, was cancelled, is missing or
@@ -111,7 +113,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `test_lengths.py` keeps source files from growing and `test_layers.py`
   the apps apart. `test_voice_tests.py` finds a test that the check of local
   voice would leave out. `test_gate.py`
-  covers the gate, `test_side_by_side.py` that a script test that failed
+  covers the gate, `test_tested.py` what the daily run leaves out,
+  `test_side_by_side.py` that a script test that failed
   or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
