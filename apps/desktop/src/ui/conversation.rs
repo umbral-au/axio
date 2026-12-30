@@ -176,13 +176,7 @@ impl Axio {
                 .flex_shrink(1.),
             )
             .child(div().flex_1())
-            .when(
-                !empty
-                    && p.chat().note.is_empty()
-                    && p.dock.is_none()
-                    && window.viewport_size().width > px(840.) * self.text_size.factor(),
-                |s| s.child(muted("↑  Recall prompt").mr(px(8.))),
-            )
+            // First, so that nothing beside it moves when it comes or grows.
             .when_some(fullness, |s, value| {
                 let label = muted(value.label());
                 #[cfg(feature = "navigation-trial")]
@@ -198,6 +192,18 @@ impl Axio {
                         .when(value.high(), |s| s.text_color(STATUS_WARNING_FG)),
                 )
             })
+            .when(
+                !empty
+                    && p.chat().note.is_empty()
+                    && p.dock.is_none()
+                    && window.viewport_size().width > px(840.) * self.text_size.factor(),
+                |s| {
+                    let hint = muted("↑  Recall prompt");
+                    #[cfg(feature = "navigation-trial")]
+                    let hint = hint.on_children_prepainted(runner::watch("recall".into()));
+                    s.child(hint.mr(px(8.)))
+                },
+            )
             .children(self.web_status(narrow, cx))
             .child(self.access_status(cx));
         // The box has an edge of 1 and 6 of room around its text view.

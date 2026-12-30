@@ -126,11 +126,18 @@ async fn how_full(
     use gpui::{px, size};
     let number = |cx: &mut AsyncApp| drawn(handle, cx, &"chat-context".into());
     let beside = |cx: &mut AsyncApp| {
-        ["draft", "finder"].map(|id| drawn(handle, cx, &id.into()).expect("it is not drawn"))
+        let hint = drawn(handle, cx, &"recall".into());
+        let near = ["draft", "finder"];
+        let near = near.map(|id| drawn(handle, cx, &id.into()).expect("it is not drawn"));
+        (hint, near)
     };
     room(handle, size(px(1180.), px(774.)), cx).await;
     let before = beside(cx);
     assert!(number(cx).is_none(), "a number that nobody reported");
+    eprintln!(
+        "The hint beside the number is drawn: {}",
+        before.0.is_some()
+    );
     for (used, high) in [(68_400, false), (199_999, true)] {
         turn.says(json!({"type":"agent.usage","context":{"used":used,"window":200_000}}));
         until(handle, cx, "the number", |app| {
