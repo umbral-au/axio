@@ -78,3 +78,11 @@ fn the_reasoning_scale_and_credential_states_are_stable() {
     assert_eq!((SET, MISSING, NONE), ("set", "missing", "none"));
     assert_eq!(SEARCHES, 5);
 }
+
+#[test]
+fn the_format_numbers_and_start_interval_are_stable() {
+    use super::folder::*;
+    assert_eq!((FORMAT, AGENT_FORMAT), (1, 2));
+    assert_eq!(ABOUT_LIMIT, 1_048_576);
+    assert_eq!(START, std::time::Duration::from_secs(60));
+}

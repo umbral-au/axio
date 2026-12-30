@@ -1,6 +1,7 @@
 //! Values and text rules shared across processes. Each caller owns its
 //! decisions, file access and handling of unknown or malformed input.
 
+pub mod folder;
 pub mod model;
 pub mod picture;
 pub mod provider;

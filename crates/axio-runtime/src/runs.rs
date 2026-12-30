@@ -86,15 +86,12 @@ use crate::places::Places;
 use crate::session::feature;
 use crate::session::storage::{self, Access};
 
-/// The layout of the folder of a turn that Axio's own agent runs.
-pub const FORMAT: u64 = 1;
-/// The layout of the folder of a turn that another agent runs.
-pub const AGENT_FORMAT: u64 = 2;
+use axio_protocol::folder::{ABOUT_LIMIT, START};
+pub use axio_protocol::folder::{AGENT_FORMAT, FORMAT};
+
 /// How often a turn looks for an answer or a request to stop.
 pub const POLL: Duration = Duration::from_millis(100);
 
-/// Room for the longest prompt with every byte escaped.
-const ABOUT_LIMIT: u64 = 1024 * 1024;
 const ANOTHER_VERSION: &str =
     "a different version of Axio made this turn, so this one cannot run it";
 const KEEP_LIMIT: u64 = 64;
@@ -103,8 +100,6 @@ const NAME_LIMIT: usize = 100;
 /// The most parts of a command the user entered, and the longest part.
 const COMMAND_PARTS: usize = 64;
 const PART_LIMIT: usize = 4096;
-/// Far longer than an engine takes to start.
-const START: Duration = Duration::from_secs(60);
 
 /// Who decides about an action that would change something.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -17,13 +17,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const FORMAT: u64 = 1;
-// Room for the longest prompt with every byte escaped.
-const ABOUT_LIMIT: u64 = 1024 * 1024;
+use axio_protocol::folder::{ABOUT_LIMIT, FORMAT, START};
 const ANSWER_LIMIT: u64 = 4096;
 const SHOWN: u64 = 16384;
-// Far longer than an engine takes to start.
-const START: Duration = Duration::from_secs(60);
 // How long a folder stays that this version cannot read.
 const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
