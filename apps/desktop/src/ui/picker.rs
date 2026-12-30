@@ -1,26 +1,19 @@
 use super::*;
 use crate::activity::row::activity;
-use crate::picker::Place;
+use crate::picker::{Look, Place};
 
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
-        if let Some(list) = picker.list() {
-            list.keys()
-        } else {
-            "Picker"
-        }
+        picker.kind().keys()
     }
 
     pub(crate) fn picker_title(&self, picker: &crate::picker::Picker) -> String {
-        if let Some(list) = picker.list() {
-            return list.title(self).into_owned();
-        }
-        "Commands".to_owned()
+        picker.kind().title(self).into_owned()
     }
 
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
-        let own = picker.list().and_then(|list| list.count(picker, self));
+        let own = picker.kind().count(picker, self);
         match picker.total {
             _ if matches!(
                 picker.pending_open,
@@ -29,10 +22,7 @@ impl Axio {
             {
                 "Preview when ready…".to_owned()
             }
-            _ if picker.pending_open.is_some() => {
-                let own = picker.list().map(|list| list.pending());
-                own.unwrap_or("Opening when ready…").to_owned()
-            }
+            _ if picker.pending_open.is_some() => picker.kind().pending().to_owned(),
             _ if let Some(own) = &own => own.to_string(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
@@ -42,20 +32,7 @@ impl Axio {
     }
 
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
-        if let Some(list) = picker.list() {
-            list.nothing(picker, self)
-        } else {
-            "Try a shorter search or clear the field."
-        }
-    }
-
-    /// The words for Return, if the rows do anything.
-    fn picker_returns(picker: &crate::picker::Picker) -> Option<&'static str> {
-        if let Some(list) = picker.list() {
-            list.returns()
-        } else {
-            Some("↵  Open")
-        }
+        picker.kind().nothing(picker, self)
     }
 
     pub(super) fn picker_panel(
@@ -70,7 +47,8 @@ impl Axio {
             return self.project_replace_panel(picker, panel, cx);
         }
         let count = self.picker_count(picker);
-        let returns = Self::picker_returns(picker);
+        let list = picker.kind();
+        let returns = list.returns();
         let mut results = column()
             .id("picker-results")
             .track_scroll(&picker.scroll)
@@ -84,12 +62,11 @@ impl Axio {
         let revision = self.field.revision();
         for (n, i) in picker.matches.iter().enumerate() {
             let e = &picker.entries[*i];
-            let own = picker.list().map(|list| list.look(e));
-            let (dir, title) = if let Some(own) = &own {
-                (own.folder, own.title)
-            } else {
-                ("", e.label.as_str())
-            };
+            let Look {
+                folder: dir,
+                title,
+                hint,
+            } = list.look(e);
             let chat = match e.command {
                 Command::Chats(chats::Command::Show(i, n)) => Some(&self.projects[i].work.chats[n]),
                 Command::Activity(crate::activity::Command::Returned(turn)) => {
@@ -108,14 +85,12 @@ impl Axio {
                     heard = Some(format!("{}{}", e.label, row.heard));
                     row.detail
                 }
-            } else if let Some(own) = &own {
-                own.hint.to_string()
             } else {
-                e.hint.to_owned()
+                hint.into_owned()
             };
             let selected = picker.selected == n;
-            let list = picker.list().filter(|_| selected);
-            let hint = list.and_then(|list| list.selected_hint()).unwrap_or(hint);
+            let own = selected.then(|| list.selected_hint()).flatten();
+            let hint = own.unwrap_or(hint);
             let glyph = match e.command {
                 Command::ResetLayout => Icon::Reload,
                 Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
@@ -180,12 +155,8 @@ impl Axio {
                     }),
             );
         }
-        let add = |place, to, cx: &mut Context<Self>| match picker.list() {
-            Some(list) => list.add(place, to, self, cx),
-            None => to,
-        };
-        let lists_files = picker.list().is_some_and(|list| list.lists_files());
-        let (other, shortcut, cmd) = if lists_files {
+        let add = |place, to, cx: &mut Context<Self>| list.add(place, to, self, cx);
+        let (other, shortcut, cmd) = if list.lists_files() {
             (
                 "Commands",
                 keys::hint("⇧⌘P", "Ctrl+Shift+P"),
@@ -223,15 +194,12 @@ impl Axio {
                             .child(muted(count))
                             .child(div().flex_1())
                             .map(|r| add(Place::Title, r, cx))
-                            .when(
-                                self.index != 0 && picker.list().is_none_or(|list| list.leads_on()),
-                                |s| {
-                                    s.child(
-                                        button("mode", other, Icon::Search, cmd, cx)
-                                            .child(muted(shortcut)),
-                                    )
-                                },
-                            )
+                            .when(self.index != 0 && list.leads_on(), |s| {
+                                s.child(
+                                    button("mode", other, Icon::Search, cmd, cx)
+                                        .child(muted(shortcut)),
+                                )
+                            })
                             .child(
                                 button("dismiss-picker", "", Icon::Close, Command::CancelField, cx)
                                     .aria_label("Close picker"),

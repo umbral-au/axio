@@ -7,12 +7,14 @@ pub(crate) use crate::worktrees::branches;
 #[cfg(any(test, feature = "window-trial"))]
 pub(crate) use crate::worktrees::setup;
 use std::sync::Arc;
+mod commands;
 pub mod list;
 mod outline;
 mod shortcuts;
 pub use crate::files::SymbolJump;
 #[cfg(test)]
 pub(crate) use crate::worktrees::switch as worktrees;
+pub use commands::Commands;
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
 use shortcuts::Shortcuts;
@@ -58,10 +60,9 @@ pub struct Rows {
     pub query: Option<String>,
 }
 
-#[derive(Default)]
 pub struct Picker {
     pub rows: Rows,
-    list: Option<Box<dyn List>>,
+    list: Box<dyn List>,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -92,351 +93,6 @@ impl Picker {
 }
 
 impl Picker {
-    fn commands(project: bool) -> Self {
-        let mut choices = vec![
-            ("Keyboard shortcuts…", "", Command::Shortcuts),
-            (
-                "Settings…",
-                keys::hint("⌘,", "Ctrl+,"),
-                Command::Settings(settings::Command::Open),
-            ),
-            (
-                "Next chat that needs you",
-                keys::hint("⌥⌘A", "Ctrl+Alt+A"),
-                Command::Activity(activity::Command::NextReview),
-            ),
-            (
-                "Next unread reply",
-                keys::hint("⌥⌘U", "Ctrl+Alt+U"),
-                Command::Activity(activity::Command::NextUnread),
-            ),
-            (
-                "Larger text",
-                keys::hint("⌘+", "Ctrl++"),
-                Command::LargerText,
-            ),
-            (
-                "Smaller text",
-                keys::hint("⌘−", "Ctrl+−"),
-                Command::SmallerText,
-            ),
-            (
-                "Actual size (100%)",
-                keys::hint("⌘0", "Ctrl+0"),
-                Command::DefaultText,
-            ),
-            ("Reset window layout", "", Command::ResetLayout),
-            (
-                "Open project…",
-                keys::hint("⌘O", "Ctrl+O"),
-                Command::Chats(chats::Command::Pick),
-            ),
-            (
-                "Agent activity",
-                keys::hint("⇧⌘A", "Ctrl+Shift+A"),
-                Command::Activity(activity::Command::List),
-            ),
-            (
-                "Activity: search",
-                "",
-                Command::Activity(activity::Command::Filter(Filter::All)),
-            ),
-            (
-                "Activity: running agents",
-                "",
-                Command::Activity(activity::Command::Filter(Filter::Running)),
-            ),
-            (
-                "Activity: needs you",
-                "",
-                Command::Activity(activity::Command::Filter(Filter::Review)),
-            ),
-            (
-                "Activity: unread replies",
-                "",
-                Command::Activity(activity::Command::Filter(Filter::Unread)),
-            ),
-            (
-                "Activity: failed or blocked turns",
-                "",
-                Command::Activity(activity::Command::Filter(Filter::Failed)),
-            ),
-            (
-                "Activity: queued follow-ups",
-                "",
-                Command::Activity(activity::Command::Filter(Filter::Queued)),
-            ),
-            (
-                "Save draft copy…",
-                "",
-                Command::Prompt(prompt::Command::SaveDraft),
-            ),
-            (
-                "Recover draft…",
-                "",
-                Command::Prompt(prompt::Command::RecoverDraft),
-            ),
-            (
-                "Toggle sidebar",
-                keys::hint("⌘B", "Ctrl+B"),
-                Command::Sidebar,
-            ),
-            terminal::TOGGLE,
-            (
-                "Focus prompt",
-                keys::hint("⌘L", "Ctrl+L"),
-                Command::Prompt(prompt::Command::Draft),
-            ),
-        ];
-        if project {
-            choices.splice(
-                0..0,
-                [
-                    (
-                        "Save All Files",
-                        keys::hint("⌥⌘S", "Ctrl+Alt+S"),
-                        Command::Files(files::Command::SaveAll),
-                    ),
-                    (
-                        "Review queued follow-ups…",
-                        "",
-                        Command::Prompt(prompt::Command::FollowUps),
-                    ),
-                    (
-                        "Queue follow-up in this chat",
-                        "",
-                        Command::Prompt(prompt::Command::QueueFollowUp),
-                    ),
-                    (
-                        "Load next follow-up for review",
-                        "",
-                        Command::Prompt(prompt::Command::NextFollowUp),
-                    ),
-                    (
-                        "Send next queued follow-up",
-                        "",
-                        Command::Prompt(prompt::Command::SendQueued),
-                    ),
-                    (
-                        "Toggle line wrapping",
-                        "",
-                        Command::Files(files::Command::ToggleWrap),
-                    ),
-                    (
-                        "Close Other Saved Tabs",
-                        "",
-                        Command::Files(files::Command::CloseOtherSaved),
-                    ),
-                    (
-                        "Switch worktree…",
-                        keys::hint("⇧⌘X", "Ctrl+Shift+X"),
-                        Command::Worktrees(crate::worktrees::Command::Switch),
-                    ),
-                    (
-                        "Remove worktree…",
-                        "",
-                        Command::Worktrees(crate::worktrees::Command::Remove),
-                    ),
-                    (
-                        "Set up new worktrees…",
-                        if cfg!(unix) {
-                            "Files and a command"
-                        } else {
-                            "Files to copy"
-                        },
-                        Command::Worktrees(crate::worktrees::Command::SetUp),
-                    ),
-                    (
-                        "New task worktree…",
-                        "New branch",
-                        Command::Worktrees(crate::worktrees::Command::Branches(
-                            branches::Purpose::NewTask,
-                        )),
-                    ),
-                    (
-                        "Compare with branch…",
-                        "Since split",
-                        Command::Worktrees(crate::worktrees::Command::Branches(
-                            branches::Purpose::Compare,
-                        )),
-                    ),
-                    commits::OPEN,
-                    (
-                        "Quick open file",
-                        keys::hint("⌘P", "Ctrl+P"),
-                        Command::Files(files::Command::QuickOpen),
-                    ),
-                    crate::search::FIND,
-                    crate::search::NEXT,
-                    crate::search::PREVIOUS,
-                    (
-                        "New file…",
-                        keys::hint("⌥⌘N", "Ctrl+Alt+N"),
-                        Command::Files(files::Command::New),
-                    ),
-                    ("New folder…", "", Command::Files(files::Command::NewFolder)),
-                    (
-                        "Rename or move file…",
-                        "F2 in Files",
-                        Command::Files(files::Command::Move),
-                    ),
-                    (
-                        "Delete file…",
-                        keys::hint("⌘⌫ in Files", "Delete in Files"),
-                        Command::Files(files::Command::Delete),
-                    ),
-                    (
-                        "New chat",
-                        keys::hint("⌘N", "Ctrl+N"),
-                        Command::Chats(chats::Command::New),
-                    ),
-                    (
-                        "Search chats and prompts",
-                        keys::hint("⌘K", "Ctrl+K"),
-                        Command::Chats(chats::Command::Search),
-                    ),
-                    (
-                        "Toggle files",
-                        keys::hint("⌘1", "Ctrl+1"),
-                        Command::Files(files::Command::Toggle),
-                    ),
-                    (
-                        "Recover File Edits…",
-                        "",
-                        Command::Prompt(prompt::Command::Recover),
-                    ),
-                    (
-                        "Draft recovery…",
-                        "",
-                        Command::Prompt(prompt::Command::DraftRecovery),
-                    ),
-                    (
-                        "Names and pins…",
-                        "",
-                        Command::Chats(chats::Command::ChatOrganization),
-                    ),
-                    (
-                        "Close project…",
-                        "",
-                        Command::Chats(chats::Command::CloseProject),
-                    ),
-                    (
-                        "Follow-up recovery…",
-                        "",
-                        Command::Prompt(prompt::Command::FollowUpRecovery),
-                    ),
-                    (
-                        "Remove project…",
-                        "",
-                        Command::Chats(chats::Command::RemoveProject),
-                    ),
-                    (
-                        "Go to line and column…",
-                        keys::hint("⇧⌘O", "Ctrl+Shift+O"),
-                        Command::Files(files::Command::GoToLine),
-                    ),
-                    (
-                        "Go back in editor",
-                        keys::hint("⌘[", "Alt+←"),
-                        Command::Files(files::Command::LocationBack),
-                    ),
-                    (
-                        "Go forward in editor",
-                        keys::hint("⌘]", "Alt+→"),
-                        Command::Files(files::Command::LocationForward),
-                    ),
-                    (
-                        "Next File",
-                        keys::hint("⇧⌘]", "Ctrl+Shift+]"),
-                        Command::Files(files::Command::Next),
-                    ),
-                    (
-                        "Previous File",
-                        keys::hint("⇧⌘[", "Ctrl+Shift+["),
-                        Command::Files(files::Command::Previous),
-                    ),
-                    (
-                        "Close File",
-                        keys::hint("⌥⌘W", "Ctrl+Alt+W"),
-                        Command::Files(files::Command::Close),
-                    ),
-                    (
-                        "Reopen Closed File",
-                        keys::hint("⇧⌘T", "Ctrl+Shift+T"),
-                        Command::Files(files::Command::Reopen),
-                    ),
-                    (
-                        "Toggle changes",
-                        keys::hint("⌘2", "Ctrl+2"),
-                        Command::Changes(changes::Command::Toggle),
-                    ),
-                    (
-                        "Review all changes",
-                        "",
-                        Command::Changes(changes::Command::CompareScope(changes::Scope::All)),
-                    ),
-                    (
-                        "Review staged files",
-                        "",
-                        Command::Changes(changes::Command::CompareScope(changes::Scope::Staged)),
-                    ),
-                    (
-                        "Review unstaged files",
-                        "",
-                        Command::Changes(changes::Command::CompareScope(changes::Scope::Unstaged)),
-                    ),
-                    (
-                        "Review untracked files",
-                        "",
-                        Command::Changes(changes::Command::CompareScope(changes::Scope::Untracked)),
-                    ),
-                    (
-                        "Review tracked files",
-                        "",
-                        Command::Changes(changes::Command::CompareScope(changes::Scope::Tracked)),
-                    ),
-                    (
-                        "Add file selection to draft",
-                        "",
-                        Command::Prompt(prompt::Command::AddSelection),
-                    ),
-                    (
-                        "Focus file",
-                        keys::hint("⇧⌘E", "Ctrl+Shift+E"),
-                        Command::Files(files::Command::Focus),
-                    ),
-                    find::FIND,
-                    find::REPLACE,
-                    (
-                        "Jump to latest reply",
-                        keys::hint("⇧⌘L", "Ctrl+Shift+L"),
-                        Command::Chats(chats::Command::Latest),
-                    ),
-                    ("Rename chat", "", Command::Chats(chats::Command::Rename)),
-                    ("Delete chat…", "", Command::Chats(chats::Command::Delete)),
-                    (
-                        "Toggle archived chats",
-                        "",
-                        Command::Chats(chats::Command::Archived),
-                    ),
-                ],
-            );
-        }
-        let entries = choices
-            .into_iter()
-            .map(|(label, hint, command)| Entry::new(label.to_owned(), hint, command))
-            .collect();
-        let mut picker = Self {
-            rows: Rows {
-                entries,
-                ..Default::default()
-            },
-            ..Self::default()
-        };
-        picker.search("");
-        picker
-    }
-
     pub(crate) fn search(&mut self, query: &str) {
         let query = query.trim().to_lowercase();
         if self.query.as_ref() == Some(&query) {
@@ -482,10 +138,7 @@ impl Picker {
     }
 
     pub(crate) fn choice(&self) -> Option<Command> {
-        if let Some(list) = self.list() {
-            return list.choice(self);
-        }
-        self.command()
+        self.kind().choice(self)
     }
 }
 
@@ -513,202 +166,8 @@ impl Axio {
         if matches!(kind, Command::Shortcuts) {
             return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
         }
-        let Back { row, restore } = back;
-        let mut picker = Picker::commands(self.index != 0);
-        // New chat starts in the project's main folder.
-        if group::branch(&self.projects, self.index).is_some() {
-            picker.entries.push(Entry::new(
-                "New chat in this worktree".into(),
-                "",
-                Command::Chats(chats::Command::NewHere),
-            ));
-        }
-        if self.kept_words.is_some() {
-            picker.entries.push(Entry::new(
-                "Copy the last dictated words".into(),
-                "Not inserted",
-                Command::Voice(voice::Command::KeptWords(true)),
-            ));
-        }
-        if let Some(set_up) = &self.setting_up {
-            picker.entries.push(set_up.command());
-        }
-        // Git keeps a file here in a worktree and a folder in the main one.
-        if self.index != 0 && self.project().root.join(".git").is_file() {
-            let lost = changes::worktrees::lost::lost(&self.project().root);
-            let (label, command) = match lost {
-                true => (
-                    "Get this worktree back…",
-                    Command::Worktrees(crate::worktrees::Command::GetBack),
-                ),
-                false => (
-                    "Remove this worktree…",
-                    Command::Worktrees(crate::worktrees::Command::RemoveThis),
-                ),
-            };
-            picker.entries.push(Entry::new(label.into(), "", command));
-        }
-        let chat = self.project().chat();
-        if self.index != 0
-            && !chat.archived
-            && let Some(target) = chat.agent.turn_files()
-        {
-            use crate::turn_files::Action;
-            picker.entries.push(Entry::new(
-                "Review this turn".into(),
-                "File edits",
-                Command::Turns(turns::Command::Files(Action::Review, target.run)),
-            ));
-            if chat
-                .agent
-                .turn_review
-                .as_ref()
-                .is_some_and(|r| r.can_undo())
-            {
-                picker.entries.push(Entry::new(
-                    "Undo file edits…".into(),
-                    "Latest turn",
-                    Command::Turns(turns::Command::Files(Action::Undo, target.run)),
-                ));
-            }
-        }
-        if let Some((run, r)) = self.project().chat().agent.pending_review() {
-            picker.entries.push(Entry::new(
-                "Decline with note…".into(),
-                "Needs you",
-                Command::Turns(turns::Command::DeclineNote(run, r.request)),
-            ));
-        }
-        if let Some(allowed) = self.project().chat().agent.allowed() {
-            picker.entries.push(Entry::new(
-                "Ask before every command again".into(),
-                &allowed,
-                Command::Turns(turns::Command::ForgetAllowed),
-            ));
-        }
-        picker.entries.extend(self.terminal_rows());
-        picker.entries.extend(self.undo_replace_row());
-        if let Some(target) = self.line_target() {
-            if symbols::supported(&target.path) {
-                picker.entries.push(Entry::new(
-                    "Go to symbol…".into(),
-                    keys::hint("⌘R", "Ctrl+R"),
-                    Command::Files(files::Command::GoToSymbol),
-                ));
-            }
-            use project::lines::Action::*;
-            for (name, hint, action) in [
-                ("Move lines up", keys::hint("⌃⌘↑", "Alt+↑"), Up),
-                ("Move lines down", keys::hint("⌃⌘↓", "Alt+↓"), Down),
-                ("Duplicate lines", keys::hint("⌘D", "Ctrl+D"), Duplicate),
-                ("Toggle line comment", keys::hint("⌘/", "Ctrl+/"), Comment),
-            ] {
-                if action != Comment || project::lines::marker(&target.path).is_some() {
-                    picker.entries.push(Entry::new(
-                        name.into(),
-                        hint,
-                        Command::Files(files::Command::EditLines(action, target.clone())),
-                    ));
-                }
-            }
-        }
-        if self.project_composer() {
-            picker.entries.push(Entry::new(
-                "Insert file path into prompt".into(),
-                keys::hint("⇧⌘M", "Ctrl+Shift+M"),
-                Command::Prompt(prompt::Command::InsertPath),
-            ));
-            picker.entries.push(Entry::new(
-                "Add picture to prompt…".into(),
-                "",
-                Command::Prompt(prompt::Command::AddPicture),
-            ));
-        }
-        if self.can_move_draft() {
-            picker.entries.push(Entry::new(
-                "Move draft to another chat…".into(),
-                "",
-                Command::Prompt(prompt::Command::MoveDraft),
-            ));
-            picker.entries.push(Entry::new(
-                "Send in a new worktree…".into(),
-                "Review first",
-                Command::Worktrees(crate::worktrees::Command::Send),
-            ));
-        }
-        if self.project().chat().can_refresh() && !self.project().loading {
-            picker.entries.push(Entry::new(
-                "Refresh saved chat".into(),
-                "Latest messages",
-                Command::Chats(chats::Command::Refresh),
-            ));
-        }
-        if !self.recent.is_empty() {
-            picker.entries.push(Entry::new(
-                "Resume recent project…".into(),
-                "",
-                Command::Chats(chats::Command::RecentProjects),
-            ));
-        }
-        // Choosing it says why, if these files cannot be committed.
-        if self.project().can_commit() || self.project().commit_refusal().is_some() {
-            picker.entries.push(Entry::new(
-                "Commit staged changes…".into(),
-                "Local",
-                Command::Changes(changes::Command::CommitStaged),
-            ));
-        }
-        for (label, hint, command) in self.pull_commands() {
-            picker.entries.push(Entry::new(label, hint, command));
-        }
-        if let Some(target) = self.project().index_target(self.index) {
-            picker.entries.push(Entry::new(
-                target.label().into(),
-                "Whole file",
-                Command::Changes(changes::Command::IndexFile(Arc::new(target))),
-            ));
-        }
-        if let Some(target) = self.project().patch_target(self.index) {
-            picker.entries.push(Entry::new(
-                "Add patch to draft".into(),
-                "",
-                Command::Changes(changes::Command::AddPatch(target)),
-            ));
-        }
-        let page = self.project().patch_page();
-        for (label, page) in [
-            ("Next patch lines", Some(page + 1)),
-            ("Previous patch lines", page.checked_sub(1)),
-        ] {
-            if let Some(target) = page.and_then(|page| self.project().page_target(self.index, page))
-            {
-                picker.entries.push(Entry::new(
-                    label.into(),
-                    "",
-                    Command::Changes(changes::Command::PatchPage(target)),
-                ));
-            }
-        }
-        if self.project().has_changed_lines() {
-            picker.entries.push(Entry::new(
-                "Jump to changed line".into(),
-                "",
-                Command::Changes(changes::Command::Lines),
-            ));
-        }
-        picker.query = None;
-        for entry in self.setting_rows() {
-            if !picker.entries.iter().any(|e| e.label == entry.label) {
-                picker.entries.push(entry);
-            }
-        }
-        picker.add_places(&self.projects, &self.recent);
-        picker.search("");
-        picker.restore = restore;
-        picker.row = row;
-        self.picker = Some(picker);
-        self.field.set("", (8, "Search commands"), 0, "", cx);
-        self.type_in_list(window, cx);
+        let rows = self.command_rows();
+        self.show_rows(Commands, rows, "", back, window, cx);
     }
 
     pub fn update_picker(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
@@ -789,7 +248,7 @@ impl Axio {
         };
         let command = match pending {
             Pending::Replace => picker.start_replace(),
-            Pending::Choice => picker.choice().filter(|_| picker.list().is_some()),
+            Pending::Choice => picker.choice(),
         };
         if let Some(command) = command
             && revision == self.field.revision()
@@ -1216,7 +675,7 @@ mod tests {
         }
         projects[1].work.chats.push(chat("Count the waves"));
         projects[2].work.chats.push(chat("Mend the lamp"));
-        let mut menu = Picker::default();
+        let mut menu = Picker::with(Commands, Rows::default());
         menu.add_places(&projects, &[]);
         let labels = |picker: &Picker| {
             let entries = picker.entries.iter();
@@ -1240,7 +699,7 @@ mod tests {
         let activity = labels(&Picker::activity(&projects, &[]));
         assert!(activity.contains(&"reef · fix-tide · Mend the lamp".into()));
         projects[1] = Project::default();
-        let mut menu = Picker::default();
+        let mut menu = Picker::with(Commands, Rows::default());
         menu.add_places(&projects, &[]);
         assert_eq!(labels(&menu), ["one", "one · Mend the lamp"]);
     }
@@ -1289,18 +748,15 @@ mod tests {
 
     #[test]
     fn held_return_cannot_choose_an_arbitrary_comparison() {
-        let mut p = Picker {
-            list: Some(Box::new(branches::Purpose::Compare)),
-            rows: Rows {
-                entries: vec![Entry::new(
-                    "main".into(),
-                    "",
-                    Command::Changes(changes::Command::Compare),
-                )],
-                ..Default::default()
-            },
-            ..Picker::default()
+        let rows = Rows {
+            entries: vec![Entry::new(
+                "main".into(),
+                "",
+                Command::Changes(changes::Command::Compare),
+            )],
+            ..Default::default()
         };
+        let mut p = Picker::with(branches::Purpose::Compare, rows);
         branches::sift(&mut p.rows, "");
         assert!(p.choice().is_none());
         p.step(true);

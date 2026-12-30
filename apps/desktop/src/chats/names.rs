@@ -1,7 +1,7 @@
 //! What a project is called, and the rows that find it and its chats by name.
 use super::*;
 use crate::Command;
-use picker::{Entry, Picker};
+use picker::{Entry, Rows};
 
 // Show enough of a checkout path to distinguish same-named projects. A
 // worktree listed under its project has that project's name and its branch.
@@ -22,7 +22,7 @@ pub(crate) fn project_label(projects: &[Project], index: usize) -> String {
     root.display().to_string()
 }
 
-impl Picker {
+impl Rows {
     /// Adds what a person looks for by name: open projects and their chats,
     /// then projects to open again. Commands come first for the same words.
     pub(crate) fn add_places(&mut self, projects: &[Project], recent: &[drafts::recent::Entry]) {

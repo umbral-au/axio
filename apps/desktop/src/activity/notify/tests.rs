@@ -784,7 +784,8 @@ fn the_last_click_waits_until_the_window_is_free() {
     assert_eq!(tells.follows(true, false, &looks), Some(Place::Activity));
 
     let typing = |picker: picker::Picker| (picker.holds(""), picker.holds("tide"));
-    assert_eq!(typing(picker::Picker::default()), (false, true));
+    let commands = picker::Picker::with(picker::Commands, picker::Rows::default());
+    assert_eq!(typing(commands), (false, true));
     let commit = picker::Picker::with(
         crate::changes::CommitMessage::default(),
         picker::Rows::default(),
