@@ -6,6 +6,11 @@ rust-version = "1.98"
 license = "Apache-2.0"
 publish = false
 
+[features]
+# Lets a test answer name lookups, count exchanges and script a child. It only
+# adds functions, which no program calls.
+trial = []
+
 [dependencies]
 axio-anthropic = { path = "../axio-anthropic" }
 axio-core = { path = "../axio-core" }

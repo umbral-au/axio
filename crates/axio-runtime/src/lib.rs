@@ -30,6 +30,8 @@
 
 use std::fmt;
 use std::io;
+#[cfg(any(test, feature = "trial"))]
+use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -129,6 +131,17 @@ impl Default for Config {
 impl Config {
     pub fn deadlines(mut self, deadlines: Deadlines) -> Self {
         self.deadlines = deadlines;
+        self
+    }
+
+    /// Answers every name lookup with `resolve`, so that a test never asks
+    /// the system.
+    #[cfg(any(test, feature = "trial"))]
+    pub fn resolve(
+        mut self,
+        resolve: impl Fn(&str, u16) -> io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
+    ) -> Self {
+        self.resolve = Arc::new(resolve);
         self
     }
 
@@ -399,8 +412,9 @@ impl Runtime {
         }
     }
 
-    #[cfg(test)]
-    fn exchanges(&self) -> usize {
+    /// How many exchanges still run on the I/O thread.
+    #[cfg(any(test, feature = "trial"))]
+    pub fn exchanges(&self) -> usize {
         self.shared
             .exchanges
             .load(std::sync::atomic::Ordering::SeqCst)

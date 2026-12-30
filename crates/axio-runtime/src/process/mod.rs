@@ -504,7 +504,7 @@ impl Runtime {
             .map_err(|_| StartError::Closed)?;
         let background = Background {
             handoff,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "trial"))]
             after_take: None,
             stop,
             input: Mutex::new(Some(input)),
@@ -532,7 +532,7 @@ impl Runtime {
 /// [`Runtime::start_process`]. Dropping the handle stops the child.
 pub struct Background {
     handoff: Arc<Handoff>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "trial"))]
     after_take: Option<fn(&Handoff)>,
     stop: Cancel,
     /// `None` once the input is closed.
@@ -568,6 +568,42 @@ enum Input {
 }
 
 impl Background {
+    /// A child that no process stands behind. It has written `first`, and
+    /// just after a poll takes that, it writes `last` and exits with 0, as a
+    /// real one does only by chance.
+    #[cfg(any(test, feature = "trial"))]
+    pub fn exiting_after_a_poll() -> Background {
+        let limits = Limits {
+            bytes: 128,
+            lines: 8,
+        };
+        let mut capture = Capture::new(limits).tracking(limits);
+        capture.push(b"first\n");
+        Background {
+            handoff: Arc::new(Handoff::new(capture)),
+            stop: Cancel::new(),
+            input: Mutex::new(None),
+            queued: Arc::default(),
+            after_take: Some(|handoff| {
+                if handoff.slot.lock().unwrap().result.is_some() {
+                    return;
+                }
+                let output = {
+                    let mut capture = handoff.capture.lock().unwrap();
+                    capture.push(b"last\n");
+                    capture.output()
+                };
+                handoff.publish(Ok(Outcome {
+                    end: End::Exited(0),
+                    elapsed: Duration::ZERO,
+                    output,
+                    cleanup: Cleanup::Done,
+                    kept: None,
+                }));
+            }),
+        }
+    }
+
     /// From the start until now, or until the child ended.
     pub fn elapsed(&self) -> Duration {
         let slot = self.handoff.slot.lock().unwrap();
@@ -596,7 +632,7 @@ impl Background {
     /// it is longer than the spec's limits.
     pub fn take_output(&self) -> Output {
         let output = self.handoff.capture.lock().unwrap().take_fresh();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "trial"))]
         if let Some(after_take) = self.after_take {
             after_take(&self.handoff);
         }
