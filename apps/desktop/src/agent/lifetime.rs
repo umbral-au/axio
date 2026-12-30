@@ -371,10 +371,17 @@ impl Agent {
             answer.status = "Stopping";
             return !std::mem::replace(&mut f.told, true);
         };
-        // `give_way` lets go of it in time.
-        if f.child.is_none() && f.lock.state() == run::State::Unknown {
-            answer.status = UNCHECKED;
-            return std::mem::take(&mut f.told);
+        if f.child.is_none() {
+            match f.lock.state() {
+                // It can end in between.
+                run::State::Ended => return false,
+                // `give_way` lets go of it in time.
+                run::State::Unknown => {
+                    answer.status = UNCHECKED;
+                    return std::mem::take(&mut f.told);
+                }
+                _ => {}
+            }
         }
         (f.stopped, f.told, f.unsure) = (None, false, None);
         (answer.stopped, answer.unstopped) = (false, true);
