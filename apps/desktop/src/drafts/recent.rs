@@ -12,6 +12,17 @@ pub struct Entry {
     time: u64,
 }
 
+#[cfg(test)]
+impl Entry {
+    pub fn sample() -> Self {
+        Self {
+            path: "tide".into(),
+            chat: None,
+            time: 0,
+        }
+    }
+}
+
 pub(super) fn eligible(path: &Path) -> bool {
     path.is_absolute()
         && path.file_name().is_some()

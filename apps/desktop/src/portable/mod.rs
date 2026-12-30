@@ -3,6 +3,8 @@
 mod model;
 pub(crate) use model::filtered_matches;
 mod pane;
+#[cfg(feature = "window-trial")]
+pub use pane::name;
 
 use crate::markdown::{BOLD, Block, CODE, Kind};
 use crate::pictures::Source;

@@ -138,6 +138,22 @@ pub struct PageTarget {
     place: Place,
 }
 
+#[cfg(test)]
+impl PageTarget {
+    pub fn sample() -> Self {
+        Self {
+            owner: 1,
+            place: Place {
+                scope: Scope::All,
+                reference: None,
+                path: "wave.txt".into(),
+                digest: String::new(),
+                page: 1,
+            },
+        }
+    }
+}
+
 impl Project {
     fn place_at(&self, page: usize) -> Option<Place> {
         let file = self.open_patch()?;

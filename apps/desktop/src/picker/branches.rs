@@ -29,6 +29,16 @@ pub struct Choice {
     reference: Option<Reference>,
 }
 
+#[cfg(test)]
+impl Choice {
+    pub fn sample() -> Self {
+        Self {
+            root: "tide".into(),
+            reference: None,
+        }
+    }
+}
+
 impl Choice {
     pub(super) fn current(root: &Path) -> Arc<Self> {
         Arc::new(Self {

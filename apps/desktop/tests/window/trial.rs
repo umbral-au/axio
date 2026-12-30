@@ -11,6 +11,7 @@ pub mod pictures;
 pub mod place;
 pub mod pull_requests;
 pub mod sign_in;
+pub mod tables;
 pub mod worktree_removal;
 pub mod worktree_setup;
 pub mod worktree_trash;
@@ -91,6 +92,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
                     }
                 })
                 .unwrap();
+        } else if option == "--test-tables" {
+            tables::run(handle, cx).await;
         } else if option == "--test-resume-all" {
             history::resume_all(handle, cx).await;
         } else if option == "--test-resume" || option == "--test-resume-chat" {

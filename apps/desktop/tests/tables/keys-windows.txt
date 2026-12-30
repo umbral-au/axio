@@ -1,0 +1,392 @@
+# Which action a key runs, by where the keyboard is. The first place names every
+# key, each other one only the keys that do something else there. The second
+# action in a line runs where nothing takes the first.
+
+[Axio]
+alt-down             -
+alt-escape           -
+alt-left             LocationBack
+alt-right            LocationForward
+alt-up               -
+ctrl-+               LargerText
+ctrl-,               Settings
+ctrl--               SmallerText
+ctrl-.               StopAgent
+ctrl-/               -
+ctrl-0               DefaultText
+ctrl-1               ShowFiles
+ctrl-2               ShowChanges
+ctrl-=               LargerText
+ctrl-a               SelectAll
+ctrl-alt-a           NextReview
+ctrl-alt-down        ShorterTerminal
+ctrl-alt-f           -
+ctrl-alt-left        Narrower
+ctrl-alt-n           NewFile
+ctrl-alt-right       Wider
+ctrl-alt-s           SaveAll
+ctrl-alt-u           NextUnread
+ctrl-alt-up          TallerTerminal
+ctrl-alt-w           CloseFile
+ctrl-b               Sidebar
+ctrl-c               Copy
+ctrl-d               -
+ctrl-e               -
+ctrl-enter           AskAgent
+ctrl-escape          -
+ctrl-f               ShowFind
+ctrl-g               FindNext
+ctrl-j               ShowTerminal
+ctrl-k               FindChat
+ctrl-l               FocusChat
+ctrl-n               StartChat
+ctrl-o               Open
+ctrl-p               QuickOpen
+ctrl-q               Quit
+ctrl-r               GoToSymbol
+ctrl-s               Save
+ctrl-shift-=         LargerText
+ctrl-shift-[         PreviousFile
+ctrl-shift-]         NextFile
+ctrl-shift-a         ActivityList
+ctrl-shift-b         -
+ctrl-shift-c         -
+ctrl-shift-d         Review
+ctrl-shift-delete    -
+ctrl-shift-e         FocusFile
+ctrl-shift-f         ProjectSearch
+ctrl-shift-g         FindPrevious
+ctrl-shift-j         -
+ctrl-shift-k         -
+ctrl-shift-l         JumpLatest
+ctrl-shift-m         -
+ctrl-shift-o         GoToLine
+ctrl-shift-p         Commands
+ctrl-shift-r         Reload
+ctrl-shift-s         CopyTo
+ctrl-shift-t         ReopenFile
+ctrl-shift-tab       PreviousRegion
+ctrl-shift-v         -
+ctrl-shift-w         CloseWindow
+ctrl-shift-x         SwitchWorktree
+ctrl-shift-z         Redo
+ctrl-space           -
+ctrl-tab             NextRegion
+ctrl-v               Paste
+ctrl-w               Close
+ctrl-x               Cut
+ctrl-y               Redo
+ctrl-z               Undo
+delete               -
+down                 -
+enter                -
+escape               -
+f2                   -
+f4                   NextResult
+pagedown             -
+pageup               -
+shift-enter          -
+shift-f4             PreviousResult
+shift-tab            FocusPrevious
+space                -
+tab                  FocusNext
+up                   -
+
+[Axio > AgentComposer]
+ctrl-shift-m         InsertPath
+
+[Axio > AgentComposer Holding]
+alt-escape           CancelVoice
+ctrl-escape          CancelVoice
+ctrl-shift-m         InsertPath
+escape               CancelVoice
+
+[Axio > AgentComposer SpaceKey]
+ctrl-shift-m         InsertPath
+ctrl-space           HoldDictate
+
+[Axio > AgentComposer SpaceKey SpaceDown]
+ctrl-shift-m         InsertPath
+ctrl-space           HoldDictate
+space                HeldSpace
+
+[Axio > AgentComposer SpaceKey SpaceDown Holding]
+alt-escape           CancelVoice
+ctrl-escape          CancelVoice
+ctrl-shift-m         InsertPath
+ctrl-space           HoldDictate
+escape               CancelVoice
+space                HeldSpace
+
+[Axio > Prompt]
+
+[Axio > Prompt Holding]
+alt-escape           CancelVoice
+ctrl-escape          CancelVoice
+escape               CancelVoice
+
+[Axio > Prompt SpaceKey]
+ctrl-space           HoldDictate
+
+[Axio > Prompt SpaceKey SpaceDown]
+ctrl-space           HoldDictate
+space                HeldSpace
+
+[Axio > Prompt SpaceKey SpaceDown Holding]
+alt-escape           CancelVoice
+ctrl-escape          CancelVoice
+ctrl-space           HoldDictate
+escape               CancelVoice
+space                HeldSpace
+
+[Axio > ChatField]
+enter                SubmitField
+escape               CancelField
+
+[Axio > Transcript]
+enter                ActivateLink
+
+[Axio > FileEditor]
+alt-down             MoveLinesDown
+alt-up               MoveLinesUp
+ctrl-/               ToggleLineComment
+ctrl-alt-f           ShowReplace
+ctrl-d               DuplicateLines
+ctrl-e               FindSelection
+shift-tab            -
+tab                  -
+
+[Axio > FileEditor DocumentFind]
+alt-down             MoveLinesDown
+alt-up               MoveLinesUp
+ctrl-/               ToggleLineComment
+ctrl-alt-f           ShowReplace
+ctrl-d               DuplicateLines
+ctrl-e               FindSelection
+ctrl-shift-b         WholeWord
+ctrl-shift-c         MatchCase
+escape               CloseFind
+shift-tab            -
+tab                  -
+
+[Axio > FileReview]
+ctrl-e               FindSelection
+
+[Axio > FileReview DocumentFind]
+ctrl-e               FindSelection
+ctrl-shift-b         WholeWord
+ctrl-shift-c         MatchCase
+escape               CloseFind
+
+[Axio > FindBar]
+ctrl-alt-f           ShowReplace
+enter                FindNext
+escape               CloseFind
+shift-enter          FindPrevious
+
+[Axio > FindBar TerminalFind]
+ctrl-alt-f           ShowReplace
+ctrl-shift-j         AddOutput
+ctrl-shift-k         OpenOutput
+enter                FindNext
+escape               CloseFind
+shift-enter          FindPrevious
+
+[Axio > DocumentFind]
+ctrl-shift-b         WholeWord
+ctrl-shift-c         MatchCase
+escape               CloseFind
+
+[Axio > DocumentFind > FindBar]
+ctrl-alt-f           ShowReplace
+ctrl-shift-b         WholeWord
+ctrl-shift-c         MatchCase
+enter                FindNext
+escape               CloseFind
+shift-enter          FindPrevious
+
+[Axio > ReplaceBar DocumentFind]
+ctrl-alt-f           ShowReplace
+ctrl-shift-b         WholeWord
+ctrl-shift-c         MatchCase
+enter                ReplaceOne
+escape               CloseFind, CloseFind
+
+[Axio > ProjectFiles]
+delete               DeleteFile
+f2                   MoveFile
+
+[Axio > PullRequest]
+escape               CancelField
+
+[Axio > Terminal TerminalGrid]
+alt-left             -
+alt-right            -
+ctrl-,               -
+ctrl-.               -
+ctrl-1               -
+ctrl-2               -
+ctrl-a               -
+ctrl-alt-a           -
+ctrl-alt-n           -
+ctrl-alt-s           -
+ctrl-alt-u           -
+ctrl-alt-w           -
+ctrl-b               -
+ctrl-c               -
+ctrl-f               -
+ctrl-g               -
+ctrl-j               -
+ctrl-k               -
+ctrl-l               -
+ctrl-n               -
+ctrl-o               -
+ctrl-p               -
+ctrl-q               -
+ctrl-r               -
+ctrl-s               -
+ctrl-shift-c         Copy
+ctrl-shift-f         ShowFind
+ctrl-shift-g         -
+ctrl-shift-j         AddOutput
+ctrl-shift-k         OpenOutput
+ctrl-shift-o         -
+ctrl-shift-v         Paste
+ctrl-shift-x         -
+ctrl-v               -
+ctrl-w               -
+ctrl-x               -
+ctrl-y               -
+ctrl-z               -
+f4                   -
+shift-f4             -
+shift-tab            -
+tab                  -
+
+[Axio > TerminalReader]
+ctrl-shift-j         AddOutput
+ctrl-shift-k         OpenOutput
+escape               CloseFind
+
+[Axio > Page]
+escape               Close
+
+[Axio > Picker]
+alt-left             -
+alt-right            -
+ctrl-enter           PickSelected
+ctrl-r               -
+ctrl-shift-o         -
+ctrl-shift-x         -
+down                 PickNext
+enter                PickSelected
+escape               CancelField
+f4                   -
+pagedown             PickPageDown
+pageup               PickPageUp
+shift-f4             -
+shift-tab            PickPrevious
+tab                  PickNext
+up                   PickPrevious
+
+[Axio > Picker FollowUps]
+alt-left             -
+alt-right            -
+ctrl-enter           PickSelected
+ctrl-r               -
+ctrl-shift-delete    RemoveFollowUp
+ctrl-shift-o         -
+ctrl-shift-x         -
+down                 PickNext
+enter                PickSelected
+escape               CancelField
+f4                   -
+pagedown             PickPageDown
+pageup               PickPageUp
+shift-enter          PrioritizeFollowUp
+shift-f4             -
+shift-tab            PickPrevious
+tab                  PickNext
+up                   PickPrevious
+
+[Axio > Picker ProjectFind]
+alt-left             -
+alt-right            -
+ctrl-alt-f           PreviewProjectReplace
+ctrl-enter           PickSelected
+ctrl-r               -
+ctrl-shift-b         WholeWord
+ctrl-shift-c         MatchCase
+ctrl-shift-o         -
+ctrl-shift-x         -
+down                 PickNext
+enter                PickSelected
+escape               CancelField
+f4                   -
+pagedown             PickPageDown
+pageup               PickPageUp
+shift-f4             -
+shift-tab            PickPrevious
+tab                  PickNext
+up                   PickPrevious
+
+[Axio > Picker DraftPicker]
+alt-left             -
+alt-right            -
+ctrl-enter           -
+ctrl-r               -
+ctrl-shift-o         -
+ctrl-shift-x         -
+down                 PickNext
+enter                PickSelected
+escape               CancelField
+f4                   -
+pagedown             PickPageDown
+pageup               PickPageUp
+shift-f4             -
+shift-tab            PickPrevious
+tab                  PickNext
+up                   PickPrevious
+
+[Axio > Picker ProjectReplace]
+alt-left             -
+alt-right            -
+ctrl-enter           ApplyProjectReplace
+ctrl-r               -
+ctrl-shift-o         -
+ctrl-shift-x         -
+down                 PickNext
+enter                PickSelected
+escape               CancelField
+f4                   -
+pagedown             PickPageDown
+pageup               PickPageUp
+shift-f4             -
+shift-tab            PickPrevious
+tab                  PickNext
+up                   PickPrevious
+
+[Axio > Page > Picker]
+alt-left             -
+alt-right            -
+ctrl-enter           PickSelected
+ctrl-r               -
+ctrl-shift-o         -
+ctrl-shift-x         -
+down                 PickNext
+enter                PickSelected
+escape               CancelField, Close
+f4                   -
+pagedown             PickPageDown
+pageup               PickPageUp
+shift-f4             -
+shift-tab            PickPrevious
+tab                  PickNext
+up                   PickPrevious
+
+[Decision]
+ctrl-+               -
+ctrl--               -
+ctrl-0               -
+ctrl-=               -
+ctrl-shift-=         -

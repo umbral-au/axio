@@ -48,6 +48,9 @@ mod speech_model;
 mod state;
 mod symbols;
 mod syntax;
+#[cfg(any(test, feature = "window-trial"))]
+#[path = "../tests/tables/mod.rs"]
+mod tables;
 mod terminal;
 mod theme;
 mod transcript;
