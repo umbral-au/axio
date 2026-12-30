@@ -530,8 +530,7 @@ mod tests {
         let started = json!({"type":"turn.started","session":"bay","version":1});
         let review = json!({"type":"desktop.review","request":1,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","outside":false,"repeat":false,"note":false});
         let data = project::fixture();
-        let (dir, engine) =
-            left_by_other(&data, Mode::Review, Some("bay"), &[started, review]);
+        let (dir, engine) = left_by_other(&data, Mode::Review, Some("bay"), &[started, review]);
         // The user quit with the choice that it may go on.
         std::fs::write(dir.join("keep"), "{\"seen\":1}\n").unwrap();
         let (mut found, unreadable) = find(&data).unwrap();
