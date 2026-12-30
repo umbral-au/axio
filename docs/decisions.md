@@ -280,7 +280,7 @@ in [CONTRIBUTING](../CONTRIBUTING.md#merging).
 
 **Decision.** Earlier releases installed `axio` and `ax` into Cargo's bin
 directory. Development builds must not replace them. Use `cargo run` or
-the executable in `target/`, and do not run `cargo install --path .`.
+the executable in `target/`, and do not run `cargo install --path apps/cli`.
 Installers replace the earlier executables in Stage 12, with migration
 notes.
 

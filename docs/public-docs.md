@@ -45,11 +45,11 @@ stable-only importer.
 
 | Product fact | Authority at the same commit | Next step |
 | --- | --- | --- |
-| Flags, arguments, exit codes | `src/help.rs`, `src/main.rs` dispatch, `src/ask.rs`, CLI tests and README | Derive reference rows from shared option definitions as parsers converge. Check examples against the binary |
-| Local commands and keys | `src/interactive/commands.rs`, `docs/commands.txt` and terminal input tests | Export bindings by editor mode, including approval keys |
-| Models and credentials | Bundled catalogue, `src/provider.rs`, `src/models.rs`, `src/interactive/models.rs` and `src/auth.rs` | Export only bundled capabilities. Never snapshot a user’s `providers --json`, `models --json` or doctor output |
-| Settings, environment and permissions | `crates/axio-runtime/src/settings/mod.rs`, `places.rs` in that crate, `src/settings.rs` and `crates/axio-core/src/permission.rs` | Generate field and environment references from the owning definitions |
-| Sessions, usage and failures | `src/sessions.rs`, `src/sessions/pages.rs`, `src/ask/json.rs` and CLI tests | Keep experimental JSON Lines version 1 separate from the storage format. Document event variants and error categories before treating them as stable |
+| Flags, arguments, exit codes | `apps/cli/src/help.rs`, `apps/cli/src/main.rs` dispatch, `apps/cli/src/ask.rs`, CLI tests and README | Derive reference rows from shared option definitions as parsers converge. Check examples against the binary |
+| Local commands and keys | `apps/cli/src/interactive/commands.rs`, `docs/commands.txt` and terminal input tests | Export bindings by editor mode, including approval keys |
+| Models and credentials | Bundled catalogue, `apps/cli/src/provider.rs`, `apps/cli/src/models.rs`, `apps/cli/src/interactive/models.rs` and `apps/cli/src/auth.rs` | Export only bundled capabilities. Never snapshot a user’s `providers --json`, `models --json` or doctor output |
+| Settings, environment and permissions | `crates/axio-runtime/src/settings/mod.rs`, `places.rs` in that crate, `apps/cli/src/settings.rs` and `crates/axio-core/src/permission.rs` | Generate field and environment references from the owning definitions |
+| Sessions, usage and failures | `apps/cli/src/sessions.rs`, `apps/cli/src/sessions/pages.rs`, `apps/cli/src/ask/json.rs` and CLI tests | Keep experimental JSON Lines version 1 separate from the storage format. Document event variants and error categories before treating them as stable |
 
 The [Desktop guide](../desktop/README.md) remains a repository link from
 the overview. A source build includes a matching CLI helper. A published
@@ -96,13 +96,13 @@ a model, inspect a filesystem or render hidden reasoning.
 
 | Proposed id | Evidence | Sequence and state |
 | --- | --- | --- |
-| `first-edit` | `tests/fixtures/ask/task.json` and `tests/cli/interactive.rs` | Start with draft in notes.txt, read, propose draft to final, show diff. Approval writes, refusal leaves bytes unchanged. Review the subsequent echo separately |
+| `first-edit` | `apps/cli/tests/fixtures/ask/task.json` and `apps/cli/tests/cli/interactive.rs` | Start with draft in notes.txt, read, propose draft to final, show diff. Approval writes, refusal leaves bytes unchanged. Review the subsequent echo separately |
 | `stale-edit` | `a_file_that_changes_while_its_edit_waits_withdraws_the_approval` in the same test | Change during review, withdraw, reread before proposing another edit |
-| `model-switch` | `tests/cli/interactive/commands.rs` | Pick another provider, preserve history, send only on the next prompt |
-| `resume-branch` | `tests/cli/interactive/resume.rs` | Resume, select an earlier prompt, revise it and retain the original branch |
-| `context-cost` | `tests/cli/compaction.rs` and `tests/cli/usage.rs` | Cross the threshold, summarise, continue and show usage. Keep estimated or unknown costs distinct from zero |
-| `project-trust` | `tests/cli/interactive/trust.rs` and `permissions.rs` | Review settings, accept or decline, show effective limits and ask again on relevant changes |
-| `one-task` | `tests/fixtures/ask/answer.json` and `tests/cli.rs` | Submit one prompt, show the scripted reply and final result. Keep diagnostics off answer stdout |
+| `model-switch` | `apps/cli/tests/cli/interactive/commands.rs` | Pick another provider, preserve history, send only on the next prompt |
+| `resume-branch` | `apps/cli/tests/cli/interactive/resume.rs` | Resume, select an earlier prompt, revise it and retain the original branch |
+| `context-cost` | `apps/cli/tests/cli/compaction.rs` and `apps/cli/tests/cli/usage.rs` | Cross the threshold, summarise, continue and show usage. Keep estimated or unknown costs distinct from zero |
+| `project-trust` | `apps/cli/tests/cli/interactive/trust.rs` and `permissions.rs` | Review settings, accept or decline, show effective limits and ask again on relevant changes |
+| `one-task` | `apps/cli/tests/fixtures/ask/answer.json` and `apps/cli/tests/cli.rs` | Submit one prompt, show the scripted reply and final result. Keep diagnostics off answer stdout |
 
 Derive ordered frames from synthetic tests with input, visible output,
 choice, successor and state change. Normalize variable ids, paths and

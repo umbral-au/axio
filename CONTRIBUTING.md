@@ -99,7 +99,7 @@ Check commit subjects and trailers for personal details before sharing.
 | `just live [options]` | A [live check](#live-checks) of the paid providers within the monthly spending cap, or of Stage 07 on OpenCode Go with `--task first-usable` or `--task past-fixes`; `--dry-run` starts nothing | 0 when every run passed |
 
 Run the CLI with `cargo run` or from `target/`. Do not run
-`cargo install --path .`, which would replace an `axio` or `ax` installed
+`cargo install --path apps/cli`, which would replace an `axio` or `ax` installed
 by an earlier release
 ([decision 15](docs/decisions.md#15--earlier-executables)).
 
@@ -449,8 +449,8 @@ OpenAI or Anthropic within the cap with `--provider`.
 to `main`. Each entry has a bug report that describes what a user saw,
 not the fix, the regression tests the fix added, its test files and
 the one test command the model may run. The test files are every
-command test under `tests/` the fix changed, so none still expects the
-old behaviour, but not unit tests in `src/`, which would show the new
+command test under `apps/cli/tests/` the fix changed, so none still expects the
+old behaviour, but not unit tests in `apps/cli/src/`, which would show the new
 code. For each fix, the check exports the fix's parent with
 `git archive` into a temporary folder, so the project has no `.git` and
 no later history, adds only the fix's test files, and builds the tests

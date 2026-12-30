@@ -80,7 +80,7 @@ the target architecture.
 - **Verification.** Unit test; scripted provider fixture
 - **Stage.** 04 · **Status.** Implemented at `b5c325a`. Both hosts
   check permissions before opening a file. An outside read needs
-  approval by default. See `tests/cli.rs`
+  approval by default. See `apps/cli/tests/cli.rs`
   (`reads_outside_ask_and_version_control_internals_stay_protected`)
   and `crates/axio-core/src/tests/permission.rs`
   (`defaults_allow_reads_inside_the_workspace_and_ask_for_the_rest`).
@@ -208,7 +208,7 @@ the target architecture.
      writing.
 - **Verification.** Unit test; scripted provider fixture
 - **Stage.** 04 · **Status.** Implemented. Evidence in
-  `tests/cli/resume.rs` covers
+  `apps/cli/tests/cli/resume.rs` covers
   `batch_edit_applies_three_replacements_in_one_call`. See also
   `crates/axio-runtime/src/files/tests.rs` for
   `batch_edit_matches_original_bytes_and_previews_one_atomic_change`,
@@ -289,12 +289,12 @@ the target architecture.
   hash. Evidence: `crates/axio-runtime/src/files/tests.rs`
   `an_exact_unique_edit_applies_and_reports_a_diff` and
   `a_whole_file_write_keeps_endings_and_reports_a_diff`;
-  `src/interactive/wording/tests.rs`
+  `apps/cli/src/interactive/wording/tests.rs`
   `diff_rows_number_each_line_and_keep_its_sign`; on Linux and macOS,
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   `an_edit_waits_for_approval_with_its_diff_and_yes_applies_it` and
   `a_file_that_changes_while_its_edit_waits_withdraws_the_approval`,
-  and `tests/cli/interactive/scenario.rs`
+  and `apps/cli/tests/cli/interactive/scenario.rs`
   `a_bug_is_fixed_with_approvals_across_ctrl_c_and_continue` · **Docs.**
   [Review and permission](../interaction.md#review-and-permission)
 
@@ -340,13 +340,13 @@ the target architecture.
   `a_branch_holds_what_the_model_saw_at_its_fork_point`,
   `an_older_log_resumes_with_nothing_read` and
   `a_call_that_failed_or_was_interrupted_records_no_read`;
-  `tests/cli/resume.rs`
+  `apps/cli/tests/cli/resume.rs`
   `a_continued_session_edits_what_the_model_saw_unless_it_changed` and
-  `an_older_log_continues_with_nothing_read`; `tests/cli/scenario.rs`
+  `an_older_log_continues_with_nothing_read`; `apps/cli/tests/cli/scenario.rs`
   `a_bug_is_found_fixed_and_tested_across_an_interruption`; on Linux
-  and macOS, `tests/cli/interactive/scenario.rs`
+  and macOS, `apps/cli/tests/cli/interactive/scenario.rs`
   `a_bug_is_fixed_with_approvals_across_ctrl_c_and_continue` and
-  `tests/cli/interactive/resume.rs`
+  `apps/cli/tests/cli/interactive/resume.rs`
   `a_branch_keeps_what_the_model_saw_at_its_fork_point` ·
   **Docs.** [Tools](../target-architecture.md#tools),
   [File tools](../architecture.md#file-tools)
@@ -381,22 +381,22 @@ the target architecture.
   `crates/axio-runtime/src/files/walk/tests.rs`, whose cases were
   checked with `git check-ignore`, and
   `ask_finds_files_without_approval_or_a_process_and_skips_ignored_ones`
-  in `tests/cli/find.rs`. Statement 3:
+  in `apps/cli/tests/cli/find.rs`. Statement 3:
   `above_the_cap_the_result_says_how_many_were_not_listed` and
   `long_paths_stop_the_list_at_the_byte_cap`. Statement 4: the search is
   in-process code, and the `axio ask` test runs it with an empty `PATH`.
   Statement 5, for `read_file` and `find_files` deny rules from flags and
   settings: `deny_rules_keep_the_paths_they_cover_out_of_every_search`
-  in `tests/cli/find.rs`,
+  in `apps/cli/tests/cli/find.rs`,
   `a_search_never_names_what_a_deny_rule_covers` in
-  `tests/cli/interactive/withheld.rs`, and
+  `apps/cli/tests/cli/interactive/withheld.rs`, and
   `deny_rules_withhold_what_they_cover_and_skip_a_folder_they_cover_whole`,
   `a_link_is_withheld_when_a_read_of_it_would_be_denied` and
   `each_search_honours_its_own_deny_rules_and_those_for_reads` in
   `crates/axio-runtime/src/files/tests.rs`.
   The interactive row is checked by
   `a_search_runs_without_asking_and_says_what_it_found` in
-  `tests/cli/interactive/find.rs`. A local measurement is in the pull
+  `apps/cli/tests/cli/interactive/find.rs`. A local measurement is in the pull
   request; no hosted benchmark runs it yet · **Docs.**
   [Tools](../target-architecture.md#tools)
 
@@ -443,7 +443,7 @@ the target architecture.
   `a_literal_search_matches_regular_expression_characters_as_written`
   in `crates/axio-runtime/src/files/search/tests.rs` and
   `ask_searches_file_contents_without_approval_or_a_process` in
-  `tests/cli/search.rs`, which also runs the search with an empty
+  `apps/cli/tests/cli/search.rs`, which also runs the search with an empty
   `PATH`. Statement 2:
   `results_stop_at_the_limit_and_say_how_many_more_exist` and
   `long_lists_stop_at_the_byte_cap`. Statement 3:
@@ -457,16 +457,16 @@ the target architecture.
   `each_search_honours_its_own_deny_rules_and_those_for_reads` in
   `crates/axio-runtime/src/files/tests.rs`, and
   `deny_rules_keep_the_files_they_cover_out_of_every_search` in
-  `tests/cli/search.rs` and
+  `apps/cli/tests/cli/search.rs` and
   `deny_rules_keep_the_paths_they_cover_out_of_every_search` in
-  `tests/cli/find.rs`, which check each rule from the command line. Case, context, cut lines and encodings:
+  `apps/cli/tests/cli/find.rs`, which check each rule from the command line. Case, context, cut lines and encodings:
   `ignore_case_folds_ascii_letters_in_both_modes`,
   `context_lines_surround_matches_without_repeating_or_hiding_one`,
   `long_lines_are_cut_around_the_match` and
   `text_that_is_not_utf8_is_searched_with_replacement_characters`.
   The interactive row is checked by
   `a_content_search_runs_without_asking_and_says_what_it_found` in
-  `tests/cli/interactive/search.rs`. A local measurement is in the pull
+  `apps/cli/tests/cli/interactive/search.rs`. A local measurement is in the pull
   request; no hosted benchmark runs it yet · **Docs.**
   [Execution model](../target-architecture.md#execution-model),
   [Content search](../architecture.md#content-search)
@@ -518,14 +518,14 @@ the target architecture.
   result names a handle to the whole output, which `read_output` reads
   by line range or searches (RUN-018). The saved copy is a file of the
   session, not yet a content-addressed blob (SES-005). `axio ask`
-  offers the tool behind its approval rules (`tests/cli.rs`
+  offers the tool behind its approval rules (`apps/cli/tests/cli.rs`
   `ask_runs_a_task_that_its_rules_allow`). Evidence:
   `crates/axio-runtime/tests/children/shell.rs`
   `a_turn_sees_the_exit_status_duration_and_output`,
   `commands_start_in_the_session_directory`,
   `long_output_keeps_its_start_and_end_with_a_hint`,
   `cut_output_is_saved_whole_behind_a_handle` and
-  `shell_overhead_stays_within_budget`; `tests/cli/outputs.rs`
+  `shell_overhead_stays_within_budget`; `apps/cli/tests/cli/outputs.rs`
   `cut_output_is_read_back_by_range_and_search_and_after_a_resume` ·
   **Docs.** [Targets for the agent](../performance.md#targets-for-the-agent),
   [Process door and shell tool](../architecture.md#process-door-and-shell-tool)
@@ -577,7 +577,7 @@ the target architecture.
   `a_tree_that_ignores_the_request_to_stop_is_killed_after_the_grace`,
   `the_watcher_outlasts_the_signals_that_end_its_host`,
   `a_host_that_exits_without_shutting_down_leaves_nothing_running` and
-  `the_watcher_leaves_once_the_commands_end`; `tests/cli.rs`
+  `the_watcher_leaves_once_the_commands_end`; `apps/cli/tests/cli.rs`
   `killing_ask_ends_the_command_tree_it_started` (Unix) ·
   **Docs.** [Ownership and cancellation](../target-architecture.md#ownership-and-cancellation),
   [Process door and shell tool](../architecture.md#process-door-and-shell-tool)
@@ -633,11 +633,11 @@ the target architecture.
   and verifies the last bytes remain available exactly once in
   `an_exit_just_after_a_poll_leaves_the_final_bytes_for_the_next_poll`.
   Other checks include `crates/axio-runtime/tests/children/watcher.rs` (Unix)
-  `killing_the_host_ends_its_background_commands` and `tests/cli/background.rs`
+  `killing_the_host_ends_its_background_commands` and `apps/cli/tests/cli/background.rs`
   `a_background_command_is_polled_fed_and_stopped_by_handle`,
   `writing_input_needs_approval_but_polling_and_stopping_do_not` and
   `a_continued_session_numbers_its_handles_after_earlier_runs`;
-  `tests/cli/interactive/background.rs` (Unix)
+  `apps/cli/tests/cli/interactive/background.rs` (Unix)
   `input_for_a_background_command_waits_for_approval` and
   `escape_ends_a_poll_wait_but_not_the_command`;
   `crates/axio-runtime/src/session/tests/history.rs`
