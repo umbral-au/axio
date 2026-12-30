@@ -9,7 +9,6 @@ use std::sync::Arc;
 pub(crate) mod launch;
 pub mod list;
 mod outline;
-mod paths;
 mod quick;
 #[path = "worktrees/removal.rs"]
 pub(crate) mod removal;
@@ -79,7 +78,6 @@ pub struct Picker {
     file_query: Option<String>,
     active_file: Option<String>,
     pub files: bool,
-    destination: Option<paths::Destination>,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -606,9 +604,8 @@ impl Axio {
         if matches!(kind, Command::Shortcuts) {
             return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
         }
-        let Back { row, mut restore } = back;
-        let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
-        let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
+        let Back { row, restore } = back;
+        let files_only = matches!(kind, Command::Files(files::Command::QuickOpen));
         let mut picker = if matches!(
             kind,
             Command::Worktrees(crate::worktrees::Command::Switch)
@@ -620,87 +617,12 @@ impl Axio {
                 cx,
             )
         } else if files_only {
-            let destination = if inserting {
-                let Some(at) = self.path_destination() else {
-                    self.focus_editor(window, cx);
-                    return;
-                };
-                restore = Some(self.editor.view.focus_handle(cx));
-                Some(at)
-            } else {
-                None
-            };
-            let action = if inserting {
-                |it| Command::Prompt(prompt::Command::PlacePath(it))
-            } else {
-                |it| Command::Files(files::Command::Open(it))
-            };
-            let data = if inserting { drafts::data_root() } else { None };
-            let eligible = move |root: &Path, path: &str| {
-                !inserting
-                    || (paths::allowed(path)
-                        && !data
-                            .as_ref()
-                            .is_some_and(|d| root.join(path).starts_with(d)))
-            };
-            let token = Arc::new(());
-            let owner = Arc::downgrade(&token);
-            let root = self.project().root.clone();
-            let include = eligible.clone();
-            let scan = cx.background_executor().spawn(async move {
-                let (mut names, partial) = files(&root, || owner.strong_count() == 0);
-                if inserting {
-                    names.retain(|path| owner.strong_count() != 0 && include(&root, path));
-                }
-                (names, partial)
-            });
-            let weak = Arc::downgrade(&token);
-            cx.spawn_in(window, async move |this, cx| {
-                let (paths, partial) = scan.await;
-                let _ = this.update_in(cx, |app, window, cx| {
-                    if weak.upgrade().is_none() {
-                        return;
-                    }
-                    let Some(picker) = app.picker.as_mut() else {
-                        return;
-                    };
-                    let project = &app.projects[app.index];
-                    picker.entries.extend(
-                        paths
-                            .into_iter()
-                            .filter(|path| !project.buffers.contains_key(path))
-                            .map(|path| Entry::new(path.clone(), "", action(path))),
-                    );
-                    picker.partial = partial;
-                    picker.finish_files(&app.field.text());
-                    app.finish_pending_open(window, cx);
-                    cx.notify();
-                });
-            })
-            .detach();
             let mut picker = Picker {
                 files: true,
-                destination,
                 active_file: self.project().active.clone(),
-                rows: Rows {
-                    loading: Some(token),
-                    ..Default::default()
-                },
+                rows: self.file_rows(false, window, cx),
                 ..Default::default()
             };
-            for (path, buffer) in &self.project().buffers {
-                if !eligible(&self.project().root, path) {
-                    continue;
-                }
-                picker.entries.push(Entry::new(
-                    path.clone(),
-                    if buffer.dirty() { "Edited" } else { "Open" },
-                    action(path.clone()),
-                ));
-            }
-            picker
-                .entries
-                .sort_by_key(|e| self.project().quick_rank(&e.label));
             picker.search("");
             picker
         } else {
@@ -899,14 +821,9 @@ impl Axio {
         };
         picker.restore = restore;
         picker.row = row;
-        let initial = picker
-            .destination
-            .as_ref()
-            .map(|at| at.initial(&self.editor.text()))
-            .unwrap_or_default();
         self.picker = Some(picker);
         self.field.set(
-            &initial,
+            "",
             if matches!(
                 kind,
                 Command::Worktrees(crate::worktrees::Command::Switch)
@@ -918,13 +835,10 @@ impl Axio {
             } else {
                 (8, "Search commands")
             },
-            initial.encode_utf16().count(),
+            0,
             "",
             cx,
         );
-        if inserting {
-            self.update_picker(0, window, cx);
-        }
         self.type_in_list(window, cx);
     }
 
@@ -1010,12 +924,7 @@ impl Axio {
         let command = match pending {
             Pending::Replace => picker.start_replace(),
             Pending::Choice => picker.choice().filter(|cmd| {
-                picker.list().is_some()
-                    || matches!(
-                        cmd,
-                        Command::Files(files::Command::Open(_))
-                            | Command::Prompt(prompt::Command::PlacePath(_))
-                    )
+                picker.list().is_some() || matches!(cmd, Command::Files(files::Command::Open(_)))
             }),
         };
         if let Some(command) = command

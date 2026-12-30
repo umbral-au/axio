@@ -3,6 +3,7 @@
 mod go_to;
 mod naming;
 mod outline;
+mod paths;
 pub(crate) mod quick;
 mod refresh;
 mod view;
@@ -11,6 +12,7 @@ use super::*;
 pub(crate) use go_to::GoTo;
 pub(crate) use naming::Naming;
 pub use outline::SymbolJump;
+pub(crate) use paths::allowed as path_for_prompt;
 use project::Target;
 use rules::{OnList, OnPage, Rules};
 #[cfg(test)]

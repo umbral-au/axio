@@ -1,9 +1,93 @@
 //! Quick Open's order for project paths. A lower score is a better match,
 //! and equal scores keep the caller's order, so recent tabs stay first.
 
-use super::{Picker, ROW_LIMIT};
+use super::*;
+
+impl Axio {
+    pub(crate) fn file_rows(
+        &self,
+        inserting: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Rows {
+        let action = if inserting {
+            |it| Command::Prompt(prompt::Command::PlacePath(it))
+        } else {
+            |it| Command::Files(files::Command::Open(it))
+        };
+        let data = if inserting { drafts::data_root() } else { None };
+        let eligible = move |root: &Path, path: &str| {
+            !inserting
+                || (files::path_for_prompt(path)
+                    && !data
+                        .as_ref()
+                        .is_some_and(|d| root.join(path).starts_with(d)))
+        };
+        let token = Arc::new(());
+        let owner = Arc::downgrade(&token);
+        let root = self.project().root.clone();
+        let include = eligible.clone();
+        let scan = cx.background_executor().spawn(async move {
+            let (mut names, partial) = files(&root, || owner.strong_count() == 0);
+            if inserting {
+                names.retain(|path| owner.strong_count() != 0 && include(&root, path));
+            }
+            (names, partial)
+        });
+        let weak = Arc::downgrade(&token);
+        cx.spawn_in(window, async move |this, cx| {
+            let (paths, partial) = scan.await;
+            let _ = this.update_in(cx, |app, window, cx| {
+                if weak.upgrade().is_none() {
+                    return;
+                }
+                let Some(picker) = app.picker.as_mut() else {
+                    return;
+                };
+                let project = &app.projects[app.index];
+                picker.entries.extend(
+                    paths
+                        .into_iter()
+                        .filter(|path| !project.buffers.contains_key(path))
+                        .map(|path| Entry::new(path.clone(), "", action(path))),
+                );
+                picker.partial = partial;
+                picker.finish_files(&app.field.text());
+                app.finish_pending_open(window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        let mut rows = Rows {
+            loading: Some(token),
+            ..Default::default()
+        };
+        for (path, buffer) in &self.project().buffers {
+            if !eligible(&self.project().root, path) {
+                continue;
+            }
+            rows.entries.push(Entry::new(
+                path.clone(),
+                if buffer.dirty() { "Edited" } else { "Open" },
+                action(path.clone()),
+            ));
+        }
+        rows.entries
+            .sort_by_key(|e| self.project().quick_rank(&e.label));
+        rows
+    }
+}
 
 impl Picker {
+    pub(crate) fn search_paths(&mut self, active: &Option<String>, query: &str) {
+        if !self.files {
+            self.files = true;
+            self.active_file.clone_from(active);
+            self.search("");
+        }
+        self.search(query);
+    }
+
     pub(super) fn finish_files(&mut self, query: &str) {
         // The walk appends entries. Their indices stay stable even if a
         // better filename match sorts ahead of a manually selected tab.

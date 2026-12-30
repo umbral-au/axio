@@ -1,22 +1,93 @@
 //! Insert a project-relative name as editable prompt text.
 
-use super::*;
+use crate::*;
+use picker::{Entry, List, Look, Picker, Rows, list::Fill};
+use std::borrow::Cow;
 use std::ops::Range;
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct Destination {
+struct Destination {
     project: usize,
     chat: usize,
     revision: u64,
     selection: Range<usize>,
 }
 
+impl List for Destination {
+    fn title(&self, _: &Axio) -> Cow<'static, str> {
+        "Insert file path".into()
+    }
+
+    fn field(&self) -> (i32, &'static str) {
+        (7, "File name or path, optional line and column")
+    }
+
+    fn keys(&self) -> &'static str {
+        "Picker DraftPicker"
+    }
+
+    fn caret(&self, text: &str) -> Option<usize> {
+        Some(text.encode_utf16().count())
+    }
+
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Insert name only")
+    }
+
+    fn pending(&self) -> &'static str {
+        "Inserting when ready…"
+    }
+
+    fn look<'a>(&self, entry: &'a Entry) -> Look<'a> {
+        let (folder, title) = entry.label.rsplit_once('/').unwrap_or(("", &entry.label));
+        Look {
+            folder,
+            title,
+            hint: entry.hint.as_str().into(),
+        }
+    }
+
+    fn nothing(&self, rows: &Rows, app: &Axio) -> &'static str {
+        if app.picker.as_ref().is_some_and(|p| p.position.is_some())
+            && app.field.text().trim().starts_with(':')
+        {
+            "Open a file first, or enter a file name before the line number."
+        } else if rows.entries.is_empty() {
+            "No visible project files found."
+        } else {
+            "Try a shorter search or clear the field."
+        }
+    }
+
+    fn fill(&self) -> Option<Fill> {
+        Some(|app, _, _| {
+            if let Some(picker) = &mut app.picker {
+                picker.search_paths(&app.projects[app.index].active, &app.field.text());
+            }
+        })
+    }
+}
+
 impl Axio {
+    pub(crate) fn open_paths(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut back) = self.leave_list(window, cx) else {
+            return;
+        };
+        let Some(destination) = self.path_destination() else {
+            self.focus_editor(window, cx);
+            return;
+        };
+        back.restore = Some(self.editor.view.focus_handle(cx));
+        let rows = self.file_rows(true, window, cx);
+        let initial = destination.initial(&self.editor.text());
+        self.show_rows(destination, rows, &initial, back, window, cx);
+    }
+
     pub fn project_composer(&self) -> bool {
         self.index != 0 && !self.local_composer() && self.project().chat().agent.asks().is_none()
     }
 
-    pub(super) fn path_destination(&self) -> Option<Destination> {
+    fn path_destination(&self) -> Option<Destination> {
         Some(Destination {
             project: self.index,
             chat: self.project().selected,
@@ -170,7 +241,7 @@ impl Axio {
     fn apply_path(&self, path: &str) -> Result<(), &'static str> {
         let changed = "The draft or insertion point changed. Choose the file again.";
         let picker = self.picker.as_ref().ok_or(changed)?;
-        let target = picker.destination.as_ref().ok_or(changed)?;
+        let (target, _) = picker.shown::<Destination>().ok_or(changed)?;
         if !self.project_composer()
             || self.path_destination().as_ref() != Some(target)
             || picker.query.as_ref() != Some(&self.field.text().trim().to_lowercase())
@@ -220,12 +291,12 @@ impl Axio {
 
 impl Picker {
     pub fn inserting_path(&self) -> bool {
-        self.destination.is_some()
+        self.shown::<Destination>().is_some()
     }
 }
 
 impl Destination {
-    pub(super) fn initial(&self, text: &str) -> String {
+    fn initial(&self, text: &str) -> String {
         let start = prefix(text, self.selection.clone());
         if start < self.selection.start {
             text[start + 1..self.selection.start].into()
@@ -264,7 +335,7 @@ fn prefix(text: &str, selection: Range<usize>) -> usize {
     at
 }
 
-pub(super) fn allowed(path: &str) -> bool {
+pub(crate) fn allowed(path: &str) -> bool {
     project::visible(Path::new(path))
         && !path.contains(['`', '\\'])
         && !path.contains(" @")

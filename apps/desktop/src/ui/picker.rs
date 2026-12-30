@@ -7,8 +7,6 @@ impl Axio {
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.keys()
-        } else if picker.inserting_path() {
-            "Picker DraftPicker"
         } else {
             "Picker"
         }
@@ -24,8 +22,6 @@ impl Axio {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
-        } else if picker.inserting_path() {
-            "Insert file path"
         } else if picker.files {
             "Quick open"
         } else {
@@ -37,9 +33,6 @@ impl Axio {
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
         let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
-            _ if picker.pending_open.is_some() && picker.inserting_path() => {
-                "Inserting when ready…".to_owned()
-            }
             _ if matches!(
                 picker.pending_open,
                 Some((_, crate::picker::Pending::Replace))
@@ -95,8 +88,6 @@ impl Axio {
     fn picker_returns(picker: &crate::picker::Picker) -> Option<&'static str> {
         if let Some(list) = picker.list() {
             list.returns()
-        } else if picker.inserting_path() {
-            Some("↵  Insert name only")
         } else {
             Some("↵  Open")
         }
