@@ -102,8 +102,10 @@ fn prompt(
     #[cfg(axio_appkit)]
     let words = format!("{title} {}", detail.unwrap_or_default());
     view.update(cx, |_, cx| {
-        cx.observe_window_activation(window, |view, _, _| view.start_again())
-            .detach();
+        cx.observe_window_activation(window, |view, window, cx| {
+            view.start_again(window, cx);
+        })
+        .detach();
         cx.on_next_frame(window, move |_, _, cx| {
             // VoiceOver may name only the button that has the keyboard, and it
             // says this after that.
@@ -116,15 +118,16 @@ fn prompt(
     handle.with_view(view, window, cx)
 }
 
-/// Whether a click was meant for the question. It can come up under a pointer
-/// that still clicks what was there before, like the question before this one.
-/// The click that brings the window to the front was meant for the window.
+/// Whether a click or a tap of a key was meant for the question, which was
+/// `shown` for so long when it went down. It can come up under a pointer that
+/// still clicks what was there before, like the question before this one. The
+/// click that brings the window to the front was meant for the window.
 fn meant(event: &ClickEvent, shown: Option<Duration>) -> bool {
     let first = event.first_focus();
     let read = shown.is_some_and(|shown| shown >= question::READ);
     // Letting go of any button ends in a click if the left one is down.
     let left = event.standard_click();
-    event.is_keyboard() || (event.click_count() == 1 && !first && read && left)
+    read && (event.is_keyboard() || (event.click_count() == 1 && !first && left))
 }
 
 /// Whether a key belongs to somebody who still writes elsewhere. Those that
@@ -182,11 +185,22 @@ impl Decision {
         }
     }
 
-    // Nobody read it behind another window, and a press from there was not made
-    // on it either.
-    fn start_again(&mut self) {
+    /// How long the question had been there when a key went down.
+    fn shown(&self, at: Instant) -> Duration {
+        #[cfg(feature = "window-trial")]
+        if super::window_trial::interaction::LOOKED.get() {
+            return question::READ;
+        }
+        at.saturating_duration_since(self.since)
+    }
+
+    // Nobody read it behind another window. A press from there was not made on
+    // it either, and the answer that has the keyboard was chosen before.
+    fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.since = Instant::now();
         self.pressed = None;
+        question::wait_for_press(cx);
+        self.go_astray(window, cx);
     }
 
     // The keyboard goes back to the button that does nothing, and keys that come
@@ -254,7 +268,7 @@ fn keys_reach_both_ends_of_a_list_and_no_further() {
 impl Render for Decision {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !super::ui::in_front(window) {
-            self.start_again();
+            self.start_again(window, cx);
         }
         // A completed load behind the dialog may have moved keyboard focus.
         if !self
@@ -312,16 +326,16 @@ impl Render for Decision {
                         }))
                     })
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
-                        // A key held since before the button had the keyboard
-                        // was not meant for it.
+                        // A press counts from when it went down. A key held since
+                        // before the button had the keyboard was not meant for it.
                         let keyboard = event.is_keyboard();
-                        let held = keyboard && !question::tapped(cx);
-                        // A press counts from when it went down.
-                        let meant = meant(event, view.pressed.take());
+                        let press = view.pressed.take();
+                        let tap = question::tapped_at(cx).map(|at| view.shown(at));
+                        let meant = meant(event, if keyboard { tap } else { press });
                         // The space between two words is no answer either.
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
-                        if !astray && (index == view.cancel || (meant && !held)) {
+                        if !astray && (index == view.cancel || meant) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -545,7 +559,10 @@ mod tests {
         (other.up.button, other.up.click_count) = (MouseButton::Right, 1);
         let other = ClickEvent::Mouse(other);
         assert!(!meant(&other, Some(read)), "another button came up");
-        // The keyboard starts on the button that does nothing.
-        assert!(meant(&ClickEvent::default(), None));
+        // Tab can have moved the keyboard to an answer already.
+        let key = ClickEvent::default();
+        assert!(key.is_keyboard() && meant(&key, Some(read)));
+        assert!(!meant(&key, Some(read / 2)), "a key came too soon");
+        assert!(!meant(&key, None), "a held key answered");
     }
 }

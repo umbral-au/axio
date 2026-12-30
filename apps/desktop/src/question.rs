@@ -271,7 +271,11 @@ struct Press {
     held: [Option<Instant>; 2],
     began: Option<(usize, Instant)>,
     last: Option<Instant>,
-    tap: bool,
+    // When the key went down that was tapped last.
+    tap: Option<Instant>,
+    // When a question began to wait for a new press, until some key went down
+    // or came up. What repeats until then was down before.
+    waits: Option<Instant>,
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
@@ -290,6 +294,7 @@ impl Press {
     }
 
     fn down(&mut self, key: &str, at: Instant) {
+        let waits = self.waits.take().is_some_and(|since| at - since < LOST);
         if key == "tab" {
             self.tab_repeats = Self::still_down(self.tab.replace(at), at);
         }
@@ -300,7 +305,7 @@ impl Press {
         };
         let follows = self.last.is_some_and(|last| at - last < TAP / 4);
         let again = Self::still_down(self.held[key].replace(at), at);
-        self.began = (!again && !follows).then_some((key, at));
+        self.began = (!again && !follows && !waits).then_some((key, at));
         self.last = Some(at);
     }
 
@@ -310,6 +315,7 @@ impl Press {
     }
 
     fn up(&mut self, key: &str, at: Instant) {
+        self.waits = None;
         if key == "tab" {
             self.tab = None;
         }
@@ -317,7 +323,7 @@ impl Press {
         self.last = Some(at);
         self.held[key] = None;
         let began = self.began.take().filter(|(began, _)| *began == key);
-        self.tap = began.is_some_and(|(_, began)| at - began < TAP);
+        self.tap = began.map(|(_, at)| at).filter(|began| at - *began < TAP);
     }
 }
 
@@ -357,7 +363,18 @@ pub fn tab_repeats(cx: &App) -> bool {
 
 /// Whether the Space or Return that came up last was tapped, not held.
 pub fn tapped(cx: &App) -> bool {
-    cx.try_global::<Press>().is_some_and(|press| press.tap)
+    tapped_at(cx).is_some()
+}
+
+/// When it went down, if it was tapped.
+pub fn tapped_at(cx: &App) -> Option<Instant> {
+    cx.try_global::<Press>()?.tap
+}
+
+/// The window came to the front, maybe with a key down that repeats from now
+/// on. X11 does not say so, neither then nor with the repeats.
+pub fn wait_for_press(cx: &mut App) {
+    cx.default_global::<Press>().waits = Some(Instant::now());
 }
 
 #[cfg(test)]
@@ -585,7 +602,7 @@ mod tests {
         };
         let up = |keys: &mut Press, key: &str, ms: u64| {
             keys.up(key, at(ms));
-            keys.tap
+            keys.tap.is_some()
         };
         down(&mut keys, "space", false, 0);
         assert!(up(&mut keys, "space", 90), "a tap was lost");
@@ -639,6 +656,34 @@ mod tests {
         down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
         let taken = up(&mut keys, "enter", 8080 + LOST.as_millis() as u64);
         assert_eq!(taken, !cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn a_key_that_was_down_before_the_window_came_back_is_no_tap() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let back = || Press {
+            waits: Some(at(0)),
+            ..Press::default()
+        };
+        let tap = |keys: &mut Press, ms: u64| {
+            keys.down("enter", at(ms));
+            keys.up("enter", at(ms + 80));
+            keys.tap
+        };
+        // How long a system waits before a key repeats is the user's choice.
+        for first in [30, 660, 2000] {
+            let mut keys = back();
+            assert_eq!(tap(&mut keys, first), None, "a repeat after {first}");
+            assert_eq!(tap(&mut keys, first + 900), Some(at(first + 900)));
+        }
+        // It came up, or another key ended its repeats.
+        let mut keys = back();
+        keys.up("enter", at(200));
+        assert_eq!(tap(&mut keys, 900), Some(at(900)));
+        let mut keys = back();
+        keys.down("tab", at(200));
+        assert_eq!(tap(&mut keys, 900), Some(at(900)));
     }
 
     #[test]
