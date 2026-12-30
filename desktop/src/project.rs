@@ -13,15 +13,16 @@ pub(crate) use tree::Tree as Files;
 
 pub(crate) use crate::names::{relative_name, visible};
 use crate::pictures::{Message, Tray};
+use crate::text::{LIMIT, problem};
+pub(crate) use crate::text::{read_text, regular};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 #[cfg(all(unix, test))]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const LIMIT: u64 = 1024 * 1024;
 const CONFLICT: &str =
     "The file changed outside Axio. Your draft is safe. Save a copy to keep both versions.";
 
@@ -704,29 +705,6 @@ fn check_stamp(text: &str, stamp: Option<&str>) -> io::Result<()> {
     Ok(())
 }
 
-fn problem(reason: &str) -> io::Error {
-    io::Error::other(reason)
-}
-
-pub(super) fn regular(root: &Path, name: &str) -> io::Result<PathBuf> {
-    let file = root.join(name);
-    if !visible(Path::new(name))
-        || file.canonicalize()? != file
-        || !file.symlink_metadata()?.is_file()
-        || !crate::disk::plain(&file.symlink_metadata()?)
-    {
-        return Err(problem("Choose a regular file inside the project."));
-    }
-    Ok(file)
-}
-pub(super) fn read_text(path: &Path) -> io::Result<String> {
-    let file = crate::disk::read(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(problem("Choose a regular text file."));
-    }
-    read_bounded(file)
-}
-
 pub fn read_copy(path: &Path) -> io::Result<String> {
     let supported = path
         .extension()
@@ -747,19 +725,6 @@ pub fn read_copy(path: &Path) -> io::Result<String> {
     Ok(text)
 }
 
-fn read_bounded(file: fs::File) -> io::Result<String> {
-    let mut data = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut data)?;
-    if data.len() as u64 > LIMIT {
-        return Err(problem("The editor opens files up to 1 MiB."));
-    }
-    let text =
-        String::from_utf8(data).map_err(|_| problem("Only UTF-8 text files are supported."))?;
-    if text.contains('\0') {
-        return Err(problem("This looks like a binary file."));
-    }
-    Ok(text)
-}
 /// Whether this folder or one above it is in Git, so that its files have an
 /// earlier version to go back to.
 pub fn in_git(root: &Path) -> bool {

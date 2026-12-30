@@ -50,6 +50,7 @@ mod state;
 mod symbols;
 mod syntax;
 mod terminal;
+mod text;
 mod theme;
 mod transcript;
 mod turn_files;
