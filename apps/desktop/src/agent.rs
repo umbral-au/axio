@@ -2091,6 +2091,10 @@ impl Agent {
         {
             return false;
         }
+        let refused = self
+            .pending_review()
+            .filter(|(_, review)| !allow && review.other.is_some())
+            .and_then(|(_, review)| review.allowed());
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
             return false;
         };
@@ -2101,6 +2105,7 @@ impl Agent {
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
                 answer.given(allow, counts);
+                self.allowed.retain(|it| Some(it) != refused.as_ref());
                 counts
             }
             // The first answer counts, and this one came second.

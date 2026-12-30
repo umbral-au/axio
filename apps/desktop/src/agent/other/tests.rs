@@ -1828,3 +1828,23 @@ fn a_yes_that_a_stop_overtook_is_not_told_as_running() {
         assert_eq!(turn.answer().tools[0].result, result);
     }
 }
+
+#[test]
+fn a_no_takes_back_that_the_command_is_allowed_in_the_chat() {
+    let mut turn = Turn::new(Mode::Review);
+    let root = turn.answer().root.canonicalize().unwrap();
+    let ask = |n| asks(n, json!({"folder":root,"repeat":true}));
+    turn.says(ask(1));
+    assert!(allow(&mut turn, true));
+    turn.says(ask(2));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    turn.says(withdrawn(2));
+    // It waits for the user, who says no this time.
+    turn.says(ask(3));
+    assert!(decline(&mut turn));
+    assert_eq!(
+        turn.chat.agent.allowed(),
+        None,
+        "the next turn would run it"
+    );
+}
