@@ -10,7 +10,6 @@ mod conversation;
 mod decision;
 mod dictate;
 mod dictation_key;
-mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
 mod editor;
@@ -62,6 +61,7 @@ mod work;
 mod workspace;
 mod writing;
 
+use axio_files::disk;
 use dictation::Ended;
 use editor::Editor;
 use gpui::{

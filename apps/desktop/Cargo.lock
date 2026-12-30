@@ -548,7 +548,9 @@ dependencies = [
 name = "axio-files"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "libc",
  "sha2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

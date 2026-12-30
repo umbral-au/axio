@@ -6,4 +6,5 @@
 //! terminal.
 
 pub mod digest;
+pub mod disk;
 pub mod secrets;
