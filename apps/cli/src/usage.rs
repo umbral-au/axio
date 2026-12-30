@@ -5,8 +5,7 @@
 
 use axio_runtime::usage::Totals;
 
-use crate::compaction::Context;
-use crate::context::grouped;
+use crate::context::{Context, grouped};
 
 const PER_DOLLAR: u64 = 1_000_000_000_000;
 

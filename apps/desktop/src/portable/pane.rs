@@ -613,48 +613,6 @@ impl Pane {
     }
 }
 
-/// What a screen reader calls a text by its kind.
-pub fn name(mode: i32) -> &'static str {
-    match mode {
-        0 => "Draft",
-        1 => "File editor",
-        2 => "Review edits",
-        3 => "Agent prompt",
-        4 => "Search chats",
-        5 => "Chat name",
-        6 => "Find",
-        7 => "File name or path, optional line and column",
-        8 => "Search commands",
-        9 => "Terminal output",
-        10 => "Search agent activity",
-        11 => "Replace with",
-        12 => "Find text in project",
-        14 => "New file path",
-        15 => "Search settings",
-        16 => "Search changed lines",
-        22 => "Search choices for this chat",
-        23 => "Search symbols in this file",
-        27 => "New branch name",
-        35 => "Search choices for this set-up",
-        34 => "What new worktrees get",
-        33 => "Pull request text",
-        32 => "Pull request title",
-        31 => "Dictation words",
-        30 => "Commit title, date or ID",
-        29 => "Terminal name",
-        28 => "Commit message",
-        26 => "Local branch",
-        25 => "Note for the agent",
-        24 => "Branch, folder or commit",
-        19 => "Search queued follow-ups",
-        18 => "Search keyboard shortcuts",
-        17 => "Line and optional column",
-        20 => "New folder path",
-        21 => "New path for this file",
-        _ => "Conversation",
-    }
-}
-
 impl Render for Pane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity();
@@ -669,7 +627,7 @@ impl Render for Pane {
         div()
             .id("text-pane")
             .role(role)
-            .aria_label(name(d.mode))
+            .aria_label(d.name)
             .aria_value(d.text.clone())
             .size_full()
             .overflow_hidden()

@@ -2,10 +2,11 @@ use std::borrow::Cow;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use axio_core::{Found, Item as Core, ItemId};
+use axio_wire::fields::{Object, Str, get, optional};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::fields::{ITEM_LIMIT, Object, Str, Text, content, optional, outputs};
+use super::fields::{ITEM_LIMIT, Text, content, outputs};
 use super::{
     Busy, Error, Reasoning, Reply, SEPARATOR, Stream, TOOL_NAMESPACE, Usage, search, valid_id,
 };
@@ -149,10 +150,6 @@ impl Tokens {
         }
         Ok(usage)
     }
-}
-
-fn get<'b>(field: &'b Option<Str<'_>>) -> Option<&'b str> {
-    field.as_ref().map(|value| value.0.as_ref())
 }
 
 #[derive(Default, PartialEq)]

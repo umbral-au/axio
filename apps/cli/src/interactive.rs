@@ -88,15 +88,15 @@ mod jobs;
 mod keys;
 mod layout;
 mod mentions;
-pub(crate) mod models;
+mod models;
 mod palette;
 mod permissions;
 mod session_search;
-pub(crate) mod sessions;
+mod sessions;
 mod status;
 mod themes;
 mod undo;
-pub(crate) mod wording;
+mod wording;
 mod worker;
 mod workspace;
 
@@ -366,7 +366,7 @@ pub(crate) fn main(choice: Choice, model: Option<String>) -> u8 {
         places,
         workspace,
         trusted: loaded.trusted(),
-        trust_label: crate::config::trust_name(&loaded),
+        trust_label: crate::settings::text::trust_name(&loaded),
     };
     let mut prompts = Vec::new();
     let mut session_id = None;
@@ -1592,7 +1592,7 @@ impl Session {
         } else {
             Standing::Declined
         };
-        self.start.trust_label = crate::config::trust_name(&loaded);
+        self.start.trust_label = crate::settings::text::trust_name(&loaded);
         self.unapplied = permissions::unapplied(&loaded.found.project, loaded.standing);
         if trusted {
             let files: Vec<&str> = loaded
@@ -1834,7 +1834,7 @@ impl Session {
             Name::Permissions => self.show_permissions(),
             Name::Config => {
                 let id = self.transcript.output("Configuration");
-                let lines = crate::config::effective(&self.settings);
+                let lines = crate::settings::text::effective(&self.settings);
                 self.transcript.append(id, &lines.join("\n"));
                 self.transcript
                     .append(id, &format!("\nProject trust: {}", self.start.trust_label));
@@ -2283,7 +2283,7 @@ impl Session {
             return;
         }
         let rows = provider::catalogue().map(|catalogue| {
-            let mut rows = models::rows(
+            let mut rows = crate::models::rows::rows(
                 &catalogue.models,
                 &self.settings.endpoints(),
                 &provider::key_variable,
@@ -2292,7 +2292,7 @@ impl Session {
             );
             // A provider-qualified model resolves without the catalogue.
             if browse || !rest.contains(':') {
-                models::add_plan(&mut rows);
+                crate::models::rows::add_plan(&mut rows);
             }
             rows
         });
@@ -2311,7 +2311,7 @@ impl Session {
             let mut rows = rows;
             let missing = self.missing_model().map(|r| r.spec());
             if let Some(spec) = &missing {
-                models::with_active(&mut rows, spec);
+                crate::models::rows::with_active(&mut rows, spec);
             }
             let mut picker = models::Picker::new(rows, self.current_model());
             if rest.is_empty()

@@ -36,7 +36,7 @@ int main(void) {
         window.delegate = trial;
         void *chat = axio_text_create(NULL);
         [window.contentView addSubview:(__bridge NSView *)chat];
-        axio_text_set(chat, "unsent", 6, 3, 6, "draft");
+        axio_text_set(chat, "unsent", 6, 3, "Agent prompt", strlen("Agent prompt"), 6, "draft");
         check([NSApp.delegate respondsToSelector:@selector(applicationShouldTerminate:)],
               "system Quit skips the workspace close check");
         [NSApp terminate:nil];

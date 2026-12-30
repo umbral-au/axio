@@ -111,7 +111,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   `finished_lines_are_committed_once_in_order`,
   `the_live_region_folds_to_half_the_window`,
   `resizing_redraws_only_the_live_region`). · **Docs.** [Surfaces](../interaction.md#surfaces),
-  [Inline renderer](../architecture.md#inline-renderer)
+  [Inline renderer](../architecture/cli.md#inline-renderer)
 
 ## TUI-002 · Full-screen transcript mode
 
@@ -321,7 +321,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   and output where available and restores console modes and code pages
   on exit.
 - **Scope.** Interactive mode. The current headless CLI changes no
-  terminal modes, as described under [Interruption](../architecture.md#interruption).
+  terminal modes, as described under [Interruption](../architecture/engine.md#interruption).
 - **Depends on.** —
 - **Acceptance.**
   1. After exit by Ctrl+D, Ctrl+C twice, SIGTERM, SIGHUP, panic, a
@@ -887,7 +887,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   3. Deleting the placeholder removes the attachment.
 - **Verification.** Unit test; scripted provider fixture; PTY script.
 - **Stage.** 08 · **Status.** Planned for the terminal.
-  [Desktop](../../apps/desktop/README.md#send-pictures) has it in progress on
+  [Desktop](../../apps/desktop/docs/chats.md#send-pictures) has it in progress on
   `send-a-picture` · **Docs.** [Files and images](../interaction.md#the-prompt-editor)
 
 ## TUI-028 · Copy replies and code
@@ -1075,9 +1075,10 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   `an_applied_diff_folds_after_twenty_rows_and_its_details_hold_the_rest`),
   `crates/axio-runtime/src/files/tests.rs`
   (`review_keeps_the_complete_hunk_and_the_original_preview`)
-  and `apps/cli/src/interactive/wording/tests.rs`
-  (`diff_rows_number_each_line_and_keep_its_sign` and
-  `applied_diffs_over_twenty_lines_fold_after_their_first_hunk`).
+  `apps/cli/src/turn/wording/tests.rs`
+  (`diff_rows_number_each_line_and_keep_its_sign`) and
+  `apps/cli/src/interactive/wording/tests.rs`
+  (`applied_diffs_over_twenty_lines_fold_after_their_first_hunk`).
   · **Docs.** [Review and permission](../interaction.md#review-and-permission)
 
 ## TUI-035 · Activity rows in plain sentences
@@ -1104,7 +1105,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   message below it. `axio ask` writes the same rows to stderr without
   `--json`, and running rows count their seconds (TUI-044). Grouping,
   the next key in failure rows and the redacted local record are not
-  built. Evidence: `apps/cli/src/interactive/wording/tests.rs`
+  built. Evidence: `apps/cli/src/turn/wording/tests.rs`
   (`each_tool_has_running_done_and_approval_wording`) and `apps/cli/tests/cli.rs`
   (`ask_runs_a_task_that_its_rules_allow`).
   · **Docs.** [Activity rows](../interaction.md#showing-work)
@@ -1169,7 +1170,7 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   (`a_running_command_shows_its_latest_lines_and_time_and_its_details_open_later`),
   `crates/axio-term/src/control/tests.rs`
   (`ctrl_o_asks_for_details_unless_a_picker_or_prompt_is_open`) and
-  `apps/cli/src/interactive/wording/tests.rs`
+  `apps/cli/src/turn/wording/tests.rs`
   (`details_name_the_call_and_hold_what_the_model_received`).
   · **Docs.** [Surfaces](../interaction.md#surfaces)
 
@@ -1782,4 +1783,4 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   The usage line and exit report show the total. The editor can
   also show estimated spend after a turn. Evidence: `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it` · **Docs.** [Directions beyond the baseline](../vision.md#directions-beyond-the-baseline),
-  [Interactive session](../architecture.md#interactive-session)
+  [Interactive session](../architecture/cli.md#interactive-session)

@@ -508,7 +508,7 @@ impl Axio {
                                 chooser.chosen = chosen;
                                 chooser.damaged = false;
                             }
-                            app.field.set("", 34, 0, "", cx);
+                            app.field.set("", (34, "What new worktrees get"), 0, "", cx);
                             app.field.focus_text();
                         }
                     }
@@ -550,7 +550,13 @@ impl Axio {
         }
         if let Some(set_up) = &self.setting_up {
             let panel = set_up.panel();
-            self.show_choice(panel, "", 35, window, cx);
+            self.show_choice(
+                panel,
+                "",
+                (35, "Search choices for this set-up"),
+                window,
+                cx,
+            );
         }
         cx.notify();
     }

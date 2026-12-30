@@ -413,12 +413,21 @@ mod tests {
         assert!(files(&data).is_empty());
     }
 
-    // The two workspaces can't share a constant.
     #[test]
     fn the_bundled_tool_fetches_the_model_that_desktop_expects() {
         let tool = include_str!("../../cli/src/speech_model.rs");
         let address = dictation::model::ENGLISH.address;
-        assert!(tool.contains(&format!("\"{address}\"")));
+        assert_eq!(
+            address,
+            "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf"
+        );
+        assert_eq!(address, axio_protocol::speech::ADDRESS);
+        assert!(tool.contains("use axio_protocol::speech::ADDRESS;"));
+        assert!(tool.contains("copy(&runtime, ADDRESS,"));
+        #[cfg(not(feature = "navigation-trial"))]
+        assert_eq!(MODEL.address, address);
+        let shared = include_str!("../../../crates/axio-protocol/src/speech.rs");
+        assert!(shared.contains(&format!("\"{address}\"")));
         let main = include_str!("../../cli/src/main.rs");
         assert!(main.contains("\"--desktop-speech-model\""));
     }

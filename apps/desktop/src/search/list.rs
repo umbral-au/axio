@@ -19,8 +19,8 @@ impl List for Found {
         "Find in project".into()
     }
 
-    fn field(&self) -> i32 {
-        12
+    fn field(&self) -> (i32, &'static str) {
+        (12, "Find text in project")
     }
 
     fn keys(&self) -> &'static str {
@@ -233,7 +233,7 @@ impl Axio {
         // A project result must land on the exact substring the scan found.
         self.find.options = results.options;
         self.find.surface = Some(find::Surface::Document);
-        self.find.field.set(&results.query, 6, 0, "", cx);
+        self.find.field.set(&results.query, (6, "Find"), 0, "", cx);
         self.update_find(1);
     }
 }

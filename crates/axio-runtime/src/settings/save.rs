@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{FILE_LIMIT, MAX_STEPS_KEY, MODEL, REASONING, USER_FILE, steps, valid_model};
 use crate::reasoning::{self, Level};
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 
 const LOCK_FILE: &str = "user-settings.lock";
 

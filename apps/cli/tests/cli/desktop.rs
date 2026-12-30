@@ -620,3 +620,80 @@ fn turn_review_and_restore_refuse_a_busy_session_and_bad_frames() {
     assert!(turn_request(&w, query).status.success());
     assert_eq!(fs::read(w.work().join("task.txt")).unwrap(), b"green\n");
 }
+
+#[test]
+fn the_same_three_changes_with_and_without_a_person_to_answer() {
+    let calls = json!(["allowed", "denied", "undecided"].map(|id| json!({
+        "tool_call": {"id":id,"name":"write_file",
+        "arguments":{"path":format!("{id}.txt"),"content":format!("{id}\n")}}
+    })));
+    let rules = [
+        "--allow",
+        "write_file:allowed.txt",
+        "--deny",
+        "write_file:denied.txt",
+    ];
+    let w = Workspace::new();
+    w.put(
+        "ask.json",
+        &json!({"replies":[calls, [{"text":"done"}]]}).to_string(),
+    );
+    let args = [&rules[..], &["--json", "check"]].concat();
+    let response = ask(&w, Some(&w.0.join("ask.json")), &args);
+    assert!(response.status.success(), "{}", text(&response.stderr));
+    let headless = events(&response);
+    assert_eq!(w.get("work/allowed.txt"), "allowed\n");
+    assert!(!w.work().join("denied.txt").exists());
+    assert!(!w.work().join("undecided.txt").exists());
+    assert!(!headless.iter().any(|e| e["type"] == "desktop.review"));
+    assert_eq!(
+        output(&headless, "undecided"),
+        "Refused: changing files needs approval by default, and this run cannot ask the user. Do not try the same call again; continue without it, or say which approval the task needs."
+    );
+
+    let w = Workspace::new();
+    let mut asked = vec![];
+    let reviewed = run(&w, calls, &rules, |event| {
+        assert!(!w.work().join("allowed.txt").exists());
+        assert!(!w.work().join("denied.txt").exists());
+        assert!(!w.work().join("undecided.txt").exists());
+        let request = event["request"].as_u64().unwrap();
+        asked.push((request, event["call_id"].as_str().unwrap().to_owned()));
+        Some(json!({"request":request, "allow":request == 2}))
+    });
+    assert_eq!(asked, [(1, "allowed".into()), (2, "undecided".into())]);
+    assert!(!w.work().join("allowed.txt").exists());
+    assert!(!w.work().join("denied.txt").exists());
+    assert_eq!(w.get("work/undecided.txt"), "undecided\n");
+    assert_eq!(
+        output(&reviewed, "allowed"),
+        "Refused: Declined in Desktop. Do not try the same call again."
+    );
+    for (events, expected) in [
+        (&headless, ["done", "not_run", "not_run"]),
+        (&reviewed, ["not_run", "not_run", "done"]),
+    ] {
+        assert_eq!(
+            output(events, "denied"),
+            "Refused: the rule deny write_file:denied.txt forbids it. Do not try the same call again."
+        );
+        let outcomes: Vec<_> = events
+            .iter()
+            .filter(|e| e["type"] == "item.completed" && e["item"]["type"] == "tool_result")
+            .map(|e| {
+                (
+                    e["item"]["call_id"].as_str().unwrap(),
+                    e["item"]["status"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                ("allowed", expected[0]),
+                ("denied", expected[1]),
+                ("undecided", expected[2])
+            ]
+        );
+    }
+}

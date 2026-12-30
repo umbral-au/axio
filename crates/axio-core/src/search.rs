@@ -155,3 +155,18 @@ fn line(text: impl Iterator<Item = char>, limit: usize) -> String {
     }
     line
 }
+
+#[test]
+fn saved_search_names_match_the_turn_output() {
+    use axio_protocol::status;
+
+    for (found, name) in [
+        (Found::Running, status::RUNNING),
+        (Found::Done, status::DONE),
+        (Found::Failed, status::FAILED),
+        (Found::Later, status::LATER),
+    ] {
+        assert_eq!(found.name(), name);
+        assert_eq!(Found::named(name), Some(found));
+    }
+}

@@ -4,7 +4,7 @@ use axio_core::{Effect, Tool};
 use serde::Deserialize;
 use serde_json::json;
 
-pub const NAME: &str = "update_tasks";
+pub use axio_protocol::tool::UPDATE_TASKS as NAME;
 const LIMIT: usize = 12;
 const TITLE: usize = 120;
 

@@ -1,7 +1,8 @@
 """Choose window trials by name. Nothing here opens a window."""
+import ast
 import os
 from pathlib import Path
-import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,9 +12,9 @@ SCRIPT = Path(__file__).resolve().parent / "window/trials.py"
 
 
 class TrialsTests(unittest.TestCase):
-    def run_script(self, *args):
+    def run_script(self, *args, script=SCRIPT):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("AXIO_", "CARGO_"))}
-        return subprocess.run([sys.executable, "-B", str(SCRIPT), *args], env=env,
+        return subprocess.run([sys.executable, "-B", str(script), *args], env=env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
 
     def names(self, *args):
@@ -43,14 +44,52 @@ class TrialsTests(unittest.TestCase):
                 self.assertIn("agents", run.stderr.split("Choose from", 1)[1])
                 self.assertEqual(os.listdir(scratch), [])
 
+    def test_a_new_file_adds_a_trial_without_changing_the_runner(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path in SCRIPT.parent.glob("*.py"):
+                shutil.copy2(path, root)
+            trials = root / "trials"
+            trials.mkdir()
+            for path in SCRIPT.with_suffix("").glob("*.py"):
+                shutil.copy2(path, trials)
+            (trials / "catch_a_wave.py").write_text("def run(ctx): raise AssertionError\n")
+            result = self.run_script("--list", "catch-a-wave", script=root / SCRIPT.name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "catch-a-wave\n")
+
+    def test_the_platform_trials_are_selected_on_the_right_systems(self):
+        names = self.names()
+        for name in ("sign-in", "worktree-setup", "pull-requests"):
+            self.assertEqual(name in names, os.name == "posix")
+        self.assertIn("tables", names)
+        self.assertEqual("traces" in names, sys.platform == "linux")
+
     def test_every_trial_the_app_knows_belongs_to_a_name(self):
-        text = SCRIPT.read_text(encoding="utf-8")
-        parts = re.split(r'(?m)^@trial\(', text)
-        shared, last = parts[0], parts[-1].split("\nif __name__", 1)
-        self.assertEqual(len(last), 2)
-        # Whatever starts the app outside a trial would run for every name.
-        self.assertNotIn('"--test-', shared + last[1])
-        self.assertEqual(len(parts) - 1, text.count("\n@trial("))
+        # No option should start the app at import time or outside a named trial.
+        paths = list(SCRIPT.with_suffix("").glob("*.py"))
+        self.assertTrue(paths)
+        visible = set()
+        for path in [SCRIPT, *paths]:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            runs = []
+            for item in tree.body:
+                if path != SCRIPT and isinstance(item, ast.FunctionDef):
+                    if item.name == "run":
+                        runs.append(item)
+                    continue
+                if path.stem == "__init__" and isinstance(item, ast.ClassDef):
+                    # The two worktree trials share one fixture.
+                    item.body = [method for method in item.body
+                                 if not (isinstance(method, ast.FunctionDef)
+                                         and method.name == "remove_worktrees")]
+                for node in ast.walk(item):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                        self.assertNotIn("--test-", node.value, path)
+            if path != SCRIPT and not path.stem.startswith("_"):
+                self.assertEqual(len(runs), 1, path)
+                visible.add(path.stem.replace("_", "-"))
+        self.assertLessEqual(set(self.names()), visible)
 
 
 if __name__ == "__main__":

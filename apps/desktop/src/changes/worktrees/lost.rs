@@ -2,16 +2,13 @@
 //! somebody took out of the Trash again. All its files are there, but Git does
 //! not work in it. Axio says how to make it a worktree again and runs none of
 //! that itself.
-use super::task::identity;
-use super::{
-    BRANCH, PATH, Place, absent, aside, made_for, main_of, network, plain, quoted, scan, visible,
-};
+use super::{BRANCH, Place, absent, aside, main_of, quoted, scan, visible};
+pub use crate::changes::link::lost;
+use crate::changes::link::{Link, link};
 use crate::changes::{TIME, git, line};
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
-pub const LOST: &str = "Git no longer knows this folder as a worktree. All its files are here. Choose Get this worktree back… in Commands to see how.";
 pub const TITLE: &str = "Git no longer knows this folder as a worktree";
 
 /// What the user can do, and the command for it if Axio knows one.
@@ -19,54 +16,6 @@ pub const TITLE: &str = "Git no longer knows this folder as a worktree";
 pub struct Way {
     pub text: String,
     pub command: Option<String>,
-}
-
-/// Where the folder looks for its record.
-struct Link {
-    common: PathBuf,
-    name: String,
-    /// Another worktree got a record of the same name meanwhile.
-    taken: Option<PathBuf>,
-}
-
-pub fn lost(folder: &Path) -> bool {
-    link(folder).is_some()
-}
-
-/// `None` for every folder whose record is there, and for one that is no
-/// worktree. One that was only moved still has its record.
-fn link(folder: &Path) -> Option<Link> {
-    let file = crate::disk::read(&folder.join(".git")).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut text = String::new();
-    let most = PATH as u64 + 16;
-    file.take(most).read_to_string(&mut text).ok()?;
-    let to = text.strip_prefix("gitdir: ")?;
-    let to = to.trim_end_matches(['\r', '\n']);
-    if network(to) {
-        return None;
-    }
-    let record = plain(&folder.join(to));
-    let all = record.parent()?;
-    if all.file_name()? != "worktrees" {
-        return None;
-    }
-    let taken = if absent(&record) {
-        None
-    } else {
-        let other = made_for(&record).filter(|other| !absent(other))?;
-        if identity(&other) == identity(folder) {
-            return None;
-        }
-        Some(other)
-    };
-    Some(Link {
-        common: all.parent()?.to_owned(),
-        name: record.file_name()?.to_str()?.to_owned(),
-        taken,
-    })
 }
 
 /// How to make it a worktree again, for a folder that is `lost`.

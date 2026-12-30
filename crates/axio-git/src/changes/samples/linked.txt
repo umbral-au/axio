@@ -1,0 +1,186 @@
+== All
+branch "main", base "b8189ae"
+truncated false, nothing false, Partial result · comparison limit reached
+Some("Not shown: 3 linked, binary, over 1 MiB or a separate repository. Run git status to list them.")
+-- "folder.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 674a3bdca077e5c62a0cc820ac405f0d68e98bc6d6e9e5232f9fb4ef694dcbdc
+| @@ -1,1 +0,0 @@\n
+| -a file that becomes a folder\n
+-- "folder.txt/inside.txt" Untracked +1 -0
+opens "folder.txt/inside.txt" at 7: a79c45fe21b612e3b4a0b774a2d5e8cd125e080458c2fc7695e3b6d190cfb244
+pages 1, held false, wide false, None, 4518a89aab394eb9227cc6c619bc85ff44eebc95e169a9d11c872831f1ac22f4
+| @@ -0,0 +1,1 @@\n
+| +now a folder\n
+-- "in/b/folder.txt" Untracked +1 -0
+opens "in/b/folder.txt" at 7: b715f07edc5af21d06cc6638a5fef6ee1a64d7b2431d0b3fde19c4dc199e679f
+pages 1, held false, wide false, None, 4b1772d3e3ad965bbce813447e4686d54902b7de35196e3ec0051db148603288
+| @@ -0,0 +1,1 @@\n
+| +in the project\n
+-- "to-hard-link.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "to-link.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+== Tracked
+branch "main", base "b8189ae"
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "folder.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 674a3bdca077e5c62a0cc820ac405f0d68e98bc6d6e9e5232f9fb4ef694dcbdc
+| @@ -1,1 +0,0 @@\n
+| -a file that becomes a folder\n
+-- "to-hard-link.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "to-link.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+== Staged
+branch "main", base "b8189ae"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Unstaged
+branch "main", base "b8189ae"
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "folder.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 674a3bdca077e5c62a0cc820ac405f0d68e98bc6d6e9e5232f9fb4ef694dcbdc
+| @@ -1,1 +0,0 @@\n
+| -a file that becomes a folder\n
+-- "to-hard-link.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "to-link.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+== Untracked
+branch "main", base "b8189ae"
+truncated false, nothing false, Partial result · comparison limit reached
+Some("Not shown: 3 linked, binary, over 1 MiB or a separate repository. Run git status to list them.")
+-- "folder.txt/inside.txt" Untracked +1 -0
+opens "folder.txt/inside.txt" at 7: a79c45fe21b612e3b4a0b774a2d5e8cd125e080458c2fc7695e3b6d190cfb244
+pages 1, held false, wide false, None, 4518a89aab394eb9227cc6c619bc85ff44eebc95e169a9d11c872831f1ac22f4
+| @@ -0,0 +1,1 @@\n
+| +now a folder\n
+-- "in/b/folder.txt" Untracked +1 -0
+opens "in/b/folder.txt" at 7: b715f07edc5af21d06cc6638a5fef6ee1a64d7b2431d0b3fde19c4dc199e679f
+pages 1, held false, wide false, None, 4b1772d3e3ad965bbce813447e4686d54902b7de35196e3ec0051db148603288
+| @@ -0,0 +1,1 @@\n
+| +in the project\n
+== Branch "main" at 2fe384c5d4d2fc394ab6ce9039997c3be202a808
+== Since it
+branch "main", base "2fe384c"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Commit Commit { id: "2fe384c5d4d2fc394ab6ce9039997c3be202a808", date: "2001-02-03", subject: "links" }
+== In it
+branch "2fe384c5d4", base "b8189ae54f"
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "folder.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 674a3bdca077e5c62a0cc820ac405f0d68e98bc6d6e9e5232f9fb4ef694dcbdc
+| @@ -1,1 +0,0 @@\n
+| -a file that becomes a folder\n
+-- "folder.txt/inside.txt" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, 4518a89aab394eb9227cc6c619bc85ff44eebc95e169a9d11c872831f1ac22f4
+| @@ -0,0 +1,1 @@\n
+| +now a folder\n
+-- "in/a" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "in/a/folder.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 529f0c0711503db2bfe21439aea00ddbe7cfa367ab2542195d2f2486d43f0afa
+| @@ -1,1 +0,0 @@\n
+| -in the project\n
+-- "in/b/folder.txt" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, 4b1772d3e3ad965bbce813447e4686d54902b7de35196e3ec0051db148603288
+| @@ -0,0 +1,1 @@\n
+| +in the project\n
+-- "link-to-file.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "link-turned" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "new-hard-link.txt" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, c8afc51aa2271f26573cd0c4d868350450367115cb3898e5cb3f71f984f6317a
+| @@ -0,0 +1,1 @@\n
+| +not in the project\n
+-- "new-link" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "run.sh" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, d35c977f51a0180eb72f6cc27f4a17df845f8a264a3b60bd854b7390b5f13102
+| Changed the executable bit.
+-- "to-hard-link.txt" Changed +1 -1
+opens nothing
+pages 1, held false, wide false, None, d4be53cf890665c96ab6d4320d3bacec1a7f0f8e62dbd568e461e52e0cc18cec
+| @@ -1,1 +1,1 @@\n
+| -in the project\n
+| +not in the project\n
+-- "to-link.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+== Commit Commit { id: "b8189ae54f05ad5e08c8f949924d614f0294df1d", date: "2001-02-03", subject: "start" }
+== In it
+branch "b8189ae54f", base ""
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "folder.txt" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, 3d166b0e26044fab7902090a03df31b66ff0dda4f02b871d19b68e88b24ae7bb
+| @@ -0,0 +1,1 @@\n
+| +a file that becomes a folder\n
+-- "in/a/folder.txt" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, 4b1772d3e3ad965bbce813447e4686d54902b7de35196e3ec0051db148603288
+| @@ -0,0 +1,1 @@\n
+| +in the project\n
+-- "link-kept" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "link-to-file.txt" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "link-turned" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "run.sh" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, 4b1772d3e3ad965bbce813447e4686d54902b7de35196e3ec0051db148603288
+| @@ -0,0 +1,1 @@\n
+| +in the project\n
+-- "to-hard-link.txt" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, 4b1772d3e3ad965bbce813447e4686d54902b7de35196e3ec0051db148603288
+| @@ -0,0 +1,1 @@\n
+| +in the project\n
+-- "to-link.txt" Added +1 -0
+opens nothing
+pages 1, held false, wide false, None, 4b1772d3e3ad965bbce813447e4686d54902b7de35196e3ec0051db148603288
+| @@ -0,0 +1,1 @@\n
+| +in the project\n

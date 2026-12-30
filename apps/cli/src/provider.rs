@@ -30,6 +30,11 @@ use std::fs::File;
 use std::io::Read;
 
 use axio_core::{Request, Stop, Stream};
+pub(crate) use axio_protocol::provider::{
+    ANTHROPIC as PROVIDER_ANTHROPIC, OPENAI as PROVIDER_OPENAI,
+};
+use axio_protocol::provider::{CHATGPT as PROVIDER_CHATGPT, GO as PROVIDER_GO, GO_KEY};
+use axio_protocol::words;
 use axio_runtime::Runtime;
 use axio_runtime::models::{self, Catalogue, Model};
 use axio_runtime::provider::anthropic::{self, Messages};
@@ -73,7 +78,6 @@ const ANTHROPIC: &str = "anthropic:";
 const OPENAI: &str = "openai:";
 const CHATGPT: &str = "chatgpt:";
 const GO: &str = "opencode-go:";
-const GO_KEY: &str = "OPENCODE_GO_API_KEY";
 
 pub(crate) const NO_MODEL: &str = "No model is configured. Choose one with --model, AXIO_MODEL or the model \
                         setting, and put an API key in OPENAI_API_KEY, or in ANTHROPIC_API_KEY for \
@@ -316,11 +320,11 @@ const GO_MODELS: [&str; 3] = ["kimi-k3", "deepseek-v4.1-flash", "deepseek-v4-pro
 /// `catalogue` with each of [`GO_MODELS`] it does not already list.
 fn with_go(mut catalogue: Catalogue) -> Catalogue {
     for id in GO_MODELS {
-        if catalogue.find("opencode-go", id).is_some() {
+        if catalogue.find(PROVIDER_GO, id).is_some() {
             continue;
         }
         catalogue.models.push(Model {
-            provider: "opencode-go".into(),
+            provider: PROVIDER_GO.into(),
             id: id.into(),
             aliases: vec![],
             context_window: None,
@@ -373,7 +377,7 @@ impl Route<'_> {
     pub(crate) fn provider(&self) -> &str {
         match self {
             Route::OpenAi(_) => PROVIDER_OPENAI,
-            Route::ChatGpt(_) => "chatgpt",
+            Route::ChatGpt(_) => PROVIDER_CHATGPT,
             Route::Anthropic(_) => PROVIDER_ANTHROPIC,
             Route::Go(_) => PROVIDER_GO,
             Route::Endpoint { name, .. } => name,
@@ -428,8 +432,8 @@ pub(crate) fn route_with<'a>(
     }
     match given.split_once(':') {
         None => Ok(Route::OpenAi(given)),
-        Some(("chatgpt", id)) => {
-            if has_endpoint("chatgpt") {
+        Some((PROVIDER_CHATGPT, id)) => {
+            if has_endpoint(PROVIDER_CHATGPT) {
                 return Err(format!(
                     "{source} is {given}, but Axio reserves the name chatgpt for ChatGPT \
                      sign-in. Rename your chatgpt endpoint in user-settings.json, then write \
@@ -514,9 +518,6 @@ pub(crate) fn scripted() -> bool {
 }
 
 const CATALOGUE_LIMIT: u64 = 1 << 20;
-pub(crate) const PROVIDER_OPENAI: &str = "openai";
-pub(crate) const PROVIDER_ANTHROPIC: &str = "anthropic";
-const PROVIDER_GO: &str = "opencode-go";
 
 /// The key for a built-in `provider`, the variable it came from and the
 /// development endpoint, if one is set. With a development endpoint, which
@@ -694,7 +695,7 @@ impl Provider {
     pub(crate) fn name(&self) -> &str {
         match self {
             Provider::Script { .. } => "script",
-            Provider::Responses { provider, .. } if provider.uses_plan() => "chatgpt",
+            Provider::Responses { provider, .. } if provider.uses_plan() => PROVIDER_CHATGPT,
             Provider::Responses { .. } => PROVIDER_OPENAI,
             Provider::Messages { .. } => PROVIDER_ANTHROPIC,
             Provider::Chat { endpoint, .. } => endpoint,
@@ -960,7 +961,7 @@ impl Provider {
         let (provider, id) = if let Some(id) = id.strip_prefix(ANTHROPIC) {
             (PROVIDER_ANTHROPIC, id)
         } else if let Some(id) = id.strip_prefix(CHATGPT) {
-            ("chatgpt", id)
+            (PROVIDER_CHATGPT, id)
         } else if let Some(id) = id.strip_prefix(OPENAI) {
             (PROVIDER_OPENAI, id)
         } else {
@@ -1049,7 +1050,7 @@ fn about_search(failure: Failure, offered: bool, after: bool, plan: bool) -> &'s
         return "";
     }
     if after {
-        return " It had searched the web, so Axio did not send the request again.";
+        return words::SEARCHED;
     }
     let refused = match failure {
         Failure::Status {
@@ -1061,8 +1062,7 @@ fn about_search(failure: Failure, offered: bool, after: bool, plan: bool) -> &'s
         _ => false,
     };
     if offered && refused {
-        " This account or model may not offer web search: switch it off for this chat, or choose \
-         another model."
+        words::SEARCH_UNAVAILABLE
     } else {
         ""
     }
@@ -1075,14 +1075,12 @@ fn explain_plan(failure: Failure, attempts: u32) -> String {
         }
         Failure::ChatGpt(message) => crate::launcher::hint(message).into_owned(),
         Failure::Searches => format!(
-            "The model began another web search after the {SEARCHES} that one message may use, so \
+            "{} after the {SEARCHES} that one message may use, so \
              Axio stopped the reply. Ask again with a narrower question, or switch web search off \
-             for this chat."
+             for this chat.",
+            words::SEARCH_LIMIT
         ),
-        Failure::Status { status: 401, .. } => {
-            crate::launcher::hint("ChatGPT authentication failed. Run axio auth login chatgpt.")
-                .into_owned()
-        }
+        Failure::Status { status: 401, .. } => crate::launcher::hint(words::REFUSED).into_owned(),
         Failure::Status { status: 403, .. } => {
             "ChatGPT plan access is unavailable for this account, workspace or policy.".into()
         }
@@ -1173,13 +1171,28 @@ mod tests {
     fn a_failed_search_says_what_the_user_can_do() {
         use super::{Class, Failure, PLAN_UNSUPPORTED, about_search};
         let over = super::explain_plan(Failure::Searches, 1);
+        assert_eq!(
+            over,
+            "The model began another web search after the 5 that one message may use, so \
+             Axio stopped the reply. Ask again with a narrower question, or switch web search off \
+             for this chat."
+        );
         assert!(over.contains("another web search after the 5"), "{over}");
         assert_eq!(about_search(Failure::Searches, true, true, true), "");
         let sent = about_search(Failure::Truncated, true, true, true);
+        assert_eq!(
+            sent,
+            " It had searched the web, so Axio did not send the request again."
+        );
         assert!(sent.contains("did not send the request again"), "{sent}");
 
         let status = |status, class| Failure::Status { status, class };
         let invalid = status(400, Class::Invalid);
+        assert_eq!(
+            about_search(invalid, true, false, false),
+            " This account or model may not offer web search: switch it off for this chat, or choose \
+             another model."
+        );
         let forbidden = status(403, Class::Authentication);
         let unsupported = Failure::ChatGpt(PLAN_UNSUPPORTED);
         let off = |failure, offered, plan| {

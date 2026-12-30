@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 
 /// The record's name in the data folder. A working name.
 pub const TRUST_FILE: &str = "trusted-folders.json";

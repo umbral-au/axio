@@ -645,7 +645,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Save a key…", "axio:key"));
             }
-            let plan = provider == Some("chatgpt");
+            let plan = provider == Some(axio_protocol::provider::CHATGPT);
             if i == last && plan && crate::agent::NO_SIGN_IN.contains(&answer.cause) {
                 runs.push(Run::new("   ", 0));
                 runs.push(Run::link("Sign in with ChatGPT…", "axio:chatgpt"));

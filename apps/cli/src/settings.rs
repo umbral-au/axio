@@ -12,6 +12,8 @@ use axio_runtime::settings::{Entry, Found, Layer, Scope, Settings, Trust};
 
 use crate::provider::MODEL_VARIABLE;
 
+pub(crate) mod text;
+
 /// Where the project folder stands, read only when it has settings of its
 /// own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -319,7 +319,11 @@ impl Axio {
         };
         self.field.set(
             &text,
-            if field == Field::Rename { 5 } else { 4 },
+            if field == Field::Rename {
+                (5, "Chat name")
+            } else {
+                (4, "Search chats")
+            },
             text.encode_utf16().count(),
             "",
             cx,
@@ -436,7 +440,8 @@ impl Axio {
             p.stale = true;
             let key = self.file_key();
             let text = &self.project().current().unwrap().text;
-            self.document.set(text, 1, cursor, &key, cx);
+            self.document
+                .set(text, (1, "File editor"), cursor, &key, cx);
             if let Some(at) = selection {
                 self.document.restore_location(at);
             }
@@ -604,7 +609,7 @@ impl Axio {
         if self.project().chat().prompt_preview(&lower).is_some() {
             self.project_mut().chat_mut().reveal_prompt(&lower);
             self.sync_transcript();
-            self.find.field.set(query, 6, 0, "", cx);
+            self.find.field.set(query, (6, "Find"), 0, "", cx);
             self.run_find(find::Command::Show, window, cx);
             self.update_find(3);
         }
@@ -626,7 +631,7 @@ impl Axio {
             self.transcript.latest();
         }
         let ordinal = found?;
-        self.find.field.set(query, 6, 0, "", cx);
+        self.find.field.set(query, (6, "Find"), 0, "", cx);
         self.run_find(find::Command::Show, window, cx);
         if matches!(
             self.find.surface,

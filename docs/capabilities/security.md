@@ -195,8 +195,8 @@ in the target architecture. The user-facing behaviour is in
   `the_listing_names_each_rule_and_where_it_comes_from` and
   `apps/cli/tests/cli/interactive/permissions.rs`
   `permissions_lists_each_rule_and_its_source_and_never_reaches_the_model`
-  · **Docs.** [Headless tasks](../architecture.md#headless-tasks),
-  [Interactive session](../architecture.md#interactive-session)
+  · **Docs.** [Headless tasks](../architecture/cli.md#headless-tasks),
+  [Interactive session](../architecture/cli.md#interactive-session)
 
 ## SEC-005 · Chaining-aware command rules
 
@@ -244,7 +244,7 @@ in the target architecture. The user-facing behaviour is in
   `the_windows_command_interpreter_allows_only_plain_command_lines`, and
   `apps/cli/tests/cli.rs` `deny_rules_win_and_a_chain_needs_every_command_allowed`
   and `a_leading_cd_into_the_workspace_needs_no_rule_of_its_own`
-  · **Docs.** [Headless tasks](../architecture.md#headless-tasks)
+  · **Docs.** [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## SEC-006 · Remembered approvals with explicit scope
 
@@ -473,7 +473,7 @@ in the target architecture. The user-facing behaviour is in
   and 3 hold in Axio Desktop and for `axio sessions delete ID`, which
   shows what goes and deletes only with the token it printed. Both name
   the files whose changes could still be undone. A
-  [deletion](../architecture.md#deletion) that is cut off leaves the
+  [deletion](../architecture/sessions.md#deletion) that is cut off leaves the
   session whole or is finished later, keeps what another session uses and
   touches no project file. Branching and switching are separate from file
   restoration (SEC-026), without a test of statement 1. The interactive
@@ -560,7 +560,7 @@ in the target architecture. The user-facing behaviour is in
   `a_decision_recorded_without_its_settings_is_not_honoured`,
   `a_trust_record_others_can_write_is_not_honoured` and
   `without_a_home_folder_no_trust_is_honoured` ·
-  **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
+  **Docs.** [Settings and trust](../architecture/engine.md#settings-and-trust)
 
 ## SEC-017 · Headless trust defaults
 
@@ -615,11 +615,11 @@ in the target architecture. The user-facing behaviour is in
   `a_sequence_left_open_on_a_terminal_ends_with_its_message`,
   `diagnostics_lose_escape_sequences_from_model_text`,
   `json_escapes_every_control_and_keeps_the_text` and
-  `a_redirected_answer_keeps_the_model_bytes`) and `apps/cli/src/ask/json.rs`
+  `a_redirected_answer_keeps_the_model_bytes`) and `apps/cli/src/json.rs`
   (`a_line_escapes_c1_and_bidirectional_controls_and_keeps_every_value`).
   · **Docs.** [Showing work](../interaction.md#showing-work),
-  [Inline renderer](../architecture.md#inline-renderer),
-  [Headless tasks](../architecture.md#headless-tasks)
+  [Inline renderer](../architecture/cli.md#inline-renderer),
+  [Headless tasks](../architecture/cli.md#headless-tasks)
 
 ## SEC-019 · Redact credentials from outputs
 
@@ -649,7 +649,7 @@ in the target architecture. The user-facing behaviour is in
   `session_output_omits_saved_keys_and_custom_endpoint_values` in
   `apps/cli/tests/cli/sessions.rs` ·
   **Docs.** [Diagnostics](../target-architecture.md#diagnostics),
-  [Responses provider](../architecture.md#responses-provider)
+  [Responses provider](../architecture/providers.md#responses-provider)
 
 ## SEC-020 · Secrets wiped from memory
 
@@ -722,7 +722,7 @@ in the target architecture. The user-facing behaviour is in
   `only_a_local_endpoint_may_use_plain_http` in
   `crates/axio-runtime/src/provider/tests/chat.rs`;
   `a_loopback_request_connects_only_to_loopback_addresses` in
-  `crates/axio-runtime/src/tests.rs`;
+  `crates/axio-io/src/tests.rs`;
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name` in
   `crates/axio-runtime/src/settings/tests.rs`; and
   `a_local_endpoint_never_takes_a_cloud_key`,
@@ -730,9 +730,9 @@ in the target architecture. The user-facing behaviour is in
   `a_development_endpoint_gets_the_development_key_and_never_a_cloud_key`
   in `apps/cli/tests/cli/endpoints.rs` ·
   **Docs.** [Ownership and cancellation](../target-architecture.md#ownership-and-cancellation),
-  [HTTPS transport](../architecture.md#https-transport),
-  [Responses provider](../architecture.md#responses-provider),
-  [Chat Completions provider](../architecture.md#chat-completions-provider)
+  [HTTPS transport](../architecture/providers.md#https-transport),
+  [Responses provider](../architecture/providers.md#responses-provider),
+  [Chat Completions provider](../architecture/providers.md#chat-completions-provider)
 
 ## SEC-023 · Child environment control
 
@@ -870,7 +870,7 @@ in the target architecture. The user-facing behaviour is in
   `undo_lists_files_changed_by_commands_as_untracked_and_never_restores_them`,
   `undo_survives_resume_and_resume_summarises_changed_and_externally_edited_files`,
   `undo_reverts_completed_edit_from_an_interrupted_turn`,
-  `undo_with_no_clean_files_offers_diff_and_cancel_only`) · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface), [Session log](../architecture.md#session-log)
+  `undo_with_no_clean_files_offers_diff_and_cancel_only`) · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface), [Session log](../architecture/sessions.md#session-log)
 
 ## SEC-027 · Review a turn's file changes
 

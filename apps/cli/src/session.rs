@@ -9,7 +9,9 @@ use axio_runtime::files::{Applied, ResumeSummary};
 use axio_runtime::session::{Branch, Error, FileChange, Store, Writer};
 use axio_runtime::usage::Totals;
 
-use crate::interactive::sessions::one_line;
+pub(crate) mod text;
+
+use text::one_line;
 
 /// The session flags given, at most one.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

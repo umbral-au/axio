@@ -20,6 +20,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-agents",
  "axio-core",
+ "axio-protocol",
  "axio-runtime",
  "axio-term",
  "ctrlc",
@@ -33,6 +34,7 @@ dependencies = [
 name = "axio-agents"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-protocol",
  "serde_json",
 ]
 
@@ -41,6 +43,7 @@ name = "axio-anthropic"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
+ "axio-wire",
  "serde",
  "serde_json",
 ]
@@ -49,6 +52,51 @@ dependencies = [
 name = "axio-core"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "axio-files"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "libc",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-git"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-files",
+ "axio-protocol",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-io"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-protocol",
+ "http-body-util",
+ "hyper",
+ "libc",
+ "native-tls",
+ "sha2",
+ "tokio",
+ "tokio-native-tls",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-models"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-anthropic",
+ "axio-openai",
+ "axio-protocol",
+ "serde",
  "serde_json",
 ]
 
@@ -57,9 +105,14 @@ name = "axio-openai"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
+ "axio-wire",
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "axio-protocol"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "axio-runtime"
@@ -67,20 +120,18 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-anthropic",
  "axio-core",
+ "axio-io",
+ "axio-models",
  "axio-openai",
+ "axio-protocol",
  "base64",
- "http-body-util",
- "hyper",
  "libc",
- "native-tls",
  "regex-lite",
  "ring",
  "security-framework",
  "serde",
  "serde_json",
  "sha2",
- "tokio",
- "tokio-native-tls",
  "windows-sys 0.61.2",
 ]
 
@@ -93,6 +144,14 @@ dependencies = [
  "unicode-width",
  "vt100",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-wire"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "serde",
 ]
 
 [[package]]

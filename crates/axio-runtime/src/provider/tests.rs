@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
@@ -658,12 +657,9 @@ fn a_plain_http_endpoint_must_connect_to_loopback() {
     // is checked again before connecting.
     let server = Server::start(Vec::new());
     let port = server.addr.port();
-    let resolve: crate::lookup::Resolve =
-        Arc::new(move |_, _| Ok(vec![([192, 0, 2, 1], port).into()]));
-    let runtime = Runtime::start(Config {
-        resolve,
-        ..Config::default()
-    })
+    let runtime = Runtime::start(
+        Config::default().resolve(move |_, _| Ok(vec![([192, 0, 2, 1], port).into()])),
+    )
     .unwrap();
     let mut provider = Responses::new("fixture-model", Key::new(KEY).unwrap())
         .endpoint(&format!("http://localhost:{port}/v1/responses"))
@@ -792,15 +788,11 @@ fn cancels_during_name_lookup() {
     let (entered, started) = mpsc::channel();
     let (release, gate) = mpsc::channel::<()>();
     let gate = std::sync::Mutex::new(gate);
-    let resolve: crate::lookup::Resolve = Arc::new(move |_, _| {
+    let runtime = Runtime::start(Config::default().resolve(move |_, _| {
         let _ = entered.send(());
         let _ = gate.lock().unwrap().recv_timeout(BOUND);
         Err(std::io::Error::other("released"))
-    });
-    let runtime = Runtime::start(Config {
-        resolve,
-        ..Config::default()
-    })
+    }))
     .unwrap();
     let release = release;
     let mut provider = Responses::new("fixture-model", Key::new(KEY).unwrap())

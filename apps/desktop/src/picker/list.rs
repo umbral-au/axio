@@ -28,9 +28,9 @@ pub type Fill = fn(&mut Axio, &mut Window, &mut Context<Axio>);
 /// Has only what at least two lists need. What a single one needs stays with it.
 pub trait List: Any {
     fn title(&self, app: &Axio) -> Cow<'static, str>;
-    /// The number of its text field, which decides what the field is called and
-    /// how it behaves.
-    fn field(&self) -> i32;
+    /// The number of its text field, which decides how the field behaves, and
+    /// what the field is called.
+    fn field(&self) -> (i32, &'static str);
     /// Where keys work in it.
     fn keys(&self) -> &'static str {
         "Picker"

@@ -305,7 +305,7 @@ impl Axio {
                             error: None,
                             ready: None,
                         });
-                        app.field.set("", 11, 0, "", cx);
+                        app.field.set("", (11, "Replace with"), 0, "", cx);
                         app.update_picker(0, window, cx);
                         window.focus(&app.field.view.focus_handle(cx), cx);
                         app.field.focus_text();
@@ -370,8 +370,13 @@ impl Axio {
                 let query = panel.preview.query.clone();
                 picker.preview = None;
                 picker.query = None;
-                self.field
-                    .set(&query, 12, query.encode_utf16().count(), "", cx);
+                self.field.set(
+                    &query,
+                    (12, "Find text in project"),
+                    query.encode_utf16().count(),
+                    "",
+                    cx,
+                );
                 self.field.select_all();
             }
             Action::Toggle(_, row) => {
