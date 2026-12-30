@@ -539,13 +539,13 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(second.is_some() && second != first);
     press_approve(handle, cx, false, 1);
     assert_eq!(question(handle, cx), second, "an old press approved it");
-    // The button that had the keyboard is gone, so the prompt has it now.
+    // The button that had the keyboard is gone, and no click ended on it. So
+    // the conversation has the keyboard, where Return does nothing.
     hold(handle, cx, "enter", 0);
     assert_eq!(question(handle, cx), second, "the button kept the keyboard");
     handle
-        .update(cx, |app, _, _| {
-            assert_eq!(app.editor.text(), "\n");
-            app.editor.raw.borrow_mut().history(false);
+        .update(cx, |app, w, cx| {
+            assert!(app.transcript.focused(w, cx));
             assert_eq!(app.editor.text(), "");
         })
         .unwrap();
