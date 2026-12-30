@@ -51,7 +51,8 @@ the [program](../../apps/cli/src/agent/program.rs) on the search path, passing o
 that the project brings along, and refuses it if it is not the one the user
 agreed to. The search skips relative entries, the whole repository and
 a linked worktree's main checkout. It follows at most 16 links, checking
-each step. The same search path goes to the program for its version,
+each step. An agent link that cannot be followed counts as inside the
+project. The same search path goes to the program for its version,
 sign-in status and turn, since a launcher can look up its interpreter
 by name. On Windows Axio also disables the default current directory
 lookup. A turn may use the person's own programs if the project contains
@@ -59,9 +60,11 @@ their whole home folder. The user's consent holds for the path that was
 found. Axio checks where a link leads at every start. Its target can
 change outside the project, since agents update that way. The agent
 gets the user's environment without any `AXIO_*` variable and without those
-its driver names, which would tie it to an outer conversation. It has 60
-seconds to answer. An agent whose version is missing, unreadable or too old
-gets no message. It might lack the options that enforce the user's choice.
+its driver names, which would tie it to an outer conversation. The 60
+seconds to answer include the version check, which has at most 10 seconds.
+Only a successful check with a readable, supported version starts the
+dialogue. An older agent might lack the options that enforce the user's
+choice.
 Model and effort ids can contain ASCII letters, digits and `._:/@-[]`.
 They cannot start with `-`. The same applies to a Claude Code conversation
 id, since Windows may pass these arguments to a batch file.

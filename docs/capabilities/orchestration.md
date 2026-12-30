@@ -529,7 +529,8 @@ ORC-029 is about coding agents that are not Axio's own.
   1. Desktop can ask which agents can run here, and what is missing for one
      that cannot. Listing them skips the project, its repository and
      the main checkout, including links through them. Launchers inherit
-     the filtered search path.
+     the filtered search path. A dialogue starts only after a successful
+     version check.
   2. A turn's record holds the agent's replies, steps, plan, questions and
      limits, and ends with a result. Codex warnings appear as plain notices
      beside the answer. A failed turn names its cause and the next step.
@@ -561,7 +562,8 @@ ORC-029 is about coding agents that are not Axio's own.
   Evidence, in `apps/cli/tests/cli/agent/`: 1 `list.rs` and `listed.rs`,
   including `nothing_that_the_project_brings_along_is_asked`,
   `listing_filters_the_path_for_both_version_and_sign_in`,
-  `a_worktree_also_skips_the_main_checkouts_programs` and
+  `a_worktree_also_skips_the_main_checkouts_programs`,
+  `a_failed_version_command_cannot_start_a_dialogue` and
   `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
   `a_codex_warning_reaches_the_turn_as_a_notice_only` and

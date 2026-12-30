@@ -162,3 +162,12 @@ fn only_the_form_for_desktop_is_there() {
         refused(&run(&w, args), 2, refusal);
     }
 }
+
+#[test]
+fn a_program_whose_version_check_failed_is_not_ready() {
+    let w = Workspace::new();
+    program(&w, "claude", "echo 9.8.7; exit 1", IN);
+    let found = agents(&w);
+    assert_eq!(found[0]["state"], "unknown");
+    assert_eq!(found[0]["version"], Value::Null);
+}

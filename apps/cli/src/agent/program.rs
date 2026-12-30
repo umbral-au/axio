@@ -128,6 +128,14 @@ pub(crate) fn ask(
     (said, outcome.cleanup)
 }
 
+/// An error can name a version too. Only use a successful answer.
+pub(crate) fn version(printed: Option<(bool, String)>) -> Option<String> {
+    let (true, text) = printed? else {
+        return None;
+    };
+    axio_agents::version(&text)
+}
+
 fn environment(
     all: impl Iterator<Item = (OsString, OsString)>,
     remove: &[Variable],

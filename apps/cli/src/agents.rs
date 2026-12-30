@@ -148,7 +148,7 @@ fn ask(runtime: &Runtime, agent: Agent, program: &program::Program) -> (Option<S
         let status = run(agent.sign_in_status_command());
         let version = version.join().ok().flatten();
         (
-            version.and_then(|(_, printed)| axio_agents::version(&printed)),
+            program::version(version),
             status.map_or(SignIn::Unknown, |(well, printed)| {
                 agent.sign_in(well, &printed)
             }),

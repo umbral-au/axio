@@ -286,38 +286,26 @@ impl Turn {
         let runtime = Runtime::start(Config::default())
             .map_err(|_| Over::failed("Could not start the I/O thread."))?;
         let runtime = Arc::new(runtime);
-        // The start has no limit of its own, so this thread only waits for
-        // it. An agent that starts too late ends as soon as it has.
-        let (tell, started) = mpsc::channel();
         let spec = program::spec(&program, &launch, &self.project).grace(GRACE);
         self.starting = true;
         self.runtime = Some(runtime.clone());
         let starter = runtime.clone();
-        thread::spawn(move || {
-            let _ = tell.send(starter.start_dialogue(spec));
-        });
         let (tell, version) = mpsc::channel();
         let quit = Cancel::new();
         let (command, project, stop) =
             (known.version_command(), self.project.clone(), quit.clone());
         thread::spawn(move || {
             let (printed, left) = program::ask(&runtime, &program, &command, &project, &stop);
-            let version = printed.and_then(|(_, text)| axio_agents::version(&text));
-            let _ = tell.send((version, left));
+            let _ = tell.send((program::version(printed), left));
         });
         self.checking = true;
-        let started = self.wait_for(&started, ready_by).and_then(|started| {
-            self.dialogue = Some(started.map_err(|error| Over {
-                cause: Cause::Crashed,
-                said: Some(format!("{name} could not be started: {error}.")),
-            })?);
-            self.strays = self.dialogue.as_ref().and_then(Strays::of);
-            let (version, left) = self.wait_for(&version, ready_by)?;
-            self.checking = left != process::Cleanup::Done;
-            Ok(version)
-        });
+        let checked = self.wait_for(&version, ready_by);
         quit.cancel();
-        let version = started?.and_then(|it| self.filter.name(&it));
+        let (version, left) = checked?;
+        self.checking = left != process::Cleanup::Done;
+        // If the probe ended, refusing this version leaves no process to stop.
+        self.starting = self.checking;
+        let version = version.and_then(|it| self.filter.name(&it));
         let lowest = known.lowest_version();
         // An older one may not know the options that keep the user's choice.
         let Some(read) = version.as_deref() else {
@@ -337,6 +325,25 @@ impl Turn {
             });
         }
         self.version = version;
+        if self.folder.stopping() {
+            return Err(Over::new(Cause::Interrupted));
+        }
+        if self.alone() {
+            return Err(Over::new(Cause::Unattended));
+        }
+        // The start has no limit of its own, so this thread only waits for
+        // it. An agent that starts too late ends as soon as it has.
+        let (tell, started) = mpsc::channel();
+        self.starting = true;
+        thread::spawn(move || {
+            let _ = tell.send(starter.start_dialogue(spec));
+        });
+        let started = self.wait_for(&started, ready_by)?;
+        self.dialogue = Some(started.map_err(|error| Over {
+            cause: Cause::Crashed,
+            said: Some(format!("{name} could not be started: {error}.")),
+        })?);
+        self.strays = self.dialogue.as_ref().and_then(Strays::of);
 
         let prompt = Prompt {
             id: uuid(),

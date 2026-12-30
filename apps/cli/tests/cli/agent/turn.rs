@@ -124,6 +124,15 @@ fn launch(w: &Workspace, program: &str, mode: &str, script: &[Value]) -> Turn {
     begin(w, "turn-1", &about(w, program, mode), &[])
 }
 
+fn hold_with_child(mut script: Vec<Value>) -> Vec<Value> {
+    script.extend([
+        json!({"child": "stubborn"}),
+        json!({"mark": "up"}),
+        json!({"await": "never"}),
+    ]);
+    script
+}
+
 fn run(w: &Workspace, program: &str, mode: &str, script: &[Value]) -> Vec<Value> {
     launch(w, program, mode, script).end()
 }
