@@ -11,6 +11,8 @@ pub mod notify;
 pub mod other_agents;
 pub mod pictures;
 pub mod place;
+#[cfg(not(axio_appkit))]
+mod presses;
 pub mod pull_requests;
 mod quit;
 mod reopen;

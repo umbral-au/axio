@@ -4,7 +4,7 @@ use super::list_key;
 use super::navigation::clicks::drawn;
 use crate::speech_model::Status;
 use crate::voice::{Effect, Mode};
-use crate::{Axio, Command, VoiceMessage, chats, voice};
+use crate::{Axio, Command, VoiceMessage, chats, prompt, turns, voice};
 use dictation::Ended;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, WindowHandle, px};
 use std::time::Duration;
@@ -162,6 +162,101 @@ async fn speak(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
+// Sends in each way there is, and nothing may go out, stop the recording or
+// lose a word.
+fn send_waits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, why: &str, name: &'static str) {
+    let held = |app: &Axio| {
+        assert_eq!(app.notice.text, why);
+        assert!(app.voice.active.is_some(), "what was said is gone");
+        assert!(app.checking.is_none(), "the draft went out");
+        assert_eq!(app.editor.text(), "a draft");
+    };
+    handle
+        .update(cx, |app, w, cx| {
+            for cmd in [
+                Command::Turns(turns::Command::Ask),
+                Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Prompt(prompt::Command::ReusePrompt(1, true)),
+            ] {
+                app.notice.settle();
+                app.act(cmd, w, cx);
+                held(app);
+            }
+            app.notice.settle();
+        })
+        .unwrap();
+    key(handle, cx, name, true);
+    key(handle, cx, name, false);
+    handle
+        .update(cx, |app, _, _| {
+            held(app);
+            app.notice.settle();
+        })
+        .unwrap();
+}
+
+// The draft goes out with what is being said, not before. Each way to send has
+// a recording of its own, because the words come as soon as anything waits.
+async fn send_while_speaking(handle: WindowHandle<Axio>, name: &'static str, cx: &mut AsyncApp) {
+    let always = crate::keys::hint("cmd-enter", "ctrl-enter");
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .update(cx, |app, w, cx| {
+            let id = app.voice.active.unwrap().id;
+            app.start_dictation(id, w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "recording", |app| app.recording).await;
+    // The box has had the keyboard for long enough by then.
+    cx.background_executor()
+        .timer(Duration::from_millis(800))
+        .await;
+    send_waits(handle, cx, "Still recording what you say.", always);
+    // A second Return that comes sooner passes for a repeat.
+    cx.background_executor()
+        .timer(Duration::from_millis(150))
+        .await;
+    handle
+        .read_with(cx, |app, _| assert!(app.recording, "the recording stopped"))
+        .unwrap();
+    // Control ends a hold at once, so the words can't be there yet.
+    control(handle, cx, true);
+    control(handle, cx, false);
+    let writing = "Still writing down what you said.";
+    send_waits(handle, cx, writing, name);
+    key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "words", |app| app.voice.active.is_none()).await;
+    handle
+        .update(cx, |app, _, cx| {
+            let text = app.editor.text();
+            assert!(text.starts_with("a draft") && text.contains("tide tables"));
+            cx.notify();
+        })
+        .unwrap();
+    // Nobody has read them yet.
+    let sent = |handle: WindowHandle<Axio>, cx: &mut AsyncApp| {
+        key(handle, cx, "enter", true);
+        key(handle, cx, "enter", false);
+        handle
+            .update(cx, |app, _, _| app.checking.take().is_some())
+            .unwrap()
+    };
+    assert!(!sent(handle, cx), "words that just came were sent");
+    cx.background_executor()
+        .timer(Duration::from_millis(800))
+        .await;
+    assert!(sent(handle, cx), "Return did not send the words");
+    handle
+        .update(cx, |app, _, cx| {
+            app.editor
+                .set("a draft", (3, "Agent prompt"), 7, "hold", cx);
+            app.voice_message = None;
+            app.notice.settle();
+        })
+        .unwrap();
+    until(handle, cx, "release", |app| !app.space.down()).await;
+}
+
 async fn say(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(handle, cx, "ctrl-space", true);
     handle
@@ -259,6 +354,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     first_time(handle, cx).await;
     speak(handle, cx).await;
+    for name in ["enter", crate::keys::hint("cmd-enter", "ctrl-enter")] {
+        send_while_speaking(handle, name, cx).await;
+    }
     handle
         .update(cx, |app, _, _| app.voice_message = None)
         .unwrap();

@@ -161,7 +161,14 @@ impl Axio {
             return;
         };
         if matches!(kind, Command::Shortcuts) {
-            return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
+            return self.show_rows(
+                Shortcuts,
+                Shortcuts::rows(!self.send_key.new_line),
+                "",
+                back,
+                window,
+                cx,
+            );
         }
         let rows = self.command_rows();
         self.show_rows(Commands, rows, "", back, window, cx);

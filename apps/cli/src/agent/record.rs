@@ -2,8 +2,9 @@
 //! lists, and the one place that writes them.
 
 use std::io::{self, Write};
+use std::path::Path;
 
-use axio_agents::{Abilities, Cause, Kind, Limit, Model, State, Usage};
+use axio_agents::{Abilities, Cause, Kind, Limit, Model, Raw, State, Usage};
 use axio_protocol::cause;
 use axio_protocol::event::EventName;
 use axio_protocol::item;
@@ -12,6 +13,7 @@ use axio_protocol::{LINE_LIMIT as LINE, exit};
 use serde_json::{Value, json};
 
 use super::filter::Filter;
+use super::program::Program;
 use crate::ask::json::VERSION;
 use crate::json::line;
 
@@ -107,8 +109,15 @@ pub(super) fn started(session: &str) -> Value {
     json!({"type": EventName::TurnStarted.name(), "version": VERSION, "experimental": true, "session": session})
 }
 
-pub(super) fn starting(name: &str) -> Value {
-    json!({"type": EventName::AgentStarting.name(), "name": name})
+pub(super) fn starting(name: &str, program: &Program, filter: &Filter) -> Value {
+    // Whole, since two long ones can differ only at their end.
+    let path = |path: &Path| filter.raw(&Raw::exact(&path.to_string_lossy()));
+    json!({
+        "type": EventName::AgentStarting.name(),
+        "name": name,
+        "program": path(&program.path),
+        "started": program.started().map(path).collect::<Vec<_>>(),
+    })
 }
 
 /// What is known once the agent has answered.
@@ -445,6 +454,10 @@ pub(super) struct Result<'a> {
     pub(super) next: Option<&'a str>,
     /// The last message of the agent.
     pub(super) text: &'a str,
+    /// How many items it had, by which a reader knows that it lacks none.
+    pub(super) items: u64,
+    /// The same for what the user said meanwhile.
+    pub(super) steers: u64,
     pub(super) session: &'a str,
     pub(super) cleanup: &'a str,
 }
@@ -462,6 +475,8 @@ pub(super) fn result(result: &Result<'_>) -> Value {
         "cause": cause(result.cause),
         "next": result.next,
         "text": result.text,
+        "items": result.items,
+        "steers": result.steers,
         "session": result.session,
         // What the agent says about both is in `agent.usage`.
         "usage": null,

@@ -84,17 +84,19 @@ impl Axio {
             );
         }
         let can_send = p.allows_turn(agent::Mode::ReadOnly);
+        // The composer is never wider than its column.
+        let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
+        let hint = self.send_hint(p.chat().note.trim().is_empty(), roomy);
         controls = controls
             .child(self.choice_controls(cx))
             .child(div().flex_1())
-            .when(can_send && !p.chat().note.trim().is_empty(), |s| {
-                s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
-            })
+            .children(
+                hint.filter(|_| can_send || a.running())
+                    .map(|hint| muted(hint).flex_shrink_0().mr(px(4.))),
+            )
             .when(
                 p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
                 |s| {
-                    // The composer is never wider than its column.
-                    let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
                     let label = if roomy { "New worktree…" } else { "" };
                     s.child(
                         button(
@@ -159,14 +161,15 @@ impl Axio {
                     Command::Turns(turns::Command::Ask),
                     cx,
                 )
-                .aria_label(if a.consent.is_some() {
-                    keys::hint("Send, Command Return", "Send, Control Enter")
-                } else {
-                    keys::hint(
-                        "Send for confirmation, Command Return",
-                        "Send for confirmation, Control Enter",
-                    )
-                })
+                .aria_label(format!(
+                    "{}, {}",
+                    if a.consent.is_some() {
+                        "Send"
+                    } else {
+                        "Send for confirmation"
+                    },
+                    self.send_said()
+                ))
             });
         controls
     }

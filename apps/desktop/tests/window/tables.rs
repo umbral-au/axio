@@ -780,7 +780,12 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                 AnyWindowHandle::from(handle)
                     .update(cx, |_, w, cx| {
                         for stroke in binding.keystrokes() {
-                            w.dispatch_keystroke(stroke.inner().clone(), cx);
+                            let keystroke = stroke.inner().clone();
+                            crate::runner::as_a_person(&keystroke.key);
+                            w.dispatch_keystroke(keystroke.clone(), cx);
+                            crate::runner::came_up(&keystroke.key);
+                            let up = gpui::KeyUpEvent { keystroke };
+                            w.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
                         }
                     })
                     .unwrap();

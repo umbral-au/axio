@@ -83,6 +83,7 @@ impl Axio {
             if self.unwrapped { "Off" } else { "On" },
             Command::Files(files::Command::ToggleWrap),
         );
+        self.add_return_key(&mut add);
         if self.index != 0 {
             let p = self.project();
             let state = if p.panes.is_some() {

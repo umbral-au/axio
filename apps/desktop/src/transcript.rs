@@ -614,9 +614,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         }
         Block::new(Kind::Head, runs)
     };
-    if let Some(history) = &chat.transcript {
+    let cursor = chat.saved_cursor.as_ref().filter(|c| c.pages > 1);
+    // All that the page has can stand below it.
+    if cursor.is_some() || chat.saved_parts().next().is_some() {
         let start = chat.saved_start();
-        let cursor = chat.saved_cursor.as_ref().filter(|c| c.pages > 1);
         out.push(if let Some(c) = cursor {
             let mut links = vec![Run::new(
                 format!("Saved · page {} of {}", c.page, c.pages),
@@ -638,7 +639,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         } else {
             label("Earlier in this chat", 0)
         });
-        for (i, part) in history.iter().enumerate().skip(start) {
+        for (i, part) in chat.saved_parts().filter(|(i, _)| *i >= start) {
             match part {
                 Part::Question(text) => {
                     out.push(Block::new(Kind::Prompt, vec![Run::new(text.clone(), 0)]))
