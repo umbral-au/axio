@@ -2,9 +2,12 @@
 import json
 from pathlib import Path
 import re
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "scripts"))
+import release
 PUBLIC = {
     "overview": "README.md",
     "changes": "CHANGELOG.md",
@@ -33,3 +36,6 @@ class PublicDocs(unittest.TestCase):
         version = re.search(r'^version = "([^"]+)"', cargo, re.M)[1]
         notes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertRegex(notes, rf"(?m)^## {re.escape(version)}(?: |$)")
+
+    def test_waiting_changelog_entries(self):
+        release.waiting(ROOT / "changelog.d")
