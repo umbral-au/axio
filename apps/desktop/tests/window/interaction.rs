@@ -260,7 +260,6 @@ fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         mouse(handle, cx, discard, true, 1);
         list_key(handle, cx, key);
         drag(handle, cx, discard + point(px(1.), px(0.)));
-        read();
         mouse(handle, cx, discard, false, 1);
         draw(handle, cx);
         let late = answered(&mut answer);
@@ -269,12 +268,13 @@ fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert_eq!(answered(&mut answer), Some(Some(1)));
     }
     // So does another button of the mouse.
+    let beside = point(px(60.), px(60.));
     let (mut answer, discard) = ask(cx);
     read();
     mouse(handle, cx, discard, true, 1);
     let (button, click_count) = (gpui::MouseButton::Right, 1);
     let down = PlatformInput::MouseDown(gpui::MouseDownEvent {
-        position: point(px(1.), px(1.)),
+        position: beside,
         button,
         click_count,
         ..Default::default()
@@ -303,7 +303,7 @@ fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             read();
         }
         mouse(handle, cx, discard, true, 1);
-        drag(handle, cx, point(px(1.), px(1.)));
+        drag(handle, cx, beside);
         drag(handle, cx, discard);
         if early {
             read();
