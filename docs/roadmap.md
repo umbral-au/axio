@@ -241,9 +241,9 @@ they start.
 - **Completion evidence.** Recorded separately
   ([decision 20](decisions.md#20--implementation-and-acceptance)).
   - **Scripted scenario, complete.** The fixture passes on three platforms.
-    [`axio ask`](../tests/cli/scenario.rs) runs the whole task on Linux,
+    [`axio ask`](../apps/cli/tests/cli/scenario.rs) runs the whole task on Linux,
     macOS and Windows, killed during its tests and continued. The
-    [interactive session](../tests/cli/interactive/scenario.rs) runs it
+    [interactive session](../apps/cli/tests/cli/interactive/scenario.rs) runs it
     on Linux and macOS with key approvals, Ctrl+C and `axio --continue`.
     Both use the loopback Responses server.
   - **Before real-repository acceptance.** With overflow recovery

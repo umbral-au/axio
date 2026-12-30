@@ -98,7 +98,7 @@ in the target architecture. The user-facing behaviour is in
   and `No`; an edit's offers `Yes, once` and `No`. The project scope,
   environment changes and protocol requests are not built, and no
   sandbox exists, which the prompt says. Evidence:
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   (`declining_an_edit_changes_nothing_and_tells_the_model`,
   `a_file_that_changes_while_its_edit_waits_withdraws_the_approval`,
   `stray_input_never_answers_an_approval`,
@@ -183,17 +183,17 @@ in the target architecture. The user-facing behaviour is in
   Removing a rule there (3) is later work: Axio writes no settings file
   yet ([CFG-009](configuration.md#cfg-009--safe-concurrent-settings-writes)).
   Evidence: `crates/axio-core/src/tests/permission.rs`
-  `deny_wins_over_ask_and_ask_over_allow_in_any_order`, `tests/cli.rs`
+  `deny_wins_over_ask_and_ask_over_allow_in_any_order`, `apps/cli/tests/cli.rs`
   `deny_rules_win_and_a_chain_needs_every_command_allowed`,
   `crates/axio-runtime/src/settings/tests.rs`
   `a_project_cannot_set_user_only_keys_and_one_notice_names_them` and
   `invalid_values_are_reported_and_the_layer_below_applies`,
-  `tests/cli/settings.rs`
+  `apps/cli/tests/cli/settings.rs`
   `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`
   and `a_mistake_in_a_settings_file_is_reported_and_the_run_goes_on`,
-  `src/interactive/permissions/tests.rs`
+  `apps/cli/src/interactive/permissions/tests.rs`
   `the_listing_names_each_rule_and_where_it_comes_from` and
-  `tests/cli/interactive/permissions.rs`
+  `apps/cli/tests/cli/interactive/permissions.rs`
   `permissions_lists_each_rule_and_its_source_and_never_reaches_the_model`
   · **Docs.** [Headless tasks](../architecture.md#headless-tasks),
   [Interactive session](../architecture.md#interactive-session)
@@ -242,7 +242,7 @@ in the target architecture. The user-facing behaviour is in
   `a_leading_cd_into_the_workspace_needs_no_approval`,
   `pipes_into_filters_and_variable_prefixes_await_a_decision` and
   `the_windows_command_interpreter_allows_only_plain_command_lines`, and
-  `tests/cli.rs` `deny_rules_win_and_a_chain_needs_every_command_allowed`
+  `apps/cli/tests/cli.rs` `deny_rules_win_and_a_chain_needs_every_command_allowed`
   and `a_leading_cd_into_the_workspace_needs_no_rule_of_its_own`
   · **Docs.** [Headless tasks](../architecture.md#headless-tasks)
 
@@ -275,10 +275,10 @@ in the target architecture. The user-facing behaviour is in
   checked, or that a rule asks about, offers no session choice, and
   neither does an edit, which is approved once as shown. Project rules
   stored in user settings (3) and revoking a rule by id (4) are later
-  work. Evidence: `tests/cli/interactive/permissions.rs`
+  work. Evidence: `apps/cli/tests/cli/interactive/permissions.rs`
   (`a_command_approved_for_the_session_runs_again_without_asking`,
   `only_the_session_choice_keeps_a_rule_and_only_for_commands`),
-  `src/interactive/permissions/tests.rs`
+  `apps/cli/src/interactive/permissions/tests.rs`
   `approved_rules_are_exact_kept_once_and_never_beat_the_settings` and
   `crates/axio-core/src/tests/permission.rs`
   (`an_exact_rule_matches_only_the_command_as_written`,
@@ -330,7 +330,7 @@ in the target architecture. The user-facing behaviour is in
   `another_path_to_a_turns_folder_does_not_open_it`,
   `searching_the_project_passes_over_a_turns_folder` and
   `links_do_not_lead_file_tools_into_a_turns_folder` in
-  `tests/cli/runs.rs`). A mount can give a folder a second path. macOS and
+  `apps/cli/tests/cli/runs.rs`). A mount can give a folder a second path. macOS and
   Linux compare the folder itself, Windows only its name. Axio's own
   configuration and credential folders and common secret files wait for
   their names to be settled ([decision
@@ -341,7 +341,7 @@ in the target architecture. The user-facing behaviour is in
   `version_control_internals_are_protected`,
   `a_symbolic_link_into_version_control_internals_is_refused`,
   `symbolic_and_hard_links_are_refused_for_changes` and
-  `locate_names_the_file_a_call_would_reach`, and `tests/cli.rs`
+  `locate_names_the_file_a_call_would_reach`, and `apps/cli/tests/cli.rs`
   `reads_outside_ask_and_version_control_internals_stay_protected` ·
   **Docs.**
   [Permissions and
@@ -483,7 +483,7 @@ in the target architecture. The user-facing behaviour is in
   `a_turn_that_cannot_be_checked_keeps_its_folder_until_a_later_run`,
   `only_the_version_that_was_shown_is_deleted` and
   `a_deletion_that_dies_on_the_way_is_whole_or_finished_later`;
-  `tests/cli/delete.rs`
+  `apps/cli/tests/cli/delete.rs`
   `delete_shows_what_goes_and_then_takes_only_that` and
   `delete_leaves_a_session_that_changed_or_is_in_use_or_elsewhere`;
   `desktop/src/drafts/forget.rs`
@@ -538,7 +538,7 @@ in the target architecture. The user-facing behaviour is in
   Evidence: `crates/axio-runtime/src/environment/tests.rs`
   `the_branch_comes_from_head_and_an_untrusted_project_runs_no_git`,
   `a_configured_fsmonitor_never_runs` and
-  `configured_filter_drivers_never_run`; `tests/cli/interactive/trust.rs`
+  `configured_filter_drivers_never_run`; `apps/cli/tests/cli/interactive/trust.rs`
   `trusting_a_folder_lists_what_would_apply_and_applies_only_what_narrows`,
   `declining_keeps_the_settings_off_and_is_not_asked_again`,
   `escape_keeps_the_rules_and_leaves_the_question_for_the_next_session`,
@@ -552,7 +552,7 @@ in the target architecture. The user-facing behaviour is in
   `the_digest_covers_what_the_local_file_would_apply_too`,
   `trust_is_refused_from_a_record_or_folder_that_others_can_write` and
   `project_rules_can_narrow_permissions_but_never_widen_them`;
-  `tests/cli/settings.rs`
+  `apps/cli/tests/cli/settings.rs`
   `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`,
   `changed_shared_settings_only_narrow_until_the_folder_is_trusted_again`,
   `committed_local_overrides_are_covered_by_the_trust_decision`,
@@ -610,12 +610,12 @@ in the target architecture. The user-facing behaviour is in
   `a_sequence_split_across_pieces_is_removed_whole`,
   `bidirectional_controls_are_shown_escaped`),
   `crates/axio-term/tests/replay.rs` (`hostile`, where the emulator
-  sees no title, clipboard or link), `tests/cli/controls.rs`
+  sees no title, clipboard or link), `apps/cli/tests/cli/controls.rs`
   (`an_answer_on_a_terminal_loses_escape_sequences_and_controls`,
   `a_sequence_left_open_on_a_terminal_ends_with_its_message`,
   `diagnostics_lose_escape_sequences_from_model_text`,
   `json_escapes_every_control_and_keeps_the_text` and
-  `a_redirected_answer_keeps_the_model_bytes`) and `src/ask/json.rs`
+  `a_redirected_answer_keeps_the_model_bytes`) and `apps/cli/src/ask/json.rs`
   (`a_line_escapes_c1_and_bidirectional_controls_and_keeps_every_value`).
   · **Docs.** [Showing work](../interaction.md#showing-work),
   [Inline renderer](../architecture.md#inline-renderer),
@@ -644,10 +644,10 @@ in the target architecture. The user-facing behaviour is in
   echoes the key. A session export removes the values of credential
   environment variables, private-key blocks and common key and token
   shapes; evidence: `a_full_export_shows_calls_with_credentials_redacted`
-  in `tests/cli/sessions.rs` and `src/redact/tests.rs`. Logs and other
+  in `apps/cli/tests/cli/sessions.rs` and `apps/cli/src/redact/tests.rs`. Logs and other
   outputs do not use that matcher yet, and statement 3 is covered by
   `session_output_omits_saved_keys_and_custom_endpoint_values` in
-  `tests/cli/sessions.rs` ·
+  `apps/cli/tests/cli/sessions.rs` ·
   **Docs.** [Diagnostics](../target-architecture.md#diagnostics),
   [Responses provider](../architecture.md#responses-provider)
 
@@ -728,7 +728,7 @@ in the target architecture. The user-facing behaviour is in
   `a_local_endpoint_never_takes_a_cloud_key`,
   `an_endpoint_not_marked_local_needs_https` and
   `a_development_endpoint_gets_the_development_key_and_never_a_cloud_key`
-  in `tests/cli/endpoints.rs` ·
+  in `apps/cli/tests/cli/endpoints.rs` ·
   **Docs.** [Ownership and cancellation](../target-architecture.md#ownership-and-cancellation),
   [HTTPS transport](../architecture.md#https-transport),
   [Responses provider](../architecture.md#responses-provider),
@@ -864,7 +864,7 @@ in the target architecture. The user-facing behaviour is in
   `undo_rechecks_the_parent_after_preview`,
   `undo_history_survives_compaction_and_branches_keep_their_own_changes`,
   `undo_records_forget_restored_files_from_seen_on_resume`) and
-  `tests/cli/interactive/undo.rs`
+  `apps/cli/tests/cli/interactive/undo.rs`
   (`undo_restores_edited_and_created_files_byte_exact_and_sequentially`,
   `undo_refuses_to_overwrite_a_manual_edit_and_r_restores_only_the_other_file`,
   `undo_lists_files_changed_by_commands_as_untracked_and_never_restores_them`,
@@ -995,7 +995,7 @@ in the target architecture. The user-facing behaviour is in
   (`working_alone_waits_at_its_next_change_when_the_app_is_gone_without_a_choice`,
   `a_choice_that_cannot_be_read_counts_as_no` and
   `a_choice_covers_the_questions_the_app_had_not_shown` in
-  `tests/cli/runs.rs`, and
+  `apps/cli/tests/cli/runs.rs`, and
   `a_question_the_user_had_seen_waits_for_them_in_a_project_that_is_not_open`
   in `desktop/src/meanwhile.rs`). Not tried by hand on Windows. The rest is as in
   [SES-049](sessions.md#ses-049--pending-requests-survive-a-restart). ·

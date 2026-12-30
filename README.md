@@ -625,7 +625,7 @@ and [performance plan](docs/performance.md). The [vision](docs/vision.md),
 The owner's [decisions](docs/decisions.md) settle the choices they left
 open.
 
-The [CLI](src/main.rs) uses the [turn engine](crates/axio-core/src/lib.rs),
+The [CLI](apps/cli/src/main.rs) uses the [turn engine](crates/axio-core/src/lib.rs),
 the [runtime](crates/axio-runtime/src/lib.rs) and the
 [terminal renderer](crates/axio-term/src/lib.rs). The runtime owns
 providers, tools and session storage. Two codec packages handle

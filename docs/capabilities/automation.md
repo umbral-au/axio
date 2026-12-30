@@ -87,7 +87,7 @@ permission modes keep working names until the first terminal release.
   adapts only by losing escape sequences and controls (SEC-018). Without
   `--json`, each call is reported on stderr in the interactive
   session's words, and with it stderr is unchanged.
-  Evidence: `tests/cli.rs`
+  Evidence: `apps/cli/tests/cli.rs`
   `ask_answers_a_prompt_from_the_argument_or_stdin` (statement 1),
   `print_mode_accepts_an_argument_or_one_complete_piped_prompt` (1),
   `print_mode_rejects_invalid_input_after_a_valid_first_line` (3),
@@ -98,7 +98,7 @@ permission modes keep working names until the first terminal release.
   `ask_refuses_actions_outside_the_rules_and_says_why` (2),
   `ask_takes_the_first_line_of_stdin_as_sent` (1),
   `ask_refuses_unusable_prompts_without_echoing_them` (3) and
-  `ask_stops_quietly_on_a_closed_pipe` (4), with `src/tests.rs`
+  `ask_stops_quietly_on_a_closed_pipe` (4), with `apps/cli/src/tests.rs`
   `prompt_is_one_bounded_line_of_utf8` and
   `oversize_input_is_rejected_without_reading_to_eof` for the shared
   stdin reader. · **Docs.** [Headless tasks](../architecture.md#headless-tasks)
@@ -130,7 +130,7 @@ permission modes keep working names until the first terminal release.
   `strict_keeps_failed_attempts_even_after_a_successful_retry`,
   `strict_clean_run_succeeds_and_unsupported_forms_are_usage_errors`
   and the unit test `strict_requires_finished_tools_and_complete_cleanup`.
-  Evidence: `tests/cli.rs`
+  Evidence: `apps/cli/tests/cli.rs`
   (`ask_runs_a_task_that_its_rules_allow` for 0,
   `ask_stops_quietly_on_a_closed_pipe` for 1,
   `unsupported_input_fails_without_echoing_it` and
@@ -142,8 +142,8 @@ permission modes keep working names until the first terminal release.
   `provider_errors_are_reported_in_one_line_with_exit_code_1` for
   provider failures, and
   `no_arguments_without_a_terminal_and_help_show_the_same_usage` for the
-  codes in the help), `src/interrupt.rs` (`interrupt_after_first_fragment`
-  for 130) and `src/interrupt/stdio.rs` (`empty_input`, Ctrl+C before
+  codes in the help), `apps/cli/src/interrupt.rs` (`interrupt_after_first_fragment`
+  for 130) and `apps/cli/src/interrupt/stdio.rs` (`empty_input`, Ctrl+C before
   `axio ask` reads the first byte of stdin, for 130).
   · **Docs.** [Interruption](../architecture.md#interruption)
 
@@ -199,7 +199,7 @@ permission modes keep working names until the first terminal release.
   (a working name) chooses the model for one run, over `AXIO_MODEL`.
   No settings file exists yet to stay unchanged, and other settings and
   the closest-name hint (statement 2) wait for the settings schema.
-  Evidence: `tests/cli.rs`
+  Evidence: `apps/cli/tests/cli.rs`
   `the_json_result_names_the_model_and_sums_its_usage` · **Docs.**
   [Configuration](../target-architecture.md#configuration),
   [Headless tasks](../architecture.md#headless-tasks)
@@ -226,7 +226,7 @@ permission modes keep working names until the first terminal release.
   set up; no setup command exists yet for it to name. Calls the approval rules do not allow are
   refused with their reason, in the model's tool result and on stderr.
   With no prompt argument and a terminal on stdin, it exits 2 instead of
-  reading. Evidence: `tests/cli.rs`
+  reading. Evidence: `apps/cli/tests/cli.rs`
   `ask_without_a_model_prints_one_line_and_exits_2` and
   `ask_without_an_api_key_exits_2_before_reading_anything` (statement 1),
   `ask_refuses_actions_outside_the_rules_and_says_why` (2) and, on Linux
@@ -261,14 +261,14 @@ permission modes keep working names until the first terminal release.
   the session's `session_usage` and `session_cost` (RUN-040, RUN-041); a
   cost the registry cannot estimate is null. `reasoning` gives the
   reasoning level asked for, the level in effect and the model's levels
-  (PRV-012). Evidence: `tests/cli.rs`
+  (PRV-012). Evidence: `apps/cli/tests/cli.rs`
   `json_events_are_keyed_by_item_and_end_with_a_result` and
   `the_json_result_names_the_model_and_sums_its_usage`,
-  `tests/cli/usage.rs`
+  `apps/cli/tests/cli/usage.rs`
   `a_turn_costs_its_replies_at_the_catalogue_prices_and_the_session_keeps_the_total`,
-  `tests/cli/reasoning.rs`
+  `apps/cli/tests/cli/reasoning.rs`
   `a_level_the_model_lacks_becomes_the_nearest_with_a_notice`,
-  and `tests/cli/endpoints.rs`
+  and `apps/cli/tests/cli/endpoints.rs`
   `a_keyless_local_endpoint_edits_a_file_without_any_key` (statement 1),
   `interrupting_a_command_stops_its_process_tree_and_still_reports` and
   `interrupting_a_streaming_reply_exits_130_with_a_result` on Linux and
@@ -301,15 +301,15 @@ permission modes keep working names until the first terminal release.
   4 hold for turn, step, item, tool result, refusal, reply usage, retry,
   compaction and result events, documented and marked experimental.
   Statement 3 waits for a decoder of the stream, and queue events for
-  the features that emit them. Evidence: `tests/cli.rs`
+  the features that emit them. Evidence: `apps/cli/tests/cli.rs`
   `json_events_are_keyed_by_item_and_end_with_a_result`, whose events
-  helper parses every line in each JSON test, `tests/cli/usage.rs`
+  helper parses every line in each JSON test, `apps/cli/tests/cli/usage.rs`
   `a_turn_costs_its_replies_at_the_catalogue_prices_and_the_session_keeps_the_total`
-  for `step.usage`, `tests/cli/retry.rs`
+  for `step.usage`, `apps/cli/tests/cli/retry.rs`
   `a_rate_limited_request_is_sent_again_and_the_turn_is_recorded_once`
   for `step.retrying`,
   `a_reply_that_breaks_off_is_discarded_everywhere_and_sent_again` for
-  its `broken` and `discarded` fields, and `tests/cli/compaction.rs`
+  its `broken` and `discarded` fields, and `apps/cli/tests/cli/compaction.rs`
   `crossing_the_threshold_compacts_before_the_next_request_and_reports_it`
   for `compaction.started` and `compaction.completed`, and
   `a_limited_summary_request_is_sent_again_and_its_wait_is_the_compactions`
@@ -348,7 +348,7 @@ permission modes keep working names until the first terminal release.
   3. An unquoted multi-word prompt gets a hint to quote it.
 - **Verification.** Unit test
 - **Stage.** 07 · **Status.** Partially implemented: statement 1 holds on
-  main. Evidence: `tests/cli.rs`
+  main. Evidence: `apps/cli/tests/cli.rs`
   (`unsupported_input_fails_without_echoing_it`). · **Docs.** [The prompt editor](../interaction.md#the-prompt-editor)
 
 ## AUT-011 · Version and help output
@@ -377,13 +377,13 @@ permission modes keep working names until the first terminal release.
   plain `cargo build` has no build script to find it and shows the
   package version alone. The first screen groups common tasks.
   Command help has options and examples. `axio help COMMAND` and
-  subcommand topics match their scoped help (`tests/cli/help.rs`,
+  subcommand topics match their scoped help (`apps/cli/tests/cli/help.rs`,
   `help_command_shows_the_help_of_a_command_or_subcommand`). Evidence:
-  `src/tests.rs` (`the_version_names_the_commit_a_build_was_stamped_with`),
-  `tests/cli.rs`
+  `apps/cli/src/tests.rs` (`the_version_names_the_commit_a_build_was_stamped_with`),
+  `apps/cli/tests/cli.rs`
   (`version_matches_the_package`,
   `no_arguments_without_a_terminal_and_help_show_the_same_usage`) and
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   (`no_arguments_open_a_session_only_when_stdin_and_stdout_are_terminals`). · **Docs.** [Launch and first run](../interaction.md#launch-and-first-run)
 
 ## AUT-012 · Line-delimited JSON RPC mode
@@ -744,7 +744,7 @@ permission modes keep working names until the first terminal release.
   sound through release, cancellation, time limit and a microphone that
   goes away. [Model tests](../../desktop/dictation/tests/model.rs) refuse
   short and changed files, [download tests](../../desktop/src/speech_model.rs)
-  stop, fail, retry and remove, and [helper tests](../../src/speech_model.rs)
+  stop, fail, retry and remove, and [helper tests](../../apps/cli/src/speech_model.rs)
   follow redirects from a local server. A question can read status, show the
   selected or sole running turn in a project, or ask to stop the selected
   turn. Free-form
@@ -1467,7 +1467,7 @@ permission modes keep working names until the first terminal release.
   cover links, exclusions, ordering and size limits. [Native tests](../../desktop/tests/TextViewUndo.m)
   check drag types, marked input and stale selections. The [window trial](../../desktop/tests/window/paths.rs)
   exercises both editors with synthetic drops, Undo and a newer draft.
-- **Verification for 58.** [Engine tests](../../tests/cli/desktop.rs)
+- **Verification for 58.** [Engine tests](../../apps/cli/tests/cli/desktop.rs)
   cover stale versions, later edits, a replaced folder, line endings
   and torn logs. [Agent tests](../../desktop/src/agent/tests.rs) check
   that a new turn expires the link. The [window trial](../../desktop/tests/window/editor.rs)
@@ -1491,7 +1491,7 @@ permission modes keep working names until the first terminal release.
   [Branch tests](../../desktop/src/changes/branches.rs) cover divergent
   histories and stale branches. The [window trial](../../desktop/tests/window/worktrees.rs)
   checks branch selection, cancellation and opening the confirmed folder.
-- **Verification for 51 and 52.** [Review tests](../../tests/cli/desktop.rs)
+- **Verification for 51 and 52.** [Review tests](../../apps/cli/tests/cli/desktop.rs)
   cover decisions and tool results. The [workspace trial](../../desktop/tests/window/trial.rs)
   exercises cancellation and stale confirmations. [Search tests](../../desktop/src/saved/matches.rs)
   and the [history trial](../../desktop/tests/window/history.rs) check
@@ -1695,12 +1695,12 @@ permission modes keep working names until the first terminal release.
   updates, malformed records, expiry, disk changes and linked files.
   [Git tests](../../desktop/src/changes.rs) separate staging from later
   edits, check ignore rules and verify the index stays unchanged.
-  For 13, the [engine tests](../../tests/cli/desktop.rs)
+  For 13, the [engine tests](../../apps/cli/tests/cli/desktop.rs)
   and [adapter tests](../../desktop/src/agent/tests.rs) cover decisions,
   stale files, interrupted reviews, failed commands and default denials.
   Both sides reject invisible controls in commands, diffs and paths.
   The engine tests also check a hunk of exactly 1 MiB, a longer one and
-  the reason for each refusal. [Turn tests](../../tests/cli/runs.rs) check
+  the reason for each refusal. [Turn tests](../../apps/cli/tests/cli/runs.rs) check
   a longer change in a turn that works without asking, alone and while it
   waits, and that a stop wins over a yes
   (`a_stop_wins_over_a_yes_that_comes_with_it` and
