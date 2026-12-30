@@ -223,7 +223,7 @@ impl Other {
     fn told(&mut self, notice: String) {
         if !notice.is_empty()
             && self.notices.last() != Some(&notice)
-            // The summary follows the twenty warnings it counts.
+            // A late summary can follow a full list of other notices.
             && (self.notices.len() < FEW_LINES
                 || notice == "Codex sent more warnings." && !self.notices.contains(&notice))
         {

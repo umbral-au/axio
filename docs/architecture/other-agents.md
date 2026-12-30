@@ -103,7 +103,7 @@ and a conversation whose id would not ends the turn.
 
 Codex can send a `warning` before it names the conversation. Helpers can
 repeat it. The driver keeps one copy of the first visible line as an
-`agent.notice`, up to 200 characters including the label. After 20 distinct
+`agent.notice`, up to 200 characters including the label. After five distinct
 warnings in a turn, one more line says if Codex sent others. Desktop shows
 each notice as plain text beside the reply. It never becomes a request,
 part of the answer or a message in the chat log.

@@ -29,15 +29,35 @@ fn a_codex_warning_is_plain_text_beside_the_answer() {
 fn the_codex_overflow_notice_shows_even_when_the_list_is_full() {
     let mut turn = Turn::new(Mode::Review);
     for n in 1..=20 {
-        turn.says(json!({"type":"agent.notice","text":format!("Codex warns: Rule {n}")}));
+        turn.says(json!({"type":"agent.notice","text":format!("Notice {n}")}));
     }
     turn.says(json!({"type":"agent.notice","text":"Other notice"}));
     let more = "Codex sent more warnings.";
     turn.says(json!({"type":"agent.notice","text":more}));
     turn.says(json!({"type":"agent.notice","text":more}));
     let shown = turn.shown();
-    assert!(shown.contains("Codex warns: Rule 20"));
+    assert!(shown.contains("Notice 20"));
     assert!(!shown.contains("Other notice"));
     assert_eq!(shown.matches(more).count(), 1);
     assert!(turn.answer().text.is_empty());
+}
+
+#[test]
+fn codex_warnings_leave_room_for_the_turns_own_notices() {
+    let mut turn = Turn::new(Mode::Review);
+    for n in 1..=5 {
+        turn.says(json!({"type":"agent.notice","text":format!("Codex warns: Rule {n}")}));
+    }
+    let messages = [
+        "Codex sent more warnings.",
+        "One was declined.",
+        "Still running, and ended by force.",
+    ];
+    for text in messages {
+        turn.says(json!({"type":"agent.notice","text":text}));
+    }
+    let shown = turn.shown();
+    for text in messages {
+        assert!(shown.contains(text));
+    }
 }

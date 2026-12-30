@@ -3,7 +3,7 @@
 use super::{Codex, Event, Limit, Output, Raw, Value, number, some};
 
 /// How many different warnings a turn shows. More would hide the turn.
-const WARNINGS: usize = 20;
+const WARNINGS: usize = 5;
 
 impl Codex {
     /// Warnings can come before the conversation is known. Helpers often

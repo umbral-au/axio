@@ -43,20 +43,20 @@ fn what_codex_warns_about_is_a_notice() {
 
 /// One that never ends would push the turn out of sight.
 #[test]
-fn a_turn_shows_no_more_than_twenty_different_warnings() {
+fn a_turn_shows_no_more_than_five_different_warnings() {
     let mut script = Script::new(Agent::Codex, setup(Access::Review));
-    for n in 0..20 {
+    for n in 0..5 {
         let words = format!("Rule {n}");
         script.hear(json!({"method":"warning","params":{"message":words}}));
     }
     let shown = script.take();
-    assert_eq!(shown.len(), 20);
-    assert!(matches!(&shown[19], Event::Notice(said) if said.unfiltered().ends_with("Rule 19")));
-    for words in ["Rule 0", "Rule 19", " "] {
+    assert_eq!(shown.len(), 5);
+    assert!(matches!(&shown[4], Event::Notice(said) if said.unfiltered().ends_with("Rule 4")));
+    for words in ["Rule 0", "Rule 4", " "] {
         script.hear(json!({"method":"warning","params":{"message":words}}));
     }
     assert!(script.take().is_empty());
-    for n in 20..30 {
+    for n in 5..30 {
         script.hear(json!({"method":"warning","params":{"message":format!("Rule {n}")}}));
     }
     assert_eq!(
