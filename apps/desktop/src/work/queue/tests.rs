@@ -368,3 +368,60 @@ fn a_message_that_was_not_sent_stays_on_disk_even_without_room_in_the_queue() {
     send(&mut p);
     assert_eq!(turns(), 3);
 }
+
+fn other_agent() -> crate::agents::Other {
+    crate::agents::Other {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+    }
+}
+
+#[test]
+fn a_due_follow_up_waits_for_the_agent_it_was_written_for() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    for (first, second) in [(None, Some(other_agent())), (Some(other_agent()), None)] {
+        let c = p.chat_mut();
+        c.agent.choice.agent = first.clone();
+        c.agent.access = Some(agent::Mode::Review);
+        queue(c, "same");
+        c.agent.choice.agent = second;
+        queue(c, "same");
+        c.flow = Flow::Due;
+        assert!(p.chat().queue_paused());
+        assert!(!matches!(p.next_queued(p.selected), Next::Ready));
+        let item = p.chat_mut().recall_next().unwrap();
+        assert_eq!(item.agent, first.map(|a| a.id));
+        assert!(p.chat().edits_queued());
+        assert!(!matches!(p.next_queued(p.selected), Next::Ready));
+        p.chat_mut().clear_draft();
+        p.chat_mut().follow_ups.clear();
+    }
+}
+
+#[test]
+fn changing_agents_and_back_leaves_the_queue_held_until_send_next() {
+    for initial in [
+        Flow::Due,
+        Flow::Checking(Arc::new(())),
+        Flow::Follows,
+        Flow::Held,
+    ] {
+        let mut chat = Chat::default();
+        queue(&mut chat, "next");
+        let stale = chat.queued(0);
+        chat.flow = initial;
+        chat.agent.access = Some(agent::Mode::Alone);
+        chat.agent.consent = Some("openai".into());
+        for choice in [Some(other_agent()), None] {
+            chat.agent.choice.agent = choice;
+            chat.changed_agent();
+            assert!(!chat.contains_queued(&stale));
+            assert!(matches!(chat.flow, Flow::Held));
+            assert!(chat.agent.access.is_none() && chat.agent.consent.is_none());
+            chat.turn_started();
+            assert!(!ended(&mut chat, "Complete"));
+            assert_eq!(texts(&chat), ["next"]);
+        }
+    }
+}

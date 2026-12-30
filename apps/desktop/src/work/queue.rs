@@ -14,7 +14,7 @@ pub enum Flow {
     Due,
     /// It goes once the engine has listed the models that apply.
     Checking(Arc<()>),
-    /// Only the user. An earlier window left these messages.
+    /// Only the user. A queue was restored or the agent changed.
     Held,
 }
 
@@ -29,6 +29,32 @@ const UNASKED: &str =
     "Load it and send it yourself, so Axio can ask what this chat may do with this provider.";
 
 impl Chat {
+    /// Neither an earlier list nor a pending check may take effect after a
+    /// switch, even if the user goes straight back to the previous agent.
+    pub fn changed_agent(&mut self) {
+        self.agent.forget_rights();
+        self.queue_version = Arc::new(());
+        self.flow = if self.follow_ups.is_empty() && !self.edits_queued() {
+            Flow::Follows
+        } else {
+            Flow::Held
+        };
+    }
+
+    fn for_another(&self) -> Option<&'static str> {
+        let item = self.follow_ups.front()?;
+        let selected = self.agent.choice.agent.as_ref().map(|a| &a.id);
+        if item.agent.as_ref() == selected {
+            return None;
+        }
+        Some(match item.agent.as_deref() {
+            None => "Axio",
+            Some("codex") => "Codex",
+            Some("claude") => "Claude Code",
+            Some(_) => "another agent",
+        })
+    }
+
     /// Whether the draft is a queued message that the user took out to edit.
     pub fn edits_queued(&self) -> bool {
         self.recalled.is_some() && !self.note.is_empty()
@@ -114,6 +140,9 @@ impl Chat {
     }
 
     pub fn queue_paused(&self) -> bool {
+        if self.for_another().is_some() {
+            return true;
+        }
         match self.flow {
             Flow::Held => true,
             Flow::Follows => !self.agent.running(),
@@ -123,6 +152,7 @@ impl Chat {
 
     pub fn queue_state(&self) -> &'static str {
         match self.flow {
+            _ if self.for_another().is_some() => "For another agent",
             _ if self.queue_paused() => "Paused",
             Flow::Due if self.edits_queued() => "Waits for your edit",
             Flow::Due => "Waiting to send",
@@ -170,6 +200,7 @@ impl Project {
         let chat = &self.work.chats[n];
         if !matches!(chat.flow, Flow::Due)
             || chat.follow_ups.is_empty()
+            || chat.for_another().is_some()
             || chat.edits_queued()
             || chat.archived
         {
@@ -339,6 +370,13 @@ impl Axio {
         }
         if chat.edits_queued() {
             return self.tell("Send or queue the message you are editing first.");
+        }
+        if let Some(who) = chat.for_another() {
+            let selected = chat.agent.choice.agent.as_ref().map_or("Axio", |a| &a.name);
+            let said = format!(
+                "This follow-up is for {who}. Switch back and choose Send next, or load it to send to {selected} yourself."
+            );
+            return self.tell(said);
         }
         chat.flow = Flow::Follows;
         if chat.agent.running() {

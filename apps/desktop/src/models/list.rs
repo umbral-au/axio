@@ -293,6 +293,8 @@ impl Check {
     pub(crate) fn left(&self, chat: &crate::project::Chat) -> Option<&'static str> {
         if !self.owns(chat) {
             Some("The open chat or its queue changed")
+        } else if chat.agent.choice.agent != self.choice.agent {
+            Some("The agent changed")
         } else if chat.agent.choice != self.choice {
             Some("The model choice changed")
         } else if self
@@ -512,6 +514,15 @@ impl Axio {
             let used = || format!("This chat and new ones here use {label}. Nothing sent.");
             dropped.unwrap_or_else(used)
         };
+        let mut said = said;
+        if before.agent.as_ref().map(|a| &a.id) != choice.agent.as_ref().map(|a| &a.id) {
+            let chat = self.project_mut().chat_mut();
+            chat.changed_agent();
+            if !chat.follow_ups.is_empty() {
+                said.push_str(" The queue is paused.");
+            }
+            end_send(&mut self.checking);
+        }
         if self.remember_choice(&choice) {
             self.tell(said);
         } else {
@@ -654,6 +665,21 @@ fn a_send_ends_when_what_the_chat_may_do_changes_either_way() {
         chat.agent.consent = Some("openai".into());
         chat
     };
+    let other = agents::Other {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+    };
+    for (before, after) in [(None, Some(other.clone())), (Some(other), None)] {
+        let mut chat = agreed(Review);
+        chat.agent.choice.agent = before;
+        let send = Check::new(&chat, Purpose::Send("reef".into()));
+        let elsewhere = Check::new(&chat, Purpose::Worktree("reef".into()));
+        chat.agent.choice.agent = after;
+        assert_eq!(send.left(&chat), Some("The agent changed"));
+        assert_eq!(elsewhere.left(&chat), Some("The agent changed"));
+        assert!(!send.repeats(&Check::new(&chat, Purpose::Send("reef".into()))));
+        assert!(!elsewhere.repeats(&Check::new(&chat, Purpose::Worktree("reef".into()))));
+    }
     let changes: [(_, fn(&mut Agent)); 7] = [
         (ReadOnly, |agent| {
             let _ = agent.agree(Alone);
