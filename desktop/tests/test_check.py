@@ -223,6 +223,7 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(shipped, [call for call in both if call not in second])
         # The other systems test what ships unless they are asked for more.
         self.assertEqual(self.check("--shipped")[1], self.check()[1])
+
     def test_a_person_sees_the_first_fault_at_once(self):
         run, calls = self.check("--voice-local", FAIL="clippy*")
         self.assertEqual(run.returncode, 7)
