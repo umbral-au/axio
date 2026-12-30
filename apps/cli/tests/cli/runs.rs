@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 mod listing;
 #[path = "runs/pictures.rs"]
 pub(super) mod pictures;
+#[path = "runs/saved.rs"]
+mod saved;
 #[path = "runs/web_search.rs"]
 mod web_search;
 
@@ -153,7 +155,9 @@ impl Turn {
     pub(super) fn end(&mut self) -> Vec<Value> {
         wait_for("the engine to end", || self.child.try_wait().unwrap());
         assert!(!working(&self.dir), "a finished turn still looks alive");
-        self.events()
+        let events = self.events();
+        numbered(&events);
+        events
     }
 
     pub(super) fn errors(&self) -> String {
@@ -166,6 +170,40 @@ impl Drop for Turn {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The items of a turn that has a result count from 1 to its `items`, and each
+/// has its start and its end. By that Desktop knows that its record lacks no
+/// line.
+fn numbered(events: &[Value]) {
+    // An action that belongs to no step has a number, and only the log has it.
+    let loose = |it: &Value| it["tool"] == "agent" && it["id"].is_null();
+    if events.last().is_none_or(|it| it["type"] != "result") || events.iter().any(loose) {
+        return;
+    }
+    // An agent's turn also says how many messages it was handed meanwhile, and
+    // tells of each what came of it.
+    if let Some(steers) = events.last().unwrap().get("steers") {
+        let told = events.iter().filter_map(|it| it["steer"].as_u64());
+        let mut told: Vec<_> = told.collect();
+        told.sort();
+        assert!(told.into_iter().eq(1..=steers.as_u64().unwrap()));
+    }
+    let of = |kind: &str| -> Vec<u64> {
+        let of = events.iter().filter(|it| it["type"] == kind);
+        let mut ids: Vec<_> = of.map(|it| it["id"].as_u64().unwrap()).collect();
+        ids.sort();
+        ids
+    };
+    let begun = of("item.started");
+    let last = events.last().unwrap()["items"].as_u64().unwrap();
+    assert_eq!(begun, (1..=last).collect::<Vec<_>>());
+    let again = events.iter().filter_map(|it| it["discarded"].as_array());
+    let mut over: Vec<_> = again.flatten().map(|id| id.as_u64().unwrap()).collect();
+    over.extend(of("item.completed"));
+    over.sort();
+    over.dedup();
+    assert_eq!(over, begun);
 }
 
 fn write() -> Value {

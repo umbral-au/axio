@@ -229,6 +229,7 @@ impl Agent {
         let sent = child.is_none().then_some(about.started);
         // If nobody can tell, there is always more to read.
         let written = run.recorded().unwrap_or(u64::MAX);
+        let folder = run.id().to_owned();
         let flight = Flight {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             started: Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
@@ -267,6 +268,7 @@ impl Agent {
         self.stood = Stood::default();
         self.history.push(Answer {
             id: self.latest_id,
+            run: folder,
             prompt: about.prompt,
             shown: about.shown,
             used: about.used,

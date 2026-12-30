@@ -19,6 +19,7 @@ mod history;
 mod listing;
 mod pictures;
 mod reads;
+mod runs;
 mod undo;
 
 /// A private directory removed on drop, whatever the test's outcome.
@@ -169,6 +170,7 @@ fn records_of_every_kind_survive_a_reopen() {
             attachments: String::new(),
             reads: Vec::new(),
             pictures: Vec::new(),
+            run: None,
             text: "Fix the \"bug\"\n".into()
         }
     );
@@ -418,7 +420,8 @@ fn a_newer_format_opens_read_only_and_unchanged() {
                     attachments: String::new(),
                     text: "hi".into(),
                     reads: Vec::new(),
-                    pictures: Vec::new()
+                    pictures: Vec::new(),
+                    run: None
                 },
             },
             Record {
@@ -785,6 +788,7 @@ fn each_step_is_committed_before_the_next_starts_and_before_tools_run() {
             attachments: String::new(),
             reads: Vec::new(),
             pictures: Vec::new(),
+            run: None,
             text: "read a.txt".into()
         }
     );

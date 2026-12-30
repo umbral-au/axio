@@ -1077,6 +1077,7 @@ Compaction content and the model's view of history are shared with
   With an exact ID, `--page N` bounds the response, `--snapshot` checks
   continuity and `--with-recall` includes recent whole questions.
   With a snapshot, `--page all` streams ordered pages as JSON lines.
+  Each part of a page names the turn it is from, if Desktop started it.
   Statements 1 to 3 hold. Evidence: `apps/cli/tests/cli/sessions.rs`
   (`export_writes_the_active_branch_as_markdown_without_internals`,
   `structured_export_preserves_roles_and_excludes_private_records`,
@@ -1086,7 +1087,8 @@ Compaction content and the model's view of history are shared with
   `session_output_omits_saved_keys_and_custom_endpoint_values`,
   `a_full_export_shows_calls_with_credentials_redacted`,
   `export_chooses_the_latest_session_here_or_refuses`,
-  `export_to_a_file_never_replaces_one`) and `crates/axio-engine/src/redact/tests.rs` ·
+  `export_to_a_file_never_replaces_one`), `apps/cli/tests/cli/sessions/turns.rs`
+  and `crates/axio-engine/src/redact/tests.rs` ·
   **Docs.** [Listing and export](../architecture/sessions.md#listing-and-export),
   [Roadmap 06](../roadmap.md#06--sessions)
 
