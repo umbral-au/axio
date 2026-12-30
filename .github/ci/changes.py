@@ -65,8 +65,8 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             "apps/desktop/src/dictate.rs", "apps/desktop/src/dictation_key.rs",
             "apps/desktop/src/storage/speech.rs", "apps/desktop/src/local/", "apps/desktop/src/speech.rs",
             "apps/desktop/src/speech_model.rs", "apps/desktop/src/ui/conversation.rs",
-            "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/ui/turn.rs", "apps/desktop/src/voice.rs", "apps/desktop/src/voice/",
-            "apps/desktop/src/writing.rs",
+            "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/ui/turn.rs",
+            "apps/desktop/src/voice.rs", "apps/desktop/src/voice/", "apps/desktop/src/writing.rs",
             "apps/desktop/tests/ConversationTrial.swift", "apps/desktop/tests/SpeechTrial.swift",
             "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py",
             "apps/desktop/tests/window/voice_settings.rs")
@@ -75,7 +75,11 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
 # everything that starts with it. test_sources.py finds files that delete,
 # overwrite, start or end something and holds those that a Mac can check later.
 RISKY = {
-    "turn controls and review actions": ("apps/desktop/src/ui/turn.rs",),
+    "turn controls and review actions": (
+        "apps/desktop/src/ui/turn.rs",
+        # Their checks say what waits while somebody speaks.
+        "apps/desktop/src/changes/commands.rs", "apps/desktop/src/prompt.rs", "apps/desktop/src/turns.rs",
+    ),
     "sign-in and keys": (
         "crates/axio-protocol/src/provider.rs",
         "crates/axio-protocol/src/words.rs",
