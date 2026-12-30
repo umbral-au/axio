@@ -3,8 +3,10 @@ use keys::{bind, shortcut};
 use rules::{Before, OnList, Rules};
 mod pages;
 pub use pages::History;
+mod view;
 #[cfg(axio_appkit)]
 use std::ffi::{c_char, c_void};
+pub use view::filters;
 
 #[cfg(axio_appkit)]
 unsafe extern "C" {

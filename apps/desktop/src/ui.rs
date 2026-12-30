@@ -333,13 +333,13 @@ pub fn mono_family() -> &'static str {
     }
 }
 
-fn row() -> Div {
+pub(crate) fn row() -> Div {
     div().flex().items_center()
 }
 fn column() -> Div {
     div().flex().flex_col().min_h_0().min_w_0()
 }
-fn muted(label: impl Into<gpui::SharedString>) -> Div {
+pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
     div()
         .text_size(type_size(12.))
         .text_color(TEXT_MUTED)
@@ -376,7 +376,7 @@ fn mark(d: f32) -> impl IntoElement {
 }
 
 #[derive(Clone, Copy)]
-enum Icon {
+pub(crate) enum Icon {
     Branch,
     Check,
     History,
@@ -679,7 +679,7 @@ fn face(
             d.child(div().min_w_0().truncate().child(label))
         })
 }
-fn button(
+pub(crate) fn button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
     glyph: impl Into<Option<Icon>>,
@@ -737,45 +737,6 @@ fn row_action(
         }))
 }
 
-fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<Axio>) -> Div {
-    let on = |active| {
-        if active {
-            Toggled::True
-        } else {
-            Toggled::False
-        }
-    };
-    let toggle =
-        |id: &'static str, label, title: &'static str, active, cmd, cx: &mut Context<Axio>| {
-            button(id, label, None, cmd, cx)
-                .aria_label(title)
-                .aria_toggled(on(active))
-                .px(px(5.))
-                .when(active, |b| {
-                    b.bg(SURFACE_SELECTED)
-                        .underline()
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-        };
-
-    r.child(toggle(
-        "match-case",
-        if short { "Aa" } else { "Match case" },
-        keys::hint("Match case (⇧⌘C)", "Match case (Ctrl+Shift+C)"),
-        options.match_case,
-        Command::Find(find::Command::MatchCase),
-        cx,
-    ))
-    .child(toggle(
-        "whole-word",
-        if short { "Word" } else { "Whole word" },
-        keys::hint("Whole word (⇧⌘B)", "Whole word (Ctrl+Shift+B)"),
-        options.whole_word,
-        Command::Find(find::Command::WholeWord),
-        cx,
-    ))
-}
 // The edge of a text input. The ring is a pixel wider than the resting edge
 // and the padding gives that pixel back, so nothing moves when focus arrives.
 fn input(padding: f32, focused: bool) -> Div {
@@ -1696,141 +1657,8 @@ impl Render for Axio {
             .border_color(BORDER_SUBTLE)
             .when(open.is_some(), |s| s.key_context("Page"))
             .child(head)
-            .when_some(self.find.surface, |s, surface| {
-                let name = match surface {
-                    find::Surface::Document if p.review => "Review",
-                    find::Surface::Document => "File",
-                    find::Surface::Terminal => "Output",
-                    _ if self.find_pages().is_some() && self.find.pages.indexed() => "All pages",
-                    _ if self.find_pages().is_some() => "This page",
-                    _ => "Conversation",
-                };
-                let document = surface == find::Surface::Document;
-                let short = area < px(if document { 770. } else { 560. }) * scale;
-                let tight = document && area < px(430.) * scale;
-                let controls = row()
-                    .h(fit.row)
-                    .flex_shrink_0()
-                    .px(px(if tight { 6. } else { 10. }))
-                    .gap(px(if tight { 3. } else { 6. }))
-                    .bg(SURFACE_RAISED)
-                    .when(document, |r| r.key_context("DocumentFind"))
-                    .when(!tight, |r| r.child(muted(name)))
-                    .child(
-                        div()
-                            .key_context(if surface == find::Surface::Terminal {
-                                "FindBar TerminalFind"
-                            } else {
-                                "FindBar"
-                            })
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(30.))
-                            .child(self.find.field.view.clone()),
-                    )
-                    .when(document, |r| {
-                        search_filters(r, self.find.options, short, cx)
-                    })
-                    .child(
-                        muted(if tight {
-                            self.find.count.replace(" of ", "/")
-                        } else {
-                            self.find.count.clone()
-                        })
-                        .id("find-count")
-                        .role(Role::Status)
-                        .aria_label(self.find.count.clone())
-                        .flex_shrink_0(),
-                    )
-                    .when(
-                        document && !p.review && self.find.replacement.is_none(),
-                        |s| {
-                            s.child(
-                                button(
-                                    "show-replace",
-                                    "",
-                                    Icon::Pen,
-                                    Command::Find(find::Command::ShowReplace),
-                                    cx,
-                                )
-                                .when(tight, |b| b.px(px(3.)))
-                                .aria_label("Find and replace in file"),
-                            )
-                        },
-                    )
-                    .child(
-                        button(
-                            "find-prev",
-                            if short { "" } else { "Previous" },
-                            Icon::Up,
-                            Command::Find(find::Command::Previous),
-                            cx,
-                        )
-                        .when(tight, |b| b.px(px(3.)))
-                        .aria_label("Previous match"),
-                    )
-                    .child(
-                        button(
-                            "find-next",
-                            if short { "" } else { "Next" },
-                            Icon::Down,
-                            Command::Find(find::Command::Next),
-                            cx,
-                        )
-                        .when(tight, |b| b.px(px(3.)))
-                        .aria_label("Next match"),
-                    )
-                    .child(
-                        button(
-                            "find-close",
-                            if short { "" } else { "Done" },
-                            Icon::Close,
-                            Command::Find(find::Command::Close),
-                            cx,
-                        )
-                        .when(tight, |b| b.px(px(3.)))
-                        .aria_label("Close Find"),
-                    );
-                #[cfg(feature = "navigation-trial")]
-                let controls = controls.when(document, |r| {
-                    r.on_children_prepainted(move |items, w, _| {
-                        runner::measure_find(items, usize::from(!tight), w)
-                    })
-                });
-                s.child(controls)
-            })
-            .when_some(self.find.replacement.as_ref(), |s, field| {
-                s.child(
-                    row()
-                        .h(fit.row)
-                        .flex_shrink_0()
-                        .px(px(10.))
-                        .gap(px(6.))
-                        .bg(SURFACE_RAISED)
-                        .child(
-                            div()
-                                .key_context("ReplaceBar DocumentFind")
-                                .flex_1()
-                                .min_w_0()
-                                .h(px(30.))
-                                .child(field.view.clone()),
-                        )
-                        .child(button(
-                            "replace",
-                            "Replace",
-                            Icon::Pen,
-                            Command::Find(find::Command::ReplaceOne),
-                            cx,
-                        ))
-                        .child(button(
-                            "replace-all",
-                            "Replace all",
-                            Icon::Pen,
-                            Command::Find(find::Command::ReplaceAll),
-                            cx,
-                        )),
-                )
-            })
+            .children(self.find_bar(area, fit.row, cx))
+            .children(self.replace_bar(fit.row, cx))
             .when(self.manage && self.index != 0, |s| s.child(tools))
             .when_some(self.picker.as_ref(), |d, picker| {
                 d.child(self.picker_panel(picker, cx))

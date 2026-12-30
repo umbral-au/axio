@@ -580,7 +580,7 @@ impl Axio {
                                     .child(self.field.view.clone()),
                             )
                             .when(picker.project_search, |r| {
-                                let r = search_filters(r, picker.search_options, true, cx);
+                                let r = find::filters(r, picker.search_options, true, cx);
                                 #[cfg(feature = "navigation-trial")]
                                 let r = r.on_children_prepainted(|items, w, _| {
                                     runner::measure_find(items, 1, w)
