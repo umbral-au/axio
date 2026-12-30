@@ -1,6 +1,7 @@
 //! The message box: text, pictures, paths, drafts and queued follow-ups.
 use super::*;
 use rules::{OnList, Rules};
+mod view;
 
 #[derive(Clone)]
 pub enum Command {
