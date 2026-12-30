@@ -46,6 +46,22 @@ fn start_agent(task: &mut Turn, data: &Path) {
     task.dialogue = Some(dialogue);
 }
 
+/// A data folder with one run that no agent has begun.
+fn run_folder(name: &str) -> PathBuf {
+    let data = std::env::temp_dir().join(format!("axio-{name}-{}", std::process::id()));
+    let dir = data.join("runs/one");
+    let mut folders = fs::DirBuilder::new();
+    folders.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+    folders.create(&dir).unwrap();
+    let about = serde_json::json!({"format":2, "mode":"review", "prompt":"go",
+        "message":uuid(), "agent":{"id":"codex", "kind":"codex", "name":"Example",
+        "program":data.join("unused")}});
+    fs::write(dir.join("about"), about.to_string()).unwrap();
+    data
+}
+
 fn slow_result(mut child: std::process::Command, running: bool) {
     const CHILD: &str = "AXIO_TEST_SLOW_RESULT";
     if let Some(data) = std::env::var_os(CHILD) {
@@ -93,18 +109,8 @@ fn slow_result(mut child: std::process::Command, running: bool) {
         std::process::exit(code.into());
     }
 
-    let data = std::env::temp_dir().join(format!("axio-result-{running}-{}", std::process::id()));
-    let dir = data.join("runs/one");
-    let mut folders = fs::DirBuilder::new();
-    folders.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
-    folders.create(&dir).unwrap();
-    let about = serde_json::json!({"format":2, "mode":"review", "prompt":"go",
-        "message":uuid(), "agent":{"id":"codex", "kind":"codex", "name":"Example",
-        "program":data.join("unused")}});
-    fs::write(dir.join("about"), about.to_string()).unwrap();
-    fs::write(dir.join("stop"), "").unwrap();
+    let data = run_folder(&format!("result-{running}"));
+    fs::write(data.join("runs/one/stop"), "").unwrap();
     let child = child.env(CHILD, &data).env("AXIO_DIR", &data).output();
     let record = fs::read_to_string(data.join("record"));
     fs::remove_dir_all(data).unwrap();
@@ -138,27 +144,36 @@ fn an_id_has_the_form_of_a_random_uuid_and_is_new_each_time() {
 #[test]
 fn a_later_word_ends_the_certainty_that_nothing_got_there() {
     use axio_agents::Delivery::{Accepted, Refused, Unknown};
-    let said = [None, Some(Refused), Some(Unknown), Some(Accepted)].map(|word| {
-        let data = std::env::temp_dir().join(format!("axio-unsent-{}", uuid()));
-        let dir = data.join("runs/one");
-        let mut folders = fs::DirBuilder::new();
-        folders.recursive(true);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
-        folders.create(&dir).unwrap();
-        let about = serde_json::json!({"format":2, "mode":"review", "prompt":"go",
-        "message":uuid(), "agent":{"id":"codex", "kind":"codex", "name":"Example",
-        "program":data.join("unused")}});
-        fs::write(dir.join("about"), about.to_string()).unwrap();
-        let (folder, agent) = Folder::open_for_agent(&data, "one").unwrap();
-        let folder = Arc::new(folder);
-        let log = Log::open(&folder, &agent, &data).unwrap();
-        let record = Record::new(Box::new(io::sink()));
-        let (turn, _cancel) = axio_core::turn();
-        let token = turn.stop_token();
-        let mut task = Turn::new(folder, agent, &data, &data, token, log, record);
-        let parcels = [Parcel::Message(uuid()), Parcel::Steer(1)];
-        for (parcel, state) in parcels.into_iter().zip([Some(Refused), word]) {
+    const CHILD: &str = "AXIO_TEST_UNSENT";
+    let Some(data) = std::env::var_os(CHILD).map(PathBuf::from) else {
+        let data = run_folder("unsent");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "agent::turn::tests::a_later_word_ends_the_certainty_that_nothing_got_there",
+        ]);
+        let child = child.env(CHILD, &data).env("AXIO_DIR", &data).output();
+        fs::remove_dir_all(data).unwrap();
+        let child = child.unwrap();
+        assert!(child.status.success(), "{child:?}");
+        return;
+    };
+    let (folder, agent) = Folder::open_for_agent(&data, "one").unwrap();
+    let folder = Arc::new(folder);
+    let log = Log::open(&folder, &agent, &data).unwrap();
+    let record = Record::new(Box::new(io::sink()));
+    let (turn, _cancel) = axio_core::turn();
+    let mut task = Turn::new(folder, agent, &data, &data, turn.stop_token(), log, record);
+    let before = "Example ended before it got your message.";
+    let middle = "Example ended in the middle of the turn.";
+    for (word, said) in [
+        (None, before),
+        (Some(Refused), before),
+        (Some(Unknown), middle),
+        (Some(Accepted), middle),
+    ] {
+        let message = (Parcel::Message(uuid()), Some(Refused));
+        for (parcel, state) in [message, (Parcel::Steer(1), word)] {
             let Some(state) = state else { continue };
             let (id, message) = (uuid(), uuid());
             task.sent.push(Sent {
@@ -168,12 +183,7 @@ fn a_later_word_ends_the_certainty_that_nothing_got_there() {
             });
             task.delivered(&id, state);
         }
-        let said = task.error(&Over::new(Cause::Crashed), Cleanup::Complete);
-        drop(task);
-        fs::remove_dir_all(data).unwrap();
-        said.unwrap()
-    });
-    let before = "Example ended before it got your message.";
-    let middle = "Example ended in the middle of the turn.";
-    assert_eq!(said, [before, before, middle, middle]);
+        let error = task.error(&Over::new(Cause::Crashed), Cleanup::Complete);
+        assert_eq!(error.as_deref(), Some(said), "{word:?}");
+    }
 }
