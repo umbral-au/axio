@@ -7,9 +7,12 @@ one as superseded. The [target architecture](target-architecture.md#decisions)
 lists which design choices are made now and which can wait.
 
 These decisions supersede the open requests in
-[Stage 03 design](stage-03-design.md) and the
-[dependency evaluation](stage-03-2-dependencies.md), which stay as the
-evidence behind them.
+[Stage 03 design][stage-03-design] and the
+[dependency evaluation][dependency-evaluation], which stay in the Git
+history as the evidence behind them.
+
+[stage-03-design]: https://github.com/umbral-au/axio/blob/477dff70951852119dad6cf22292113feaac6491/docs/stage-03-design.md
+[dependency-evaluation]: https://github.com/umbral-au/axio/blob/477dff70951852119dad6cf22292113feaac6491/docs/stage-03-2-dependencies.md
 
 | # | Decision | Status | Unblocks |
 | ---: | --- | --- | --- |
@@ -78,7 +81,7 @@ access](architecture.md#chatgpt-plan-access).
 **Budget.** The headless agent with one provider stays at or under
 3 MiB stripped, measured with a size-optimised shipping profile: opt-level
 `z` or `s`, fat LTO and one codegen unit. Routine CI keeps its current
-profiles. The [dependency evaluation](stage-03-2-dependencies.md)
+profiles. The [dependency evaluation][dependency-evaluation]
 measured Hyper with native TLS and a resolver crate at 1.52 MB
 size-optimised and 2.82 MB in an ordinary release. The resolver accounted
 for about 1.7 MB of that. If Linux needs rustls with AWS-LC, the Linux
@@ -710,14 +713,22 @@ required, a skipped one counts as passed, and `gate` has been required with them
   label `full` adds everything. No label removes a check. Someone can also
   run the same checks on a Mac at the same commit and say so in the pull
   request. The window trials on the Mac may come after the merge.
+- **Chosen tests by hand.** Finding an unsteady test took a full round for
+  each attempt. A person can start a few tests by name on Windows or Linux
+  and repeat them. No other workflow starts or reads that run, and its job
+  shares no name with a check, so it can never stand in for one.
 - **Dependencies built once.** On Linux and Windows the run after a merge
   saves the outside packages that it built for Desktop, and pull requests
   start from them. Axio's own packages are taken out before saving and
   again before use. The tests and the window trials have entries of their
-  own. The key names the system, its compilers and libraries, the
-  lockfiles, the profiles, features and flags, and only an exact match
-  counts. The number of the machine image is not in it, so a new image
-  with the same compilers and libraries keeps the entry. A fault in the
+  own. The name of an entry holds the system, its compilers and libraries,
+  the Rust version and the build settings, then the lockfiles, then the
+  manifests. Everything up to the lockfiles must match, because Cargo does
+  not notice another compiler. A pull request that changed only lockfiles
+  or manifests starts from the newest entry that matches so far, since
+  Cargo builds a package again when its version, features or profile
+  changed. The number of the machine image is not in the name, so a new
+  image with the same compilers and libraries keeps the entry. A fault in the
   cache makes a job slower, never red. A pull request saves nothing. The
   run after a merge, the daily run, the rehearsal and the release build
   everything new.

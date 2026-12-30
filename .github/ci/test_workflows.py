@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import changes
 import gate
+import try_tests
 import verdict as verdicts
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
@@ -76,10 +77,12 @@ def cache_faults(texts):
     """Where the workflows break the rule for the cache of built dependencies.
 
     Only the run after a merge saves it, from a build that started with nothing,
-    and only if no entry has that name yet. Only pull requests read it. Both may
-    ask what is there. The daily run, the rehearsal and the release do nothing of
-    this. Axio's own packages are taken out before saving and before use, and a
-    failed answer or download never fails the job.
+    and only if no entry has that name yet. Only pull requests read it. If none
+    fits exactly they may take an older one that differs in lockfiles and
+    manifests alone, since Cargo sees what those change. Both may ask what is
+    there. The daily run, the rehearsal and the release do nothing of this.
+    Axio's own packages are taken out before saving and before use, and a failed
+    answer or download never fails the job.
     """
     faults = []
     for file, text in texts.items():
@@ -99,7 +102,8 @@ def cache_faults(texts):
                 saving = kind == "actions/cache/save"
                 known = dict(steps_fetch_outcome="success", steps_key_outcome="success",
                              steps_key_outputs_key="dependencies-1", steps_strip_outputs_ready="true",
-                             steps_look_outputs_cache_hit="true")
+                             steps_look_outputs_cache_hit="true",
+                             steps_look_outputs_cache_matched_key="dependencies-1")
 
                 def on(lines, event, **changed):
                     when = re.search(r"(?m)^        if: (?:\$\{\{ )?(.+?)(?: \}\})?$", lines)
@@ -116,11 +120,11 @@ def cache_faults(texts):
                            "actions/cache/save": ["merged"]}.get(kind)
                 if file != "desktop.yml" or runs != allowed:
                     faults.append(f"{where}: {kind} on {runs}")
-                needed = {"actions/cache/restore": "steps_look_outputs_cache_hit",
+                needed = {"actions/cache/restore": "steps_look_outputs_cache_matched_key",
                           "actions/cache/save": "steps_strip_outputs_ready"}
                 for missing in {"steps_key_outputs_key", needed.get(kind, "steps_key_outputs_key")}:
                     # Without a name nothing was looked up.
-                    gone = {missing: ""} | ({"steps_look_outputs_cache_hit": ""}
+                    gone = {missing: ""} | ({"steps_look_outputs_cache_matched_key": ""}
                                             if kind == "actions/cache/restore" else {})
                     if any(on(part, event, **gone) for event in (PULL, MERGED)):
                         faults.append(f"{where}: {kind} without {missing}")
@@ -130,9 +134,16 @@ def cache_faults(texts):
                     faults.append(f"{where}: another key")
                 if not saving and "        continue-on-error: true\n" not in part:
                     faults.append(f"{where}: {kind} can fail the job")
-                # An older entry may be named, never loaded.
-                if ("restore-keys: ${{ steps.key.outputs.prefix }}\n" in part) != kind.endswith("look") \
-                        or part.count("restore-keys") != kind.endswith("look"):
+                # Any entry of this system may be named, to say what changed. Only
+                # one with the same machine and settings may be loaded.
+                named = {
+                    "actions/cache/restore to look":
+                        "restore-keys: |\n            ${{ steps.key.outputs.older }}\n"
+                        "            ${{ steps.key.outputs.system }}\n          lookup-only: true\n",
+                    "actions/cache/restore": "restore-keys: ${{ steps.key.outputs.older }}\n",
+                }.get(kind, "")
+                if not (part + "\n").replace("\n\n", "\n").endswith(f"          {named}" if named else "") \
+                        or part.count("restore-keys") != bool(named):
                     faults.append(f"{where}: {kind} with another entry")
                 if kind.endswith("look"):
                     continue
@@ -140,10 +151,14 @@ def cache_faults(texts):
                 if saving:
                     if "dependencies.py strip" not in beside:
                         faults.append(f"{where}: Axio's own packages are left in")
-                    if on(beside, MERGED) or not on(beside, MERGED, steps_look_outputs_cache_hit=""):
+                    if on(beside, MERGED) or not all(
+                            on(beside, MERGED, steps_look_outputs_cache_hit=hit) for hit in ("", "false")):
                         faults.append(f"{where}: saves an entry that exists, or never saves")
                 elif "dependencies.py use" not in beside or not all(
-                        on(beside, PULL, steps_look_outputs_cache_hit=hit) for hit in ("true", "")):
+                        on(beside, PULL, steps_look_outputs_cache_hit=hit, steps_restore_outputs_cache_hit=hit,
+                           steps_restore_outcome=outcome, steps_look_outputs_cache_matched_key=found)
+                        for hit in ("true", "false", "") for outcome in ("success", "failure", "skipped")
+                        for found in ("dependencies-1", "")):
                     faults.append(f"{where}: Axio's own packages are left in")
     return faults
 
@@ -224,11 +239,24 @@ class WorkflowTests(unittest.TestCase):
             ("one action that also saves", "actions/cache/restore@", "actions/cache@"),
             ("our own packages are saved", "dependencies.py strip", "dependencies.py key"),
             ("our own packages are used", "dependencies.py use", "dependencies.py key"),
-            ("an older cache that nearly fits", "          key: ${{ steps.key.outputs.key }}\n",
-             "          key: ${{ steps.key.outputs.key }}\n          restore-keys: dependencies-\n"),
+            ("an older set from other compilers", "restore-keys: ${{ steps.key.outputs.older }}",
+             "restore-keys: ${{ steps.key.outputs.system }}"),
+            ("an older set from any job", "restore-keys: ${{ steps.key.outputs.older }}",
+             "restore-keys: dependencies-"),
+            ("a second, shorter name", "restore-keys: ${{ steps.key.outputs.older }}",
+             "restore-keys: |\n            ${{ steps.key.outputs.older }}\n"
+             "            ${{ steps.key.outputs.system }}"),
+            ("main loads an older set", f"{restore} && steps.look", f"({restore} || {save}) && steps.look"),
+            ("a release loads an older set", f"{restore} && steps.look",
+             "github.event_name != 'push' && steps.look"),
+            ("an older set is used as it came", f"{restore} && steps.key.outputs.key != '' }}}}\n        env:",
+             f"{restore} && steps.key.outputs.key != '' && steps.restore.outputs.cache-hit == 'true' }}}}\n"
+             "        env:"),
+            ("main saves nothing beside an older set", "steps.look.outputs.cache-hit != 'true'",
+             "steps.look.outputs.cache-matched-key == ''"),
             ("loading what was only looked for", "          lookup-only: true\n", ""),
             ("reading without a key", " && steps.key.outputs.key != ''", ""),
-            ("fetching what is not there", " && steps.look.outputs.cache-hit == 'true'", ""),
+            ("fetching what is not there", " && steps.look.outputs.cache-matched-key != ''", ""),
             ("a failed answer or download fails the job", "        continue-on-error: true\n", ""),
             ("saving what is saved already", " && steps.look.outputs.cache-hit != 'true'", ""),
             ("saving what was not cleaned", " && steps.strip.outputs.ready == 'true'", ""),
@@ -238,10 +266,27 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(why):
                 self.assertTrue(changed("desktop.yml", old, new))
 
+    def test_the_files_of_a_release_never_come_from_a_saved_set(self):
+        for name in ("release.yml", "rehearse.yml"):
+            text = workflow(name)
+            self.assertNotRegex(text, r"actions/cache|dependencies\.py|sccache|rust-cache")
+            self.assertRegex(text, r"(?m)^on:\n  workflow_dispatch:")
+            self.assertNotRegex(text, r"(?m)^  (push|pull_request\w*|workflow_call|schedule):")
+        # They call the checks of Desktop, which then leave every set alone.
+        for job, lines in jobs(expanded(workflow("desktop.yml"))).items():
+            for part in re.split(r"(?m)^      - ", lines)[1:]:
+                if "actions/cache" in part:
+                    for ref in ("refs/heads/main", "refs/tags/v1"):
+                        self.assertFalse(condition(
+                            part, github_event_name="workflow_dispatch", github_ref=ref,
+                            steps_key_outputs_key="a", steps_look_outputs_cache_hit="true",
+                            steps_look_outputs_cache_matched_key="a",
+                            steps_strip_outputs_ready="true"), job)
+
     def test_workflows_are_pinned_and_only_the_release_job_writes(self):
         self.assertEqual({p.name for p in WORKFLOWS.iterdir()},
                          {"ci.yml", "desktop.yml", "full.yml", "resume.yml", "rehearse.yml",
-                          "release.yml"})
+                          "release.yml", "try.yml"})
         for path in WORKFLOWS.iterdir():
             text = workflow(path.name)
             self.assertIn("\npermissions:\n  contents: read\n", text)
@@ -375,7 +420,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(needs, ["classify", *gate.JOBS])
         # A new job must join the gate. Only the Mac's may be left out, since a
         # Mac can be hard to get, and the gate names those by their checks.
-        self.assertEqual(set(ci) - set(needs), {"gate", "baseline", "macos", "desktop-mac"})
+        self.assertEqual(set(ci) - set(needs), {"gate", "macos", "desktop-mac"})
         self.assertIn(f"    name: {gate.MACS['engine']}\n", ci["macos"])
         call, inner = gate.MACS["desktop"].split(" / ")
         self.assertEqual(call, "desktop-mac")
@@ -454,6 +499,12 @@ class WorkflowTests(unittest.TestCase):
                         listed = re.findall(r"\bos: (.+)", job)
                         self.assertLessEqual(set(re.findall(r"[\w-]+", " ".join(listed))), hosted)
                         self.assertTrue(listed)
+                    elif path.name == "try.yml":
+                        # A person chooses, but only between these two.
+                        choice = re.fullmatch(r"\$\{\{ (.+) \}\}", runner)[1]
+                        machines = [evaluate(choice, inputs_system=system)
+                                    for system in ("Windows", "Linux", "macos-latest", "")]
+                        self.assertEqual(machines, ["windows-latest"] + ["ubuntu-latest"] * 3)
                     elif name in macs.get(path.name, []):
                         self.assertIn("vars.MAC_RUNNER", runner)
                     else:
@@ -482,6 +533,78 @@ class WorkflowTests(unittest.TestCase):
         # Another label must not cancel the run that this one started.
         self.assertIn("  group: full-${{ github.event.label.name }}-${{ github.ref }}\n", text)
         self.assertIn("types: [opened, synchronize, reopened]", workflow("ci.yml"))
+
+    def test_only_a_person_starts_chosen_tests(self):
+        text = workflow("try.yml")
+        trigger = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^  (\w+):", trigger), ["workflow_dispatch"])
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", trigger),
+                         ["system", "part", "names", "times", "go_on"])
+        self.assertIn("        options: [Windows, Linux]\n", trigger)
+        self.assertIn(f"        options: [{', '.join(try_tests.PARTS)}]\n", trigger)
+        self.assertIn(f"1 to {try_tests.MOST}", trigger)
+        # Nobody else starts it, and nothing waits for it.
+        for path in WORKFLOWS.iterdir():
+            if path.name != "try.yml":
+                self.assertNotRegex(workflow(path.name), r"try\.yml|try_tests")
+
+    def test_chosen_tests_can_never_stand_in_for_a_required_check(self):
+        parts = jobs(workflow("try.yml"))
+        self.assertEqual(list(parts), ["chosen"])
+        name = re.search(r"(?m)^    name: (.+)$", parts["chosen"])[1]
+        self.assertEqual(name, "chosen tests")
+        # GitHub finds a required check by the name of its job alone.
+        for file in ("ci.yml", "full.yml", "desktop.yml"):
+            for job, lines in jobs(workflow(file)).items():
+                shown = re.search(r"(?m)^    name: (.+)$", lines)
+                self.assertNotIn(name, (job, shown and shown[1]))
+        for word in ("changes.py", "gate.py", "verdict.py", "GITHUB_OUTPUT", "outputs:"):
+            self.assertNotIn(word, workflow("try.yml"))
+
+    def test_what_a_person_types_never_becomes_shell(self):
+        text = workflow("try.yml")
+        job = jobs(text)["chosen"]
+        # The free text goes into variables of the job, once, and nowhere else.
+        for name, variable in (("names", "TRY_NAMES"), ("times", "TRY_TIMES"),
+                               ("go_on", "TRY_GO_ON"), ("part", "TRY_PART")):
+            self.assertIn(f"      {variable}: ${{{{ inputs.{name} }}}}\n", job.split("    steps:")[0])
+        for name in ("names", "times", "go_on"):
+            self.assertEqual(text.count(f"inputs.{name}"), 1, name)
+        self.assertNotIn("github.event.inputs", text)
+        for part in re.split(r"(?m)^      - ", job)[1:]:
+            command = part.split("run:", 1)[-1] if "run:" in part else ""
+            self.assertNotIn("${{", command)
+            self.assertNotRegex(command, r"TRY_|eval")
+        # The script refuses other characters before anything is installed.
+        steps = [line for line in re.findall(r"(?m)^ +(?:- )?run: (.+)$", job)]
+        self.assertEqual(steps[0], "python -B .github/ci/try_tests.py check")
+
+    def test_chosen_tests_run_as_they_do_in_the_checks(self):
+        text = workflow("try.yml")
+        job = jobs(text)["chosen"]
+        # The engine's checks on Windows run outside Git's Bash, which would
+        # bring tools of its own.
+        shell = re.search(r"(?m)^        shell: \$\{\{ (.+) \}\}$", job)[1]
+        for system, part, used in (("Windows", "engine", "pwsh"), ("Windows", "desktop", "bash"),
+                                   ("Windows", "window", "bash"), ("Linux", "engine", "bash")):
+            self.assertEqual(evaluate(shell, inputs_system=system, inputs_part=part), used)
+        install = step(job, "Install Linux packages")
+        fetch = step(job, "Fetch the dependencies")
+        for system, part, installs, fetches in (
+                ("Linux", "engine", False, False), ("Linux", "window", True, True),
+                ("Windows", "engine", False, False), ("Windows", "desktop", False, True)):
+            known = dict(inputs_system=system, inputs_part=part)
+            self.assertEqual(condition(install, **known), installs)
+            self.assertEqual(condition(fetch, **known), fetches)
+        shared = jobs(workflow("desktop.yml"))["window"]
+        self.assertEqual(fetch.split("run: ", 1)[1].strip(),
+                         step(shared, "Fetch the dependencies").split("run: ", 1)[1].strip())
+        self.assertIn("\n      CARGO_BUILD_JOBS: 4\n", job)
+        # A round that hangs is cut off, and the summary still says which.
+        self.assertRegex(step(job, "Run the tests"), r"(?m)^        timeout-minutes: \d+$")
+        self.assertIn("if: ${{ !cancelled() }}\n", step(job, "Say what ran"))
+        for word in ("upload-artifact", "--release", "package.sh", "continue-on-error"):
+            self.assertNotIn(word, text)
 
     def test_the_desktop_workflow_judges_every_job_it_has(self):
         text = workflow("desktop.yml")
@@ -616,7 +739,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("xvfb-run -a ./desktop/check.sh --window", job)
         gate = desktop("check.sh")
         self.assertIn("--features window-trial\n", gate)
-        self.assertIn('python3 -B tests/window/trials.py "$scratch" </dev/null\n', gate)
+        self.assertIn('python3 -B tests/window/trials.py "$scratch" "$@" </dev/null\n', gate)
         trials = desktop("tests/window/trials.py")
         self.assertIn("--window-trial", trials)
         self.assertIn("Window trial passed.", trials)

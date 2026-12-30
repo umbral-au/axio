@@ -63,7 +63,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   documentation-only changes, including privacy and public guide tests.
   One job, `gate`, reports on every PR. Each merge to main and the daily
   run check everything. Rehearsal and release require the engine and
-  Desktop on all three platforms.
+  Desktop on all three platforms. By hand, a person can repeat a few
+  chosen tests on Windows or Linux.
 - **Scope.** Routine CI. Benchmarks are separate (OPS-019).
 - **Depends on.** —
 - **Acceptance.**
@@ -92,6 +93,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   13. A pull request asks for a Mac or Windows if a changed file, before or
       after the change, has code for it. A file that deletes, starts or
       ends something is on a list that says when both check it.
+  14. Chosen tests run only when a person starts them. A name that matches
+      no test fails, what was typed never becomes a command, and no
+      required check counts the run.
 - **Verification.** Workflow tests and hosted runs.
 - **Stage.** 03 · **Status.** Implemented. `.github/ci/verify.py` runs
   locked Clippy and workspace tests, offline script tests and the
@@ -103,8 +107,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.
   `test_workflows.py` checks job names, triggers, permissions, queues,
-  switches, the label and rehearsal and release order. Statements 8 to 11
-  still need a hosted run. Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
+  switches, the label and rehearsal and release order. `test_try_tests.py`
+  covers chosen tests. Statements 8 to 11 and 14 still need a hosted run.
+  Required checks live in the main ruleset. · **Docs.** [Verification](../../CONTRIBUTING.md#verification)
 
 ## OPS-002 · Guards on CI configuration
 
@@ -115,7 +120,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   review. Instruction and documentation files have size limits checked
   in CI. Tests keep every action pinned to a commit and require read-only permissions.
   They allow one cache, of built outside packages for Desktop, which only
-  the run after a merge saves and only pull requests read.
+  the run after a merge saves and only pull requests read. An older entry
+  counts only for the same machine and build settings.
 - **Scope.** Workflow files, local check scripts and instruction files.
 - **Depends on.** OPS-001
 - **Acceptance.**
@@ -156,7 +162,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   and `desktop/check.sh` those of the Mac app. Dependabot proposes weekly
   updates for the engine and for Desktop as configured in
   `.github/dependabot.yml`. No advisory check runs. ·
-  **Docs.** [Stage 03.2 dependencies](../stage-03-2-dependencies.md)
+  **Docs.** [Foundation dependencies](../decisions.md#1--foundation-dependencies-and-size-budget)
 
 ## OPS-004 · Isolated test environment
 
@@ -421,10 +427,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   3. Interactive launch with the heavy fixture stays within budget.
   4. Nothing waits on the network before the first frame.
 - **Verification.** Hosted benchmark.
-- **Stage.** 05 · **Status.** Partially implemented. Statement 1 holds
-  for help and version on dispatched runs: `launch` in
-  `src/interrupt/performance.rs` (test `baseline`), run by
-  `.github/ci/performance.py`. · **Docs.** [Performance targets](../performance.md#targets-for-the-agent)
+- **Stage.** 05 · **Status.** Partially implemented. `launch` in
+  `src/interrupt/performance.rs` (test `baseline`) measures help and
+  version for statement 1, but no workflow runs it. · **Docs.** [Performance targets](../performance.md#targets-for-the-agent)
 
 ## OPS-017 · Launch phase timings
 
@@ -492,11 +497,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
      discarded.
   4. Reports give median, nearest-rank p95 and interquartile range.
 - **Verification.** Hosted benchmark.
-- **Stage.** 03 · **Status.** Partially implemented. Statements 1, 3 and
-  4 hold for dispatched runs: test `baseline` in
-  `src/interrupt/performance.rs`, runner `.github/ci/performance.py`,
-  tests in `.github/ci/test_performance.py`
-  (`test_an_unowned_leftover_fails_the_trial`). Scheduled and manual runs in
+- **Stage.** 03 · **Status.** Partially implemented. Test `baseline` in
+  `src/interrupt/performance.rs` takes the samples of statement 1 except
+  executable size, but no workflow runs it. Scheduled and manual runs in
   `.github/workflows/resume.yml` measure size, allocations and resume time.
   `.github/workflows/rehearse.yml` can run `scripts/terminal_latency.py`
   on Unix. Linked libraries and the full workload set remain open. · **Docs.** [How these are measured](../performance.md#how-these-are-measured)
@@ -515,10 +518,10 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   2. Reports flag growth above the reporting thresholds.
   3. Reports include the paired difference for each measurement.
 - **Verification.** Hosted benchmark; unit test.
-- **Stage.** 03 · **Status.** Partially implemented. Statement 1 holds:
-  test `baseline` in `src/interrupt/performance.rs` reverses the setup
-  and runtime order on alternate rounds. Statements 2 and 3 hold for
-  executable bytes and allocation counts: `.github/ci/size.py` and
+- **Stage.** 03 · **Status.** Partially implemented. Test `baseline` in
+  `src/interrupt/performance.rs` reverses the setup and runtime order on
+  alternate rounds for statement 1, but no workflow runs it. Statements 2
+  and 3 hold for executable bytes and allocation counts: `.github/ci/size.py` and
   `.github/ci/allocations.py` measure the base in the same job, report
   each paired difference and flag growth above 5%. Tests in
   `.github/ci/test_size.py` and `.github/ci/test_allocations.py` cover

@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-app = Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / ("axio-desktop.exe" if os.name == "nt" else "axio-desktop")
+app = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug" / ("axio-desktop.exe" if os.name == "nt" else "axio-desktop")
 
 
 def verify(run):
