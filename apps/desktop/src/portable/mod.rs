@@ -744,3 +744,22 @@ fn a_selection_after_a_click_takes_priority_over_its_result() {
     state.pressed.set(true);
     assert!(state.chosen_since(&d, click));
 }
+
+#[test]
+fn a_sent_question_is_found_again_when_the_text_around_it_changes() {
+    let state = State::default();
+    let prompts = |all: &[(usize, bool)]| {
+        let all = all.iter().map(|&(at, prompt)| (at..at + 5, prompt));
+        *state.messages.borrow_mut() = all.collect();
+    };
+    assert_eq!(state.last_prompt(), None);
+    prompts(&[(0, true), (10, false), (20, true)]);
+    assert_eq!(state.question_at(), None);
+    state.question.set(state.last_prompt());
+    assert_eq!(state.question_at(), Some(20));
+    // A longer reply above moves it, and a queued message comes below.
+    prompts(&[(0, true), (10, false), (90, true), (99, false), (120, true)]);
+    assert_eq!(state.question_at(), Some(90));
+    prompts(&[]);
+    assert_eq!(state.question_at(), None);
+}
