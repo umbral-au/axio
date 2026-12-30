@@ -104,10 +104,21 @@ fn close(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+// The app ends with its window, maybe before the script does. So only the end
+// of the window says that the script got there.
+pub(super) fn passes_once_closed(cx: &mut AsyncApp) {
+    cx.update(|cx| {
+        cx.on_window_closed(|_, _| {
+            eprintln!("Agents passed.");
+            eprintln!("Window script completed.");
+        })
+    })
+    .detach();
+}
+
 // The window goes with the last answer, and the app with the window.
 async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
-    eprintln!("Agents passed.");
-    eprintln!("Window script completed.");
+    passes_once_closed(cx);
     for _ in 0..choice {
         list_key(handle, cx, "tab");
     }
@@ -189,7 +200,7 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 // Accepts that unsaved work is lost, and waits for the question about agents.
-async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
+pub(super) async fn continues(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     choose(handle, cx, choice);
     let end = Instant::now() + Duration::from_secs(3);
     loop {

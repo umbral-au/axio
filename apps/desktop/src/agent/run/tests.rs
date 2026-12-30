@@ -1243,8 +1243,10 @@ mod closed_folder {
         let data = fixture();
         let chat = || {
             let (agent, dir, engine) = waiting(&data, Mode::Review);
-            let mut chat = Chat::default();
-            chat.agent = agent;
+            let chat = Chat {
+                agent,
+                ..Default::default()
+            };
             (chat, dir, engine)
         };
         let (mut first, dir, engine) = chat();

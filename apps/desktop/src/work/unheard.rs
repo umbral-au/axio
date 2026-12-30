@@ -95,8 +95,8 @@ mod tests {
         for title in ["Reef", "Shore", "Lagoon"] {
             let (dir, engine) = left_behind(&data, Some(agent::Mode::Review), None, &events);
             let mut chat = Chat::default();
-            chat.custom_title = title.into();
             chat.agent.attach(&dir).unwrap();
+            chat.custom_title = title.into();
             until(&mut chat, "the question", |it| it.agent.asks().is_some());
             set(&dir, 0o500);
             chats.push(chat);
