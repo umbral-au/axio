@@ -804,8 +804,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 }
             }
         }
-        let above = out.len();
+        let mut above = out.len();
         if let Some(other) = &answer.other {
+            // The reply has these before it ends too.
+            above += other.notices.len() + other.limits().len();
             if !working {
                 plan(&mut out, i, other);
             } else if let Some(turn) = chat.agent.target().filter(|_| !other.waits.is_empty()) {
@@ -908,8 +910,9 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     out
 }
 
-/// The row below the newest turn's last words. A pause can show in it, and it
-/// stays when the turn ends without a line of its own, so no line above moves.
+/// The row below the newest turn's last words. A pause can show in it. It stays
+/// when the turn ends, unless a line that comes with the end takes its place, so
+/// no line above moves down. `above` counts the lines without those.
 fn pause(out: &mut Vec<Block>, chat: &Chat, answer: &Answer, above: usize) {
     let running = chat.agent.running();
     if answer.id == 0 && !running || answer.text.is_empty() && answer.tools.is_empty() {

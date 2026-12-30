@@ -74,6 +74,14 @@ impl Turn {
         self.item(kind, id, item);
     }
 
+    // The rows below its last words.
+    fn below(&self) -> Vec<String> {
+        let blocks = crate::transcript::blocks(&self.chat, false);
+        let last = |b: &crate::markdown::Block| b.text().contains("The tide");
+        let at = blocks.iter().rposition(last).unwrap();
+        blocks[at + 1..].iter().map(|b| b.text()).collect()
+    }
+
     fn read(&mut self) {
         self.chat
             .agent
@@ -2602,15 +2610,6 @@ fn the_seconds_of_a_slow_start_do_not_rebuild_the_conversation() {
 
 #[test]
 fn the_end_of_a_turn_takes_no_row_away_below_its_reply() {
-    let rows = |turn: &Turn| {
-        let blocks = crate::transcript::blocks(&turn.chat, false);
-        let last = |b: &crate::markdown::Block| b.text().contains("The tide");
-        let at = blocks.iter().rposition(last).unwrap();
-        blocks[at + 1..]
-            .iter()
-            .map(|b| b.text())
-            .collect::<Vec<_>>()
-    };
     let count = json!({"type":"agent.usage","input":1200,"output":80,"cached":0});
     for (counted, outcome) in [
         (false, "completed"),
@@ -2622,14 +2621,14 @@ fn the_end_of_a_turn_takes_no_row_away_below_its_reply() {
         let mut turn = Turn::new(Mode::Review);
         turn.item("started", 1, json!({"type":"message","text":""}));
         turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
-        assert_eq!(rows(&turn), [""]);
+        assert_eq!(turn.below(), [""]);
         if counted {
             turn.says(count.clone());
         }
-        let running = rows(&turn);
+        let running = turn.below();
         assert_eq!(running.len(), 1, "{running:?}");
         turn.end(outcome, json!({}));
-        let ended = rows(&turn);
+        let ended = turn.below();
         assert_eq!(
             ended.len(),
             1,
@@ -2647,6 +2646,35 @@ fn the_end_of_a_turn_takes_no_row_away_below_its_reply() {
                 .iter()
                 .any(|b| b.kind == Kind::Label && b.text().is_empty())
         );
+    }
+}
+
+#[test]
+fn lines_that_a_reply_had_before_its_end_dont_take_its_empty_row() {
+    let notice = json!({"type":"agent.notice","text":"Still running: make watch."});
+    let limit = json!({"type":"agent.limit","name":"5 hours","used_percent":92,"resets_at":null});
+    let plan = json!({"type":"agent.plan","steps":[{"text":"Look","state":"done"}]});
+    for (lines, outcome) in [
+        (vec![&notice], "completed"),
+        (vec![&limit], "completed"),
+        (vec![&notice, &limit], "interrupted"),
+        // Its cause and its plan come with the end and take the row.
+        (vec![&notice], "failed"),
+        (vec![&plan], "completed"),
+        (vec![&plan, &notice], "completed"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.item("started", 1, json!({"type":"message","text":""}));
+        turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+        for line in &lines {
+            turn.says((*line).clone());
+        }
+        let running = turn.below();
+        assert_eq!(running.last().unwrap(), "");
+        turn.end(outcome, json!({}));
+        let ended = turn.below();
+        let which = format!("{lines:?} {outcome}: {running:?} -> {ended:?}");
+        assert_eq!(ended.len(), running.len(), "{which}");
     }
 }
 
