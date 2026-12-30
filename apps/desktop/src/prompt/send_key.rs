@@ -2,7 +2,6 @@
 use super::*;
 use gpui::{Div, KeyDownEvent, prelude::*};
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -17,7 +16,9 @@ pub const CONTEXT: &str = "ReturnSends";
 pub struct SendKey {
     /// Return makes a new line, and only the other key sends.
     pub new_line: bool,
-    since: Rc<Cell<Option<Instant>>>,
+    since: Cell<Option<Instant>>,
+    /// Whether the box had the keyboard in the last frame.
+    had: Cell<bool>,
     /// The `queue_version` of the chat whose draft was put in the box last.
     shown: RefCell<Arc<()>>,
     /// The key that goes down now is the one that sends.
@@ -25,17 +26,14 @@ pub struct SendKey {
 }
 
 impl SendKey {
-    pub fn new(editor: &Editor, window: &mut Window, cx: &mut App) -> Self {
-        let send_key = Self::default();
-        let came = send_key.since.clone();
-        // Also when a question in the window closes, or the window is in front
-        // again after a dialog of the system.
-        window
-            .on_focus_in(&editor.view.focus_handle(cx), cx, move |_, _| {
-                came.set(Some(Instant::now()));
-            })
-            .detach();
-        send_key
+    /// Every frame says whether the box has the keyboard, also in a window
+    /// behind others, where nobody else hears that it came. A press of a key
+    /// is looked at only after a frame that shows where the keyboard went.
+    pub fn keyboard(&self, here: bool) {
+        let had = self.had.replace(here);
+        if here && !had {
+            self.came();
+        }
     }
 
     /// The user has to see something first: the window that came to the front,
@@ -476,6 +474,21 @@ mod tests {
         ] {
             assert_eq!(Pressed { here, ..USUAL }.does(), does, "{here:?}");
         }
+    }
+
+    #[test]
+    fn the_time_starts_when_the_keyboard_comes_to_the_box() {
+        let key = SendKey::default();
+        let starts = |here| {
+            key.since.set(None);
+            key.keyboard(here);
+            key.since.get().is_some()
+        };
+        assert!(!starts(false), "another part has it");
+        assert!(starts(true), "it came");
+        assert!(!starts(true), "it stayed");
+        assert!(!starts(false), "it left");
+        assert!(starts(true), "it came back");
     }
 
     #[test]

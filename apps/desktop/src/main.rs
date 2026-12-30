@@ -629,7 +629,7 @@ impl Axio {
             space_key: false,
             space: Default::default(),
             modifiers: Default::default(),
-            send_key: prompt::send_key::SendKey::new(&editor, window, cx),
+            send_key: Default::default(),
             editor,
             document,
             find,

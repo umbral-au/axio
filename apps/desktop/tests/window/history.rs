@@ -678,20 +678,14 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| app.act(open, w, cx))
         .unwrap();
     list_key(handle, cx, "escape");
-    let (text, active) = handle
+    let text = handle
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_none() && app.editor.focused(w, cx));
-            (app.editor.text(), w.is_window_active())
+            app.editor.text()
         })
         .unwrap();
-    // A window behind others gets no keys, and nobody is told that the
-    // keyboard came to a part of it.
-    if active {
-        list_key(handle, cx, "enter");
-        assert!(!checking(handle, cx), "a list that closed sent the draft");
-    } else {
-        eprintln!("Return right after a list closed was not tried in a window behind others.");
-    }
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "a list that closed sent the draft");
     cx.background_executor().timer(settled).await;
 
     // Another chat comes into the box, which has the keyboard already.

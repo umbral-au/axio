@@ -53,6 +53,7 @@ impl Render for Axio {
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
+        self.send_key.keyboard(self.editor.focused(window, cx));
         if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
