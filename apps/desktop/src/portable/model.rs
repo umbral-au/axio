@@ -206,6 +206,8 @@ pub struct Document {
     pub anchor: usize,
     pub caret: usize,
     pub stamp: u64,
+    // Losing focus invalidates the draft stamp, but does not select words.
+    pub selected_at: u64,
     pub revision: u64,
     pub pending_base: Option<String>,
     pub marked: Option<Range<usize>>,
@@ -243,6 +245,7 @@ impl Document {
         self.anchor = a;
         self.caret = b;
         self.stamp += 1;
+        self.selected_at = self.stamp;
         self.reveal = true;
         self.distance = 0;
     }

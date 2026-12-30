@@ -76,6 +76,14 @@ impl Turn {
         self.item(kind, id, item);
     }
 
+    // The rows below its last words.
+    fn below(&self) -> Vec<String> {
+        let blocks = crate::transcript::blocks(&self.chat, false);
+        let last = |b: &crate::markdown::Block| b.text().contains("The tide");
+        let at = blocks.iter().rposition(last).unwrap();
+        blocks[at + 1..].iter().map(|b| b.text()).collect()
+    }
+
     fn read(&mut self) {
         self.chat
             .agent
@@ -2519,4 +2527,187 @@ fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
         );
     }
     std::fs::remove_dir(root.join("reef.")).unwrap();
+}
+
+#[test]
+fn a_running_clock_does_not_redraw_the_reply_between_words() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.answer_mut().text = "The tide is rising.".into();
+    turn.answer_mut().status = "Responding";
+    turn.chat.agent.last_update = 59;
+    turn.chat.agent.elapsed_seconds = 60;
+    let before = drawn(&turn);
+    let layout = |turn: &Turn| {
+        crate::transcript::blocks(&turn.chat, false)
+            .iter()
+            .map(|b| b.line())
+            .collect::<Vec<_>>()
+    };
+    let lines = layout(&turn);
+    assert!(turn.shown().contains("Responding 1:00"));
+    assert!(!turn.shown().ends_with("\nThinking"));
+    turn.chat.agent.elapsed_seconds = 61;
+    assert!(turn.shown().ends_with("\nThinking"));
+    let waiting = drawn(&turn);
+    assert_eq!(layout(&turn), lines, "a pause added a row to the reply");
+    assert_eq!(before, waiting, "a pause rebuilt the conversation");
+    turn.chat.agent.elapsed_seconds = 62;
+    assert_eq!(drawn(&turn), waiting);
+    assert_eq!(layout(&turn), lines);
+    assert!(turn.shown().contains("Responding 1:02"));
+    turn.chat.agent.last_update = 62;
+    assert!(!turn.shown().ends_with("\nThinking"));
+    assert_eq!(layout(&turn), lines);
+    assert_eq!(drawn(&turn), before);
+    turn.chat.agent.elapsed_seconds = 70;
+    turn.answer_mut().tools.push(crate::agent::Step::default());
+    assert!(
+        !turn.shown().ends_with("\nThinking"),
+        "a step is still running"
+    );
+    turn.answer_mut().tools.clear();
+    for status in [
+        "Stopping",
+        "Waiting for approval",
+        "Running a command",
+        "Failed",
+    ] {
+        turn.answer_mut().status = status;
+        assert!(!turn.shown().ends_with("\nThinking"), "{status}");
+    }
+}
+
+fn between_words() -> Turn {
+    let mut turn = Turn::new(Mode::Review);
+    turn.item("started", 1, json!({"type":"message","text":""}));
+    turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(turn.shown().ends_with("\nThinking"));
+    turn
+}
+
+#[test]
+fn thinking_ends_as_soon_as_stop_is_requested() {
+    let mut turn = between_words();
+    turn.chat.agent.stop();
+    assert!(turn.chat.agent.running());
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_on_failure_before_cleanup() {
+    let mut turn = between_words();
+    turn.says(json!({"type":"turn.ended","outcome":"failed","stop":null}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_when_the_connection_is_lost() {
+    let mut turn = between_words();
+    turn.gone();
+    assert_eq!(turn.answer().status, "Incomplete reply");
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_before_the_final_receipt_arrives() {
+    let mut turn = between_words();
+    turn.says(json!({"type":"turn.ended","outcome":"completed","stop":null}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn the_seconds_of_a_slow_start_do_not_rebuild_the_conversation() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.chat.agent.elapsed_seconds = 12;
+    let before = drawn(&turn);
+    turn.chat.agent.elapsed_seconds = 13;
+    assert!(turn.shown().contains("Starting… 13 s"));
+    assert_eq!(drawn(&turn), before);
+}
+
+#[test]
+fn the_end_of_a_turn_takes_no_row_away_below_its_reply() {
+    let count = json!({"type":"agent.usage","input":1200,"output":80,"cached":0});
+    for (counted, outcome) in [
+        (false, "completed"),
+        (true, "completed"),
+        (false, "interrupted"),
+        (true, "interrupted"),
+        (false, "failed"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.item("started", 1, json!({"type":"message","text":""}));
+        turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+        assert_eq!(turn.below(), [""]);
+        if counted {
+            turn.says(count.clone());
+        }
+        let running = turn.below();
+        assert_eq!(running.len(), 1, "{running:?}");
+        turn.end(outcome, json!({}));
+        let ended = turn.below();
+        assert_eq!(
+            ended.len(),
+            1,
+            "{counted} {outcome}: {running:?} -> {ended:?}"
+        );
+        // The next question takes its place.
+        let next = Answer {
+            prompt: "And at noon?".into(),
+            ..Default::default()
+        };
+        turn.chat.agent.history.push(next);
+        let blocks = crate::transcript::blocks(&turn.chat, false);
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.kind == Kind::Label && b.text().is_empty())
+        );
+    }
+}
+
+#[test]
+fn lines_that_a_reply_had_before_its_end_dont_take_its_empty_row() {
+    let notice = json!({"type":"agent.notice","text":"Still running: make watch."});
+    let limit = json!({"type":"agent.limit","name":"5 hours","used_percent":92,"resets_at":null});
+    let plan = json!({"type":"agent.plan","steps":[{"text":"Look","state":"done"}]});
+    for (lines, outcome) in [
+        (vec![&notice], "completed"),
+        (vec![&limit], "completed"),
+        (vec![&notice, &limit], "interrupted"),
+        // Its cause and its plan come with the end and take the row.
+        (vec![&notice], "failed"),
+        (vec![&plan], "completed"),
+        (vec![&plan, &notice], "completed"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.item("started", 1, json!({"type":"message","text":""}));
+        turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+        for line in &lines {
+            turn.says((*line).clone());
+        }
+        let running = turn.below();
+        assert_eq!(running.last().unwrap(), "");
+        turn.end(outcome, json!({}));
+        let ended = turn.below();
+        let which = format!("{lines:?} {outcome}: {running:?} -> {ended:?}");
+        assert_eq!(ended.len(), running.len(), "{which}");
+    }
+}
+
+#[test]
+fn a_copy_link_names_the_turn_and_not_its_place() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.item("started", 1, json!({"type":"message","text":""}));
+    turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"```\nebb\n```"}));
+    let id = turn.chat.agent.latest_id;
+    assert_ne!(id, 0);
+    assert_eq!(turn.links(), [format!("axio:copy/{id}")]);
+    let blocks = crate::transcript::blocks(&turn.chat, false);
+    let code = blocks.iter().find_map(|b| b.href.clone());
+    assert_eq!(code, Some(format!("axio:code/{id}/0")));
 }

@@ -269,6 +269,7 @@ impl Agent {
         self.flight = Some(flight);
         self.stood = Stood::default();
         self.history.push(Answer {
+            id: self.latest_id,
             prompt: about.prompt,
             shown: about.shown,
             used: about.used,

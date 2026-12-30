@@ -149,6 +149,8 @@ pub const LABELS: [&str; 7] = [
 
 #[derive(Default)]
 pub struct Answer {
+    /// The turn it belongs to. Its place in the chat changes once that is full.
+    pub id: u64,
     // Finished steps that may have changed a file, also past the cap below.
     writes: usize,
     // The visible step list is capped. Approvals beyond it still need a result.
@@ -310,6 +312,8 @@ pub struct Agent {
     last_update: u64,
     pub history: Vec<Answer>,
     pub session: Option<String>,
+    // Choices made in this chat count even when they match what it inherited.
+    pub configured: bool,
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,

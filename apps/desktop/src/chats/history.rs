@@ -131,7 +131,7 @@ impl Axio {
         if index == 0 || p.history.loading {
             return;
         }
-        let selected = p.selected;
+        let selected = p.selection_for_read();
         let root = p.root.clone();
         let query = search.as_ref().map(|s| s.query.clone());
         let requested = if let Some(id) = id {
@@ -195,6 +195,7 @@ impl Axio {
             .then(std::sync::Arc::<std::sync::atomic::AtomicBool>::default);
         self.projects[index].history.message_scan = cancel.clone();
         let scan = cancel.clone();
+        let selection = self.transcript.selection_stamp();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
             match requested {
@@ -306,7 +307,8 @@ impl Axio {
                     Ok(History::Transcript(row, parts)) => {
                         let current = app.index == index
                             && app.archived == archived
-                            && p.selected == selected
+                            && p.selection_for_read() == selected
+                            && !app.transcript.chosen_since(selection)
                             && app.input.is_none()
                             && !covered
                             && app.find.surface.is_none()
@@ -365,7 +367,7 @@ impl Axio {
     ) {
         let index = self.index;
         let p = self.project();
-        let selected = p.selected;
+        let selected = p.selection_for_read();
         let chat = p.chat();
         let (Some(current), Some(id)) = (chat.saved_cursor.clone(), chat.agent.session.clone())
         else {
@@ -396,6 +398,7 @@ impl Axio {
         self.project_mut().history.loading = true;
         self.close_find();
         self.tell("Reading saved messages…");
+        let selection = self.transcript.selection_stamp();
         cx.notify();
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
@@ -417,7 +420,8 @@ impl Axio {
                     app.notice.settle();
                 }
                 if app.index != index
-                    || p.selected != selected
+                    || p.selection_for_read() != selected
+                    || app.transcript.chosen_since(selection)
                     || pending
                     || app.input.is_some()
                     || covered
@@ -479,6 +483,11 @@ impl super::History {
 }
 
 impl Project {
+    // New chat can replace the chat at the same index while a read is pending.
+    fn selection_for_read(&self) -> (usize, Added) {
+        (self.selected, self.chat().added)
+    }
+
     fn chat_to_open(
         &self,
         id: &str,
@@ -547,6 +556,19 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_chat_keeps_late_transcripts_from_taking_over_the_view() {
+        let mut p = Project::default();
+        for _ in 0..2 {
+            let selected = p.selection_for_read();
+            p.history.loading = true;
+            p.start_chat(Default::default(), None);
+            assert!(p.selection_for_read() != selected);
+            assert_eq!((p.selected, p.work.chats.len()), (0, 1));
+            p.history.loading = false;
+        }
+    }
 
     #[test]
     fn an_unavailable_chat_does_not_offer_to_retry_a_healthy_list() {
