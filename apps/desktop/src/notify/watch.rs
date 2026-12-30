@@ -44,8 +44,8 @@ impl Look {
             request,
         };
         let ended = agent.history.last().filter(|_| !agent.running());
-        let news = match agent.pending_review() {
-            Some((_, review)) => Some(news(Kind::Needs, review.request)),
+        let news = match agent.asks() {
+            Some((_, request)) => Some(news(Kind::Needs, request)),
             None => ended.and_then(|answer| match answer.label() {
                 "Failed" | "Errors" | "Blocked" => Some(news(Kind::Failed, 0)),
                 "Done" => Some(news(Kind::Done, 0)),

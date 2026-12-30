@@ -32,7 +32,7 @@ impl AtWork {
             chat: chat.label(),
             stance: agent.stance(),
             alone,
-            asks: agent.reviewing() && !alone || agent.pending_review().is_some(),
+            asks: agent.reviewing() && !alone || agent.asks().is_some(),
             queued: !chat.follow_ups.is_empty(),
         })
     }
