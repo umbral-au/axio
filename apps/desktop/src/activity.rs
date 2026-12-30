@@ -13,3 +13,18 @@ pub enum Command {
     List,
     Filter(picker::Filter),
 }
+
+impl Axio {
+    pub fn run_activity(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match cmd {
+            Command::Filter(_) => self.open_picker(crate::Command::Activity(cmd), window, cx),
+            Command::List => self.toggle_page(page::Page::Activity, window, cx),
+            Command::Returned(turn) => self.open_returned(turn, window, cx),
+            Command::ToggleAttention => self.quiet = !self.quiet,
+            Command::Notify(kind) => self.press_notifications(kind, window, cx),
+            Command::ChooseNotifications => self.choose_notifications(window, cx),
+            Command::NextReview => self.next_activity(picker::Filter::Review, window, cx),
+            Command::NextUnread => self.next_activity(picker::Filter::Unread, window, cx),
+        }
+    }
+}
