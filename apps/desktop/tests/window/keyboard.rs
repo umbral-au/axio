@@ -485,13 +485,42 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, m
             number += 1;
         }
     }
-    act(
-        handle,
-        cx,
-        Command::Terminal(crate::terminal::Command::Expand),
-    );
+    let expand = Command::Terminal(crate::terminal::Command::Expand);
+    let on_card = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.card.buttons.contains_focused(w, cx)
+                    || app.card.choices.contains_focused(w, cx)
+                    || app.answer.focused(w, cx)
+            })
+            .unwrap()
+    };
+    // Whoever makes the terminal large wants to write there. That takes the
+    // keyboard from a button, before its request goes and not because of it.
+    for goes_first in [false, true] {
+        let kept = settled(handle, cx).await;
+        turn.says(command(number));
+        until(handle, cx, "the command", asked(Some(number))).await;
+        walk(handle, cx, 2);
+        assert!(on_card(cx));
+        if goes_first {
+            turn.says(withdrawn(number));
+        }
+        act(handle, cx, expand.clone());
+        assert!(terminal(cx) && !on_card(cx));
+        if !goes_first {
+            turn.says(withdrawn(number));
+        }
+        until(handle, cx, "no command", asked(None)).await;
+        assert!(terminal(cx), "it left the terminal, {goes_first}");
+        assert_eq!(settled(handle, cx).await.draft, kept.draft);
+        act(handle, cx, expand.clone());
+        number += 1;
+    }
+    act(handle, cx, expand.clone());
     turn.says(command(number));
     until(handle, cx, "the command", asked(Some(number))).await;
+    assert!(!on_card(cx), "a card that nobody sees has the keyboard");
     turn.says(withdrawn(number));
     until(handle, cx, "no command", asked(None)).await;
     assert!(terminal(cx), "who writes in the terminal lost the keyboard");
@@ -523,11 +552,7 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, m
     assert!(!terminal(cx), "a sent note gave the terminal the keyboard");
     list_key(handle, cx, "enter");
     assert_eq!(settled(handle, cx).await, kept, "after a sent note");
-    act(
-        handle,
-        cx,
-        Command::Terminal(crate::terminal::Command::Expand),
-    );
+    act(handle, cx, expand);
     let id = handle
         .read_with(cx, |app, _| app.work().terminals.current().unwrap())
         .unwrap();
