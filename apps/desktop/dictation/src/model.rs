@@ -22,7 +22,7 @@ pub struct Model {
 /// English with capitals and punctuation.
 pub const ENGLISH: Model = Model {
     file: "parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
-    address: axio_protocol::speech::ADDRESS,
+    address: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf",
     bytes: 475_491_840,
     digest: "4853f9653f641d376e6f7de65d73c7a34a73677704a606727bf51acc83f999f3",
     credit: "NVIDIA Parakeet TDT 0.6B v2, CC BY 4.0, converted to GGUF",
