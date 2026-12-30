@@ -1,20 +1,20 @@
 #[path = "activity/page.rs"]
 pub(crate) mod activity;
-mod browse;
+pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod changes_view;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod dictation;
 mod dock;
-mod parts;
+pub(crate) mod parts;
 mod picker;
 mod pictures;
-mod sidebar;
 #[path = "worktrees/steps.rs"]
 mod steps;
 mod turn;
 use super::*;
+use crate::chats::sidebar;
 pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
 use terminal::grid_size;
@@ -29,7 +29,7 @@ pub(super) fn dock_width(
 }
 use gpui::{
     AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, linear_color_stop, linear_gradient, rgb,
+    canvas, div, rgb,
 };
 
 use page::Page;
@@ -305,7 +305,7 @@ pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
 pub(crate) fn dot(color: gpui::Rgba) -> Div {
     div().size(px(7.)).flex_shrink_0().rounded_full().bg(color)
 }
-fn mark(d: f32) -> impl IntoElement {
+pub(crate) fn mark(d: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -762,7 +762,7 @@ pub(super) fn project_label(projects: &[Project], index: usize) -> String {
     root.display().to_string()
 }
 
-fn drag() -> Div {
+pub(crate) fn drag() -> Div {
     row()
         .min_w_0()
         .flex_1()

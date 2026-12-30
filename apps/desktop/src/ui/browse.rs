@@ -59,7 +59,7 @@ impl Browser {
 }
 
 #[derive(Default)]
-pub(super) struct Rows {
+pub(crate) struct Rows {
     items: Vec<Row>,
     selected: usize,
     count: usize,

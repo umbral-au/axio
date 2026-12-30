@@ -1,4 +1,5 @@
 //! Projects and their chats, also the saved ones.
+pub(crate) mod sidebar;
 use super::*;
 use rules::{OnField, OnList, OnPage, Rules};
 
