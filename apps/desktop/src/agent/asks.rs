@@ -157,9 +157,12 @@ impl From<&str> for Allowed {
 // The turn's process tells by the same fields what it has asked before.
 fn what(v: &Value) -> u64 {
     let mut hasher = DefaultHasher::new();
-    for field in ["kind", "action", "part", "omitted", "folder", "places"] {
+    for field in ["kind", "action", "part", "omitted", "folder"] {
         v[field].to_string().hash(&mut hasher);
     }
+    // The same places in another order are no new request.
+    let places: BTreeSet<_> = list(&v["places"]).iter().map(Value::to_string).collect();
+    places.hash(&mut hasher);
     hasher.finish()
 }
 

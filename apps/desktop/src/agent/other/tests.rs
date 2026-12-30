@@ -1166,7 +1166,6 @@ fn a_place_outside_the_folder_is_named_above_the_buttons() {
 
 #[test]
 fn a_question_that_the_agent_takes_back_goes_and_a_late_answer_did_nothing() {
-    let withdrawn = |n: u64| json!({"type":"request.withdrawn","request":n});
     let mut turn = Turn::new(Mode::Review);
     turn.step(1, json!({}));
     turn.says(asks(1, json!({"id":1})));
@@ -1677,4 +1676,30 @@ fn a_line_that_wraps_is_heard_as_one_with_its_number() {
     assert!(card.rows.len() > 2);
     let whole = format!("1  {long}\n2  make low");
     assert!(card.heard().ends_with(&whole), "{}", card.heard());
+}
+
+fn withdrawn(request: u64) -> Value {
+    json!({"type":"request.withdrawn","request":request})
+}
+
+// The turn's process reads the same examples.
+#[test]
+fn the_order_of_the_places_makes_no_new_request() {
+    let examples = include_str!("../../../../cli/tests/fixtures/agent-same.json");
+    let examples: Value = serde_json::from_str(examples).unwrap();
+    let first = examples["same"][0].clone();
+    for (kind, waits) in [("same", true), ("others", false)] {
+        for again in examples[kind].as_array().unwrap() {
+            let mut turn = Turn::new(Mode::Alone);
+            turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+            turn.says(first.clone());
+            assert!(decline(&mut turn));
+            let mut again = again.clone();
+            again["request"] = 2.into();
+            turn.says(again.clone());
+            assert!(!turn.broken());
+            let allowed = turn.chat.agent.approve_unasked(|_| false);
+            assert_eq!(allowed, !waits, "{again}");
+        }
+    }
 }
