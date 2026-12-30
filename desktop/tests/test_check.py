@@ -1,6 +1,7 @@
 """Run check.sh with stand-ins for Cargo, Xcode and the build."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ import unittest
 DESKTOP = Path(__file__).resolve().parents[1]
 CARGO = """#!/bin/bash
 echo "cargo $*" >> "$CALLS"
+mkdir -p "$CARGO_TARGET_DIR"
 [[ -z ${AXIO_KEEP_GOING:-} ]] || echo "The setting reached Cargo." >> "$CALLS"
 if [[ -n ${FAIL:-} && $* == $FAIL ]]; then exit 7; fi
 """
@@ -59,13 +61,64 @@ class CheckTests(unittest.TestCase):
         run, calls = self.check("--voice-local")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual([call.split()[:2] for call in calls], [
-            ["cargo", "fmt"], ["cargo", "clippy"], ["cargo", "test"], ["build"],
-            ["cargo", "clippy"], ["cargo", "test"], ["cargo", "clippy"], ["cargo", "test"],
+            ["cargo", "fmt"], ["cargo", "clippy"], ["cargo", "clippy"], ["cargo", "clippy"],
+            ["build"], ["cargo", "test"], ["cargo", "clippy"], ["cargo", "test"],
             ["build", "--voice-local"],
         ])
         for call in calls:
             if call.startswith("cargo test"):
                 self.assertIn("--no-fail-fast", call)
+
+    def test_every_call_shares_one_build_of_the_speech_engine(self):
+        # Selected alone, a package gets other features in what it depends on,
+        # and Cargo then builds the speech engine again.
+        for system, *args in (("Linux",), ("Linux", "--voice-local"), ("Darwin",)):
+            calls = [call for call in self.check(*args, system=system)[1]
+                     if call.startswith("cargo ")]
+            for call in calls:
+                self.assertNotRegex(call, r" (-p|--package|--exclude)\b")
+            first = calls[1]
+            self.assertTrue(first.startswith("cargo clippy "))
+            for part in ("--workspace", "--all-targets", "-D warnings"):
+                self.assertIn(part, first)
+            self.assertNotIn("--no-deps", first)
+
+    def test_the_dictation_tests_run_and_leave_out_only_the_one_for_a_real_model(self):
+        manual = [name for path in (DESKTOP / "dictation").rglob("*.rs") for name in
+                  re.findall(r"#\[ignore[^\n]*\n(?:#\[[^\n]*\n)*\s*fn (\w+)", path.read_text("utf-8"))]
+        for system, *args in (("Linux",), ("Linux", "--voice-local"), ("Darwin",)):
+            tests = [call for call in self.check(*args, system=system)[1]
+                     if call.startswith("cargo test") and "--workspace" in call]
+            self.assertEqual(len(tests), 1)
+            self.assertIn("--include-ignored", tests[0])
+            self.assertIn(" --exact ", tests[0])
+            self.assertEqual(re.findall(r"--skip (\S+)", tests[0]), manual)
+
+    def test_every_variant_is_linted_beside_the_tests(self):
+        def variants(calls):
+            return {(re.search(r"--features (\S+)", call) or ["", "default"])[1]
+                    for call in calls if call.startswith("cargo clippy")}
+
+        window = {"window-trial", "window-trial,voice-integrated"}
+        # An ordinary pull request leaves local voice to the run after the merge,
+        # and with it the trial that this variant is for.
+        self.assertEqual(variants(self.check()[1]), {"default", "window-trial"})
+        self.assertEqual(variants(self.check("--voice-local")[1]),
+                         window | {"default", "voice-local"})
+        self.assertEqual(variants(self.check(system="Darwin")[1]),
+                         window | {"default", "navigation-trial", "portable-ui,voice-local"})
+        # The stand-in builds no app, so a trial ends early here.
+        for system in ("Linux", "Darwin"):
+            for option in ("--window", "--voice-window"):
+                calls = self.check(option, system=system)[1]
+                self.assertEqual(variants(calls), set())
+                self.assertIn("cargo build", " ".join(calls))
+
+    def test_an_ordinary_run_is_the_full_one_without_local_voice(self):
+        run, calls = self.check()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(calls, [call for call in self.check("--voice-local")[1]
+                                 if "voice" not in call])
 
     def test_a_person_sees_the_first_fault_at_once(self):
         run, calls = self.check("--voice-local", FAIL="clippy*")

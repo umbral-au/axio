@@ -215,6 +215,17 @@ impl Agent {
         numbers(version) < numbers(self.lowest_version())
     }
 
+    /// What a turn of it can be. Claude Code has no tool then that runs a
+    /// command or changes a file, no helper, no hook and no tool server.
+    /// Codex keeps its commands, and one that a rule allows runs outside the
+    /// sandbox without a request, so it is not there to only read.
+    pub fn accesses(self) -> &'static [Access] {
+        match self {
+            Self::ClaudeCode => &[Access::Read, Access::Review, Access::Alone],
+            Self::Codex => &[Access::Review, Access::Alone],
+        }
+    }
+
     /// Whether the agent can change something when nobody answers it, so that
     /// a turn nobody follows has to end. Every agent can when it works alone:
     /// Codex writes inside its sandbox without a request, and with Claude
