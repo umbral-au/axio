@@ -730,7 +730,10 @@ impl Axio {
         // running, so nothing else can start in the folder.
         self.creating_worktree = true;
         cx.spawn_in(window, async move |this, cx| {
-            let undo = async move { remove::undo(&made, &own_data, &Trash::of_the_user()) };
+            let undo = async move {
+                let trash = Trash::of_the_user();
+                remove::undo(&made, &own_data, &|folder, which| trash.take(folder, which))
+            };
             let done = cx.background_executor().spawn(undo).await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.creating_worktree = false;

@@ -15,7 +15,6 @@
 //! is left to a terminal. Nothing here runs a hook.
 use super::made::Made;
 use super::task::identity;
-use super::trash::{Identity, Trash};
 use super::{
     BRANCH, FOREIGN, Place, Worktree, absent, aside, drive, main_of, quoted, record, registered,
     repository, same, within,
@@ -54,6 +53,13 @@ pub enum OwnData {
 /// Finds Axio's own data. It is asked anew at every check, since a link can
 /// lead somewhere else by then.
 pub type FindData<'a> = &'a dyn Fn() -> OwnData;
+
+/// The disk of a folder and its number there. A move keeps both.
+pub type Identity = (u64, u64);
+
+/// Moves a folder to the Trash in one move, if it is still the one that
+/// `Identity` stands for, or says what happened to it instead.
+pub type Take<'a> = &'a dyn Fn(&Path, Identity) -> Result<(), String>;
 
 struct Limits {
     time: Duration,
@@ -475,21 +481,21 @@ fn look(
     })
 }
 
-/// Moves the worktree of a confirmed plan to `trash` and removes Git's record
+/// Moves the worktree of a confirmed plan to the Trash and removes Git's record
 /// of it. Work that is only there goes just if `lose` says that the user
 /// agreed to exactly that.
-pub fn remove(plan: &Plan, lose: bool, data: FindData, trash: &Trash) -> Result<(), String> {
-    carry_out(plan, lose, data, trash, &mut |_| {})
+pub fn remove(plan: &Plan, lose: bool, data: FindData, take: Take) -> Result<(), String> {
+    carry_out(plan, lose, data, take, &mut |_| {})
 }
 
 /// Removes a new worktree again if it still holds just what Git checked out,
 /// and nothing else can use it. `None` means that it stays.
-pub fn undo(made: &Made, data: FindData, trash: &Trash) -> Option<Result<(), String>> {
+pub fn undo(made: &Made, data: FindData, take: Take) -> Option<Result<(), String>> {
     let plan = prepare(&made.folder, &made.row, data)
         .ok()
         .filter(untouched)?;
     made.stands().ok()?;
-    let done = remove(&plan, false, data, trash);
+    let done = remove(&plan, false, data, take);
     // After an error the folder is either as it was, or in the Trash.
     (done.is_ok() || made.stands().is_err()).then_some(done)
 }
@@ -514,7 +520,7 @@ fn carry_out(
     plan: &Plan,
     lose: bool,
     data: FindData,
-    trash: &Trash,
+    take: Take,
     at: &mut dyn FnMut(Step),
 ) -> Result<(), String> {
     match &plan.verdict {
@@ -533,7 +539,7 @@ fn carry_out(
     at(Step::Checked);
     if !row.gone {
         unused(plan)?;
-        trash.take(&row.path, plan.folder)?;
+        take(&row.path, plan.folder)?;
         at(Step::Moved);
         return forget(plan, at).map_err(|why| format!("The folder is in the Trash. {why}"));
     }

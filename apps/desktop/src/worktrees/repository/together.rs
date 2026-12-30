@@ -106,9 +106,14 @@ fn a_link_to_axio_data_is_checked_again_after_review_and_on_undo() {
     let before = repo.files();
     let again = remove::prepare(&repo.main(), &made.row, &own_data);
     assert_eq!(again.unwrap_err(), HOLDS);
-    let done = remove::remove(&plan, false, &own_data, &trash);
+    let done = remove::remove(&plan, false, &own_data, &|folder, which| {
+        trash.take(folder, which)
+    });
     assert_eq!(done, Err(HOLDS.into()));
-    assert_eq!(remove::undo(&made, &own_data, &trash), None);
+    assert_eq!(
+        remove::undo(&made, &own_data, &|folder, which| trash.take(folder, which)),
+        None
+    );
     assert!(repo.files() == before);
 }
 
@@ -119,7 +124,11 @@ fn a_folder_that_git_no_longer_knows_still_opens() {
     let (repo, made) = made();
     let trash = trash(&repo);
     let plan = remove::prepare(&repo.main(), &made.row, &own_data).unwrap();
-    assert_eq!(remove::remove(&plan, false, &own_data, &trash), Ok(()));
+    assert_eq!(
+        remove::remove(&plan, false, &own_data, &|folder, which| trash
+            .take(folder, which)),
+        Ok(())
+    );
     let mut there = fs::read_dir(repo.0.join("trash")).unwrap();
     fs::rename(there.next().unwrap().unwrap().path(), &made.folder).unwrap();
     let before = repo.files();
@@ -128,4 +137,43 @@ fn a_folder_that_git_no_longer_knows_still_opens() {
     let looked = crate::changes::inspect(&made.folder);
     assert_eq!(looked.err(), Some(axio_git::changes::link::LOST));
     assert!(repo.files() == before);
+}
+
+/// Something else can take its place after the last check, right before the
+/// folder moves.
+#[test]
+fn another_folder_that_took_its_place_is_put_back() {
+    let (repo, made) = made();
+    let (trash, elsewhere) = (trash(&repo), repo.beside("elsewhere"));
+    let plan = remove::prepare(&repo.main(), &made.row, &own_data).unwrap();
+    let before = repo.files();
+    let done = remove::remove(&plan, false, &own_data, &|folder, which| {
+        fs::rename(folder, &elsewhere).unwrap();
+        fs::create_dir(folder).unwrap();
+        fs::write(folder.join("mine.txt"), "mine\n").unwrap();
+        trash.take(folder, which)
+    });
+    let why = done.unwrap_err();
+    assert!(why.contains("Another folder"), "{why}");
+    let mine = fs::read_to_string(made.folder.join("mine.txt"));
+    assert_eq!(mine.unwrap(), "mine\n");
+    fs::remove_dir_all(&made.folder).unwrap();
+    fs::rename(&elsewhere, &made.folder).unwrap();
+    // The Trash is empty, and Git's record is whole.
+    assert!(repo.files() == before);
+    assert_eq!(made.stands(), Ok(()));
+}
+
+#[test]
+fn a_folder_that_cannot_go_to_the_trash_stays() {
+    let (repo, made) = made();
+    fs::write(made.folder.join("mine.txt"), "mine\n").unwrap();
+    let plan = remove::prepare(&repo.main(), &made.row, &own_data).unwrap();
+    let before = repo.files();
+    let none = Trash::Folder(repo.0.join("no such trash"));
+    let take = |folder: &Path, which| none.take(folder, which);
+    let why = remove::remove(&plan, true, &own_data, &take).unwrap_err();
+    assert!(why.contains("so nothing was removed"), "{why}");
+    assert!(repo.files() == before);
+    assert_eq!(made.stands(), Ok(()));
 }

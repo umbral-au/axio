@@ -528,7 +528,9 @@ impl Axio {
             let (result, gone) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = remove::remove(&plan, lose, &own_data, &trash);
+                    let result = remove::remove(&plan, lose, &own_data, &|folder, which| {
+                        trash.take(folder, which)
+                    });
                     // The folder can be in the Trash without its record.
                     (result, !plan.row.path.exists())
                 })

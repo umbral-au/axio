@@ -3,6 +3,19 @@
 use super::super::super::remove;
 use super::*;
 
+/// Moves folders to one of the test. What the app's own Trash does more is
+/// tested there.
+pub fn into(trash: PathBuf) -> impl Fn(&Path, Identity) -> Result<(), String> {
+    move |folder, which| {
+        assert_eq!(identity(folder), Some(which), "not the reviewed folder");
+        let said = |e: std::io::Error| e.to_string();
+        let count = fs::read_dir(&trash).map_err(said)?.count();
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        let to = trash.join(format!("{count} {name}"));
+        axio_files::disk::move_new(folder, &to).map_err(said)
+    }
+}
+
 /// A fixture whose folder `fix` stays where it is until it is removed.
 pub struct Folder(Fixture);
 impl std::ops::Deref for Folder {
@@ -74,12 +87,12 @@ impl Folder {
         plan
     }
     /// A folder of the test, never the Trash of this computer.
-    fn trash(&self) -> Trash {
-        Trash::Folder(self.0.0.join("trash"))
+    fn trash(&self) -> impl Fn(&Path, Identity) -> Result<(), String> {
+        into(self.0.0.join("trash"))
     }
     fn throw_away(&self) {
         let which = identity(&self.fix()).unwrap();
-        self.trash().take(&self.fix(), which).unwrap();
+        self.trash()(&self.fix(), which).unwrap();
     }
     /// What is in it, in the order in which it came.
     pub fn trashed(&self) -> Vec<PathBuf> {
@@ -805,28 +818,6 @@ fn a_program_that_starts_during_the_check_keeps_the_folder() {
     f.assert_kept();
 }
 
-#[test]
-fn another_folder_that_took_its_place_is_put_back() {
-    let f = Folder::new();
-    let plan = f.saved();
-    let before = files(&f.fix());
-    let done = f.during(&plan, false, Step::Checked, || {
-        fs::rename(f.fix(), f.at("elsewhere")).unwrap();
-        f.write("fix", "mine.txt", "mine\n");
-    });
-    let why = done.unwrap_err();
-    assert!(why.contains("Another folder"), "{why}");
-    assert_eq!(
-        fs::read_to_string(f.fix().join("mine.txt")).unwrap(),
-        "mine\n"
-    );
-    assert!(f.trashed().is_empty() && f.record().join("HEAD").exists());
-    fs::remove_dir_all(f.fix()).unwrap();
-    fs::rename(f.at("elsewhere"), f.fix()).unwrap();
-    assert!(files(&f.fix()) == before);
-    f.assert_kept();
-}
-
 /// Windows moves no folder while a file in it is open.
 #[cfg(unix)]
 #[test]
@@ -1013,18 +1004,6 @@ fn what_is_staged_at_the_last_moment_is_not_what_the_user_agreed_to() {
     });
     assert_eq!(done, Err(in_trash(RECORD_STAYS)));
     assert!(f.row("fix").gone);
-}
-
-#[test]
-fn a_folder_that_cannot_go_to_the_trash_stays() {
-    let f = Folder::new();
-    f.write("fix", "mine.txt", "mine\n");
-    let before = f.files();
-    let none = Trash::Folder(f.0.0.join("no such trash"));
-    let why = remove::remove(&f.plan(), true, &elsewhere, &none).unwrap_err();
-    assert!(why.contains("so nothing was removed"), "{why}");
-    assert!(f.files() == before);
-    f.assert_kept();
 }
 
 #[test]

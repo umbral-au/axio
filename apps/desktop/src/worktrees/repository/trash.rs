@@ -1,13 +1,11 @@
 //! Moves a folder to the Trash. That is one move on the same disk, so nothing
 //! is copied or deleted, and what a program still writes into a file that it
 //! holds open arrives there too. Where that is not possible the folder stays.
+use super::remove::Identity;
 use axio_files::identity::identity;
 #[cfg(target_os = "macos")]
 use axio_files::identity::number;
 use std::path::{Path, PathBuf};
-
-/// The disk of a folder and its number there. A move keeps both.
-pub type Identity = (u64, u64);
 
 /// Where folders go.
 #[derive(Clone, Debug)]

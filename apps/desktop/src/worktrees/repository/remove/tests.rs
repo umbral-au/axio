@@ -222,8 +222,8 @@ fn names(of: &[&str]) -> Vec<String> {
 }
 
 /// Only a folder goes to the Trash, so without one there is no need for it.
-fn no_trash() -> Trash {
-    Trash::Folder("/no such trash".into())
+fn no_trash(_: &Path, _: Identity) -> Result<(), String> {
+    Err("There is no Trash.".into())
 }
 
 /// Axio's own data, which is in none of the folders here.
@@ -240,12 +240,12 @@ fn check(root: &Path, row: &Worktree, limits: &Limits) -> Result<Plan, &'static 
 }
 
 fn remove(plan: &Plan, lose: bool) -> Result<(), String> {
-    super::remove(plan, lose, &elsewhere, &no_trash())
+    super::remove(plan, lose, &elsewhere, &no_trash)
 }
 
 /// Does `act` at one step of a removal and returns how that went.
 fn during(plan: &Plan, lose: bool, step: Step, mut act: impl FnMut()) -> Result<(), String> {
-    carry_out(plan, lose, &elsewhere, &no_trash(), &mut |now| {
+    carry_out(plan, lose, &elsewhere, &no_trash, &mut |now| {
         if now == step {
             act();
         }
@@ -702,7 +702,7 @@ fn a_removal_that_is_killed() {
     };
     let (step, main) = told.split_once(' ').unwrap();
     let main = Path::new(main);
-    let trash = Trash::Folder(main.join("../../trash"));
+    let trash = folder::into(main.join("../../trash"));
     let rows = list(main).unwrap().rows;
     let row = rows.iter().find(|row| row.path.ends_with("fix")).unwrap();
     let plan = prepare(main, row).unwrap();
