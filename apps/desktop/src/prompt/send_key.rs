@@ -44,6 +44,8 @@ pub(crate) enum Once {
     Choose,
     /// The link that is selected in the conversation.
     Follow,
+    /// The selected message goes to the front of the queue.
+    MakeNext,
 }
 
 impl SendKey {
@@ -263,6 +265,13 @@ impl Axio {
             Once::Ask if self.editor.focused(window, cx) => self.send_from_box(window, cx),
             Once::Ask => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
             Once::Choose => self.choose(window, cx),
+            Once::MakeNext => {
+                self.update_picker(0, window, cx);
+                let picker = self.picker.as_ref();
+                if let Some(cmd) = picker.and_then(crate::picker::Picker::prioritize) {
+                    self.act(cmd, window, cx);
+                }
+            }
             Once::Follow => {
                 self.transcript.activate();
             }
@@ -366,10 +375,14 @@ impl Axio {
     }
 }
 
-/// Whether the command sends or queues a message, so that a button for it
-/// takes only a key that was pressed anew.
+/// Whether the command sends or queues a message, or says which one goes next,
+/// so that a button for it takes only a key that was pressed anew.
 pub(crate) fn sends(cmd: &crate::Command) -> bool {
-    takes_draft(cmd, true) || matches!(cmd, crate::Command::Prompt(Command::SendQueued))
+    takes_draft(cmd, true)
+        || matches!(
+            cmd,
+            crate::Command::Prompt(Command::SendQueued | Command::MakeNext(_))
+        )
 }
 
 /// Whether the command sends or queues the draft. `asks` says whether the one
@@ -415,17 +428,18 @@ enum Shortcut {
     Says(String),
 }
 
-/// What the key that sends from everywhere does, or the one that chooses a row
-/// or a link. Those can send too, and a row can stay selected.
+/// What the key that sends from everywhere does, or one that chooses a row, a
+/// link or what goes next. Those can send too, and a row can stay selected.
 fn shortcut(what: Once, down: Down, word: Word) -> Shortcut {
     match (what, down) {
-        (_, Down::Held) | (Once::Choose | Once::Follow, Down::Unsure) => Shortcut::Nothing,
-        (Once::Choose | Once::Follow, Down::New) => Shortcut::Goes,
+        (_, Down::Held) => Shortcut::Nothing,
         (Once::Ask, _) if word == Word::Open => {
             Shortcut::Says("Nothing sent. Finish the word that you are writing first.".into())
         }
         (Once::Ask, Down::New) if word == Word::None => Shortcut::Goes,
         (Once::Ask, _) => Shortcut::Says(too_soon(&names().always)),
+        (_, Down::New) => Shortcut::Goes,
+        (_, Down::Unsure) => Shortcut::Nothing,
     }
 }
 
@@ -689,7 +703,7 @@ mod tests {
                     Shortcut::Goes => {}
                 }
                 // A row in a list and a link have no word.
-                for what in [Once::Choose, Once::Follow] {
+                for what in [Once::Choose, Once::Follow, Once::MakeNext] {
                     let goes = shortcut(what, down, word) == Shortcut::Goes;
                     assert_eq!(goes, down == Down::New, "{what:?}, {down:?}");
                 }
@@ -706,6 +720,7 @@ mod tests {
             Command::QueueFollowUp,
             Command::SendQueued,
             Command::ReusePrompt(1, true),
+            Command::MakeNext(project::Chat::default().queued(1)),
         ] {
             assert!(prompt(cmd));
         }

@@ -85,6 +85,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     new_line(handle, cx, text).await;
     switch(handle, cx).await;
     rows(handle, cx).await;
+    queue(handle, cx).await;
     link(handle, cx).await;
     unseen(handle, cx).await;
     another_app(handle, cx).await;
@@ -228,6 +229,76 @@ async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     draw(handle, cx);
     wait(cx, 800).await;
+}
+
+// What goes next in the queue takes a press of its own too.
+async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, _, _| {
+            let chat = app.project_mut().chat_mut();
+            assert!(chat.follow_ups.is_empty());
+            for text in ["low tide", "high tide"] {
+                let item = crate::project::FollowUp::new(text, crate::drafts::now());
+                chat.follow_ups.push_back(item);
+            }
+        })
+        .unwrap();
+    pick_queued(handle, cx, "high");
+    let next = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| {
+                app.project().chat().follow_ups[0].text.to_string()
+            })
+            .unwrap()
+    };
+    for marked in [true, false] {
+        if !marked && !x11(cx) {
+            continue;
+        }
+        if !marked {
+            handle
+                .update(cx, |app, w, cx| app.back_from_another_app(w, cx))
+                .unwrap();
+            wait(cx, 850).await;
+        }
+        for _ in 0..3 {
+            down(handle, cx, "shift-enter", marked);
+            assert_eq!(next(cx), "low tide", "a held key, marked {marked}");
+        }
+        up(handle, cx, "shift-enter");
+    }
+    down(handle, cx, "shift-enter", false);
+    assert_eq!(next(cx), "high tide", "the next press was lost");
+    // The repeats must not turn the order round again.
+    pick_queued(handle, cx, "low");
+    down(handle, cx, "shift-enter", true);
+    assert_eq!(next(cx), "high tide", "a repeat counted");
+    up(handle, cx, "shift-enter");
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().chat_mut().follow_ups.clear();
+            app.dismiss_picker(w, cx);
+            app.focus_editor(w, cx);
+            app.notice.settle();
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    wait(cx, 800).await;
+}
+
+fn pick_queued(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Prompt(prompt::Command::FollowUps), w, cx);
+            app.field.set(text, (4, "Search"), text.len(), "", cx);
+            app.update_picker(0, w, cx);
+            let item = app.picker.as_ref().unwrap().selected_follow_up();
+            assert_eq!(item.expect("nothing is selected").index, 1);
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
 }
 
 // A link in the conversation can send too.

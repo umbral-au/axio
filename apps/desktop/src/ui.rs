@@ -596,14 +596,7 @@ impl Render for Axio {
                 app.once(prompt::send_key::Once::Choose, window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
-                app.update_picker(0, window, cx);
-                if let Some(cmd) = app
-                    .picker
-                    .as_ref()
-                    .and_then(crate::picker::Picker::prioritize)
-                {
-                    app.act(cmd, window, cx);
-                }
+                app.once(prompt::send_key::Once::MakeNext, window, cx);
             }))
             .on_action(cx.listener(|app, _: &RemoveFollowUp, window, cx| {
                 app.update_picker(0, window, cx);
