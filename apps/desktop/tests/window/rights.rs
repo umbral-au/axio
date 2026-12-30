@@ -85,7 +85,8 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             focus_prompt(app, w, cx);
             app.act(Command::Settings, w, cx);
-            app.field.set("what this chat may do", 8, 21, "", cx);
+            app.field
+                .set("what this chat may do", (8, "Search commands"), 21, "", cx);
             app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })

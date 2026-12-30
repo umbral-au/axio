@@ -40,7 +40,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             std::fs::write(&path, SOURCE).unwrap();
             app.act(Command::File("ports.rs".into()), w, cx);
             app.act(Command::ShowFind, w, cx);
-            app.find_box.set("port", 6, 4, "", cx);
+            app.find_box.set("port", (6, "Find"), 4, "", cx);
             app.update_find(0);
             assert_eq!(app.find_count, "1 of 10");
             path
@@ -63,7 +63,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.find_box.focused(w, cx));
             app.act(Command::ShowReplace, w, cx);
             let field = app.replacement.as_ref().unwrap();
-            field.set("dock", 11, 4, "", cx);
+            field.set("dock", (11, "Replace with"), 4, "", cx);
             w.focus(&field.view.focus_handle(cx), cx);
         })
         .unwrap();
@@ -133,7 +133,8 @@ async fn project_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             std::fs::write(app.project().root.join("test-query.rs"), SAMPLE).unwrap();
             app.act(Command::ProjectSearch, w, cx);
-            app.field.set("litmus", 12, 6, "", cx);
+            app.field
+                .set("litmus", (12, "Find text in project"), 6, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();

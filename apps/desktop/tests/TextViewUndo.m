@@ -52,7 +52,7 @@ static const char *const names[] = {
 };
 
 static void load(void *view, const char *value, int mode, const char *key) {
-    axio_text_set(view, value, strlen(value), mode, strlen(value), key);
+    axio_text_set(view, value, strlen(value), mode, names[mode], strlen(names[mode]), strlen(value), key);
 }
 
 static void enterText(void *view, NSString *value) {
@@ -79,6 +79,9 @@ static void checkNames(void) {
         expect([textView(view).accessibilityLabel isEqualToString:@(names[mode])], names[mode]);
         if (mode == 31) expect(textView(view).field, "Dictation words takes one line");
     }
+    axio_text_set(view, "", 0, 31, "Sea 🪸 extra", strlen("Sea 🪸"), 0, "");
+    expect([textView(view).accessibilityLabel isEqualToString:@"Sea 🪸"] && textView(view).field,
+           "the supplied name and byte count are independent of the field number");
     axio_text_release(view);
 }
 

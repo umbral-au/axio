@@ -201,6 +201,7 @@ pub struct Document {
     pub review_marks: Vec<u8>,
     pub text: String,
     pub mode: i32,
+    pub name: &'static str,
     pub key: String,
     pub anchor: usize,
     pub caret: usize,
@@ -268,7 +269,7 @@ impl Document {
             }
         }
     }
-    pub fn load(&mut self, key: &str, mode: i32, text: &str, units: usize) {
+    pub fn load(&mut self, key: &str, (mode, name): (i32, &'static str), text: &str, units: usize) {
         if !self.key.is_empty() {
             self.saved.push_back(Saved {
                 key: std::mem::take(&mut self.key),
@@ -286,6 +287,7 @@ impl Document {
         self.key = key.into();
         self.review_marks.clear();
         self.mode = mode;
+        self.name = name;
         self.left = 0.;
         self.text = text.into();
         self.history = History::default();
@@ -782,11 +784,28 @@ mod tests {
             d.field()
         };
         // The title of a pull request and both lists of a set-up.
-        assert!([32, 34, 35].into_iter().all(field));
+        assert!(
+            [
+                (32, "Pull request title"),
+                (34, "What new worktrees get"),
+                (35, "Search choices for this set-up")
+            ]
+            .into_iter()
+            .all(field)
+        );
         // Dictation words is multiline on this surface.
-        assert!(!field(31));
+        assert!(!field((31, "Dictation words")));
         // A draft, a file, a prompt and the text of a pull request.
-        assert!(![0, 1, 3, 33].into_iter().any(field));
+        assert!(
+            ![
+                (0, "Draft"),
+                (1, "File editor"),
+                (3, "Agent prompt"),
+                (33, "Pull request text")
+            ]
+            .into_iter()
+            .any(field)
+        );
     }
 
     #[test]
@@ -796,17 +815,17 @@ mod tests {
             ..Default::default()
         };
         let text = "let value = 1;\n".repeat(60);
-        d.load("a", 1, &text, 4);
+        d.load("a", (1, "File editor"), &text, 4);
         d.left = 87.5;
         d.scroll = 311;
         d.reveal = false;
-        d.load("b", 1, &text, 0);
+        d.load("b", (1, "File editor"), &text, 0);
         assert_eq!((d.left, d.scroll), (0., 0));
-        d.load("a", 1, &text, 4);
+        d.load("a", (1, "File editor"), &text, 4);
         assert_eq!((d.left, d.scroll), (87.5, 311));
         assert!(!d.reveal);
-        d.load("b", 1, &text, 0);
-        d.load("a", 1, "short", 1);
+        d.load("b", (1, "File editor"), &text, 0);
+        d.load("a", (1, "File editor"), "short", 1);
         assert_eq!((d.left, d.scroll), (0., 0));
         assert!(d.reveal);
     }
@@ -815,12 +834,12 @@ mod tests {
     fn changing_wrap_in_another_tab_reveals_the_caret_on_return() {
         let mut d = Document::default();
         let line = "界".repeat(500);
-        d.load("a", 1, &line, 400);
+        d.load("a", (1, "File editor"), &line, 400);
         d.scroll = 900;
         d.reveal = false;
-        d.load("b", 1, "", 0);
+        d.load("b", (1, "File editor"), "", 0);
         d.unwrapped = true;
-        d.load("a", 1, &line, 400);
+        d.load("a", (1, "File editor"), &line, 400);
         assert_eq!(d.cursor(), 400);
         assert!(d.reveal, "the wrapped pixel offset is obsolete");
     }
@@ -828,25 +847,25 @@ mod tests {
     #[test]
     fn tab_switch_restores_only_a_selection_on_the_same_file_text() {
         let mut d = Document::default();
-        d.load("a", 1, "🪸 tide", 0);
+        d.load("a", (1, "File editor"), "🪸 tide", 0);
         d.select(5, 0);
-        d.load("b", 1, "shore", 0);
-        d.load("a", 1, "🪸 tide", 0);
+        d.load("b", (1, "File editor"), "shore", 0);
+        d.load("a", (1, "File editor"), "🪸 tide", 0);
         assert_eq!((d.anchor, d.caret), (5, 0));
-        d.load("b", 1, "shore", 0);
-        d.load("a", 1, "changed", 1);
+        d.load("b", (1, "File editor"), "shore", 0);
+        d.load("a", (1, "File editor"), "changed", 1);
         assert_eq!((d.anchor, d.caret), (1, 1));
-        d.load("chat", 3, "a draft", 0);
+        d.load("chat", (3, "Agent prompt"), "a draft", 0);
         d.select(5, 0);
-        d.load("other", 3, "", 0);
-        d.load("chat", 3, "a draft", 4);
+        d.load("other", (3, "Agent prompt"), "", 0);
+        d.load("chat", (3, "Agent prompt"), "a draft", 4);
         assert_eq!((d.anchor, d.caret), (4, 4));
     }
 
     #[test]
     fn typing_stops_at_pauses_selection_changes_and_atomic_edits() {
         let mut d = Document::default();
-        d.load("draft", 3, "first", 0);
+        d.load("draft", (3, "Agent prompt"), "first", 0);
         d.select(5, 0);
         let t = std::time::Instant::now();
         let later = t + std::time::Duration::from_secs(2);
@@ -875,12 +894,12 @@ mod tests {
     #[test]
     fn switching_buffers_and_composing_cannot_merge_unrelated_edits() {
         let mut d = Document::default();
-        d.load("a", 3, "", 0);
+        d.load("a", (3, "Agent prompt"), "", 0);
         let t = std::time::Instant::now();
         d.type_text("a", t);
-        d.load("b", 1, "", 0);
+        d.load("b", (1, "File editor"), "", 0);
         d.type_text("b", t);
-        d.load("a", 3, "a", 1);
+        d.load("a", (3, "Agent prompt"), "a", 1);
         d.type_text("s", t);
         d.insert("k");
         d.marked = Some(2..3);
@@ -900,7 +919,7 @@ mod tests {
     fn repeated_deletion_restores_the_whole_run_and_original_caret() {
         let mut d = Document::default();
         let text = "a🌊e\u{301}c";
-        d.load("draft", 3, text, 5);
+        d.load("draft", (3, "Agent prompt"), text, 5);
         let cursor = d.caret;
         d.delete(true, false);
         d.delete(true, false);
@@ -926,7 +945,7 @@ mod tests {
     #[test]
     fn undo_preserves_the_direction_of_a_replaced_selection_and_redo_survives_noop() {
         let mut d = Document::default();
-        d.load("draft", 3, "a line", 0);
+        d.load("draft", (3, "Agent prompt"), "a line", 0);
         d.select(6, 2);
         d.insert("word");
         d.history(false);
@@ -940,7 +959,7 @@ mod tests {
     #[test]
     fn read_only_delete_cannot_change_the_selection() {
         let mut d = Document::default();
-        d.load("review", 2, "read", 2);
+        d.load("review", (2, "Review edits"), "read", 2);
         d.delete(true, false);
         assert_eq!(d.range(), 2..2);
     }
@@ -948,7 +967,7 @@ mod tests {
     #[test]
     fn column_jumps_count_graphemes_and_keep_the_caret_on_bad_input() {
         let mut d = Document::default();
-        d.load("file", 1, "🐚e\u{301}雪\r\n\r\nx\n", 0);
+        d.load("file", (1, "File editor"), "🐚e\u{301}雪\r\n\r\nx\n", 0);
         assert!(d.jump_to(1, 3));
         assert_eq!(d.cursor(), 4);
         for (line, column) in [(1, 5), (1, 0), (0, 1), (2, 2), (5, 1), (1, usize::MAX)] {
@@ -964,7 +983,7 @@ mod tests {
     #[test]
     fn grapheme_edits_and_native_utf16_offsets_agree() {
         let mut d = Document::default();
-        d.load("file", 1, "a🌊e\u{301}\r\nλ", 3);
+        d.load("file", (1, "File editor"), "a🌊e\u{301}\r\nλ", 3);
         assert_eq!(d.range(), 1 + "🌊".len()..5);
         assert_eq!(d.position(), (1, 3));
         d.delete(true, false);
@@ -980,7 +999,7 @@ mod tests {
     #[test]
     fn unchanged_first_preedit_cannot_absorb_the_previous_undo_step() {
         let mut d = Document::default();
-        d.load("draft", 3, "", 0);
+        d.load("draft", (3, "Agent prompt"), "", 0);
         d.insert("k");
         d.select(0, 1);
         d.insert("k");
@@ -996,7 +1015,7 @@ mod tests {
     #[test]
     fn an_ime_commit_replaces_selected_text_in_one_undo_step() {
         let mut d = Document::default();
-        d.load("a", 1, "a tree", 0);
+        d.load("a", (1, "File editor"), "a tree", 0);
         d.select(2, 6);
         d.insert("k");
         for text in ["ki", "木"] {
@@ -1014,7 +1033,7 @@ mod tests {
     #[test]
     fn word_delete_respects_unicode_and_a_selection_wins() {
         let mut d = Document::default();
-        d.load("a", 1, "first café last", 10);
+        d.load("a", (1, "File editor"), "first café last", 10);
         d.delete(true, true);
         assert_eq!(d.text, "first  last");
         d.history(false);
@@ -1029,14 +1048,14 @@ mod tests {
     #[test]
     fn prompt_word_motion_keeps_contractions_and_groups_punctuation() {
         let mut d = Document::default();
-        d.load("chat", 3, "don't wait...", 13);
+        d.load("chat", (3, "Agent prompt"), "don't wait...", 13);
         d.delete(true, true);
         assert_eq!(d.text, "don't wait");
         d.delete(true, true);
         assert_eq!(d.text, "don't ");
         d.delete(true, true);
         assert_eq!(d.text, "");
-        d.load("next", 3, "?! 🇦🇺\nnext", 0);
+        d.load("next", (3, "Agent prompt"), "?! 🇦🇺\nnext", 0);
         d.delete(false, true);
         assert_eq!(d.text, " 🇦🇺\nnext");
         d.delete(false, true);
@@ -1060,7 +1079,12 @@ mod tests {
         ] {
             let mut d = Document::default();
             let value = format!("{before}{after}");
-            d.load("a", 1, &value, before.encode_utf16().count());
+            d.load(
+                "a",
+                (1, "File editor"),
+                &value,
+                before.encode_utf16().count(),
+            );
             d.delete(back, true);
             assert_eq!(d.text, expected, "editing {value:?}");
             d.history(false);
@@ -1072,7 +1096,7 @@ mod tests {
     #[test]
     fn line_edit_refusal_does_not_change_the_previous_redo_selection() {
         let mut d = Document::default();
-        d.load("a", 1, "one", 0);
+        d.load("a", (1, "File editor"), "one", 0);
         d.insert("x");
         let revision = d.revision;
         assert!(!d.edit_lines(
@@ -1100,7 +1124,7 @@ mod tests {
             lines::{Action, plan},
         };
         let mut d = Document::default();
-        d.load("a", 1, "one\ntwo\nthree", 0);
+        d.load("a", (1, "File editor"), "one\ntwo\nthree", 0);
         let before = Selection {
             anchor: 6,
             caret: 4,
@@ -1137,7 +1161,7 @@ mod tests {
         for sep in ["\r", "\r\n", "\n", "\u{85}", "\u{2028}", "\u{2029}"] {
             let mut d = Document::default();
             let before = format!("one{sep}  two{sep}three");
-            d.load("a", 1, &before, 0);
+            d.load("a", (1, "File editor"), &before, 0);
             let end = before.find("three").unwrap();
             d.select(end, 1);
             d.indent(false);
@@ -1158,7 +1182,7 @@ mod tests {
     #[test]
     fn line_edit_newline_uses_the_nearest_ending() {
         let mut d = Document::default();
-        d.load("a", 1, "a\r\nb\nc", 0);
+        d.load("a", (1, "File editor"), "a\r\nb\nc", 0);
         d.select(4, 4);
         d.newline();
         assert_eq!(d.text, "a\r\nb\n\nc");
@@ -1170,9 +1194,9 @@ mod tests {
     #[test]
     fn read_only_and_per_buffer_history() {
         let mut d = Document::default();
-        d.load("a", 3, "", 0);
+        d.load("a", (3, "Agent prompt"), "", 0);
         d.insert("first");
-        d.load("b", 1, "one\n  two\nthree", 0);
+        d.load("b", (1, "File editor"), "one\n  two\nthree", 0);
         d.select(0, 10);
         d.indent(false);
         assert_eq!(d.text, "  one\n    two\nthree");
@@ -1180,41 +1204,45 @@ mod tests {
         assert_eq!(d.text, "one\n  two\nthree");
         d.history(false);
         assert_eq!(d.text, "  one\n    two\nthree");
-        for mode in [2, 9, 13] {
+        for mode in [
+            (2, "Review edits"),
+            (9, "Terminal output"),
+            (13, "Conversation"),
+        ] {
             d.load("", mode, "read", 0);
             d.select(0, 4);
             d.insert("bad");
             d.history(false);
             assert_eq!(d.text, "read");
         }
-        d.load("a", 3, "first", 5);
+        d.load("a", (3, "Agent prompt"), "first", 5);
         d.history(false);
         assert_eq!(d.text, "");
         d.history(true);
         assert_eq!(d.text, "first");
-        d.load("a", 3, "outside", 0);
+        d.load("a", (3, "Agent prompt"), "outside", 0);
         d.history(false);
         assert_eq!(d.text, "outside");
     }
     #[test]
     fn a_renamed_buffer_keeps_its_own_history_and_drops_the_old_one() {
         let mut d = Document::default();
-        d.load("b", 1, "stale", 0);
+        d.load("b", (1, "File editor"), "stale", 0);
         d.insert("!");
-        d.load("a", 1, "", 0);
+        d.load("a", (1, "File editor"), "", 0);
         d.insert("first");
         d.rename("a", "b");
-        d.load("other", 1, "x", 0);
-        d.load("b", 1, "first", 5);
+        d.load("other", (1, "File editor"), "x", 0);
+        d.load("b", (1, "File editor"), "first", 5);
         d.history(false);
         assert_eq!(d.text, "");
         d.history(true);
-        d.load("other", 1, "x", 0);
+        d.load("other", (1, "File editor"), "x", 0);
         d.rename("b", "c");
-        d.load("b", 1, "first", 0);
+        d.load("b", (1, "File editor"), "first", 0);
         d.history(false);
         assert_eq!(d.text, "first");
-        d.load("c", 1, "first", 0);
+        d.load("c", (1, "File editor"), "first", 0);
         d.history(false);
         assert_eq!(d.text, "");
     }
@@ -1222,7 +1250,7 @@ mod tests {
     fn greek_sigma_matches_all_cases_and_replaces_only_whole_graphemes() {
         let text = "ΟΔΟΣ οδος οδοσ Οδός";
         let mut d = Document::default();
-        d.load("greek", 1, text, 0);
+        d.load("greek", (1, "File editor"), text, 0);
         for query in ["ΟΔΟΣ", "οδος", "οδοσ", "ΟδΟς"] {
             assert_eq!(d.find(query, 0, Default::default()), (3, 1));
             assert_eq!(&d.text[d.range()], "ΟΔΟΣ");
@@ -1242,7 +1270,7 @@ mod tests {
         let mut d = Document::default();
         d.load(
             "a",
-            1,
+            (1, "File editor"),
             "Cafe\u{301} cafe\u{301} café CAFÉ ☀️café 𠮷café café𝑥",
             0,
         );
@@ -1252,11 +1280,11 @@ mod tests {
         assert_eq!(d.replace("café", "tea", false, both), 0);
         assert_eq!(d.replace("café", "tea", true, both), 3);
         assert_eq!(d.text, "Cafe\u{301} tea tea CAFÉ ☀️tea 𠮷café café𝑥");
-        d.load("b", 1, "ba.a.a i++ ++j", 0);
+        d.load("b", (1, "File editor"), "ba.a.a i++ ++j", 0);
         assert_eq!(d.find("a.a", 0, both), (1, 1));
         assert_eq!(d.range(), 3..6);
         assert_eq!(d.find("++", 0, both), (2, 1));
-        d.load("c", 1, "a aa aa", 0);
+        d.load("c", (1, "File editor"), "a aa aa", 0);
         let fill = "x".repeat(600000);
         assert_eq!(d.replace("a", &fill, true, Default::default()), -2);
         assert_eq!(d.replace("a", &fill, true, both), 1);
@@ -1269,7 +1297,7 @@ mod tests {
     fn replace_one_requires_the_selected_match() {
         let mut d = Document::default();
         let text = "sea one\nsea two\nsea three";
-        d.load("a", 1, text, 0);
+        d.load("a", (1, "File editor"), text, 0);
         for (start, end) in [(7, 7), (4, 7), (0, 2), (text.len(), text.len())] {
             d.select(start, end);
             assert_eq!(d.replace("sea", "bay", false, Default::default()), 0);
@@ -1285,7 +1313,7 @@ mod tests {
     #[test]
     fn canonical_search_replace_navigation_and_recall() {
         let mut d = Document::default();
-        d.load("a", 1, "Café 🍃 CAFE\u{301} café", 0);
+        d.load("a", (1, "File editor"), "Café 🍃 CAFE\u{301} café", 0);
         assert_eq!(d.find("café", 0, Default::default()), (3, 1));
         assert_eq!(d.find("café", -1, Default::default()), (3, 3));
         assert_eq!(d.find("café", 1, Default::default()), (3, 1));
@@ -1293,7 +1321,7 @@ mod tests {
         assert_eq!(d.text, "🌊 🍃 🌊 🌊");
         d.history(false);
         assert_eq!(d.text, "Café 🍃 CAFE\u{301} café");
-        d.load("draft", 3, "", 0);
+        d.load("draft", (3, "Agent prompt"), "", 0);
         d.prompts = vec!["a".into(), "b".into()];
         assert!(d.recall(true));
         assert_eq!(d.text, "b");

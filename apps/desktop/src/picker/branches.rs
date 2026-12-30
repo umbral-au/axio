@@ -147,7 +147,7 @@ impl Axio {
                 p.branches = None;
                 p.task = Some(at);
                 p.search("");
-                self.field.set("", 27, 0, "", cx);
+                self.field.set("", (27, "New branch name"), 0, "", cx);
                 self.field.focus_text();
             }
             Some(Purpose::Compare | Purpose::History) => {

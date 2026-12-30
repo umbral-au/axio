@@ -960,7 +960,8 @@ void axio_text_scale(void *view,double scale) {
     restoreReadingPosition(text,at);
 }
 
-void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor,const char *key) {
+void axio_text_set(void *view,const char *s,size_t length,int mode,
+                   const char *name,size_t nameLength,size_t cursor,const char *key) {
     AxioTextView *text=textView(view);
     [text setAside];
     text.agent=mode==3;
@@ -969,7 +970,7 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,size_t cursor
     text.draft=mode==0||mode==33||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
     [text updateDragTypeRegistration];
-    text.accessibilityLabel=mode==35?@"Search choices for this set-up":mode==34?@"What new worktrees get":mode==33?@"Pull request text":mode==32?@"Pull request title":mode==31?@"Dictation words":mode==30?@"Commit title, date or ID":mode==29?@"Terminal name":mode==28?@"Commit message":mode==27?@"New branch name":mode==26?@"Local branch":mode==25?@"Note for the agent":mode==24?@"Branch, folder or commit":mode==23?@"Search symbols in this file":mode==22?@"Search choices for this chat":mode==21?@"New path for this file":mode==20?@"New folder path":mode==19?@"Search queued follow-ups":mode==18?@"Search keyboard shortcuts":mode==17?@"Line and optional column":mode==16?@"Search changed lines":mode==15?@"Search settings":mode==14?@"New file path":mode==12?@"Find text in project":mode==11?@"Replace with":mode==10?@"Search agent activity":mode==9?@"Terminal output":mode==7?@"File name or path, optional line and column":mode==8?@"Search commands":mode==6?@"Find":mode==4?@"Search chats":mode==5?@"Chat name":text.agent?@"Agent prompt":mode==0?@"Draft":(mode==1?@"File editor":@"Review edits");
+    text.accessibilityLabel=axioBufferText(name,nameLength);
     NSColor *bg=text.draft?[NSColor colorWithSRGBRed:27/255. green:29/255. blue:35/255. alpha:1]:
         [NSColor colorWithSRGBRed:18/255. green:20/255. blue:26/255. alpha:1];
     text.backgroundColor=bg;

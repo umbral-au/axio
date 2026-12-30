@@ -22,7 +22,8 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
         for allow in [false, true] {
             handle
                 .update(cx, |app, w, cx| {
-                    app.field.set("reef-branch", 24, 11, "", cx);
+                    app.field
+                        .set("reef-branch", (24, "Branch, folder or commit"), 11, "", cx);
                     app.update_picker(0, w, cx);
                     app.choose(w, cx);
                     assert!(w.has_active_prompt());
@@ -90,7 +91,8 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
                 app.picker.is_some(),
                 "Worktree shortcut did not open the picker"
             );
-            app.field.set("reef-branch", 24, 11, "", cx);
+            app.field
+                .set("reef-branch", (24, "Branch, folder or commit"), 11, "", cx);
             app.update_picker(0, w, cx);
             let p = app.picker.as_ref().unwrap();
             assert_eq!(p.total, 1, "Find the linked branch");
@@ -103,7 +105,8 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
     settle(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("reef-branch", 24, 11, "", cx);
+            app.field
+                .set("reef-branch", (24, "Branch, folder or commit"), 11, "", cx);
             app.update_picker(0, w, cx);
             app.act(old, w, cx);
             assert_eq!(app.project().root, first);
@@ -117,11 +120,13 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
     settle(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("reef-branch", 24, 11, "", cx);
+            app.field
+                .set("reef-branch", (24, "Branch, folder or commit"), 11, "", cx);
             app.update_picker(0, w, cx);
             app.choose(w, cx);
             assert!(app.picker.as_ref().unwrap().loading.is_some());
-            app.field.set("shore", 24, 5, "", cx);
+            app.field
+                .set("shore", (24, "Branch, folder or commit"), 5, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();
@@ -140,7 +145,13 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
         settle(handle, cx).await;
         handle
             .update(cx, |app, w, cx| {
-                app.field.set(branch, 24, branch.len(), "", cx);
+                app.field.set(
+                    branch,
+                    (24, "Branch, folder or commit"),
+                    branch.len(),
+                    "",
+                    cx,
+                );
                 app.update_picker(0, w, cx);
                 assert_eq!(app.picker.as_ref().unwrap().total, 1);
                 app.choose(w, cx);
@@ -167,7 +178,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
             assert!(!app.project().current().unwrap().dirty());
             let i = app.projects.iter().position(|p| p.root == other).unwrap();
             app.act(Command::Project(i), w, cx);
-            app.editor.set("", 3, 0, "", cx);
+            app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.capture();
         })
         .unwrap();
@@ -338,7 +349,8 @@ async fn branches(handle: WindowHandle<Axio>, command: &str, cx: &mut AsyncApp) 
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Commands, w, cx);
-            app.field.set(command, 8, command.len(), "", cx);
+            app.field
+                .set(command, (8, "Search commands"), command.len(), "", cx);
             app.update_picker(0, w, cx);
             let p = app.picker.as_ref().unwrap();
             assert!(
@@ -360,16 +372,19 @@ async fn review_history(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.choose(w, cx);
             assert!(app.picker.is_some(), "held Return picked a commit");
-            app.field.set("record coast", 30, 12, "", cx);
+            app.field
+                .set("record coast", (30, "Commit title, date or ID"), 12, "", cx);
             app.update_picker(0, w, cx);
             let picker = app.picker.as_ref().unwrap();
             assert_eq!(picker.matches.len(), 1);
             let old = picker.entries[picker.matches[0]].command.clone();
-            app.field.set("start", 30, 5, "", cx);
+            app.field
+                .set("start", (30, "Commit title, date or ID"), 5, "", cx);
             app.update_picker(0, w, cx);
             app.act(old, w, cx);
             assert!(app.picker.is_some() && !app.project().comparing);
-            app.field.set("coast", 30, 5, "", cx);
+            app.field
+                .set("coast", (30, "Commit title, date or ID"), 5, "", cx);
             app.choose(w, cx);
             assert!(app.project().comparing && app.editor.focused(w, cx));
         })
@@ -507,7 +522,8 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
             app.choose(w, cx);
             assert!(!app.project().comparing);
             assert!(app.picker.is_some());
-            app.field.set("reef-branch", 26, 11, "", cx);
+            app.field
+                .set("reef-branch", (26, "Local branch"), 11, "", cx);
             app.choose(w, cx);
             assert!(app.project().comparing);
             assert!(app.editor.focused(w, cx));
@@ -552,7 +568,8 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
     };
     handle
         .update(cx, |app, w, cx| {
-            app.field.set("reef-branch", 26, 11, "", cx);
+            app.field
+                .set("reef-branch", (26, "Local branch"), 11, "", cx);
             app.update_picker(0, w, cx);
             app.act(stale, w, cx);
             assert_eq!(app.field.text(), "reef-branch");
@@ -560,7 +577,8 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
             assert!(app.field.text().is_empty());
             let used = "shutdown";
             assert!(app.project().root.with_file_name(used).exists());
-            app.field.set(used, 27, used.len(), "", cx);
+            app.field
+                .set(used, (27, "New branch name"), used.len(), "", cx);
             app.choose(w, cx);
         })
         .unwrap();
@@ -576,7 +594,8 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
                     .as_ref()
                     .is_some_and(|(text, m)| text == "shutdown" && m.contains("exists"))
             );
-            app.field.set(name, 27, name.len(), "", cx);
+            app.field
+                .set(name, (27, "New branch name"), name.len(), "", cx);
             app.update_picker(0, w, cx);
             let path = app.project().root.with_file_name(name);
             assert!(!path.exists());
@@ -593,9 +612,11 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
         branches(handle, "New task worktree", cx).await;
         handle
             .update(cx, |app, w, cx| {
-                app.field.set("reef-branch", 26, 11, "", cx);
+                app.field
+                    .set("reef-branch", (26, "Local branch"), 11, "", cx);
                 app.choose(w, cx);
-                app.field.set(name, 27, name.len(), "", cx);
+                app.field
+                    .set(name, (27, "New branch name"), name.len(), "", cx);
             })
             .unwrap();
         for allow in [false, true] {
@@ -749,7 +770,8 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let text = "test: record reviewed edit";
     handle
         .update(cx, |app, w, cx| {
-            app.field.set(text, 28, text.len(), "", cx);
+            app.field
+                .set(text, (28, "Commit message"), text.len(), "", cx);
             app.choose(w, cx);
         })
         .unwrap();

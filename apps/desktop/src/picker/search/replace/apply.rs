@@ -44,7 +44,7 @@ impl Axio {
             .copied()
             .unwrap_or(0);
         let (old, new) = (&change.before, &change.after);
-        self.document.set(old, 1, cursor, &key, cx);
+        self.document.set(old, (1, "File editor"), cursor, &key, cx);
         let revision = self.document.revision();
         let at = position::relocate(old, new, self.document.cursor());
         let at = if cfg!(axio_appkit) {

@@ -687,7 +687,7 @@ impl Axio {
         }
         let field = Editor::new(window, cx);
         let find_box = Editor::new(window, cx);
-        find_box.set("", 6, 0, "", cx);
+        find_box.set("", (6, "Find"), 0, "", cx);
         #[cfg(axio_appkit)]
         find_box.view.reserve_action::<CloseFind>();
         for view in [&editor, &document, &field, &find_box] {
@@ -1010,7 +1010,11 @@ impl Axio {
         let chat = self.project().chat();
         self.editor.set(
             &chat.note,
-            if self.index == 0 { 0 } else { 3 },
+            if self.index == 0 {
+                (0, "Draft")
+            } else {
+                (3, "Agent prompt")
+            },
             chat.cursor,
             &format!("chat {} {}", self.index, self.project().selected),
             cx,
@@ -1047,7 +1051,7 @@ impl Axio {
                     .copied()
                     .unwrap_or(0);
                 self.document
-                    .set(&buf.text, 1, cursor, &self.file_key(), cx);
+                    .set(&buf.text, (1, "File editor"), cursor, &self.file_key(), cx);
                 // Save All may have written this file while another tab was active.
                 self.sync_saved_file();
                 self.document.wrap(!self.unwrapped);

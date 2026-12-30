@@ -28,6 +28,8 @@ unsafe extern "C" {
         text: *const c_char,
         length: usize,
         mode: i32,
+        name: *const c_char,
+        name_length: usize,
         cursor: usize,
         key: *const c_char,
     );
@@ -351,7 +353,7 @@ impl Editor {
     // `key` names the buffer whose undo history this text continues. An
     // empty key starts a history that is dropped when the text is replaced.
     pub fn review(&self, review: crate::project::Review, cx: &mut App) {
-        self.set(&review.text, 2, 0, "", cx);
+        self.set(&review.text, (2, "Review edits"), 0, "", cx);
         // SAFETY: The native view copies the tag bytes on the main thread.
         unsafe { axio_review_lines(self.raw.as_ptr(), review.marks.as_ptr(), review.marks.len()) }
     }
@@ -375,7 +377,14 @@ impl Editor {
         // SAFETY: layout manager copies each temporary attribute before return.
         unsafe { axio_highlight(self.raw.as_ptr(), runs.as_ptr(), runs.len()) }
     }
-    pub fn set(&self, text: &str, mode: i32, cursor: usize, key: &str, cx: &mut App) {
+    pub fn set(
+        &self,
+        text: &str,
+        (mode, name): (i32, &'static str),
+        cursor: usize,
+        key: &str,
+        cx: &mut App,
+    ) {
         let history = history_key(key);
         self.view.set_background(
             if mode == 0 || (mode >= 3 && mode != 9) {
@@ -393,6 +402,8 @@ impl Editor {
                 text.as_ptr().cast(),
                 text.len(),
                 mode,
+                name.as_ptr().cast(),
+                name.len(),
                 cursor,
                 history.as_ptr(),
             )
