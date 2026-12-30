@@ -365,5 +365,4 @@ pub(super) fn retried(
 }
 
 #[cfg(test)]
-#[path = "../../../axio-runtime/src/provider/retry/tests.rs"]
 mod tests;

@@ -177,7 +177,7 @@ and the session records behind the model input are in
   `instruction_files_reach_the_model_and_are_listed`;
   `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`;
-  `crates/axio-runtime/src/provider/tests/anthropic.rs`
+  `crates/axio-providers/src/provider/tests/anthropic.rs`
   `sends_the_instructions_and_a_compacted_conversation` ·
   **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 

@@ -355,8 +355,8 @@ I/O thread carries it out. See the
   reason `truncated` (`records_of_every_kind_survive_a_reopen` in
   `crates/axio-runtime/src/session/tests.rs`). Responses and Messages
   each exercise `a_reply_cut_off_mid_call_never_runs_the_call` in
-  `crates/axio-runtime/src/provider/tests.rs` and
-  `crates/axio-runtime/src/provider/tests/anthropic.rs`. Chat's
+  `crates/axio-providers/src/provider/tests.rs` and
+  `crates/axio-providers/src/provider/tests/anthropic.rs`. Chat's
   `classifies_failures_without_bodies_or_the_key` checks the length
   ending with text only. A mid-call Chat fixture would extend that
   coverage. Core evidence:
@@ -651,7 +651,7 @@ I/O thread carries it out. See the
   `a_plan_model_reads_pictures_where_the_api_model_of_that_name_does` in
   `crates/axio-engine/src/models/tests.rs` checks which models qualify and
   `chatgpt_gets_the_pictures_of_a_prompt` in
-  `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
+  `crates/axio-providers/src/provider/tests/plan.rs` what is sent ·
   **Docs.** [Pictures](../architecture/tools.md#pictures)
 
 ## RUN-022 · Steer the agent mid-turn
@@ -999,7 +999,7 @@ I/O thread carries it out. See the
   once with the usual interrupted outcome. When the attempts or the
   window run out, the turn fails with the last failure's class and the
   number of attempts. Evidence: in
-  `crates/axio-runtime/src/provider/retry/tests.rs`,
+  `crates/axio-providers/src/provider/retry/tests.rs`,
   `every_failure_has_one_decision`,
   `server_and_gateway_errors_are_transient`,
   `a_hint_is_waited_for_exactly_up_to_its_cap`,
@@ -1007,7 +1007,7 @@ I/O thread carries it out. See the
   `the_attempts_are_bounded`, `the_waits_are_bounded_in_all`,
   `the_same_inputs_give_the_same_plan` and
   `retry_after_reads_an_http_date_against_the_clock` (statements 2 and
-  5); in `crates/axio-runtime/src/provider/tests/retry.rs`, against
+  5); in `crates/axio-providers/src/provider/tests/retry.rs`, against
   each wire format, `a_rate_limit_is_sent_again_after_its_hint_and_completes`,
   `overloads_are_sent_again_after_a_backoff`,
   `server_and_gateway_errors_are_sent_again_after_a_backoff`,
@@ -1153,7 +1153,7 @@ I/O thread carries it out. See the
   and `an_overflow_after_output_began_is_never_sent_again`;
   `apps/cli/tests/cli/interactive.rs`
   `an_overflow_compacts_and_the_request_is_sent_once_more_and_context_use_shows`;
-  `crates/axio-runtime/src/provider/tests/retry.rs`
+  `crates/axio-providers/src/provider/tests/retry.rs`
   `an_overflow_is_known_from_status_and_fields_before_text_in_each_wire_format`
   and `an_overflow_reported_after_output_began_is_a_failure`;
   `scripts/test_live.py`

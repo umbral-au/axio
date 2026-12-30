@@ -640,7 +640,7 @@ in the target architecture. The user-facing behaviour is in
   for the Responses provider, which classifies an error by its status
   and structured code and never keeps or prints its body. Evidence:
   `classifies_failures_without_bodies_or_the_key` in
-  `crates/axio-runtime/src/provider/tests.rs` answers with a body that
+  `crates/axio-providers/src/provider/tests.rs` answers with a body that
   echoes the key. A session export removes the values of credential
   environment variables, private-key blocks and common key and token
   shapes; evidence: `a_full_export_shows_calls_with_credentials_redacted`
@@ -716,11 +716,11 @@ in the target architecture. The user-facing behaviour is in
   (statement 3). Evidence: `never_follows_a_redirect_with_the_key`,
   `refuses_plain_http_beyond_loopback` and
   `a_plain_http_endpoint_must_connect_to_loopback` in
-  `crates/axio-runtime/src/provider/tests.rs`;
+  `crates/axio-providers/src/provider/tests.rs`;
   `never_follows_a_redirect_with_or_without_a_key`,
   `a_local_server_must_be_reached_on_a_loopback_address` and
   `only_a_local_endpoint_may_use_plain_http` in
-  `crates/axio-runtime/src/provider/tests/chat.rs`;
+  `crates/axio-providers/src/provider/tests/chat.rs`;
   `a_loopback_request_connects_only_to_loopback_addresses` in
   `crates/axio-io/src/tests.rs`;
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name` in
