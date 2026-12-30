@@ -398,6 +398,9 @@ fn sends_the_instructions_and_a_compacted_conversation() {
     released(runtime);
 }
 
+/// The answer in Anthropic's documentation, with made-up words and ids.
+pub(super) const SPEND_LIMIT: &str = r#"{"type":"error","error":{"type":"rate_limit_error","message":"Synthetic limit.","details":{"error_code":"enforced_spend_limit_reached"}},"request_id":"req_synthetic"}"#;
+
 #[test]
 fn classifies_failures_without_bodies_or_the_key() {
     let error = |kind: &str| {
@@ -420,6 +423,33 @@ fn classifies_failures_without_bodies_or_the_key() {
         ),
         (
             Reply::status(429, "application/json", &error("rate_limit_error")),
+            status(429, Class::RateLimit),
+        ),
+        (
+            Reply::status(429, "application/json", SPEND_LIMIT),
+            status(429, Class::SpendLimit),
+        ),
+        // Another code, or details of another shape, says nothing new.
+        (
+            Reply::status(
+                429,
+                "application/json",
+                &SPEND_LIMIT.replace(
+                    "enforced_spend_limit_reached",
+                    "schema_compilation_rate_limit_exceeded",
+                ),
+            ),
+            status(429, Class::RateLimit),
+        ),
+        (
+            Reply::status(
+                429,
+                "application/json",
+                &SPEND_LIMIT.replace(
+                    r#"{"error_code":"enforced_spend_limit_reached"}"#,
+                    r#""enforced_spend_limit_reached""#,
+                ),
+            ),
             status(429, Class::RateLimit),
         ),
         (

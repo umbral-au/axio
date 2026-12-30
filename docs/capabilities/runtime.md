@@ -945,15 +945,15 @@ I/O thread carries it out. See the
   capped exponential backoff and jitter, honouring server retry hints up
   to the cap. A reply that breaks off after output began, by ending
   early, stalling or a transient error in the stream, is discarded and
-  its step sent again, at most twice. Quota, plan, authentication and
-  invalid-request errors are not retried. Each wait is visible and the
-  retry window is finite in every mode.
+  its step sent again, at most twice. Quota, spending-limit, plan,
+  authentication and invalid-request errors are not retried. Each wait is
+  visible and the retry window is finite in every mode.
 - **Scope.** Model requests. Tool calls are never retried (RUN-030).
 - **Depends on.** RUN-005
 - **Acceptance.**
   1. Scripted 429, 500, 502, 503, 504 and dropped-connection failures
-     are retried; 401, 400, quota failures and a 500 whose error blames
-     the request are not.
+     are retried; 401, 400, quota failures, a reached spending limit and
+     a 500 whose error blames the request are not.
   2. A retry hint is honoured up to the cap.
   3. Each wait is shown, such as `Rate limited by openai · retrying in
      8 s (attempt 2 of 4)` or `openai had a server error (status 502) ·
@@ -966,7 +966,8 @@ I/O thread carries it out. See the
 - **Verification.** Unit test; scripted provider fixture
 - **Stage.** 03 · **Status.** Implemented. One policy in the runtime's
   provider layer sends a request again for every provider: status 408,
-  a 429 that is not a used-up quota, 503 and 529, a server or gateway
+  a 429 that is neither a used-up quota nor a reached spending limit,
+  503 and 529, a server or gateway
   error with status 500, 502 or 504, a rate limit or overload the
   stream reports before any output, and a connection that fails or
   times out before the response head. Once part of the reply has
@@ -977,10 +978,10 @@ I/O thread carries it out. See the
   drops its items, and no later request or compaction sees them. A
   rate limit the stream reports after output began, a refusal, a
   protocol break, a size or context limit and a cancellation end the
-  turn. Nothing is sent again after an authentication,
-  quota, context-length or other 4xx failure, a 5xx whose error code or
-  type blames the request, such as `invalid_request_error`, or another
-  5xx such as 501. A
+  turn. Nothing is sent again after an authentication, quota,
+  spending-limit, context-length or other 4xx failure, a 5xx whose error
+  code or type blames the request, such as `invalid_request_error`, or
+  another 5xx such as 501. A
   `Retry-After` hint, in seconds or as an HTTP date, is waited for as
   given up to 60 s, and a longer one ends the turn at once. Otherwise
   the wait is exponential backoff with full jitter from 2 s up to 30 s.
@@ -1014,6 +1015,7 @@ I/O thread carries it out. See the
   `a_dropped_connection_is_sent_again_and_may_have_been_sent`,
   `a_stream_that_reports_a_limit_before_any_output_is_sent_again`,
   `rejections_quotas_and_keys_are_never_sent_again`,
+  `a_reached_spending_limit_is_never_sent_again`,
   `the_last_attempt_ends_the_turn_with_its_failure_and_the_count` and
   `stopping_the_turn_during_a_wait_ends_it_at_once` (1, 3 and 4),
   and `a_reply_that_breaks_off_is_discarded_and_sent_again`,
@@ -1029,6 +1031,7 @@ I/O thread carries it out. See the
   `server_and_gateway_errors_are_sent_again`,
   `when_the_attempts_run_out_the_failure_says_how_many`,
   `a_rejected_request_is_not_sent_again`,
+  `a_reached_spending_limit_is_said_once_and_not_sent_again`,
   `a_reply_that_breaks_off_is_discarded_everywhere_and_sent_again`,
   `text_mode_prints_only_the_reply_that_completed` and, on Unix,
   `ctrl_c_during_a_wait_ends_the_run_at_once`; in

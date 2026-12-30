@@ -24,6 +24,19 @@ pub struct Saved {
     pub agent: Option<String>,
 }
 
+impl Saved {
+    /// What its file says about it, for a row with nothing more important to say.
+    pub fn stands(&self) -> String {
+        match self.state {
+            "ready" if self.turns == 1 => "1 turn".into(),
+            "ready" => format!("{} turns", self.turns),
+            "in_use" => "In use".into(),
+            "damaged" => "Damaged".into(),
+            _ => "Newer format".into(),
+        }
+    }
+}
+
 const PAGE: usize = 50;
 
 #[derive(Clone, Copy, Debug)]

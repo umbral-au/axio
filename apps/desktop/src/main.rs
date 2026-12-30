@@ -538,18 +538,18 @@ impl Axio {
         Self::reserve(areas::Text::Other, &transcript.view);
         #[cfg(axio_appkit)]
         transcript.view.reserve_action::<ActivateLink>();
-        let links = transcript.links.clone();
+        let events = transcript.events.clone();
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let followed = links.next().await;
-                let alive = this.update_in(cx, |app, window, cx| {
+                let followed = events.next().await;
+                let Ok(()) = this.update_in(cx, |app, window, cx| {
                     for href in followed {
                         app.follow(&href, window, cx);
                     }
-                });
-                if alive.is_err() {
+                    cx.notify();
+                }) else {
                     break;
-                }
+                };
             }
         })
         .detach();
