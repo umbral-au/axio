@@ -19,17 +19,21 @@ def run(root, program, env):
     for args in [["init", "-q", "--template=", "-b", "shore-main"], ["config", "user.name", "Test"],
                  ["config", "user.email", "test@example.invalid"], ["add", "."], ["commit", "-qm", "start"]]:
         subprocess.run(["git", *args], cwd=lagoon, env=alone, check=True, timeout=15)
+    # One staged change, to commit and to read line by line.
+    FILES["docs/notes.txt"] += b"terns\n"
+    (lagoon / "docs/notes.txt").write_bytes(FILES["docs/notes.txt"])
+    subprocess.run(["git", "add", "."], cwd=lagoon, env=alone, check=True, timeout=15)
     turn = state / "turn.json"
     turn.write_text(json.dumps({"replies": [[{"text": "Never asked for."}]]}))
     own = dict(env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
     if folder := os.environ.get("AXIO_TABLES_OUT"):
         own["AXIO_TABLES_OUT"] = folder
-    modes = [("--rows", {})]
+    modes = [("--rows", {}), ("--lists", {})]
     # Every system runs the same code after a key, but the keys themselves and
     # what they are for in the prompt differ.
     if sys.platform == "linux":
         modes.append(("--act", {"AXIO_DEV_SCRIPT": str(turn)}))
-    # With a script there is no choice of a model, so the rows go without. Both
+    # With a script there is no choice of a model, so the others go without. All
     # run even if the first finds a difference, so that one run shows them all.
     trials = [subprocess.run([program, "--window-trial", lagoon, "--test-tables", mode], cwd=root,
                              env=dict(own, **more), timeout=300,
