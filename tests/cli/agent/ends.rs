@@ -168,15 +168,17 @@ fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
 fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
     let w = Workspace::new();
     let mut script = asking();
-    script.push(json!({"await": "never"}));
+    // It hears all that comes after that, too.
+    script.extend([claude::interrupt(), json!({"mark": "stopped"})]);
     let mut turn = launch(&w, "claude", "review", &script);
     turn.asked(1);
     turn.stop();
-    std::thread::sleep(Duration::from_millis(300));
+    marked(&w, "stopped");
     yes(&turn.dir, 1);
     stop(&w, &mut turn);
-    let heard = heard(&w);
-    assert!(heard.iter().all(|it| it["type"] != "control_response"));
+    let answers = told(&w, "q");
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(answers[0]["behavior"], "deny");
 }
 
 #[test]
