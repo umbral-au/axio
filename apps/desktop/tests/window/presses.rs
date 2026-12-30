@@ -87,6 +87,13 @@ async fn wait(cx: &AsyncApp, time: Duration) {
     cx.background_executor().timer(time).await;
 }
 
+// Counts from before the question was drawn. A timer could come late on a slow
+// computer, and then the press would be in time.
+fn too_early(asked: Instant) {
+    let time = Duration::from_millis(500).saturating_sub(asked.elapsed());
+    std::thread::sleep(time);
+}
+
 impl Presses {
     fn expect(&mut self, what: &str, found: bool, wanted: bool) {
         if found != wanted {
@@ -417,9 +424,10 @@ impl Presses {
         self.handle
             .update(cx, |app, w, cx| app.focus_editor(w, cx))
             .unwrap();
+        let asked = Instant::now();
         let id = self.ask(kind, cx).await;
         let place = self.place(cx, &id);
-        wait(cx, Duration::from_millis(500)).await;
+        too_early(asked);
         mouse(self.handle, cx, place, true, 1);
         ready(self.handle, cx).await;
         mouse(self.handle, cx, place, false, 1);
@@ -480,6 +488,7 @@ impl Presses {
     // press that began too soon either.
     async fn allows(&mut self, cx: &mut AsyncApp) {
         let what = "Allow in chat, pressed at 500 ms";
+        let asked = Instant::now();
         let once = self.ask(Kind::Action, cx).await;
         let id = ElementId::Name(
             once.to_string()
@@ -487,7 +496,7 @@ impl Presses {
                 .into(),
         );
         let place = self.place(cx, &id);
-        wait(cx, Duration::from_millis(500)).await;
+        too_early(asked);
         mouse(self.handle, cx, place, true, 1);
         ready(self.handle, cx).await;
         mouse(self.handle, cx, place, false, 1);
@@ -523,6 +532,7 @@ impl Presses {
 
     // Nor does such a press choose something.
     async fn chooses(&mut self, cx: &mut AsyncApp) {
+        let asked = Instant::now();
         let send = self.ask(Kind::Question, cx).await;
         let other = send.to_string().replace("send-answers-", "choice-") + "-1";
         let other = ElementId::Name(other.into());
@@ -534,7 +544,7 @@ impl Presses {
             self.handle.read_with(cx, second).unwrap()
         };
         let place = self.place(cx, &other);
-        wait(cx, Duration::from_millis(500)).await;
+        too_early(asked);
         mouse(self.handle, cx, place, true, 1);
         ready(self.handle, cx).await;
         mouse(self.handle, cx, place, false, 1);

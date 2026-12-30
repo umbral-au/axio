@@ -15,8 +15,10 @@ def run(ctx):
         if program != app and sys.platform != "darwin":
             continue
         run = run_trial([program.resolve(), "--window-trial", ctx.other, mode], cwd=ctx.root,
-                        # A question has to stand for 0.7 s before an answer counts.
-                        env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=90)
+                        # A question has to stand for 0.7 s before an answer counts. The
+                        # presses wait for that about 70 times.
+                        env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)),
+                        timeout=180 if mode == "--test-presses" else 90)
         verify(run)
         if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:
             sys.exit("The trial of a change that is too long to show did not finish.")
