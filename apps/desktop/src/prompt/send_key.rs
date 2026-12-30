@@ -149,7 +149,7 @@ impl Axio {
             ended: self.editor.ended_word(),
             fresh: question::pressed_anew(cx),
             here: since.map_or(Duration::MAX, |since| since.elapsed()),
-            empty: nothing_in(chat),
+            empty: nothing_in(chat) && self.on_its_way().is_none(),
             covered: self.covered() || self.decision_pending(window),
         };
         let does = pressed.does();
@@ -162,15 +162,45 @@ impl Axio {
         }
     }
 
-    /// Says so if a part of the message is still on its way into the box.
-    /// Nothing is sent or cancelled meanwhile.
-    pub(crate) fn still_arriving(&mut self) -> bool {
-        let writing = self.voice.active.is_some();
-        let why = on_its_way(self.path_drop.is_some(), writing);
-        if let Some(why) = why {
+    /// Whether the command would send or queue a message while a part of it
+    /// is still on its way into the box. Says so, and leaves that part and a
+    /// message sent before alone.
+    pub(crate) fn still_arriving(
+        &mut self,
+        cmd: &crate::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let sends = match cmd {
+            // The local voice controls say themselves what they wait for.
+            crate::Command::Turns(turns::Command::Ask) => {
+                self.input.is_none() && self.page.is_none() && !self.local_composer()
+            }
+            crate::Command::Prompt(Command::QueueFollowUp) => true,
+            _ => false,
+        };
+        let Some(why) = self.on_its_way().filter(|_| sends && self.index != 0) else {
+            return false;
+        };
+        if self.picker.is_some() {
+            self.dismiss_picker(window, cx);
+        }
+        if self.voice.holding(voice::Mode::Dictate) {
+            // An announcement could reach the open microphone.
+            self.notice.confirm(why.into());
+        } else {
             self.tell(why);
         }
-        why.is_some()
+        cx.notify();
+        true
+    }
+
+    fn on_its_way(&self) -> Option<&'static str> {
+        on_its_way(
+            self.path_drop.is_some(),
+            self.voice.holding(voice::Mode::Dictate),
+            self.voice.transcribing(),
+        )
     }
 
     pub(crate) fn send_hint(&self, empty: bool, roomy: bool) -> Option<String> {
@@ -212,9 +242,11 @@ impl Axio {
     }
 }
 
-fn on_its_way(adding: bool, writing: bool) -> Option<&'static str> {
+fn on_its_way(adding: bool, recording: bool, writing: bool) -> Option<&'static str> {
     if adding {
         Some("Still adding the file.")
+    } else if recording {
+        Some("Still recording what you say.")
     } else {
         writing.then_some("Still writing down what you said.")
     }
@@ -335,10 +367,13 @@ mod tests {
 
     #[test]
     fn a_message_waits_for_what_is_still_on_its_way() {
-        assert_eq!(on_its_way(false, false), None);
-        assert_eq!(on_its_way(true, false), Some("Still adding the file."));
+        assert_eq!(on_its_way(false, false, false), None);
+        let file = Some("Still adding the file.");
+        assert_eq!(on_its_way(true, false, false), file);
+        let speech = Some("Still recording what you say.");
+        assert_eq!(on_its_way(false, true, false), speech);
         let words = Some("Still writing down what you said.");
-        assert_eq!(on_its_way(false, true), words);
+        assert_eq!(on_its_way(false, false, true), words);
     }
 
     #[test]

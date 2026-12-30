@@ -143,7 +143,7 @@ impl Axio {
                     self.tell_queue("Moved to the front of this queue. Nothing sent.");
                 }
             }
-            Command::QueueFollowUp if self.still_loading() || self.still_arriving() => {}
+            Command::QueueFollowUp if self.still_loading() => {}
             Command::QueueFollowUp | Command::NextFollowUp | Command::LoadFollowUp(_) => {
                 let queue = matches!(cmd, Command::QueueFollowUp);
                 let project = self.project_mut();

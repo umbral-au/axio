@@ -737,15 +737,27 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let ask = || Command::Turns(turns::Command::Ask);
             assert_eq!(app.notice.text, "Still adding the file.");
-            app.path_drop = None;
+            assert!(app.path_drop.take().is_some(), "Return dropped the file");
             app.act(ask(), w, cx);
-            app.path_drop = Some(gpui::Task::ready(()));
-            app.act(ask(), w, cx);
-            assert_eq!(app.notice.text, "Still adding the file.");
-            assert!(app.checking.is_some(), "it cancelled the send before");
-            (app.path_drop, app.checking) = (None, None);
+            let queue = Command::Prompt(prompt::Command::QueueFollowUp);
+            for cmd in [ask(), queue] {
+                app.notice.settle();
+                app.path_drop = Some(gpui::Task::ready(()));
+                app.act(cmd, w, cx);
+                assert_eq!(app.notice.text, "Still adding the file.");
+                assert!(app.path_drop.is_some(), "the file was dropped");
+                assert!(app.checking.is_some(), "it cancelled the send before");
+                assert_eq!(app.editor.text(), text);
+            }
+            // Anything else still ends the look-up.
+            app.act(Command::Sidebar, w, cx);
+            assert!(app.path_drop.is_none());
+            app.act(Command::Sidebar, w, cx);
+            app.focus_editor(w, cx);
+            app.checking = None;
         })
         .unwrap();
+    cx.background_executor().timer(settled).await;
 
     // The native text keeps these to itself.
     #[cfg(not(axio_appkit))]

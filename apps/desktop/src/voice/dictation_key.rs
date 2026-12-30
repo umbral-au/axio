@@ -103,11 +103,21 @@ fn change(before: Modifiers, now: Modifiers, holding: bool, control: bool, right
 }
 
 // The dictation key repeats while it is held, and Escape has its own binding
-// that cancels. Every other key makes the hold a shortcut.
-fn another(pressed: &Keystroke, space: bool) -> bool {
+// that cancels. The key that sends waits for what is said, unless it began as
+// a shortcut with the same modifier. Every other key makes the hold a shortcut.
+fn another(pressed: &Keystroke, space: bool, brief: bool) -> bool {
     let own = space && pressed.key == "space";
-    !own && pressed.key != "escape" && !pressed.is_modifier_key()
+    let sends = pressed.key == "enter" && pressed.modifiers == SENDS && (space || !brief);
+    !own && !sends && pressed.key != "escape" && !pressed.is_modifier_key()
 }
+
+const SENDS: Modifiers = Modifiers {
+    control: !cfg!(target_os = "macos"),
+    platform: cfg!(target_os = "macos"),
+    alt: false,
+    shift: false,
+    function: false,
+};
 
 // X11 reports the repeats of a held key as releases and presses. GPUI joins
 // each pair, but not when the two arrive apart, so a release counts only when
@@ -302,7 +312,8 @@ impl Axio {
         let this = cx.weak_entity();
         cx.intercept_keystrokes(move |event, _, cx| {
             let _ = this.update(cx, |app, cx| {
-                if app.holding_key() && another(&event.keystroke, app.uses_space()) {
+                let brief = app.voice.brief();
+                if app.holding_key() && another(&event.keystroke, app.uses_space(), brief) {
                     app.leave_key(cx);
                 }
             });
@@ -381,8 +392,9 @@ mod tests {
 
     #[test]
     fn a_shortcut_ends_a_hold_but_the_key_itself_and_escape_do_not() {
-        let another = |key: &'static str, space| another(&Keystroke::parse(key).unwrap(), space);
-        for key in ["ctrl-a", "ctrl-s", "ctrl-enter", "alt-left", "x"] {
+        let another =
+            |key: &'static str, space| another(&Keystroke::parse(key).unwrap(), space, true);
+        for key in ["ctrl-a", "ctrl-s", "ctrl-shift-enter", "alt-left", "x"] {
             assert!(another(key, true) && another(key, false), "{key}");
         }
         for key in ["escape", "ctrl-escape", "alt-escape", "shift", "control"] {
@@ -391,6 +403,14 @@ mod tests {
         for key in ["ctrl-space", "space"] {
             assert!(!another(key, true) && another(key, false), "{key}");
         }
+    }
+
+    #[test]
+    fn the_key_that_sends_waits_for_what_is_said() {
+        let send = Keystroke::parse(keys::hint("cmd-enter", "ctrl-enter")).unwrap();
+        assert!(!another(&send, true, true) && !another(&send, true, false));
+        // The right Ctrl key alone also begins Ctrl+Enter.
+        assert!(another(&send, false, true) && !another(&send, false, false));
     }
 
     #[test]

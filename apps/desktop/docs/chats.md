@@ -54,9 +54,9 @@ Return does nothing in an empty box and while you hold it down. It also
 does nothing in the first 0.7 seconds after the keyboard came to the
 box, for example from a question that closed or another app, or after
 another chat's draft came into it. So a key meant for something else
-sends nothing. While a file that you dropped or words that you dictated
-are still on their way into the box, neither key sends, and Axio says
-what it waits for.
+sends nothing. While Axio still adds a file that you dropped, records you
+or writes down what you said, neither key sends, and Axio says what it
+waits for.
 
 To type new lines with Return instead, choose **Settings → Return key**,
 then save your preferences to keep that for new windows. ⌘Return or

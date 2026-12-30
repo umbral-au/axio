@@ -815,12 +815,10 @@ impl Axio {
     }
 
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if self.restoring_files {
-            self.tell("Wait for the file restore to finish.");
-            cx.notify();
+        let cmd = areas::turn(cmd, self, window, cx);
+        if self.restores(cx) || self.still_arriving(&cmd, window, cx) {
             return;
         }
-        let cmd = areas::turn(cmd, self, window, cx);
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         self.file_offer.take();
