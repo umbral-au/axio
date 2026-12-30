@@ -32,6 +32,7 @@ mod display;
 mod events;
 mod fullness;
 mod lifetime;
+mod news;
 mod other;
 mod pump;
 mod questions;
@@ -43,6 +44,7 @@ pub use decisions::valid_decline_note;
 use events::{session, stop};
 pub(crate) use fullness::Fullness;
 pub use lifetime::{UNHEARD, unheard};
+pub use news::{Named, News, Note};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use questions::{CHOICES, Choice, Questions};
 pub use report::named;
@@ -141,6 +143,8 @@ pub enum Piece<'a> {
     Unlisted(usize),
     /// What the user said while another agent worked.
     Word(&'a other::Word),
+    /// What the engine did between two steps.
+    Note(&'a Note),
 }
 
 /// Every word that `Answer::label` has. The list of open projects keeps them
@@ -207,6 +211,9 @@ pub struct Answer {
     pub notice: String,
     // The tokens and estimated cost the engine reported for the turn.
     pub usage: String,
+    /// What the engine said beside the work.
+    pub news: News,
+    known: news::Known,
     // How full the last report says that the model's window is.
     context: Option<Fullness>,
     // Whether this turn has sent a report, also one that says nothing.

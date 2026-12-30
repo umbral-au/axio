@@ -59,3 +59,16 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   keys across the cut, long lines and the limits. The
   [reading trial](../../../apps/desktop/tests/window/reading.rs) opens and closes
   the middle of a long output in both renderers.
+
+- Say above a turn which files changed since Axio's last edit and which
+  instruction files it follows, each only when it is new. Say when one of
+  the agent's own commands may have changed a file. Warn when an
+  instruction file is cut or left out. Say between the steps what a summary
+  of earlier messages did, and beside the turn's cost what the whole chat
+  has cost. Never move words that already show.
+- **Verification.** [Tests of these lines](../../../apps/desktop/src/agent/news/tests.rs)
+  cover what counts as new, turns that end early, names that look like
+  links and each result of a summary. The [agent trial](../../../apps/desktop/tests/window/agents.rs)
+  runs the bundled helper with a scripted model, changes a file between
+  two turns and opens it from the line. A summary and the cost of a chat
+  have no trial with the helper.

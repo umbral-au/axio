@@ -3,6 +3,7 @@
 
 mod events;
 pub use events::{Events, latest_strip};
+mod news;
 mod reading;
 pub use reading::Reading;
 
@@ -771,6 +772,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 .insert(at + 1, Run::new(chat.agent.reply_time(), markdown::LIVE));
         }
         out.push(header);
+        news::above(&mut out, &answer.news);
         let mut codes = 0;
         let mut pieces = answer.pieces().into_iter().peekable();
         while let Some(piece) = pieces.next() {
@@ -794,6 +796,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     };
                     out.push(label(came, markdown::MUTED));
                 }
+                Piece::Note(note) => out.push(news::note(note)),
                 Piece::Unlisted(more) => out.push(label(
                     format!("Only the first {STEPS} steps are shown. {more} more followed."),
                     markdown::MUTED,

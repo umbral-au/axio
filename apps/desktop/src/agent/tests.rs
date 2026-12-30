@@ -3342,6 +3342,15 @@ fn a_chat_says_when_more_steps_ran_than_it_shows() {
             "Done."
         ]
     );
+    // What a later summary did comes below that line, which stands already.
+    let summary = serde_json::json!({"type":"compaction.completed","outcome":"interrupted"});
+    events.truncate(events.len() - 2);
+    events.push(summary);
+    let summarized = below(&shown_turn(&events));
+    assert_eq!(
+        summarized[128..],
+        [shown[128].as_str(), "Stopped summarizing earlier messages."]
+    );
     // A step of a reply that is sent again never ran.
     let [started, _] = call(132, "shell", serde_json::json!({"command":"ls"}));
     let answer = &mut chat.agent.history[0];

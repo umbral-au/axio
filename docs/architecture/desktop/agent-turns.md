@@ -179,6 +179,16 @@ set only while the view follows the end, and only the user's own click
 opens or closes a line. Only scrolling or a selection ends following. A
 change in the view's size does not, and otherwise keeps the top row.
 
+In every turn the engine says again which files changed since its last
+edit and which instruction files it follows. Desktop
+[compares both](../../../apps/desktop/src/agent/news.rs) with what the turn before
+said and shows only the difference, so a chat that was opened again says
+it once more. It compares instruction files by name and by what is missing
+of them, not by their text. A file that the turn wrote counts as unchanged
+again. Only the newest turn holds what the next one compares with. These
+lines come before the turn's first words, and what a summary did stands
+after the last item before it, so none of them moves text.
+
 Every question that Axio asks goes through `ask` in
 [decision.rs](../../../apps/desktop/src/decision.rs), and a test there finds one
 that does not. It is drawn in the window on every system and starts on the
