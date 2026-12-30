@@ -14,10 +14,11 @@ use axio_settings::settings::Settings;
 use axio_term::{Event, KeyCode, Notice, Outcome};
 
 use super::backend::{Backend, ready, setup};
+use super::pickers::Picker;
 use super::resume::continued;
 use super::wording::Shade;
 use super::worker::Answer;
-use super::{Picker, Session, diff, permissions};
+use super::{Session, diff, permissions};
 
 pub(super) const REASON_BYTES: usize = 2048;
 
