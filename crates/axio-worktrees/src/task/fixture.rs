@@ -13,7 +13,7 @@ impl Drop for Fixture {
     }
 }
 impl Fixture {
-    pub fn empty() -> Fixture {
+    pub(crate) fn empty() -> Fixture {
         static ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
             "axio-task-worktree-{}-{}",
@@ -39,12 +39,12 @@ impl Fixture {
     pub fn beside(&self, name: &str) -> PathBuf {
         self.main().with_file_name(name)
     }
-    pub fn write(&self, name: &str, text: &str) {
+    pub(crate) fn write(&self, name: &str, text: &str) {
         let path = self.main().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    pub fn at(&self, folder: &Path, args: &[&str]) -> String {
+    pub(crate) fn at(&self, folder: &Path, args: &[&str]) -> String {
         let out = git_command()
             .current_dir(folder)
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -59,10 +59,10 @@ impl Fixture {
         assert!(out.status.success(), "{args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
     }
-    pub fn git(&self, args: &[&str]) -> String {
+    pub(crate) fn git(&self, args: &[&str]) -> String {
         self.at(&self.main(), args)
     }
-    pub fn commit(&self) {
+    pub(crate) fn commit(&self) {
         self.git(&["add", "."]);
         self.git(&["commit", "-q", "--allow-empty", "-m", "fixture"]);
     }
