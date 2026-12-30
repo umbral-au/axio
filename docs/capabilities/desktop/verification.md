@@ -160,7 +160,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   The [native review test](../../../apps/desktop/tests/TextViewReview.m) checks
   review colours and, with the [native conversation test](../../../apps/desktop/tests/TranscriptView.m),
   Unicode matching, wraparound and stable streaming selections for 5. A
-  [layout test](../../../apps/desktop/src/ui.rs) keeps room for the composer
+  [layout test](../../../apps/desktop/src/ui/room.rs) keeps room for the composer
   beside an open terminal as the prompt grows to eight lines.
   [Shortcut tests](../../../apps/desktop/src/keys.rs) cover the key table, where
   Tab moves focus instead of being typed, region order and what ⌘W

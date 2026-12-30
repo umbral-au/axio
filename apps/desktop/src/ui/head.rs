@@ -1,0 +1,59 @@
+//! The bar above the chat or the page that is open.
+use super::*;
+
+impl Axio {
+    pub(super) fn head(&self, height: gpui::Pixels, cx: &mut Context<Self>) -> Div {
+        row()
+            .flex_shrink_0()
+            .h(height)
+            .border_b_1()
+            .border_color(BORDER_SUBTLE)
+            .px(px(11.))
+            .gap(px(4.))
+            .when(!self.layout.sidebar, |h| {
+                h.pl(px(82.)).child(
+                    button("reopen", "", Icon::Sidebar, Command::Sidebar, cx)
+                        .aria_label("Show sidebar"),
+                )
+            })
+    }
+
+    pub(super) fn page_head(
+        &self,
+        open: &page::Open,
+        height: gpui::Pixels,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let title = open.page.title();
+        self.head(height, cx)
+            .child(
+                drag().pl(px(6.)).child(
+                    div()
+                        .id("page-title")
+                        .role(Role::Heading)
+                        .aria_level(1)
+                        .aria_label(title)
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                ),
+            )
+            .child(match open.page {
+                Page::Activity => button(
+                    "page-search",
+                    "Search…",
+                    Icon::Search,
+                    Command::Activity(crate::activity::Command::Filter(
+                        crate::activity::Filter::All,
+                    )),
+                    cx,
+                )
+                .aria_label("Search and filter activity"),
+            })
+            .child(
+                button("page-close", "", Icon::Close, Command::Close, cx)
+                    .aria_label(format!("Close {title}")),
+            )
+    }
+}

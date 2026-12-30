@@ -1,5 +1,7 @@
 use super::*;
 
+const CODE_SIZE: f32 = 12.;
+
 // The width of a question's text. The rest is the column's padding, the
 // composer's edge, the card's own and the space beside its code.
 pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {

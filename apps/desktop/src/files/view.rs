@@ -349,3 +349,33 @@ impl Axio {
             .into_any_element()
     }
 }
+
+#[test]
+fn only_matching_filenames_need_their_distinguishing_parent_folders() {
+    let mut tabs = [
+        "readme",
+        "α/src/main.rs",
+        "β/src/main.rs",
+        "lib/main.rs",
+        "main.rs",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(
+        tab_titles(&tabs),
+        [
+            "readme",
+            "α/src/main.rs",
+            "β/src/main.rs",
+            "lib/main.rs",
+            "main.rs"
+        ]
+    );
+    tabs.remove(1);
+    assert_eq!(
+        tab_titles(&tabs),
+        ["readme", "src/main.rs", "lib/main.rs", "main.rs"]
+    );
+    tabs.truncate(2);
+    assert_eq!(tab_titles(&tabs), ["readme", "main.rs"]);
+}

@@ -17,8 +17,6 @@ pub(crate) use naming::Naming;
 pub use outline::SymbolJump;
 use project::Target;
 use rules::{OnList, OnPage, Rules};
-#[cfg(test)]
-pub(crate) use view::tab_titles;
 
 #[derive(Clone)]
 pub enum Command {
