@@ -1,4 +1,5 @@
 """Keep the merge checks distinct from optional measurements."""
+import itertools
 import os
 import re
 import runpy
@@ -11,6 +12,7 @@ from unittest.mock import patch
 import changes
 import gate
 import try_tests
+import verdict as verdicts
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 
@@ -62,7 +64,10 @@ UNCACHED = [dict(MERGED, github_event_name=event) for event in ("schedule", "wor
 
 
 def expanded(text):
-    """The text with every step that an alias stands for."""
+    """The text with every job's steps and every step that an alias stands for."""
+    for name, lines in re.findall(r"(?ms)^    steps: &([\w-]+)\n(.+?)(?=^  \S|^$|\Z)", text):
+        text = text.replace(f"    steps: &{name}\n", "    steps:\n")
+        text = text.replace(f"    steps: *{name}\n", "    steps:\n" + lines)
     steps = dict(re.findall(r"(?ms)^      - &(\w+)\n        (.+?)(?=^      - |^  \S|^$|\Z)", text))
     text = re.sub(r"(?m)^      - &\w+\n        ", "      - ", text)
     return re.sub(r"(?m)^      - \*(\w+)\n", lambda m: "      - " + steps[m[1]], text)
@@ -151,6 +156,9 @@ class WorkflowTests(unittest.TestCase):
         desktop = texts["desktop.yml"]
         self.assertEqual(desktop.count("actions/cache/restore@"), 2)
         self.assertEqual(desktop.count("actions/cache/save@"), 1)
+        for name, job in jobs(expanded(desktop)).items():
+            self.assertEqual("actions/cache/save@" in job, name in (
+                "tests", "window", "windows-tests", "windows-window"), name)
         parts = jobs(desktop)
         self.assertIn("actions/cache/restore@", parts["tests"])
         self.assertIn("actions/cache/save@", parts["tests"])
@@ -272,8 +280,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_the_required_checks_run_on_every_pull_request(self):
         ci = jobs(workflow("ci.yml"))
-        # Without a change to the engine, Windows is skipped, which GitHub counts
-        # as passed, and Linux says why it built nothing.
+        # Unless the change needs it, Windows is skipped, which GitHub counts as
+        # passed. Without a change to the engine Linux says why it built nothing.
         report = step(ci["linux"], "Report a change that leaves the engine alone")
         verify = step(ci["linux"], "Verify workspace")
         for result, engine, builds in (("success", "false", False), ("success", "true", True),
@@ -282,7 +290,10 @@ class WorkflowTests(unittest.TestCase):
             known = dict(needs_classify_result=result, needs_classify_outputs_engine=engine)
             with self.subTest(result=result, engine=engine):
                 self.assertTrue(condition(ci["linux"], **known))
-                self.assertEqual(condition(ci["windows"], **known), builds)
+                for windows in ("true", "", "false"):
+                    self.assertEqual(
+                        condition(ci["windows"], **known, needs_classify_outputs_windows=windows),
+                        builds and (windows != "false" or result != "success"))
                 self.assertEqual(condition(verify, **known), builds)
                 self.assertEqual(condition(report, **known), not builds)
         self.assertIn("run: python3 -B .github/ci/changes.py report\n", report)
@@ -294,10 +305,11 @@ class WorkflowTests(unittest.TestCase):
     def test_a_pull_request_runs_what_it_can_break_and_any_doubt_runs_everything(self):
         ci = jobs(workflow("ci.yml"))
         switches = uses(ci["desktop"], "desktop.yml")
-        variants = re.fullmatch(r"\$\{\{ (.+) \}\}", switches.pop("variants"))[1]
-        self.assertEqual(switches, dict(portable="true", mac="false"))
+        asks = {name: re.fullmatch(r"\$\{\{ (.+) \}\}", switches.pop(name))[1]
+                for name in ("variants", "windows")}
+        self.assertEqual(switches, dict(linux="true", mac="false"))
         self.assertEqual(uses(ci["desktop-mac"], "desktop.yml"),
-                         dict(portable="false", mac="true", variants="true"))
+                         dict(linux="false", windows="false", mac="true", variants="true"))
 
         every_job = {*gate.JOBS, "macos", "desktop-mac"}
 
@@ -305,20 +317,24 @@ class WorkflowTests(unittest.TestCase):
             known = dict(needs_classify_result=result)
             known |= {f"needs_classify_outputs_{name}": answer for name, answer in answers.items()}
             found = {name for name in every_job if condition(ci[name], **known)}
-            if "desktop" in found and evaluate(variants, **known):
-                found.add("variants")
+            if "desktop" in found:
+                found |= {f"desktop {name}" for name, ask in asks.items() if evaluate(ask, **known)}
             return found
 
-        everything = {*every_job, "variants"}
+        everything = {*every_job, "desktop variants", "desktop windows"}
         for asked, ran in (
             ("", {"linux"}),
-            ("engine", {"linux", "windows"}),
-            ("engine mac", {"linux", "windows", "macos"}),
+            ("windows", {"linux"}),
+            ("engine", {"linux"}),
+            ("engine windows", {"linux", "windows"}),
+            ("engine mac", {"linux", "macos"}),
             ("desktop", {"linux", "desktop"}),
-            ("desktop variants", {"linux", "desktop", "variants"}),
+            ("desktop windows", {"linux", "desktop", "desktop windows"}),
+            ("desktop variants", {"linux", "desktop", "desktop variants"}),
             ("desktop mac", {"linux", "desktop", "desktop-mac"}),
-            ("engine desktop", {"linux", "windows", "desktop"}),
-            ("engine desktop variants mac", everything),
+            ("engine desktop", {"linux", "desktop"}),
+            ("engine desktop windows", {"linux", "windows", "desktop", "desktop windows"}),
+            ("engine desktop variants mac windows", everything),
         ):
             answers = {name: "true" if name in asked.split() else "false"
                        for name in changes.ANSWERS}
@@ -456,13 +472,14 @@ class WorkflowTests(unittest.TestCase):
         trigger = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
         self.assertEqual(trigger.strip(), "pull_request:\n    types: [labeled]")
         full = jobs(text)
-        self.assertEqual(list(full), ["macos", "desktop"])
+        self.assertEqual(list(full), ["windows", "macos", "desktop"])
         for job in full.values():
             self.assertTrue(condition(job, github_event_label_name="full"))
             self.assertFalse(condition(job, github_event_label_name="bug"))
-        self.assertIn("python -B .github/ci/verify.py", full["macos"])
+        for name in ("windows", "macos"):
+            self.assertIn("python -B .github/ci/verify.py", full[name])
         self.assertEqual(uses(full["desktop"], "desktop.yml"),
-                         dict(portable="true", mac="true", variants="true"))
+                         dict(linux="true", windows="true", mac="true", variants="true"))
         # A later check with the same name hides an earlier one, even if skipped.
         def names(file):
             return {(re.search(r"(?m)^    name: (.+)$", job) or [0, name])[1]
@@ -548,7 +565,8 @@ class WorkflowTests(unittest.TestCase):
     def test_the_desktop_workflow_judges_every_job_it_has(self):
         text = workflow("desktop.yml")
         parts = jobs(text)
-        self.assertEqual(list(parts), ["tests", "window", "mac-tests", "mac-window", "verdict"])
+        self.assertEqual(list(parts), ["tests", "window", "windows-tests", "windows-window",
+                                       "mac-tests", "mac-window", "verdict"])
         verdict = parts["verdict"]
         self.assertIn("    if: always()\n", verdict)
         self.assertIn(f"    needs: [{', '.join(list(parts)[:-1])}]\n", verdict)
@@ -559,18 +577,28 @@ class WorkflowTests(unittest.TestCase):
         # What each switch asks for is what the verdict expects.
         expected = re.findall(r"\$\{\{ (.+?) \}\}",
                               re.search(r"(?m)^          EXPECTED: (.+)$", verdict)[1])
-        for portable in (True, False):
-            for mac in (True, False):
-                switches = dict(inputs_portable=portable, inputs_mac=mac)
-                asked = " ".join(evaluate(part, **switches) for part in expected).split()
-                started = [name for name in list(parts)[:-1] if condition(parts[name], **switches)]
-                self.assertEqual(asked, started)
+        for linux, windows, mac in itertools.product((True, False), repeat=3):
+            switches = dict(inputs_linux=linux, inputs_windows=windows, inputs_mac=mac)
+            asked = " ".join(evaluate(part, **switches) for part in expected).split()
+            started = [name for name in list(parts)[:-1] if condition(parts[name], **switches)]
+            self.assertEqual(asked, started)
+            # A job that was asked for and skipped is never overlooked.
+            passed = {name: dict(result="success" if name in started else "skipped")
+                      for name in list(parts)[:-1]}
+            for name in started:
+                self.assertEqual(verdicts.faults({**passed, name: dict(result="skipped")}, asked),
+                                 [f"{name}: skipped"])
+                self.assertEqual(verdicts.faults({n: j for n, j in passed.items() if n != name}, asked),
+                                 [f"{name}: missing"])
+        for name in list(parts)[:-1]:
+            system = name.split("-")[0] if "-" in name else "linux"
+            self.assertIn(f"inputs.{system} }}}}\n", parts[name])
         for name in list(parts)[:-1]:
             # Without a status function GitHub would skip these with the caller's needs.
             self.assertRegex(parts[name], r"(?m)^    if: \$\{\{ !cancelled\(\) && inputs\.\w+ \}\}$")
         inputs = text.split("    inputs:\n", 1)[1].split("    outputs:\n", 1)[0]
-        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["portable", "mac", "variants"])
-        self.assertEqual(inputs.count("        required: true\n"), 3)
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["linux", "windows", "mac", "variants"])
+        self.assertEqual(inputs.count("        required: true\n"), 4)
         # Only the two steps that ask GitHub's cache may fail, and never a check.
         lenient = [part for job in parts.values() for part in re.split(r"(?m)^      - ", job)
                    if "continue-on-error" in part]
@@ -622,7 +650,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn('export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"\n', text)
 
     def test_rehearsal_and_release_check_desktop_on_all_three_systems(self):
-        both = dict(portable="true", mac="true", variants="true")
+        both = dict(linux="true", windows="true", mac="true", variants="true")
         rehearsal = jobs(workflow("rehearse.yml"))
         self.assertEqual(uses(rehearsal["desktop"], "desktop.yml"), both)
         self.assertIn("    if: github.ref == 'refs/heads/main'\n", rehearsal["desktop"])
@@ -636,18 +664,24 @@ class WorkflowTests(unittest.TestCase):
         text = workflow("desktop.yml")
         self.assertIn("defaults:\n  run:\n    shell: bash\n", text)
         for name in ("tests", "window"):
-            job = jobs(text)[name]
-            self.assertIn("os: [ubuntu-latest, windows-latest]", job)
-            self.assertIn("fail-fast: false", job)
+            job, windows = jobs(text)[name], jobs(text)[f"windows-{name}"]
+            self.assertIn(f"    name: {name} (ubuntu-latest)\n", job)
+            self.assertIn(f"    name: {name} (windows-latest)\n", windows)
+            self.assertIn("    runs-on: ubuntu-latest\n", job)
+            self.assertIn("    runs-on: windows-latest\n", windows)
+            # Both take the same steps.
+            self.assertIn(f"    steps: &{name}-steps\n", job)
+            self.assertIn(f"    steps: *{name}-steps\n", windows)
             self.assertIn("run: .github/ci/linux_packages.sh\n", job)
             self.assertIn("./desktop/fetch.sh", job)
         self.assertIn("./desktop/check.sh --voice-local", jobs(text)["tests"])
 
     def test_tests_and_window_trials_run_side_by_side(self):
         parts = jobs(workflow("desktop.yml"))
-        for name in ("tests", "window", "mac-tests", "mac-window"):
+        for name in list(parts)[:-1]:
             self.assertNotIn("    needs:", parts[name])
-        for tests, window in (("tests", "window"), ("mac-tests", "mac-window")):
+        for tests, window in (("tests", "window"), ("windows-tests", "windows-window"),
+                              ("mac-tests", "mac-window")):
             self.assertNotRegex(parts[tests], r"check\.sh --(voice-)?window|package\.sh")
             self.assertNotRegex(parts[window], r"check\.sh( --voice-local)?\n")
             # The tests also lint what only the window trials build.

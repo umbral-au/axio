@@ -669,8 +669,8 @@ Recorded 30 December 2026.
 side. Everything else runs after the merge, while nobody waits. A release
 needs everything green on exactly its commit. This replaces what
 [decision 27](#27--pull-request-and-release-checks) says about when checks
-run and about macOS. Linux and Windows stay the required checks, and
-`gate` has been required with them since 30 December 2026.
+run and about macOS and Windows. The checks on Linux and Windows stay
+required, a skipped one counts as passed, and `gate` has been required with them since 30 December 2026.
 
 - **Why.** Pull requests waited up to 25 minutes, mostly for work that
   their change could not affect or that ran one after the other. Meanwhile
@@ -725,11 +725,24 @@ run and about macOS. Linux and Windows stay the required checks, and
   cache makes a job slower, never red. A pull request saves nothing. The
   run after a merge, the daily run, the rehearsal and the release build
   everything new.
-- **Risk that stays.** A fault that only a Mac shows can reach `main` with
-  an ordinary change, such as another timing or text size in shared code.
-  The run after the merge finds it, and repairing `main` comes before other
-  work. A red Mac there stops merges of Desktop changes until it is
-  repaired. A release cannot be drafted with it.
+- **Windows before a merge.** Approved 30 December 2026. The same rule as
+  for the Mac, from the same table: sign-in and keys, processes, the
+  release, manifests and lockfiles, files with code for Windows, and any
+  path on no list. What only Unix or only Linux builds counts too, since
+  Windows builds the other side. So do workflows and CI scripts, which
+  Windows runs in its own way. Tests count only if they have code for
+  Windows, because such a test says nothing until Windows ran it. Over the
+  41 runs that were red on Windows alone, the rule asks for Windows in 40.
+  The other one added only a shared test about hard links. Of 60 merges, 14
+  would not have waited for Windows, and 8 of the newest 26. Desktop's
+  checks on Windows are jobs of their own, so that its verdict sees one
+  that was asked for and did not run.
+- **Risk that stays.** A fault that only a Mac or Windows shows can reach
+  `main` with an ordinary change, such as another timing, path or text size
+  in shared code. The run after the merge finds it, and repairing `main`
+  comes before other work. Whoever merges reads that run. A red Mac or
+  Windows there stops merges of Desktop changes until it is repaired. A
+  release cannot be drafted with it.
   The same holds for a fault that only the second variant shows, and for an
   engine change that breaks Desktop's window trials, which run the engine
   as a program.
