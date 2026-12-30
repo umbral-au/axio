@@ -104,6 +104,18 @@ def outside(folder, files, listed):
     `files` maps paths to text and `listed` names every file.
     """
     found = set()
+    pending = [folder]
+    while pending:
+        for target in direct_reads(pending.pop(), files, listed):
+            if target not in found and not target.startswith(f"{folder}/"):
+                found.add(target)
+                if target.endswith("/"):
+                    pending.append(target[:-1])
+    return found
+
+
+def direct_reads(folder, files, listed):
+    """Direct reads, including the path dependencies in this package's manifest."""
     for path, text in files.items():
         if not path.startswith(f"{folder}/"):
             continue
@@ -119,9 +131,8 @@ def outside(folder, files, listed):
                 elif target not in listed:
                     continue
                 if not target.startswith(f"{folder}/"):
-                    found.add(target)
+                    yield target
                 break
-    return found
 
 
 def inside(folder, files, listed):

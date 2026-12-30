@@ -629,6 +629,21 @@ class GitTests(unittest.TestCase):
                 if expected == both:
                     self.assertIn(f"- **Desktop:** Desktop reads `{path}`.", summary)
 
+    def test_desktop_reads_path_dependencies_of_its_dependencies(self):
+        repo = self.repo
+        repo.write("desktop/Cargo.toml", '[dependencies]\ntide = { path = "../crates/tide" }\n')
+        repo.write("crates/tide/Cargo.toml", '[dependencies]\nwave = { path = "../wave" }\n')
+        repo.write("crates/wave/Cargo.toml", '[dependencies]\nfoam = { path = "../foam" }\n')
+        repo.write("crates/foam/Cargo.toml", '[dev-dependencies]\ntide = { path = "../tide" }\n')
+        repo.write("crates/sand/Cargo.toml", "[package]\n")
+        base = repo.commit()
+        shared = {"crates/tide/", "crates/wave/", "crates/foam/"}
+        self.assertEqual(changes.read_by_desktop(repo.base, repo.root), shared)
+        repo.write("crates/tide/Cargo.toml", "[package]\n")
+        head = repo.commit()
+        self.assertEqual(changes.read_by_desktop(base, repo.root), shared)
+        self.assertEqual(changes.read_by_desktop(head, repo.root), {"crates/tide/"})
+
     def test_a_search_that_fails_is_a_doubt(self):
         for search in (changes.mac_code, changes.read_by_desktop):
             with self.subTest(search=search), self.assertRaises(subprocess.CalledProcessError):
