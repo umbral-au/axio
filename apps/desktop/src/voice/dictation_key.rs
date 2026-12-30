@@ -80,8 +80,8 @@ fn held(space: bool) -> bool {
 }
 
 // GPUI on X11 drops the release of Space when Control comes up with it. The end
-// of Control then has to end the hold, and X11 reports that only if Control
-// went down here.
+// of Control then has to end the hold, and GPUI reports that only if it has said
+// here that Control is down.
 fn loses_releases(cx: &gpui::App) -> bool {
     cfg!(target_os = "linux") && cx.compositor_name() == "X11"
 }
