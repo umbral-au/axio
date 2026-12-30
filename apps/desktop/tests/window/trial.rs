@@ -14,6 +14,7 @@ pub mod pull_requests;
 mod quit;
 mod reopen;
 mod resume;
+mod settings_page;
 pub mod sign_in;
 pub mod tables;
 pub mod traces;
