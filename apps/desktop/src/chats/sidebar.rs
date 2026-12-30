@@ -746,7 +746,10 @@ pub(crate) fn chat_names(chats: &[project::Chat]) -> Vec<String> {
 #[test]
 fn chats_with_the_same_title_get_distinct_names() {
     let chat = |title: &str| project::Chat {
-        title: title.into(),
+        data: crate::chats::ChatData {
+            title: title.into(),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let chats = [chat(""), chat("Tide"), chat(""), chat("Notes")];

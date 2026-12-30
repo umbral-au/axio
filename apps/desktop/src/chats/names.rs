@@ -73,7 +73,10 @@ impl Rows {
 #[test]
 fn identical_folders_on_different_checkouts_get_distinct_labels() {
     let roots = ["/alpha/work/clock", "/beta/work/clock", "/beta/work/docs"].map(|p| Project {
-        root: p.into(),
+        open: crate::project::OpenProject {
+            root: p.into(),
+            ..Default::default()
+        },
         ..Default::default()
     });
     assert_eq!(project_label(&roots, 0), "alpha/work/clock");
@@ -85,8 +88,12 @@ fn identical_folders_on_different_checkouts_get_distinct_labels() {
 #[test]
 fn a_worktree_is_named_by_its_project_and_branch_while_that_is_open() {
     let open = |root: &str, linked| Project {
-        root: root.into(),
-        linked,
+        open: crate::project::OpenProject {
+            root: root.into(),
+            linked,
+            ..Default::default()
+        },
+
         ..Default::default()
     };
     let linked = |name| Some(group::tests::linked("/alpha/clock", name));
@@ -128,7 +135,10 @@ mod tests {
     fn a_chat_in_a_worktree_goes_by_its_project_and_branch() {
         let chat = |title: &str| {
             let mut chat = project::Chat {
-                custom_title: title.into(),
+                data: crate::chats::ChatData {
+                    custom_title: title.into(),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             chat.agent.history.push(agent::Answer::default());
@@ -138,8 +148,12 @@ mod tests {
         let mut projects = vec![Project::default()];
         for (root, linked) in [("/work/reef", None), ("/trees/one", linked("fix-tide"))] {
             projects.push(Project {
-                root: root.into(),
-                linked,
+                open: crate::project::OpenProject {
+                    root: root.into(),
+                    linked,
+                    ..Default::default()
+                },
+
                 ..Default::default()
             });
         }

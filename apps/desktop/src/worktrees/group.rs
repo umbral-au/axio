@@ -568,7 +568,10 @@ pub(crate) mod tests {
 
     fn chat(title: &str) -> crate::project::Chat {
         crate::project::Chat {
-            title: title.into(),
+            data: crate::chats::ChatData {
+                title: title.into(),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -576,8 +579,12 @@ pub(crate) mod tests {
     // A main folder in slot 2, its worktrees in 1 and 4, another project in 3.
     fn projects() -> [Project; 5] {
         let project = |root: &str, linked: Option<&str>| Project {
-            root: root.into(),
-            linked: linked.map(|name| self::linked("/work/reef", name)),
+            open: crate::project::OpenProject {
+                root: root.into(),
+                linked: linked.map(|name| self::linked("/work/reef", name)),
+                ..Default::default()
+            },
+
             ..Default::default()
         };
         [
@@ -687,8 +694,12 @@ pub(crate) mod tests {
         let mut many = projects.into_iter().collect::<Vec<_>>();
         for n in 0..9 {
             many.push(Project {
-                root: format!("/trees/more-{n}").into(),
-                linked: Some(linked("/work/reef", &format!("more-{n}"))),
+                open: crate::project::OpenProject {
+                    root: format!("/trees/more-{n}").into(),
+                    linked: Some(linked("/work/reef", &format!("more-{n}"))),
+                    ..Default::default()
+                },
+
                 ..Default::default()
             });
         }

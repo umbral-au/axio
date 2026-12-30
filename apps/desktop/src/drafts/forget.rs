@@ -38,7 +38,10 @@ impl Project {
         let id = id.ok_or_else(reject)?;
         let key = fingerprint(id.as_bytes());
         let mut empty = Chat {
-            deleted: true,
+            data: crate::chats::ChatData {
+                deleted: true,
+                ..Default::default()
+            },
             ..Default::default()
         };
         empty.agent.choice = self.work.chats[n].agent.choice.clone();

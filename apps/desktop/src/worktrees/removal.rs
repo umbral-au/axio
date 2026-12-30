@@ -887,8 +887,12 @@ mod tests {
     fn only_what_is_in_the_folder_closes_with_it() {
         let tide = Path::new("/work/tide");
         let project = |root: PathBuf, linked| Project {
-            root,
-            linked,
+            open: crate::project::OpenProject {
+                root,
+                linked,
+                ..Default::default()
+            },
+
             ..Project::default()
         };
         // A repository in the worktree has worktrees of its own, one of them

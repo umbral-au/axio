@@ -167,7 +167,10 @@ fn rows_keep_order_scope_and_folders_that_did_not_open() {
 #[test]
 fn a_worktree_past_the_limit_is_known_before_it_is_made() {
     let project = |n: usize| Project {
-        root: format!("/work/{n}").into(),
+        open: crate::project::OpenProject {
+            root: format!("/work/{n}").into(),
+            ..Default::default()
+        },
         keep: Some(Keep::Layout),
         ..Default::default()
     };
@@ -377,11 +380,10 @@ fn the_last_window_opens_its_worktrees_under_their_project_again() {
     let mut projects = vec![Project::default()];
     for row in place.rows.clone() {
         let (files, linked) = probe(&base, &row.path).unwrap();
-        projects.push(Project {
-            keep: Some(row.keep),
-            linked,
-            ..Project::with_files(row.path, files)
-        });
+        let mut p = Project::with_files(row.path, files);
+        p.linked = linked;
+        p.keep = Some(row.keep);
+        projects.push(p);
     }
     assert_eq!(crate::group::members(&projects, 2), [2, 1, 3]);
     assert_eq!(crate::group::branch(&projects, 3), Some("shore"));

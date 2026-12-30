@@ -7,7 +7,11 @@ impl Axio {
         self.project_mut().edit(text);
         if let Some(base) = self.document.take_base() {
             let p = self.project_mut();
-            let buffer = p.buffers.get_mut(p.active.as_ref().unwrap()).unwrap();
+            let buffer = p
+                .open
+                .buffers
+                .get_mut(p.open.active.as_ref().unwrap())
+                .unwrap();
             buffer.original = base;
             buffer.recovered_base = None;
             buffer.keep_history = true;

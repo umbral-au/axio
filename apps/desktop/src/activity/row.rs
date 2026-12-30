@@ -64,7 +64,10 @@ fn a_chat_has_the_same_state_in_activity_as_in_the_sidebar() {
         let mut answer = agent::Answer::default();
         answer.status = status;
         let mut chat = project::Chat {
-            unread,
+            data: crate::chats::ChatData {
+                unread,
+                ..Default::default()
+            },
             ..Default::default()
         };
         chat.agent.history.push(answer);

@@ -432,8 +432,12 @@ fn a_project_closes_with_its_worktrees_or_none_of_them_does() {
 #[test]
 fn the_question_about_closing_names_each_folder_with_unsaved_work() {
     let project = |root: &str, linked: Option<&str>| Project {
-        root: root.into(),
-        linked: linked.map(|name| crate::group::tests::linked("/work/reef", name)),
+        open: crate::project::OpenProject {
+            root: root.into(),
+            linked: linked.map(|name| crate::group::tests::linked("/work/reef", name)),
+            ..Default::default()
+        },
+
         ..Default::default()
     };
     let mut projects = [

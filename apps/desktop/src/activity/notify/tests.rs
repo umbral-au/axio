@@ -288,7 +288,10 @@ fn ended(status: &'static str, unread: bool) -> project::Chat {
     let mut answer = agent::Answer::default();
     answer.status = status;
     let mut chat = project::Chat {
-        unread,
+        data: crate::chats::ChatData {
+            unread,
+            ..Default::default()
+        },
         ..Default::default()
     };
     chat.agent.history.push(answer);

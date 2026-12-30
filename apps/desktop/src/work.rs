@@ -180,9 +180,9 @@ impl Axio {
                                 refresh |= i == app.index && p.dock == Some(Dock::Changes);
                             }
                             // Before anything counts or announces a review.
-                            let approved = chat
-                                .agent
-                                .approve_unasked(|review| meets_edits(&p.root, &p.buffers, review));
+                            let approved = chat.agent.approve_unasked(|review| {
+                                meets_edits(&p.open.root, &p.open.buffers, review)
+                            });
                             if changed || approved {
                                 if chat.remember_pending && chat.agent.session.is_some() {
                                     assigned.push(n);

@@ -78,7 +78,7 @@ impl Project {
         let mut found = None;
         let active = match &mut self.organization {
             Some(active) => active,
-            None if CHAT_FILE.available(data, &self.root) => {
+            None if CHAT_FILE.available(data, &self.open.root) => {
                 match Organization::open(data, &self.root, time)? {
                     Some(other) => found.insert(other),
                     None => return Ok(None),
