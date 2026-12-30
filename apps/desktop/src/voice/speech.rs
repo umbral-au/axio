@@ -164,7 +164,7 @@ impl Axio {
         #[cfg(axio_apple_voice)]
         return VoiceMessage::Microphone(dictate::Access::now());
         #[cfg(not(axio_apple_voice))]
-        VoiceMessage::Text("Microphone unavailable. Check Settings → Voice setup.".into())
+        VoiceMessage::Text("Microphone unavailable. Check Settings → Voice → Voice setup.".into())
     }
 
     // Only a foreground conversation may reopen input during a spoken reply.

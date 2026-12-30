@@ -9,6 +9,12 @@ fn greeting(room: gpui::Pixels, panel: bool, scale: f32) -> (bool, bool) {
     (room >= px(110.), !panel && room >= px(162.))
 }
 
+// The row has a maximum width even on a wide screen. Give the controls
+// and the project name their space before adding an optional label.
+fn context_fits(width: gpui::Pixels, scale: f32, compact: bool) -> bool {
+    !compact && width >= px(720.) && width.min(px(736.)) >= px(600.) * scale
+}
+
 impl Axio {
     pub(super) fn conversation(
         &self,
@@ -144,6 +150,14 @@ impl Axio {
             (None, Some(at)) => (format!("{label} · {at}"), Icon::Folder, root.to_string()),
             (None, None) => (label, Icon::Folder, root.to_string()),
         };
+        let narrow = self.narrow_prompt(window);
+        let fullness = p.chat().agent.fullness().filter(|_| {
+            context_fits(
+                width,
+                self.text_size.factor(),
+                narrow || self.local_composer(),
+            )
+        });
         let context = row()
             .gap(px(7.))
             .h(px(33.))
@@ -165,14 +179,35 @@ impl Axio {
                 .flex_shrink(1.),
             )
             .child(div().flex_1())
+            // First, so that nothing beside it moves when it comes or grows.
+            .when_some(fullness, |s, value| {
+                let label = muted(value.label());
+                #[cfg(feature = "navigation-trial")]
+                let label = label.on_children_prepainted(runner::watch("chat-context".into()));
+                s.child(
+                    label
+                        .id("chat-context")
+                        .role(gpui::Role::Label)
+                        .aria_label(value.description())
+                        .whitespace_nowrap()
+                        .flex_shrink_0()
+                        .mr(px(8.))
+                        .when(value.high(), |s| s.text_color(STATUS_WARNING_FG)),
+                )
+            })
             .when(
                 !empty
                     && p.chat().note.is_empty()
                     && p.dock.is_none()
                     && window.viewport_size().width > px(840.) * self.text_size.factor(),
-                |s| s.child(muted("↑  Recall prompt").mr(px(8.))),
+                |s| {
+                    let hint = muted("↑  Recall prompt");
+                    #[cfg(feature = "navigation-trial")]
+                    let hint = hint.on_children_prepainted(runner::watch("recall".into()));
+                    s.child(hint.mr(px(8.)))
+                },
             )
-            .children(self.web_status(self.narrow_prompt(window), cx))
+            .children(self.web_status(narrow, cx))
             .child(self.access_status(cx));
         // The box has an edge of 1 and 6 of room around its text view.
         let left = px(7. + editor::TEXT_LEFT);
@@ -396,4 +431,12 @@ fn short_transcripts_drop_the_empty_greeting_before_it_clips() {
     assert_eq!(greeting(px(150.), false, 1.5), (false, false));
     assert_eq!(greeting(px(210.), false, 1.5), (true, false));
     assert_eq!(greeting(px(310.), false, 1.5), (true, true));
+}
+
+#[test]
+fn the_context_label_gives_way_before_controls_or_the_prompt_move() {
+    assert!(context_fits(px(920.), 1., false));
+    assert!(!context_fits(px(710.), 1., false));
+    assert!(!context_fits(px(920.), 1.5, false));
+    assert!(!context_fits(px(920.), 1., true));
 }

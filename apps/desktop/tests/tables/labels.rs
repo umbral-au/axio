@@ -65,6 +65,8 @@ labels! {
     "ProjectEdit.Undo" [Command::ProjectSearch(search::Command::Edit(Edit::Undo(_)))] => Command::ProjectSearch(search::Command::Edit(Edit::Undo(Arc::new(Batch::sample()))));
     "Commands" [Command::Commands];
     "Settings" [Command::Settings(settings::Command::Open)];
+    "VisitSetting" [Command::Settings(settings::Command::Visit(_))] => Command::Settings(settings::Command::Visit("Wrap editor lines".into()));
+    "SettingsSection" [Command::Settings(settings::Command::Section(_))] => Command::Settings(settings::Command::Section("Look"));
     "Shortcuts" [Command::Shortcuts];
     "RecentProjects" [Command::Chats(chats::Command::RecentProjects)];
     "SwitchWorktree" [Command::Worktrees(worktrees::Command::Switch)];

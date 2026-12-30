@@ -385,7 +385,11 @@ impl Answer {
                     .take(FEW_LINES)
                     .collect();
             }
-            EventName::AgentUsage => self.usage = self.other_mut().usage(v),
+            EventName::AgentUsage => {
+                let context = Fullness::read(&v["context"]["used"], &v["context"]["window"]);
+                self.report(context);
+                self.usage = self.other_mut().usage(v, context);
+            }
             EventName::AgentLimit => {
                 let limit = Limit {
                     name: line(&v["name"]),
@@ -827,7 +831,7 @@ impl Answer {
 
 impl Other {
     // The tokens and the cost as the agent tells them, never added up.
-    fn usage(&self, v: &Value) -> String {
+    fn usage(&self, v: &Value, context: Option<Fullness>) -> String {
         let usage = serde_json::json!({
             "input_tokens": v["input"],
             "output_tokens": v["output"],
@@ -840,12 +844,8 @@ impl Other {
             }
             said.push_str(&more);
         };
-        let context = &v["context"];
-        if let (Some(used), Some(window)) = (context["used"].as_u64(), context["window"].as_u64())
-            && (1..=window).contains(&used)
-        {
-            let percent = (used as f64 / window as f64 * 100.).ceil();
-            add(format!("{percent}% of its context used"));
+        if let Some(context) = context {
+            add(format!("{}% of its context used", context.percent));
         }
         if v["cost"]["source"] == "agent"
             && let Some(usd) = money(&v["cost"]["usd"])

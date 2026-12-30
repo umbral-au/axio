@@ -42,7 +42,7 @@ the selection again and keeps the message if it cannot update queue
 recovery. Finish the queue before archiving the chat.
 
 Queues stay in this window by default. To keep copies for this project,
-choose **Settings → Follow-up recovery… → Keep follow-ups**. This choice
+choose **Settings → Projects → Follow-up recovery… → Keep follow-ups**. This choice
 is separate from draft recovery. Axio updates the copy when you queue,
 reorder, remove or load a message, and before it sends one. A draft
 copied before queueing can remain in the previous draft snapshot until

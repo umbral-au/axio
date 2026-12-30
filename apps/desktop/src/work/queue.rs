@@ -237,6 +237,7 @@ impl Axio {
             return self.send_planned(i, n, None, window, cx);
         }
         let token = Arc::new(());
+        self.projects[i].work.look = Arc::downgrade(&token);
         self.projects[i].work.chats[n].flow = Flow::Checking(token.clone());
         let root = self.projects[i].root.clone();
         let list = cx
@@ -258,6 +259,8 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        models::list::note_default(&mut self.projects, token, &list);
+        cx.notify();
         let found = self.projects.iter().enumerate().find_map(|(i, p)| {
             let owns = |c: &Chat| matches!(&c.flow, Flow::Checking(t) if Arc::ptr_eq(t, token));
             Some((i, p.work.chats.iter().position(owns)?))
@@ -267,7 +270,6 @@ impl Axio {
         if self.on_screen(i, n) {
             self.capture_prompt();
         }
-        cx.notify();
         if self.decision_pending(window) || !matches!(self.projects[i].next_queued(n), Next::Ready)
         {
             return self.watch_work(window, cx);

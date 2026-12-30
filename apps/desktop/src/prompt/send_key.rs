@@ -34,6 +34,9 @@ pub struct SendKey {
     pressed: Cell<bool>,
     /// What a shortcut does once the press itself shows that it is a new one.
     once: Cell<Option<Once>>,
+    /// Since when the draft is on screen again, if the key that sends from
+    /// everywhere or its menu only closed the page over it.
+    uncovered: question::Since,
 }
 
 /// What the repeats of a held key must not do again.
@@ -46,6 +49,8 @@ pub(crate) enum Once {
     Follow,
     /// The selected message goes to the front of the queue.
     MakeNext,
+    /// The first setting that the search found.
+    Settings,
 }
 
 impl SendKey {
@@ -223,7 +228,8 @@ impl Axio {
             } else {
                 Word::None
             };
-            match shortcut(what, question::went_down(press, cx), word) {
+            let seen = app.page.is_some() || app.send_key.uncovered.takes();
+            match shortcut(what, question::went_down(press, cx), word, seen) {
                 Shortcut::Goes => app.do_once(what, window, cx),
                 Shortcut::Says(why) => {
                     app.say_quietly(&why);
@@ -245,14 +251,17 @@ impl Axio {
         }
     }
 
-    /// Does it for a new press, or at once if it comes from a menu.
+    /// Does it for a new press, or at once if it comes from a menu. That sends
+    /// nothing right after it closed a page, nor for a key that did.
     pub(crate) fn once(&mut self, what: Once, window: &mut Window, cx: &mut Context<Self>) {
         // A shortcut can match a second one that means less here.
         if self.send_key.once.get().is_none() {
             self.send_key.once.set(Some(what));
             // The press comes before this, and takes it.
             cx.defer_in(window, |app, window, cx| {
-                if let Some(what) = app.send_key.once.take() {
+                let seen = app.page.is_some() || app.send_key.uncovered.takes_menu(cx);
+                let what = app.send_key.once.take();
+                if let Some(what) = what.filter(|what| seen || *what != Once::Ask) {
                     app.do_once(what, window, cx);
                 }
             });
@@ -262,8 +271,18 @@ impl Axio {
 
     fn do_once(&mut self, what: Once, window: &mut Window, cx: &mut Context<Self>) {
         match what {
-            Once::Ask if self.editor.focused(window, cx) => self.send_from_box(window, cx),
-            Once::Ask => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
+            Once::Ask => {
+                let covered = self.page.is_some();
+                self.send_key.uncovered = Default::default();
+                if self.editor.focused(window, cx) {
+                    self.send_from_box(window, cx);
+                } else {
+                    self.act(crate::Command::Turns(turns::Command::Ask), window, cx);
+                }
+                if covered && self.page.is_none() {
+                    self.send_key.uncovered = question::Since::now();
+                }
+            }
             Once::Choose => self.choose(window, cx),
             Once::MakeNext => {
                 self.update_picker(0, window, cx);
@@ -275,6 +294,7 @@ impl Axio {
             Once::Follow => {
                 self.transcript.activate();
             }
+            Once::Settings => self.focus_settings_results(true, window, cx),
         }
     }
 
@@ -430,13 +450,15 @@ enum Shortcut {
 
 /// What the key that sends from everywhere does, or one that chooses a row, a
 /// link or what goes next. Those can send too, and a row can stay selected.
-fn shortcut(what: Once, down: Down, word: Word) -> Shortcut {
+/// `seen` says whether the draft was on screen long enough since that key closed
+/// a page over it.
+fn shortcut(what: Once, down: Down, word: Word, seen: bool) -> Shortcut {
     match (what, down) {
         (_, Down::Held) => Shortcut::Nothing,
         (Once::Ask, _) if word == Word::Open => {
             Shortcut::Says("Nothing sent. Finish the word that you are writing first.".into())
         }
-        (Once::Ask, Down::New) if word == Word::None => Shortcut::Goes,
+        (Once::Ask, Down::New) if word == Word::None && seen => Shortcut::Goes,
         (Once::Ask, _) => Shortcut::Says(too_soon(&names().always)),
         (_, Down::New) => Shortcut::Goes,
         (_, Down::Unsure) => Shortcut::Nothing,
@@ -691,9 +713,16 @@ mod tests {
                     down,
                     ..USUAL
                 };
-                let ask = shortcut(Once::Ask, down, word);
+                let ask = shortcut(Once::Ask, down, word, true);
                 let goes = ask == Shortcut::Goes;
                 assert_eq!(goes, plain.does() == Does::Send, "{word:?}, {down:?}");
+                // Right after it closed a page the draft has to be seen first.
+                let early = shortcut(Once::Ask, down, word, false);
+                if goes {
+                    assert_eq!(early, Shortcut::Says(too_soon(&names().always)));
+                } else {
+                    assert_eq!(early, ask, "{word:?}, {down:?}");
+                }
                 match ask {
                     Shortcut::Says(why) if word == Word::Open => {
                         assert!(why.contains("Finish the word"), "{why}");
@@ -703,9 +732,11 @@ mod tests {
                     Shortcut::Goes => {}
                 }
                 // A row in a list and a link have no word.
-                for what in [Once::Choose, Once::Follow, Once::MakeNext] {
-                    let goes = shortcut(what, down, word) == Shortcut::Goes;
-                    assert_eq!(goes, down == Down::New, "{what:?}, {down:?}");
+                for what in [Once::Choose, Once::Follow, Once::MakeNext, Once::Settings] {
+                    for seen in [true, false] {
+                        let goes = shortcut(what, down, word, seen) == Shortcut::Goes;
+                        assert_eq!(goes, down == Down::New, "{what:?}, {down:?}");
+                    }
                 }
             }
         }

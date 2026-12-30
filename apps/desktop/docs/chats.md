@@ -42,6 +42,21 @@ and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
 output are not attached automatically.
 
+### How full is this chat?
+
+**Context 34%** under the message box means the latest request used
+about a third of the space the model can work with at once. At 80% the
+label adds **High**. A screen reader gives both counts, for example
+“68,400 of 200,000 tokens”.
+
+The label makes way for the controls in a narrow chat. It keeps the last
+number until the next turn reports its own. A new chat or a different
+model starts without one, and so does a chat you reopen. With **Default
+model**, Axio looks up which model that is when you send or open the
+list of models, and shows no number before that or if the look fails.
+It only shows what the provider or the agent reported. Without a count
+or the size of the model’s window, it leaves the label out.
+
 ### Choose what Return does
 
 Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
@@ -72,11 +87,11 @@ that, for example if your system waits longer before a key repeats. The
 While Axio still adds a file that you dropped, records you or writes down
 what you said, neither key sends, and Axio says what it waits for.
 
-To type new lines with Return instead, choose **Settings → Return key**,
-then save your preferences to keep that for new windows. ⌘Return or
-Ctrl+Enter sends either way, once for each press, but not while you
-compose a word or write an agent an answer in your own words. Return in other fields, files and the
-scratchpad stays as it is. If an earlier version of Axio saves its
+To type new lines with Return instead, choose **Settings → General →
+Return key**, then save your preferences to keep that for new windows.
+⌘Return or Ctrl+Enter sends either way, once for each press, but not
+while you compose a word or write an agent an answer in your own words.
+Return in other fields, files and the scratchpad stays as it is. If an earlier version of Axio saves its
 preferences, it drops this choice, and Return sends again.
 
 ### Add unsaved text to your question
@@ -126,8 +141,8 @@ documents that the model of that name reads them.
 
 ### Let a chat search the web
 
-**Web search off** under the prompt, or **Search the web in this chat…** in
-Commands, lets the model use its provider's own web search. Axio first says
+Choose **Web search off** under the prompt or **Search the web in this chat…**
+in **Settings → Chat** to let the model use its provider's web search. Axio first says
 what that means. The button then shows **Web search on** until you switch
 it off or close the project. A new chat starts without it.
 
@@ -543,7 +558,7 @@ and says so, but cannot detect all of them.
 They don't expire. Once a folder has 1,024, the next one replaces the
 oldest choice for a chat that Axio can no longer find, or else for one that
 is only archived. Names and pins of the other chats are never replaced. To
-delete all of them for a project, choose **Settings → Names and pins…** and
+delete all of them for a project, choose **Settings → Projects → Names and pins…** and
 **Delete**. Open chats keep theirs until you close the window.
 
 When you open a project, the sidebar shows its open chats, pins, chats

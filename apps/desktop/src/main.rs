@@ -734,6 +734,7 @@ impl Axio {
     fn switched_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // One behind another may not draw, so start again here.
         self.asked = None;
+        self.settings_start_again();
         if window.is_window_active() {
             self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);
@@ -923,7 +924,6 @@ impl Axio {
                     self.text_size.step(matches!(cmd, Command::LargerText))
                 };
                 self.set_text_size(size);
-                self.refresh_settings();
                 self.capture_layout();
                 #[cfg(axio_appkit)]
                 transcript::announce(&format!("Text size {} percent", size.percent()));
@@ -969,9 +969,6 @@ impl Axio {
                     return;
                 }
             }
-        }
-        if keep_settings {
-            self.refresh_settings();
         }
         if previous_files != Some(self.index) && self.project().dock == Some(Dock::Files) {
             self.file_browser.clear_hover();

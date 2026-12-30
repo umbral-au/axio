@@ -3,9 +3,9 @@
 //! keeps such keys to itself, so it isn't tried here.
 use super::access::until;
 use super::interaction::draw;
-use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key, settings_page};
 use crate::runner::{down, up};
-use crate::{chats, prompt, settings, turns};
+use crate::{activity, chats, prompt, settings, turns};
 use gpui::EntityInputHandler;
 use std::time::Duration;
 
@@ -80,7 +80,11 @@ fn put(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
 }
 
 /// Every step starts and ends with `text` in the message box of an idle chat.
-pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let text = "lagoon draft two";
+    super::history::wait_loaded(handle, cx).await;
+    put(handle, cx, text);
+    wait(cx, 800).await;
     choice(handle, cx).await;
     new_line(handle, cx, text).await;
     switch(handle, cx).await;
@@ -91,12 +95,18 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     another_app(handle, cx).await;
     button(handle, cx).await;
     renaming(handle, cx).await;
+    page(handle, cx).await;
     dictation(handle, cx).await;
     recovered(handle, cx, text).await;
     pictures(handle, cx, text).await;
     new_chats(handle, cx).await;
-    put(handle, cx, text);
-    wait(cx, 800).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.editor.text(), text);
+            assert!(!app.confirming && app.notice.problem.is_none());
+            assert!(!app.projects.iter().any(|p| p.work.running()));
+        })
+        .unwrap();
     eprintln!("Presses passed.");
 }
 
@@ -372,15 +382,33 @@ async fn switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap()
     };
     let row = crate::keys::hint("Return key", "Enter key");
-    pick(handle, cx, Command::Settings(settings::Command::Open), row);
-    for wanted in [true, false] {
-        let unmarked = x11(cx).then_some(Some(false));
-        for repeats in [None, Some(true)].into_iter().chain(unmarked) {
-            down(handle, cx, "enter", repeats == Some(true));
+    act(handle, cx, Command::Settings(settings::Command::Open));
+    settings_page::search(handle, cx, row);
+    let shown = |cx: &mut AsyncApp| {
+        handle
+            .read_with(cx, |app, _| settings_page::value(app, row))
+            .unwrap()
+    };
+    for (key, wanted) in [("enter", true), ("space", false)] {
+        // It goes by the release, and one that repeated was held.
+        for marked in [true, false] {
+            if !marked && !x11(cx) {
+                continue;
+            }
+            down(handle, cx, key, false);
+            for _ in 0..3 {
+                down(handle, cx, key, marked);
+            }
+            up(handle, cx, key);
             draw(handle, cx);
-            assert_eq!(new_line(cx), wanted, "after {repeats:?}");
+            assert_eq!(new_line(cx), !wanted, "a held {key}, marked {marked}");
+            wait(cx, 150).await;
         }
-        up(handle, cx, "enter");
+        list_key(handle, cx, key);
+        draw(handle, cx);
+        assert_eq!(new_line(cx), wanted, "the next {key} was lost");
+        assert_eq!(shown(cx), if wanted { "New line" } else { "Sends" });
+        said(handle, cx, crate::keys::hint("Return ", "Enter "));
         wait(cx, 150).await;
     }
     list_key(handle, cx, "escape");
@@ -567,6 +595,97 @@ async fn renaming(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         wait(cx, 150).await;
     }
+}
+
+// A page closes and gives the keyboard back to the message box, with a key
+// still down or the next press already on its way.
+async fn page(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let covers = |cx: &mut AsyncApp, covered: bool| {
+        handle
+            .update(cx, |app, w, cx| {
+                assert_eq!(app.page.is_some(), covered);
+                assert_eq!(app.editor.focused(w, cx), !covered);
+            })
+            .unwrap();
+    };
+    let menu = |cx: &mut AsyncApp| {
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                w.dispatch_action(Box::new(crate::AskAgent), cx);
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    let settings = Command::Settings(settings::Command::Open);
+    let activity = Command::Activity(activity::Command::List);
+    for (page, keys) in [
+        (settings.clone(), &["enter", SENDS][..]),
+        (activity, &[SENDS]),
+    ] {
+        for &held in keys {
+            for marked in [true, false] {
+                if !marked && !x11(cx) {
+                    continue;
+                }
+                let what = format!("{held}, marked {marked}");
+                act(handle, cx, page.clone());
+                covers(cx, true);
+                down(handle, cx, held, false);
+                draw(handle, cx);
+                if held == "enter" {
+                    act(handle, cx, Command::Close);
+                }
+                covers(cx, false);
+                assert!(!sent(handle, cx), "it sent with the page: {what}");
+                wait(cx, 750).await;
+                // Ctrl or Command can come up before Return.
+                for key in [held, held, "enter"] {
+                    down(handle, cx, key, marked);
+                    assert!(!sent(handle, cx), "a held {key} sent: {what}");
+                }
+                up(handle, cx, "enter");
+                wait(cx, 150).await;
+                list_key(handle, cx, held);
+                assert!(sent(handle, cx), "the next was lost: {what}");
+                wait(cx, 150).await;
+            }
+        }
+
+        act(handle, cx, page.clone());
+        list_key(handle, cx, SENDS);
+        covers(cx, false);
+        handle.update(cx, |app, _, _| app.notice.settle()).unwrap();
+        list_key(handle, cx, SENDS);
+        assert!(!sent(handle, cx), "a second quick press sent");
+        said(handle, cx, "Nothing sent.");
+        wait(cx, 750).await;
+        list_key(handle, cx, SENDS);
+        assert!(sent(handle, cx), "the next press was lost");
+        wait(cx, 150).await;
+    }
+
+    act(handle, cx, settings.clone());
+    for _ in 0..2 {
+        menu(cx);
+        covers(cx, false);
+        assert!(!sent(handle, cx), "a quick click in the menu sent");
+    }
+    wait(cx, 750).await;
+    menu(cx);
+    assert!(sent(handle, cx), "the menu waited for a key");
+    // It can stand for the repeats of a key.
+    act(handle, cx, settings);
+    down(handle, cx, SENDS, false);
+    draw(handle, cx);
+    covers(cx, false);
+    wait(cx, 750).await;
+    menu(cx);
+    assert!(!sent(handle, cx), "the menu sent for a held key");
+    up(handle, cx, SENDS);
+    wait(cx, 150).await;
+    menu(cx);
+    assert!(sent(handle, cx), "the menu waited for another key");
+    wait(cx, 150).await;
 }
 
 // The key that dictates can be the first half of the one that sends, and a

@@ -1060,7 +1060,6 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         cx.background_executor()
             .timer(Duration::from_millis(150))
             .await;
-        super::presses::run(handle, cx, &text).await;
     }
 
     list_key(handle, cx, "enter");

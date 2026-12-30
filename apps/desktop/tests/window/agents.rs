@@ -454,7 +454,8 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A picker or a page covers the question.
     for (over, cmd) in [
         ("a picker", Command::Commands),
-        ("a page", Command::Activity(activity::Command::List)),
+        ("Activity", Command::Activity(activity::Command::List)),
+        ("Settings", Command::Settings(settings::Command::Open)),
     ] {
         handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
         draw(handle, cx);

@@ -41,6 +41,8 @@ ProjectEdit.Apply: list stays; click not the second of two
 ProjectEdit.Undo: list stays
 Commands: list stays; page stays
 Settings: list stays; page stays
+VisitSetting: list stays; page stays
+SettingsSection: page stays
 Shortcuts: list stays; page stays
 RecentProjects: list stays; page stays
 SwitchWorktree: list stays
@@ -93,7 +95,7 @@ AddWord: list stays; page stays
 EditWord: list stays; page stays
 RemoveWord: list stays; page stays
 VoiceSetup: as usual  @voice
-ToggleVoice: as usual  @voice
+ToggleVoice: list stays (settings); page stays (settings)  @voice
 ToggleInterruption: list stays (settings); page stays (settings)  @voice
 ToggleShortReplies: list stays (settings); page stays (settings)  @voice
 ToggleReplies: list stays (settings); page stays (settings); hands-free reply goes on; before nothing else closes  @voice

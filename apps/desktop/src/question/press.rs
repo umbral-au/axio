@@ -2,6 +2,9 @@
 use gpui::{App, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
 use std::time::{Duration, Instant};
 
+mod since;
+pub use since::Since;
+
 /// The longest press of a key that is not a hold.
 const TAP: Duration = Duration::from_millis(400);
 
@@ -63,6 +66,50 @@ struct Press {
     // Whether the window came back on X11, until it is known that no Tab from
     // before that repeats here.
     tab_back: bool,
+    long: Long,
+}
+
+/// One press of Return over all its repeats, with Command too. A menu can act
+/// for each of them and has no press to look at.
+#[derive(Default)]
+struct Long {
+    /// Nothing if it can have been down since before the window came back.
+    began: Option<Instant>,
+    down: bool,
+    up: Option<Instant>,
+    back: Option<Instant>,
+}
+
+impl Long {
+    // X11 can send a release right before each repeat.
+    fn goes_on(&self, at: Instant) -> bool {
+        self.down || self.up.is_some_and(|up| at - up < TAP / 4)
+    }
+
+    fn began_elsewhere(&mut self, at: Instant) -> bool {
+        self.back.take().is_some_and(|back| at - back < LOST)
+    }
+
+    fn down(&mut self, at: Instant) {
+        if self.began_elsewhere(at) {
+            self.began = None;
+        } else if !self.goes_on(at) {
+            self.began = Some(at);
+        }
+        self.down = true;
+    }
+
+    fn up(&mut self, at: Instant) {
+        if self.began_elsewhere(at) {
+            self.began = None;
+        }
+        self.down = false;
+        self.up = Some(at);
+    }
+
+    fn held_since(&self, before: Instant, at: Instant) -> bool {
+        self.goes_on(at) && self.began.is_none_or(|began| began <= before)
+    }
 }
 
 struct Began {
@@ -171,6 +218,9 @@ impl Press {
             self.tab_back = false;
         }
         let Some(key) = Self::key(name) else { return };
+        if key == Self::RETURN {
+            self.long.up(at);
+        }
         self.came_up[key] = Some(at);
         self.held[key] = None;
         self.back[key] = None;
@@ -189,6 +239,11 @@ impl Press {
         self.ended = [false; 2];
         self.began = None;
         self.tab_back = self.x11;
+        // Another app can get the release, so nothing is known to be down.
+        self.long = Long {
+            back: Some(at),
+            ..Long::default()
+        };
     }
 }
 
@@ -197,6 +252,9 @@ impl Press {
 pub fn follow_keys(cx: &mut App) {
     cx.default_global::<Press>().x11 = cx.compositor_name() == "X11";
     cx.intercept_keystrokes(|event, _, cx| {
+        if event.keystroke.key == "enter" {
+            cx.default_global::<Press>().long.down(Instant::now());
+        }
         // AppKit keeps the release to itself while Command is down.
         if cfg!(target_os = "macos") && event.keystroke.modifiers.platform {
             return;
@@ -218,6 +276,12 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
     .capture_key_up(|event: &KeyUpEvent, _, cx| {
         cx.default_global::<Press>()
             .up(&event.keystroke.key, Instant::now());
+    })
+    .on_modifiers_changed(|event, _, cx| {
+        // So this has to do for the Return that was down with it.
+        if cfg!(target_os = "macos") && !event.modifiers.platform {
+            cx.default_global::<Press>().long.up(Instant::now());
+        }
     })
 }
 

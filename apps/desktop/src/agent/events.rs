@@ -275,6 +275,9 @@ impl Answer {
                     step.blocked = (!step.declined).then(|| blocked(&v, self.read_only));
                 }
             }
+            EventName::StepUsage if v["purpose"] == "turn" => {
+                self.report(Fullness::reported(&v["context"]));
+            }
             // A reply that is sent again voids its text and the calls it
             // had started, which never ran. Earlier replies stand.
             EventName::StepRetrying => {
@@ -318,6 +321,7 @@ impl Answer {
                     self.receipt = crate::turn_files::digest(&v["desktop_turn"]);
                 }
                 self.usage = spent(&v["usage"], &v["cost"]);
+                self.report(Fullness::reported(&v["context"]));
                 self.messages = Vec::new();
                 let error = v["error"].as_str().unwrap_or_default();
                 let refusals = v["refusals"].as_array().map_or(&[][..], Vec::as_slice);

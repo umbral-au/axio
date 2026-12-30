@@ -328,6 +328,11 @@ escape               CloseFind
 [Axio > Page]
 escape               Close
 
+[Axio > Page > SettingsSearch]
+down                 FocusSettingsResults
+enter                EnterSettingsResults
+escape               Close
+
 [Axio > Picker]
 alt-left             -
 alt-right            -
