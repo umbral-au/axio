@@ -7,6 +7,7 @@ use axio_term::{Colour, Key, KeyCode, Modifiers, Style, width as cells};
 
 use super::{BOLD, CHOSEN, DIM};
 
+mod choice;
 #[cfg(test)]
 mod tests;
 
