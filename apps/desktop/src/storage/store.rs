@@ -137,7 +137,7 @@ impl Store {
     }
 
     // The same from any version of Axio.
-    pub(crate) fn contents(&mut self, cap: u64) -> io::Result<Option<Value>> {
+    pub(super) fn contents(&mut self, cap: u64) -> io::Result<Option<Value>> {
         let file = match crate::disk::read(&self.path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             result => result?,

@@ -61,7 +61,7 @@ fn usable(setup: &Setup) -> bool {
 }
 
 /// Another window holds the file only while it reads or changes it.
-pub(crate) fn wait(data: &Path, main: &Path, file: Location) -> io::Result<Store> {
+pub(super) fn wait(data: &Path, main: &Path, file: Location) -> io::Result<Store> {
     let end = Instant::now() + WAIT;
     loop {
         match Store::lock_at(data, main, file) {
