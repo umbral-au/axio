@@ -1,7 +1,7 @@
 //! Keyboard shortcuts and the rules for where focus and ⌘W go.
 
 use super::*;
-use prompt::send_key::{CONTEXT, NewLine, SendMessage};
+use prompt::send_key::{self, NewLine, SendMessage};
 
 mod names;
 pub use names::{named, said};
@@ -173,12 +173,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("alt-up"), TallerTerminal, None),
         bind(shortcut!("alt-down"), ShorterTerminal, None),
         #[cfg(not(feature = "voice-local"))]
-        // Whoever writes an answer to an agent doesn't mean the message box.
-        bind(
-            shortcut!("enter"),
-            AskAgent,
-            Some("!Picker && !AnswerField"),
-        ),
+        bind(shortcut!("enter"), AskAgent, Some(send_key::ELSEWHERE)),
         #[cfg(feature = "voice-local")]
         bind(shortcut!("enter"), AskAgent, Some("ChatField")),
         #[cfg(feature = "voice-local")]
@@ -220,10 +215,10 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("tab", FocusNext, Some(MOVES_FOCUS)),
         bind("shift-tab", FocusPrevious, Some(MOVES_FOCUS)),
         bind("enter", ActivateLink, Some("Transcript")),
-        bind("enter", SendMessage, Some(CONTEXT)),
+        bind("enter", SendMessage, Some(send_key::CONTEXT)),
         // The text itself makes the line. These are here for the list of keys.
-        bind("shift-enter", NewLine, Some(CONTEXT)),
-        bind("alt-enter", NewLine, Some(CONTEXT)),
+        bind("shift-enter", NewLine, Some(send_key::CONTEXT)),
+        bind("alt-enter", NewLine, Some(send_key::CONTEXT)),
         bind("ctrl-tab", NextRegion, None),
         bind("ctrl-shift-tab", PreviousRegion, None),
         bind(shortcut!("q"), Quit, None),

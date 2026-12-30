@@ -10,6 +10,11 @@ gpui::actions!(axio, [SendMessage, NewLine]);
 /// The key context of a message box in which Return sends.
 pub const CONTEXT: &str = "ReturnSends";
 
+/// Where the other key sends too. Whoever writes an answer to an agent doesn't
+/// mean the message box.
+#[cfg(not(feature = "voice-local"))]
+pub const ELSEWHERE: &str = "!Picker && !AnswerField";
+
 /// Whether Return sends, and since when the message box has the keyboard and
 /// the draft that it shows.
 #[derive(Default)]
