@@ -75,6 +75,19 @@ int main(void) {
         expect(!fontAt(view, @"See ").fixedPitch, "body text is in the code font");
         NSRange link = [shown rangeOfString:@"tide.rs"];
         text.selectedRange=link;
+        // Copy feedback is paint only. The label stays one working link
+        // and the conversation still has the same character positions.
+        CGFloat beforeCopy=top(view);
+        for (NSString *href in @[@"axio:copy/0",@"axio:code/0/0"]) {
+            axio_transcript_copied(view,href.UTF8String);
+            NSRange mark=[text copiedRange];
+            expect(mark.length && [[text.textStorage attribute:NSLinkAttributeName
+                atIndex:mark.location effectiveRange:NULL] isEqual:href], "marked the wrong copy link");
+            expect([text.string isEqual:shown] && top(view)==beforeCopy &&
+                NSEqualRanges(text.selectedRange,link), "copy moved or edited the selection");
+        }
+        axio_transcript_copied(view,NULL);
+        expect(![text copiedRange].length, "copy feedback stayed after the next action");
         axio_transcript_scale(view,1.5);
         expect(NSEqualRanges(text.selectedRange,link) && [text.string isEqual:shown],
             "zoom lost the selected link");

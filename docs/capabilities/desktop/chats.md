@@ -92,7 +92,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   opens a pane and lengthens the prompt with both text renderers. It
   checks the last line as a confirmation appears and clears, with and
   without an error. [Layout tests](../../../apps/desktop/src/ui/room.rs)
-  also check short windows, pending questions and offers. The
+  also check short windows, pending questions and offers.
+  [Native](../../../apps/desktop/tests/TranscriptView.m) and
+  [portable](../../../apps/desktop/src/portable/mod.rs) tests check
+  that only the pressed Copy link changes and the text stays put. The
   [interaction trial](../../../apps/desktop/tests/window/interaction.rs) measures
   the buttons with and without messages and presses the empty part of the
   prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)

@@ -179,6 +179,10 @@ impl Render for Axio {
         } else {
             p.chat().label()
         };
+        // Keep the spoken confirmation. Its visible label lives on the link.
+        let copied = self.notice.copied.as_deref().filter(|_| heading);
+        self.transcript.copied(copied);
+        let heading = heading && copied.is_none();
         let narrow = heading && area < px(620.) * scale;
         let mut head = self.head(fit.head, cx).child(
             drag()
@@ -200,6 +204,16 @@ impl Render for Axio {
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
+                    )
+                })
+                .when(copied.is_some(), |s| {
+                    s.child(
+                        div()
+                            .id("notice-text")
+                            .role(Role::Status)
+                            .aria_label(self.notice.text.clone())
+                            .absolute()
+                            .size(px(0.)),
                     )
                 })
                 .when(heading, |s| {

@@ -25,3 +25,21 @@ fn errors_stay_until_dismissed_and_confirmations_clear_themselves() {
     confirmation.settle();
     assert!(confirmation.text.is_empty());
 }
+
+#[test]
+fn copied_belongs_to_one_link_and_clears_with_the_confirmation() {
+    let mut notice = Notice::default();
+    notice.failure("The chart could not be read.".into());
+    notice.confirm("Reply copied".into());
+    notice.copied = Some("axio:copy/2".into());
+    notice.confirm("Code copied".into());
+    assert!(notice.copied.is_none());
+    notice.copied = Some("axio:saved-code/1/3".into());
+    notice.settle();
+    assert!(notice.copied.is_none());
+    assert!(notice.text.is_empty());
+    assert_eq!(
+        notice.problem.as_deref(),
+        Some("The chart could not be read.")
+    );
+}

@@ -60,6 +60,7 @@ static const CGFloat kPad=12;
 @property(nonatomic) BOOL searching;
 @property(nonatomic) BOOL hold;
 @property(nonatomic) BOOL pressed;
+@property(nonatomic,copy) NSString *copied;
 @end
 
 @implementation AxioTranscript {
@@ -78,6 +79,46 @@ static const CGFloat kPad=12;
 }
 - (BOOL)selecting {
     return _pressed || self.selectedRange.length;
+}
+// Paint the confirmation on the link. Replacing the word in storage
+// would change the positions of selected text and search matches.
+- (NSRange)copiedRange {
+    __block NSRange mark=NSMakeRange(NSNotFound,0);
+    if (!_copied) return mark;
+    [self.textStorage enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0,self.string.length)
+        options:0 usingBlock:^(id link,NSRange range,BOOL *stop) {
+            if ([link isEqual:self.copied]) {
+                mark=range;
+                *stop=YES;
+            }
+        }];
+    return mark;
+}
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    NSRange mark=[self copiedRange];
+    if (!mark.length) return;
+    NSLayoutManager *layout=self.layoutManager;
+    NSRange glyphs=[layout glyphRangeForCharacterRange:mark actualCharacterRange:NULL];
+    NSRect box=[layout boundingRectForGlyphRange:glyphs inTextContainer:self.textContainer];
+    box=NSOffsetRect(box,self.textContainerOrigin.x,self.textContainerOrigin.y);
+    if (!NSIntersectsRect(dirty,box)) return;
+    NSDictionary *attributes=[self.textStorage attributesAtIndex:mark.location effectiveRange:NULL];
+    NSColor *fill=attributes[AxioShape][@"color"]?:_palette[@"panel"];
+    if (NSIntersectionRange(mark,self.selectedRange).length) fill=_palette[@"selection"];
+    [fill setFill];
+    NSRectFill(box);
+    NSFont *font=attributes[NSFontAttributeName];
+    NSDictionary *style=@{NSFontAttributeName:font,NSForegroundColorAttributeName:_palette[@"success"]};
+    NSSize size=[@"Copied" sizeWithAttributes:style];
+    // The next action is separated by three spaces.
+    [NSGraphicsContext saveGraphicsState];
+    NSAffineTransform *place=NSAffineTransform.transform;
+    [place translateXBy:NSMinX(box) yBy:NSMidY(box)-size.height/2];
+    [place scaleXBy:MIN(1,(box.size.width+6*_textScale)/size.width) yBy:1];
+    [place concat];
+    [@"Copied" drawAtPoint:NSZeroPoint withAttributes:style];
+    [NSGraphicsContext restoreGraphicsState];
 }
 // Keep the text in a readable column, centred in a wide pane.
 - (void)setFrameSize:(NSSize)size {
@@ -382,6 +423,13 @@ void *axio_transcript_create(void *context,const char *palette) {
     text.accessibilityLabel=@"Conversation";
     scroll.documentView=text;
     return (__bridge_retained void *)scroll;
+}
+void axio_transcript_copied(void *view,const char *href) {
+    AxioTranscript *text=transcript(view);
+    NSString *next=href?@(href):nil;
+    if (text.copied==next || [text.copied isEqual:next]) return;
+    text.copied=next;
+    text.needsDisplay=YES;
 }
 void axio_transcript_scale(void *view,double scale) {
     AxioTranscript *text=transcript(view);

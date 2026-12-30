@@ -60,12 +60,22 @@ struct State {
     hold: Cell<bool>,
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
+    copied: Cell<Option<(usize, usize)>>,
     messages: RefCell<Vec<(Range<usize>, bool)>>,
     links: Rc<Signal<Vec<String>>>,
     changes: Rc<Signal<bool>>,
     pictures: RefCell<Vec<Source>>,
 }
 impl State {
+    fn mark_copy(&self, href: Option<&str>) {
+        let mark = href.and_then(|link| {
+            let spans = self.spans.borrow();
+            let span = spans.iter().find(|s| s.link.as_deref() == Some(link))?;
+            Some((span.range.start, span.range.end))
+        });
+        self.copied.set(mark);
+    }
+
     fn selecting(&self, d: &Document) -> bool {
         self.pressed.get() || d.anchor != d.caret
     }
@@ -526,6 +536,9 @@ impl Transcript {
         d.scroll = 0;
         d.reveal = false;
     }
+    pub fn copied(&self, href: Option<&str>) {
+        self.state.mark_copy(href);
+    }
     pub fn latest(&self) {
         self.follow();
         let mut d = self.raw.borrow_mut();
@@ -627,4 +640,27 @@ fn pressing_or_selecting_pauses_following_until_release_unless_scrolled() {
     state.painted(&d, true);
     state.searching.set(true);
     assert!(!state.follows(&d));
+}
+
+#[test]
+fn only_the_pressed_copy_link_changes_and_its_text_range_stays_put() {
+    let state = State::default();
+    let link = |range, href: &str| Span {
+        prompt: false,
+        range,
+        style: 0,
+        link: Some(href.to_owned()),
+    };
+    state.spans.replace(vec![
+        link(0..4, "axio:copy/0"),
+        link(7..16, "axio:code/0/0"),
+        link(19..28, "axio:code/0/1"),
+    ]);
+    state.mark_copy(Some("axio:code/0/1"));
+    assert_eq!(state.copied.get(), Some((19, 28)));
+    state.mark_copy(Some("axio:copy/0"));
+    assert_eq!(state.copied.get(), Some((0, 4)));
+    state.mark_copy(None);
+    assert_eq!(state.copied.get(), None);
+    assert_eq!(state.spans.borrow()[2].range, 19..28);
 }

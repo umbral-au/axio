@@ -589,6 +589,44 @@ impl Pane {
                 line,
             });
         }
+        // Paint on the Copy link without changing selectable text or wraps.
+        if let Some((start, end)) = self.state.copied.get()
+            && let (Some(at), Some(to)) = (self.position(start), self.position(end))
+            && at.y == to.y
+        {
+            let width = to.x - at.x;
+            let fill_color = if selection.contains(&start) {
+                SURFACE_GRIP
+            } else {
+                SURFACE_PANEL
+            };
+            w.paint_quad(fill(
+                Bounds::new(at, size(width, self.line_height)),
+                fill_color,
+            ));
+            let run = TextRun {
+                len: "Copied".len(),
+                font: w.text_style().font(),
+                color: STATUS_SUCCESS_FG.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            // Adjacent actions are separated by three spaces.
+            let label = |size| {
+                w.text_system()
+                    .shape_line("Copied".into(), size, std::slice::from_ref(&run), None)
+            };
+            let size = px(14.) * scale;
+            let full = label(size);
+            let room = (width + px(6.) * scale).min(b.right() - at.x);
+            let label = if full.width > room {
+                label(size * (room / full.width))
+            } else {
+                full
+            };
+            let _ = label.paint(at, self.line_height, TextAlign::Left, None, w, cx);
+        }
         // A hidden tab can reflow before its next draw. Remember the top
         // character even when the caret is far outside the visible rows.
         if matches!(d.mode, 1 | 13) {

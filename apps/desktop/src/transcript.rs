@@ -45,6 +45,7 @@ mod apple {
             lines: *const c_char,
             n: usize,
         );
+        fn axio_transcript_copied(view: *mut c_void, href: *const c_char);
         fn axio_transcript_latest(view: *mut c_void);
         fn axio_transcript_start(view: *mut c_void);
         fn axio_transcript_follow(view: *mut c_void);
@@ -213,6 +214,16 @@ mod apple {
         pub fn start(&self) {
             // SAFETY: this window owns the native transcript.
             unsafe { axio_transcript_start(self.raw.as_ptr()) }
+        }
+        pub fn copied(&self, href: Option<&str>) {
+            let link = href.and_then(|s| CString::new(s).ok());
+            // SAFETY: the view copies this string during the main-thread call.
+            unsafe {
+                axio_transcript_copied(
+                    self.raw.as_ptr(),
+                    link.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                )
+            }
         }
         pub fn latest(&self) {
             // SAFETY: this window owns the native transcript.

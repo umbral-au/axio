@@ -247,6 +247,7 @@ impl Axio {
             if let Some(code) = code {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
                 self.tell("Code copied");
+                self.notice.copied = Some(href.to_owned());
                 cx.notify();
             }
             return;
