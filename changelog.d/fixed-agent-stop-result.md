@@ -1,0 +1,1 @@
+- When you stop another agent in Desktop, Axio gives the turn extra time to record how it ended if cleanup is slow.

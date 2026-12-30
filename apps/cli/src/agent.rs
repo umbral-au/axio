@@ -99,11 +99,12 @@
 //!
 //! # The end
 //!
-//! Work that the agent said still runs is part of the turn. Stop has one
-//! deadline of 5 seconds for everything: the agent is interrupted in its own
-//! way, its process group and [what left it](axio_runtime::process::Strays)
-//! end 2 seconds later, and the log and the result are written in what is
-//! left. An end that the agent reported before that
+//! Work that the agent said still runs is part of the turn. Stop interrupts
+//! the agent in its own way. After 2 seconds Axio stops its process group and
+//! [what left it](axio_runtime::process::Strays). A stuck turn has 5 seconds.
+//! Once the agent has exited or its group has been told to stop, the turn
+//! has up to 6.5 seconds from the same Stop to finish checking for strays
+//! and write the log and result. An end that the agent reported before that
 //! stays what it was. What still ran then, or was never announced, is ended
 //! and named in an `agent.notice`, which says "by force" only if it was.
 //!
@@ -175,9 +176,9 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
         Ok(started) => started,
         Err(code) => return code,
     };
-    if desktop::watch(&folder, cancel).is_err() {
+    let Ok(watch) = desktop::watch(&folder, cancel) else {
         return report(1, "Could not watch for a request to stop.");
-    }
+    };
     let Ok(record) = output() else {
         return report(1, "Could not open the turn's record.");
     };
@@ -187,7 +188,7 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
     };
     let (root, stop) = (files.root(), turn.stop_token());
     let record = record::Record::new(Box::new(record));
-    turn::Turn::new(folder, agent, root, data, stop, log, record).run()
+    turn::Turn::new(folder, agent, root, data, stop, log, record).run(watch)
 }
 
 /// Standard output without the library's buffer, which would not tell how
