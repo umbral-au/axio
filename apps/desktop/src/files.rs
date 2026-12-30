@@ -253,9 +253,7 @@ impl Axio {
                     cx.notify();
                     return None;
                 }
-                let Some(buf) = self.project().current() else {
-                    return None;
-                };
+                let buf = self.project().current()?;
                 let Some(project::Conflict::Changed(disk)) = &buf.conflict else {
                     return None;
                 };
