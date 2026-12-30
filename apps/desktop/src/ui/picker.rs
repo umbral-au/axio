@@ -89,7 +89,10 @@ impl Axio {
             {
                 "Preview when ready…".to_owned()
             }
-            _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
+            _ if picker.pending_open.is_some() => {
+                let own = picker.list().map(|list| list.pending());
+                own.unwrap_or("Opening when ready…").to_owned()
+            }
             _ if let Some(own) = &own => own.to_string(),
             _ if picker.branches.is_some() && picker.loading.is_some() => {
                 "Reading branches…".into()
