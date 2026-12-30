@@ -118,7 +118,10 @@ impl Axio {
                     )
                 }))
         });
-        let list = column()
+        let list = column();
+        #[cfg(feature = "navigation-trial")]
+        let list = list.on_children_prepainted(runner::watch("choices".into()));
+        let list = list
             .id("choices")
             .track_focus(&self.card.choices)
             .role(Role::Group)
