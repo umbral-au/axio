@@ -31,11 +31,11 @@ file stamp and cannot become staging or commit targets.
 
 The [Git confirmation flow](../../../apps/desktop/src/changes/review.rs) checks
 a fresh comparison against the project, scope and file contents on
-screen. [Staging](../../../apps/desktop/src/changes/stage.rs) changes one index
-entry. A [local commit](../../../apps/desktop/src/changes/commit.rs) covers the
+screen. [Staging](../../../crates/axio-git/src/changes/stage.rs) changes one index
+entry. A [local commit](../../../crates/axio-git/src/changes/commit.rs) covers the
 entire staged set, including paths the inspector could have omitted.
 It refuses a set that cannot be shown. Both operations repeat their
-checks on a worker before calling the [writer](../../../apps/desktop/src/changes/write.rs).
+checks on a worker before calling the [writer](../../../crates/axio-git/src/changes/write.rs).
 No agent action or speech command can confirm them. Unlike comparison,
 confirmed Git operations allow normal hooks, filters and signing.
 These programs are trusted. Git takes its own locks after the final

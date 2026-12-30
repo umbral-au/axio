@@ -408,6 +408,7 @@ fn written(_index: &Path) -> Option<(i64, i64)> {
 mod tests {
     use super::Action::{Stage, Unstage};
     use super::*;
+    use crate::changes::tests::plain;
     use std::fs;
     use std::path::PathBuf;
 
@@ -969,5 +970,30 @@ mod tests {
         let plan = super::prepare(&repo.0, "plan", Unstage, &never).unwrap();
         super::apply(&plan, &never, &nothing).unwrap();
         assert_eq!(repo.git(&["ls-files"]), "");
+    }
+
+    #[test]
+    fn a_personal_ignore_file_and_axios_own_folder_are_kept_out() {
+        let (repo, home) = (Repo::new(), Repo::new());
+        repo.write("personal.txt", "one\n");
+        repo.write("state/history.txt", "one\n");
+        home.write(".config/git/ignore", "personal.txt\n");
+        let own = |_: &Path| Own {
+            folders: vec![("HOME", plain(&home.0))],
+            ..Own::default()
+        };
+        let plan = repo.plan("personal.txt", Stage).unwrap();
+        let refused = super::apply(&plan, &|| None, &own).unwrap_err();
+        assert!(refused.contains("ignore"), "{refused}");
+
+        let name = "state/history.txt";
+        let data = || Some(repo.0.join("state"));
+        let refused = super::prepare(&repo.0, name, Stage, &data).unwrap_err();
+        assert!(refused.contains("secrets"), "{refused}");
+        let plan = repo.plan(name, Stage).unwrap();
+        assert!(super::apply(&plan, &data, &own).is_err());
+        assert_eq!(repo.git(&["ls-files"]), "");
+        super::apply(&plan, &|| None, &own).unwrap();
+        assert_eq!(repo.git(&["ls-files"]), name);
     }
 }
