@@ -10,7 +10,7 @@
 use std::ops::ControlFlow;
 
 use axio_core::{Stop, Stream};
-use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse};
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse, valid_id};
 use serde_json::Value;
 
 pub mod chat;
@@ -303,12 +303,6 @@ pub fn decode<'a>(
             return Ok(reply.usage);
         }
     }
-}
-
-/// Response, item and call identifiers: nonempty, at most 256 visible
-/// ASCII bytes.
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 256 && id.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 #[cfg(test)]

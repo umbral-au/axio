@@ -2,6 +2,7 @@
 
 use std::io;
 
+use axio_wire::valid_name;
 use serde::Serialize;
 use serde::ser::{SerializeSeq, Serializer};
 use serde_json::Value;
@@ -265,14 +266,6 @@ fn check(options: &Options<'_>, tools: &[Function<'_>], input: &[Input<'_>]) -> 
         }
     }
     Ok(())
-}
-
-/// The API's rule for function names.
-pub(super) fn valid_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 impl Serialize for Function<'_> {

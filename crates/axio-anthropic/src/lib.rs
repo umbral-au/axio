@@ -8,7 +8,7 @@
 //! search the web, that is every block of the reply.
 
 use axio_core::{ItemId, Stop, Stream};
-use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse};
+use axio_wire::{BODY_LIMIT, SEARCH_BODY_LIMIT, sse, valid_id, valid_name};
 use serde_json::Value;
 
 mod events;
@@ -229,19 +229,6 @@ pub fn decode<'a>(
             return Ok(reply);
         }
     }
-}
-
-/// Message and call identifiers: nonempty, at most 256 visible ASCII bytes.
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 256 && id.bytes().all(|byte| byte.is_ascii_graphic())
-}
-
-/// The API's rule for tool names.
-fn valid_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 #[cfg(test)]
