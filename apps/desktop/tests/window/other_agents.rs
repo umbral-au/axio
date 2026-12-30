@@ -131,7 +131,13 @@ async fn how_full(
         let near = near.map(|id| drawn(handle, cx, &id.into()).expect("it is not drawn"));
         (hint, near)
     };
-    room(handle, size(px(1180.), px(774.)), cx).await;
+    // Without the sidebar a display of 1024px has room for it too.
+    let shown = handle
+        .update(cx, |app, _, _| {
+            std::mem::replace(&mut app.layout.sidebar, false)
+        })
+        .unwrap();
+    room(handle, target, cx).await;
     let before = beside(cx);
     assert!(number(cx).is_none(), "a number that nobody reported");
     eprintln!(
@@ -156,6 +162,9 @@ async fn how_full(
         })
         .unwrap();
     assert!(number(cx).is_none(), "it takes the room of the controls");
+    handle
+        .update(cx, |app, _, _| app.layout.sidebar = shown)
+        .unwrap();
     room(handle, target, cx).await;
 }
 
