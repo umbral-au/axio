@@ -116,7 +116,10 @@ fn choice(seen: u64) -> String {
 
 /// The data folder `cmd` will use, where the engine looks for its turn.
 pub fn data(cmd: &Command) -> io::Result<PathBuf> {
-    match cmd.get_envs().find(|(name, _)| *name == "AXIO_DIR") {
+    match cmd
+        .get_envs()
+        .find(|(name, _)| *name == axio_protocol::folder::DIR_VARIABLE)
+    {
         Some((_, Some(dir))) => Ok(dir.into()),
         // A test must never reach the user's own folder.
         _ if cfg!(test) => Err(io::Error::other("Give this engine an AXIO_DIR.")),

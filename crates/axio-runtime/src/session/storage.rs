@@ -243,7 +243,7 @@ pub(crate) fn valid_id(id: &str) -> bool {
 pub(super) fn locate(var: &dyn Fn(&str) -> Option<OsString>) -> io::Result<PathBuf> {
     crate::places::Places::from_lookup(var)?
         .data
-        .map(|data| data.join("sessions"))
+        .map(|data| data.join(axio_protocol::folder::SESSIONS))
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,

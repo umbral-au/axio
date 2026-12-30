@@ -94,3 +94,17 @@ fn the_three_reply_limits_are_distinct() {
     assert_eq!(OBSERVATION_LIMIT, 4096);
     assert_eq!((WORDS, AGENT_LIMIT), (4096, 33_792));
 }
+
+#[test]
+fn the_data_locations_are_stable() {
+    use super::folder::*;
+    assert_eq!(
+        (DIR_VARIABLE, NAME, LOCAL_SHARE),
+        ("AXIO_DIR", "axio", ".local/share")
+    );
+    assert_eq!(
+        (XDG_DATA_HOME, LOCAL_APP_DATA),
+        ("XDG_DATA_HOME", "LOCALAPPDATA")
+    );
+    assert_eq!(SESSIONS, "sessions");
+}

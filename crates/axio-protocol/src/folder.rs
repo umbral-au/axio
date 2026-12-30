@@ -6,3 +6,10 @@ pub const FORMAT: u64 = 1;
 pub const AGENT_FORMAT: u64 = 2;
 pub const ABOUT_LIMIT: u64 = 1024 * 1024;
 pub const START: Duration = Duration::from_secs(60);
+
+pub const DIR_VARIABLE: &str = "AXIO_DIR";
+pub const NAME: &str = "axio";
+pub const LOCAL_SHARE: &str = ".local/share";
+pub const XDG_DATA_HOME: &str = "XDG_DATA_HOME";
+pub const LOCAL_APP_DATA: &str = "LOCALAPPDATA";
+pub const SESSIONS: &str = "sessions";

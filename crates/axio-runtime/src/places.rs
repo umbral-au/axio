@@ -7,6 +7,7 @@
 //! and macOS, and in `%APPDATA%\axio` and `%LOCALAPPDATA%\axio` on
 //! Windows. An earlier release's variable and folder are never consulted.
 
+use axio_protocol::folder;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -17,7 +18,7 @@ mod tests;
 
 /// The environment variable that moves all of Axio's user data into one
 /// directory. A working name.
-pub const DIR_VARIABLE: &str = "AXIO_DIR";
+pub use axio_protocol::folder::DIR_VARIABLE;
 
 /// The folders Axio reads and writes besides the working directory.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -59,17 +60,17 @@ impl Places {
             });
         }
         let (config, data) = if cfg!(windows) {
-            (absolute("APPDATA"), absolute("LOCALAPPDATA"))
+            (absolute("APPDATA"), absolute(folder::LOCAL_APP_DATA))
         } else {
             let under = |path: &str| home.as_ref().map(|home| home.join(path));
             (
                 absolute("XDG_CONFIG_HOME").or_else(|| under(".config")),
-                absolute("XDG_DATA_HOME").or_else(|| under(".local/share")),
+                absolute(folder::XDG_DATA_HOME).or_else(|| under(folder::LOCAL_SHARE)),
             )
         };
         Ok(Places {
-            config: config.map(|dir| dir.join("axio")),
-            data: data.map(|dir| dir.join("axio")),
+            config: config.map(|dir| dir.join(folder::NAME)),
+            data: data.map(|dir| dir.join(folder::NAME)),
             home,
         })
     }
