@@ -27,7 +27,6 @@ use crate::process::{End, Limits, Outcome, Spec};
 use crate::{Cancel, Runtime};
 
 #[cfg(test)]
-#[path = "../../../axio-runtime/src/environment/tests.rs"]
 mod tests;
 
 /// The most bytes read from a `.git` file or a `HEAD` file.
