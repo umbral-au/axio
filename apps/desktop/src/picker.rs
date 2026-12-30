@@ -27,10 +27,8 @@ mod shortcuts;
 pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
-mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
-pub use transfer::DraftTarget;
 
 pub(crate) const ROW_LIMIT: usize = 80;
 
@@ -105,7 +103,6 @@ pub struct Picker {
     pub setting_up: bool,
     pub shortcuts: bool,
     pub queue: bool,
-    pub moving_draft: bool,
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
@@ -728,7 +725,7 @@ impl Picker {
         self.show(query, matches, total);
     }
 
-    fn step(&mut self, forward: bool) {
+    pub(crate) fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
         self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
     }
@@ -778,10 +775,8 @@ impl Picker {
         if let Some(list) = self.list() {
             return list.choice(self);
         }
-        // Held Return from Commands must not move a draft or pick a branch.
-        if self.shortcuts
-            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
-                && self.untouched())
+        // Held Return from Commands must not pick a branch.
+        if self.shortcuts || (self.branches == Some(branches::Purpose::Compare) && self.untouched())
         {
             return None;
         }
@@ -922,9 +917,6 @@ impl Axio {
             }
             picker.search("");
             picker
-        } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-            restore = Some(self.editor.view.focus_handle(cx));
-            Picker::draft_targets(self.index, self.project(), self.editor.revision())
         } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
             Picker::follow_ups(self.project().chat())
         } else if matches!(kind, Command::Shortcuts) {
@@ -1246,9 +1238,7 @@ impl Axio {
         }
         self.field.set(
             &initial,
-            if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-                (4, "Search chats")
-            } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
+            if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
                 (19, "Search queued follow-ups")
             } else if matches!(kind, Command::Shortcuts) {
                 (18, "Search keyboard shortcuts")

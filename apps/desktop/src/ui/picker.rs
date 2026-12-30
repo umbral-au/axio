@@ -11,7 +11,7 @@ impl Axio {
             list.keys()
         } else if picker.queue {
             "Picker FollowUps"
-        } else if picker.inserting_path() || picker.moving_draft {
+        } else if picker.inserting_path() {
             "Picker DraftPicker"
         } else {
             "Picker"
@@ -53,8 +53,6 @@ impl Axio {
             "Switch Git worktree"
         } else if picker.recent {
             "Recent projects"
-        } else if picker.moving_draft {
-            "Move draft to another chat"
         } else if picker.queue {
             "Queued follow-ups"
         } else if picker.shortcuts {
@@ -160,8 +158,6 @@ impl Axio {
                     "Enter a new name, or a project path in an existing folder."
                 }
             }
-        } else if picker.moving_draft && picker.entries.is_empty() {
-            "Open another idle chat with an empty prompt in this project."
         } else if picker.queue && picker.entries.is_empty() {
             "No queued follow-ups in this chat."
         } else if picker.activity.is_some() && picker.entries.is_empty() {
@@ -200,8 +196,6 @@ impl Axio {
             Some("↵  Insert name only")
         } else if picker.go_to.is_some() || picker.symbols.is_some() {
             Some("↵  Go")
-        } else if picker.moving_draft {
-            Some("↵  Move draft")
         } else if picker.queue {
             Some("↵  Load draft")
         } else if picker.setup.is_some() || picker.setting_up {
@@ -545,7 +539,6 @@ impl Axio {
                                     && picker.task.is_none()
                                     && picker.branches.is_none()
                                     && !picker.queue
-                                    && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
                                 |s| {
                                     s.child(
@@ -580,12 +573,6 @@ impl Axio {
                             )
                             .map(|r| add(Place::Field, r, cx)),
                     )
-                    .when(picker.moving_draft && !picker.entries.is_empty(), |s| {
-                        s.child(
-                            muted("Empty prompts in this project · Type or select a chat")
-                                .truncate(),
-                        )
-                    })
                     .when(picker.queue, |s| {
                         s.child(muted(if self.project().chat().note.is_empty() {
                             "This chat only · Load a draft to edit it before sending."
