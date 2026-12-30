@@ -5,6 +5,8 @@ use crate::project::{Chat, fixture};
 use serde_json::json;
 use std::fs::File;
 
+mod notices;
+
 const SENT: &str = "0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11";
 
 /// A turn of another agent at work, whose record grows with each line.
@@ -1624,15 +1626,6 @@ fn a_no_to_a_second_request_does_not_say_that_nothing_ran() {
                 .all(|step| step.result == "Outcome unknown")
         );
     }
-}
-
-#[test]
-fn the_longest_notice_of_an_agent_shows_whole() {
-    let mut turn = Turn::new(Mode::Review);
-    let words = "Claude Code wanted a skill, which could then use tools without asking. ";
-    let long: String = words.chars().cycle().take(499).chain(['.']).collect();
-    turn.says(json!({"type":"agent.notice","text":long}));
-    assert!(turn.shown().contains(&long));
 }
 
 #[test]

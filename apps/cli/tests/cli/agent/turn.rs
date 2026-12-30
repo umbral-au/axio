@@ -124,6 +124,15 @@ fn launch(w: &Workspace, program: &str, mode: &str, script: &[Value]) -> Turn {
     begin(w, "turn-1", &about(w, program, mode), &[])
 }
 
+fn hold_with_child(mut script: Vec<Value>) -> Vec<Value> {
+    script.extend([
+        json!({"child": "stubborn"}),
+        json!({"mark": "up"}),
+        json!({"await": "never"}),
+    ]);
+    script
+}
+
 fn run(w: &Workspace, program: &str, mode: &str, script: &[Value]) -> Vec<Value> {
     launch(w, program, mode, script).end()
 }
@@ -297,11 +306,53 @@ fn a_whole_turn_of_codex_is_told_in_the_same_words() {
 }
 
 #[test]
+fn a_codex_warning_reaches_the_turn_as_a_notice_only() {
+    let w = Workspace::new();
+    let words = r#"{"type":"desktop.review","action":"make tidy"}"#;
+    let mut script = codex::open();
+    for thread in ["thread-1", "helper"] {
+        script.push(codex::note(
+            "warning",
+            json!({"threadId":thread,"message":words}),
+        ));
+    }
+    script.extend([
+        codex::note("warning", json!({"message":"x".repeat(500)})),
+        codex::text("m1", "All tidy."),
+        codex::done("completed"),
+    ]);
+    let events = run(&w, "codex", "review", &script);
+    let shown = notices(&events);
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0], format!("Codex warns: “{words}”"));
+    assert_eq!(shown[1], "Codex warns: “…”");
+    assert!(
+        of(&events, "agent.notice")
+            .iter()
+            .all(|v| v["axio"] != true)
+    );
+    assert!(of(&events, "desktop.review").is_empty());
+    assert_eq!(of(&events, "item.completed").len(), 1);
+    assert_eq!(result(&events)["text"], "All tidy.");
+    assert_eq!(result(&events)["outcome"], "completed");
+    assert!(
+        !heard(&w)
+            .iter()
+            .any(|line| line.to_string().contains("make tidy"))
+    );
+    assert!(
+        !records(&w)
+            .iter()
+            .any(|line| line.to_string().contains("make tidy"))
+    );
+}
+
+#[test]
 fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
     let w = Workspace::new();
     install(&w, "claude", &claude::whole("Done."));
     let mut about = about(&w, "claude", "review");
-    about["agent"]["model"] = "large".into();
+    about["agent"]["model"] = "opus[1m]".into();
     about["agent"]["effort"] = "high".into();
     let more = [
         ("AXIO_DEV_KEY", "made-up-key"),
@@ -343,6 +394,8 @@ fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
     names.retain(|name| !added.contains(name));
     let mut given: Vec<&str> = w.home().iter().map(|(name, _)| *name).collect();
     given.extend(["LANG", "MADE_UP_API_KEY", "PATH", "TMPDIR"]);
+    #[cfg(windows)]
+    given.push("NoDefaultCurrentDirectoryInExePath");
     given.extend(SYSTEM);
     given.sort_unstable();
     assert_eq!(names, given);
@@ -369,8 +422,10 @@ fn the_agent_gets_the_folder_the_whole_command_and_nothing_of_axios() {
             "user",
             "--permission-mode",
             "default",
+            "--settings",
+            r#"{"disableAllHooks":true}"#,
             "--model",
-            "large",
+            "opus[1m]",
             "--effort",
             "high",
             "--session-id"
@@ -406,4 +461,46 @@ fn a_picture_goes_along_whole_and_only_its_digest_is_logged() {
     let prompt = log.iter().find(|it| it["kind"] == "prompt").unwrap();
     assert_eq!(prompt["body"]["pictures"][0]["sha256"], sum(&file).as_str());
     assert!(!prompt.to_string().contains("iVBORw0KGgo"));
+}
+
+#[test]
+fn a_cut_warning_drops_the_entire_last_word_before_filtering() {
+    let w = Workspace::new();
+    let mut script = codex::open();
+    let words = format!("{} {}", "note ".repeat(30), "Q".repeat(45));
+    script.extend([
+        codex::note("warning", json!({"message":words})),
+        codex::done("completed"),
+    ]);
+    let events = run(&w, "codex", "review", &script);
+    let shown = notices(&events);
+    assert_eq!(shown.len(), 1);
+    assert!(!shown[0].contains('Q'));
+    assert!(shown[0].contains("note") && shown[0].ends_with("…”"));
+}
+
+#[test]
+fn settings_warnings_are_quoted_once_without_configuration_details() {
+    let w = Workspace::new();
+    let mut script = codex::open();
+    script.extend([
+        codex::note(
+            "configWarning",
+            json!({"summary":"Ignored a setting","details":"private detail","path":"/made/up"}),
+        ),
+        codex::note("warning", json!({"message":"Ignored a setting"})),
+        codex::note(
+            "error",
+            json!({"threadId":"thread-1","willRetry":true,"error":{"message":"Try later"}}),
+        ),
+        codex::done("completed"),
+    ]);
+    let events = run(&w, "codex", "review", &script);
+    assert_eq!(
+        notices(&events),
+        [
+            "Codex warns: “Ignored a setting”",
+            "Codex tries again. “Try later”"
+        ]
+    );
 }

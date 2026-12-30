@@ -3,6 +3,8 @@
 //! text is cleaned and cut before it is kept, and nothing in it is followed.
 use super::*;
 
+mod notices;
+
 /// How many notices, limits and names of running work are kept.
 const FEW_LINES: usize = 20;
 /// The longest line another agent can add, in characters.
@@ -217,15 +219,6 @@ impl Other {
             id: agent.id.clone(),
             kind: agent.kind.clone(),
             ..Self::default()
-        }
-    }
-
-    fn told(&mut self, notice: String) {
-        if !notice.is_empty()
-            && self.notices.len() < FEW_LINES
-            && self.notices.last() != Some(&notice)
-        {
-            self.notices.push(notice);
         }
     }
 
@@ -476,7 +469,14 @@ impl Answer {
             | EventName::ItemCompleted => {
                 self.other_item(v, kind)?;
             }
-            EventName::AgentStarting => self.status = "Starting",
+            EventName::AgentStarting => {
+                self.status = "Starting";
+                if self.read_only && self.other_mut().kind == "claude" {
+                    self.other_mut().told(
+                        "Claude Code keeps to Read only itself. Your organisation’s managed hooks can still run.".into(),
+                    );
+                }
+            }
             EventName::AgentReady => self.other_ready(v),
             EventName::AgentCan => self.other_mut().can = Can::read(&v["can"]),
             EventName::AgentPlan => {
@@ -527,7 +527,8 @@ impl Answer {
             }
             EventName::DesktopReview | EventName::DesktopQuestion => return Err(()),
             EventName::RequestWithdrawn => self.withdrawn(v["request"].as_u64().ok_or(())?),
-            EventName::AgentNotice => self.other_mut().told(line(&v["text"])),
+            EventName::AgentNotice if v["axio"] == true => self.other_mut().told(line(&v["text"])),
+            EventName::AgentNotice => self.other_mut().reported(line(&v["text"])),
             EventName::AgentDelivery => {
                 let state = Delivery::read(&v["state"])?;
                 let other = self.other_mut();
