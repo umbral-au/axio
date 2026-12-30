@@ -6,7 +6,8 @@ use super::interaction::draw;
 use super::launch::write;
 use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle};
-use crate::picker::setup::{Act, Change};
+use crate::worktrees::setup::{Act, Change, Chooser};
+use crate::worktrees::steps::Steps;
 use crate::{activity, chats, worktrees};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -37,9 +38,7 @@ async fn choices(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::Worktrees(worktrees::Command::SetUp));
     until(handle, cx, "the choices", |app| {
         let list = app.picker.as_ref();
-        list.is_some_and(|p| {
-            p.shown::<crate::picker::setup::Chooser>().is_some() && p.loading.is_none()
-        })
+        list.is_some_and(|p| p.shown::<Chooser>().is_some() && p.loading.is_none())
     })
     .await;
     draw(handle, cx);
@@ -171,7 +170,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             let set_up = app.setting_up.as_ref().unwrap();
-            assert!(app.picker.as_ref().is_some_and(|p| p.setting_up));
+            assert!(
+                app.picker
+                    .as_ref()
+                    .is_some_and(|p| p.shown::<Steps>().is_some())
+            );
             assert_eq!(set_up.output(), "last words");
             assert_eq!(app.project().root, root);
         })
@@ -350,7 +353,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_none());
             assert!(!app.may_close(w, cx));
-            assert!(app.picker.as_ref().is_some_and(|p| p.setting_up));
+            assert!(
+                app.picker
+                    .as_ref()
+                    .is_some_and(|p| p.shown::<Steps>().is_some())
+            );
         })
         .unwrap();
     act(handle, cx, Command::Activity(activity::Command::List));

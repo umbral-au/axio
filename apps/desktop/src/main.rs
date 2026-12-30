@@ -333,7 +333,7 @@ struct Axio {
     confirming: bool,
     restoring_files: bool,
     creating_worktree: bool,
-    setting_up: Option<picker::setup::SetUp>,
+    setting_up: Option<worktrees::setup::SetUp>,
     file_offer: std::rc::Rc<std::cell::RefCell<Option<Vec<PathBuf>>>>,
     path_drop: Option<gpui::Task<()>>,
     git_check: Option<std::sync::Arc<()>>,

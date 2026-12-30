@@ -3,20 +3,18 @@
 use super::*;
 pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
-pub(crate) use crate::worktrees::branches;
+pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
 mod decline;
 #[path = "worktrees/launch.rs"]
-mod launch;
+pub(crate) mod launch;
 pub mod list;
 pub mod models;
 mod outline;
 mod paths;
 mod quick;
 #[path = "worktrees/removal.rs"]
-mod removal;
-#[path = "worktrees/setup.rs"]
-pub mod setup;
+pub(crate) mod removal;
 mod shortcuts;
 pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
@@ -88,8 +86,6 @@ pub struct Picker {
     active_file: Option<String>,
     pub files: bool,
     destination: Option<paths::Destination>,
-    /// The steps of the newest set-up are shown above the list.
-    pub setting_up: bool,
     pub moving_draft: bool,
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,

@@ -1,4 +1,3 @@
-use super::steps::set_up_steps;
 use super::*;
 use crate::activity::row::activity;
 use crate::picker::Place;
@@ -19,11 +18,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
-        let set_up_title = set_up.map(|s| s.title());
-        let title = if let Some(title) = &set_up_title {
-            title.as_str()
-        } else if picker.symbols.is_some() {
+        let title = if picker.symbols.is_some() {
             "Go to symbol in file"
         } else if picker.creating.is_some() {
             "New file"
@@ -145,8 +140,6 @@ impl Axio {
             Some("↵  Go")
         } else if picker.moving_draft {
             Some("↵  Move draft")
-        } else if picker.setting_up {
-            Some("↵  Choose")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
                 files::Naming::Folder(_) => "↵  Create",
@@ -346,7 +339,6 @@ impl Axio {
             Some(list) => list.add(place, to, self, cx),
             None => to,
         };
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
         let (other, shortcut, cmd) = if picker.files {
             (
                 "Commands",
@@ -430,7 +422,6 @@ impl Axio {
                                 .truncate(),
                         )
                     })
-                    .when_some(set_up, |s, set_up| s.child(set_up_steps(set_up)))
                     .when_some(
                         picker
                             .commit_error
