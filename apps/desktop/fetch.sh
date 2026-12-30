@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 unset RUSTUP_TOOLCHAIN
 host=$(rustc -vV | awk '/^host:/ {print $2}')
-(cd .. && cargo fetch --locked --target "$host")
+(cd ../.. && cargo fetch --locked --target "$host")
 cargo fetch --locked --target "$host"
 
 if [[ $host != *-apple-darwin ]]; then

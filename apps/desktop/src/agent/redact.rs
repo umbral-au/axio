@@ -9,7 +9,7 @@
 use crate::{drafts, markdown};
 use std::{ops::Range, path::Path};
 
-#[path = "../../../apps/cli/src/redact/token.rs"]
+#[path = "../../../cli/src/redact/token.rs"]
 pub(super) mod token;
 
 #[cfg(test)]

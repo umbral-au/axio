@@ -75,7 +75,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual((sample / "guide.json").read_bytes(),
                                  (DESKTOP / "Nocturne/guide.json").read_bytes())
                 self.assertEqual((top / "LICENSE").read_bytes(),
-                                 (DESKTOP.parent / "LICENSE").read_bytes())
+                                 (DESKTOP.parents[1] / "LICENSE").read_bytes())
                 self.assertIn("Copyright 1993, Geoff Kuenning",
                               (top / "Spelling list.txt").read_text(encoding="utf-8"))
                 licences = (top / "Speech licences.txt").read_text(encoding="utf-8")
@@ -305,9 +305,9 @@ class CommandTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve() / "check out"
-        desktop = self.root / "desktop"
+        desktop = self.root / "apps/desktop"
         shutil.copytree(DESKTOP / "Nocturne", desktop / "Nocturne")
-        shutil.copy2(DESKTOP.parent / "LICENSE", self.root)
+        shutil.copy2(DESKTOP.parents[1] / "LICENSE", self.root)
         shutil.copytree(DESKTOP / "dictation/src", desktop / "dictation/src")
         shutil.copy2(DESKTOP / "dictation/licences.txt", desktop / "dictation")
         for name in ("package.sh", "package.py"):
@@ -338,7 +338,7 @@ class CommandTests(unittest.TestCase):
         return env
 
     def run_script(self, *args, **extra):
-        return subprocess.run(["bash", str(self.root / "desktop/package.sh"), *args],
+        return subprocess.run(["bash", str(self.root / "apps/desktop/package.sh"), *args],
                               cwd="/", env=self.env(**extra), capture_output=True, text=True)
 
     def calls(self):
