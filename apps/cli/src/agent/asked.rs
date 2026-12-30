@@ -1,7 +1,7 @@
 //! The questions of an agent: one at a time, each with a number of its own,
 //! and answered only by exactly what the [parent module](super) lists.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use axio_agents::{Kind, Reply};
@@ -40,19 +40,15 @@ impl Question {
     /// Stands for what would be done or what is to be known, whichever step
     /// or helper asks and for whatever reason.
     fn asks(&self) -> u64 {
-        const WHAT: [&str; 7] = [
-            "kind",
-            "action",
-            "part",
-            "omitted",
-            "folder",
-            "places",
-            "questions",
-        ];
+        const WHAT: [&str; 6] = ["kind", "action", "part", "omitted", "folder", "questions"];
         let mut hasher = DefaultHasher::new();
         for field in WHAT {
             self.event[field].to_string().hash(&mut hasher);
         }
+        // The same places in another order are no new request.
+        let places = self.event["places"].as_array().into_iter().flatten();
+        let places: BTreeSet<_> = places.map(Value::to_string).collect();
+        places.hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -518,6 +514,27 @@ mod tests {
             turn.add("b", again.clone());
             let expected = if same { None } else { allowed("b") };
             assert_eq!(turn.look(), expected, "{first} {again}");
+        }
+    }
+
+    // Desktop's tests read the same examples.
+    #[test]
+    fn the_order_of_the_places_makes_no_new_request() {
+        let examples = include_str!("../../tests/fixtures/agent-same.json");
+        let examples: Value = serde_json::from_str(examples).unwrap();
+        for (kind, same) in [("same", true), ("others", false)] {
+            for again in examples[kind].as_array().unwrap() {
+                let mut turn = Alone::new();
+                let window = turn.window();
+                turn.add("a", examples["same"][0].clone());
+                assert_eq!(turn.look(), None);
+                turn.withdraw("a");
+                turn.keep(1);
+                drop(window);
+                turn.add("b", again.clone());
+                let expected = if same { None } else { allowed("b") };
+                assert_eq!(turn.look(), expected, "{again}");
+            }
         }
     }
 

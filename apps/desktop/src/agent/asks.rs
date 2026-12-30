@@ -3,6 +3,7 @@
 //! ask for anything, in a text that is all there is to go by.
 use super::other::{Helper, list, places};
 use super::*;
+use axio_files::names::without_prefix;
 
 /// The longest reason that shows, in characters.
 const REASON: usize = 2000;
@@ -59,11 +60,14 @@ pub struct Asks {
     pub(super) what: u64,
     /// The same was asked before in this turn, and nobody agreed.
     pub(super) again: bool,
+    /// The same for the command that the user can allow in this chat, which
+    /// also has to come from the same agent or helper.
+    pub(super) doubted: bool,
 }
 
 /// A command that the user allowed in this chat, with all that has to be the
 /// same for it to run again without a question.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Hash, PartialEq)]
 pub struct Allowed {
     text: String,
     // Where it runs, the agent's id and the helper's, for another agent.
@@ -154,12 +158,24 @@ impl From<&str> for Allowed {
     }
 }
 
+// The canonical path of a folder that is named by it, as the turn's process
+// writes that: without the prefix it has on Windows. A name through a link is
+// none, and neither is one that Windows reads as another without the prefix.
+fn real(folder: &str) -> Option<PathBuf> {
+    let real = Path::new(folder).canonicalize().ok()?;
+    let name = without_prefix(real.to_str()?);
+    (Path::new(&name) == Path::new(folder)).then_some(real)
+}
+
 // The turn's process tells by the same fields what it has asked before.
 fn what(v: &Value) -> u64 {
     let mut hasher = DefaultHasher::new();
-    for field in ["kind", "action", "part", "omitted", "folder", "places"] {
+    for field in ["kind", "action", "part", "omitted", "folder"] {
         v[field].to_string().hash(&mut hasher);
     }
+    // The same places in another order are no new request.
+    let places: BTreeSet<_> = list(&v["places"]).iter().map(Value::to_string).collect();
+    places.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -244,6 +260,18 @@ impl Review {
         self.other.as_ref().is_some_and(|asks| asks.again)
     }
 
+    /// Whether that is so for the command that the user allowed in this chat.
+    pub(super) fn doubted(&self) -> bool {
+        self.other.as_ref().is_some_and(|asks| asks.doubted)
+    }
+
+    /// Stands for that command, if it is one.
+    pub(super) fn command(&self) -> Option<u64> {
+        let mut hasher = DefaultHasher::new();
+        self.allowed()?.hash(&mut hasher);
+        Some(hasher.finish())
+    }
+
     /// Whether a yes from the full view takes a second question.
     pub fn twice(&self) -> bool {
         let edit = |asks: &Asks| asks.wish == Wish::Edit;
@@ -273,10 +301,7 @@ impl Review {
                     .folder
                     .as_ref()
                     .filter(|_| asks.repeat && asks.places.is_empty())?;
-                let real = Path::new(folder).canonicalize().ok()?;
-                if real != Path::new(folder) {
-                    return None;
-                }
+                real(folder)?;
                 let helper = asks.helper.as_ref().map(|helper| helper.id.clone());
                 Some((folder.clone(), asks.id.clone(), helper))
             }
@@ -357,9 +382,7 @@ impl Review {
         let folder = v["folder"].as_str().map(str::to_owned);
         let here = |folder: &str| {
             Path::new(folder) == root
-                || root
-                    .canonicalize()
-                    .is_ok_and(|real| real == Path::new(folder))
+                || real(folder).is_some_and(|it| root.canonicalize().is_ok_and(|root| root == it))
         };
         let elsewhere = folder.as_deref().filter(|folder| !here(folder));
         let outside = list(&v["places"]);
@@ -405,7 +428,23 @@ impl Review {
                 note: v["note"] == true,
                 what: what(v),
                 again: false,
+                doubted: false,
             }),
         })
     }
+}
+
+// Only the long name can say the dot at the end, so the short one leads to the
+// other folder.
+#[cfg(windows)]
+#[test]
+fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
+    let data = crate::project::fixture();
+    let root = data.canonicalize().unwrap();
+    for name in ["reef", "reef."] {
+        std::fs::create_dir(root.join(name)).unwrap();
+        let folder = without_prefix(root.join(name).to_str().unwrap());
+        assert_eq!(real(&folder).is_some(), name == "reef", "{folder}");
+    }
+    std::fs::remove_dir(root.join("reef.")).unwrap();
 }

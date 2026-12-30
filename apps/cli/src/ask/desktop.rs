@@ -3,7 +3,7 @@
 //! never input to the decision reader.
 use super::*;
 use crate::redact::Redactor;
-use axio_protocol::answer::NATIVE_LIMIT as ANSWER_LIMIT;
+use axio_protocol::answer::{NATIVE_LIMIT as ANSWER_LIMIT, exact};
 use axio_runtime::folders;
 use std::path::Component;
 use std::{process, thread};
@@ -110,31 +110,10 @@ fn decision(folder: &Folder, token: &StopToken, request: u64) -> Result<Reply, S
     }
 }
 
-// Parsing keeps only the last of two equal keys. A repeated key or an escaped
-// spelling makes the frame longer than its value written out again.
-fn exact(value: &Value, bytes: &[u8]) -> bool {
-    let (mut quoted, mut escaped) = (false, false);
-    let size = bytes
-        .iter()
-        .filter(|&&byte| {
-            let inside = quoted;
-            if escaped {
-                escaped = false;
-            } else if byte == b'"' {
-                quoted = !quoted;
-            } else {
-                escaped = quoted && byte == b'\\';
-            }
-            inside || !byte.is_ascii_whitespace()
-        })
-        .count();
-    size == value.to_string().len()
-}
-
 /// The one line of JSON that `bytes` hold, if it says nothing twice.
 pub(crate) fn line(bytes: &[u8]) -> Option<Value> {
-    let line = serde_json::from_slice(bytes).ok()?;
-    (bytes.ends_with(b"\n") && exact(&line, bytes)).then_some(line)
+    let line: Value = serde_json::from_slice(bytes).ok()?;
+    exact(bytes, &line.to_string()).then_some(line)
 }
 
 /// A yes to an action, or a no with the user's words if they gave any.

@@ -1,0 +1,12 @@
+{
+  "same": [
+    {"type":"desktop.review","request":1,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","folder":"/made/up","outside":true,"places":["/work/reef","/work/bay"],"repeat":false,"note":false},
+    {"type":"desktop.review","request":2,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","folder":"/made/up","outside":true,"places":["/work/bay","/work/reef"],"repeat":false,"note":false},
+    {"type":"desktop.review","request":3,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","folder":"/made/up","outside":true,"places":["/work/bay","/work/reef","/work/bay"],"repeat":false,"note":false}
+  ],
+  "others": [
+    {"type":"desktop.review","request":4,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","folder":"/made/up","outside":true,"places":["/work/bay"],"repeat":false,"note":false},
+    {"type":"desktop.review","request":5,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","folder":"/made/up","outside":true,"places":["/work/bay","/work/reef","/work/tide"],"repeat":false,"note":false},
+    {"type":"desktop.review","request":6,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","folder":"/made/up","outside":true,"places":["/work/bay, /work/reef"],"repeat":false,"note":false}
+  ]
+}

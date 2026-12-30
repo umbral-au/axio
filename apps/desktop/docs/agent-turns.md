@@ -217,5 +217,7 @@ question takes the keyboard from what you type, and time never answers one.
 
 A chat that works without asking allows these actions itself. If you declined
 one, or the agent took its question back, and it asks for the same again in
-that turn, the question waits for you. Once a turn has to stop, no answer
-counts any more.
+that turn, the question waits for you. That is also so if your yes came too
+late, and for a command that you allowed in the chat. A no to that command
+takes the permission back. Once a turn has to stop, no answer counts any
+more.
