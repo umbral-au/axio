@@ -11,13 +11,31 @@ updates:
       actions:
         patterns: ["*"]
 
+  # Two, so that one that waits for a decision does not hold up the rest.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 1
+    open-pull-requests-limit: 2
     commit-message:
       prefix: "build(deps)"
     groups:
       compatible:
+        update-types: [minor, patch]
+
+  # Desktop has its own lockfile, and most of what it ships is only named
+  # there. GPUI brings its own window code, so it comes alone.
+  - package-ecosystem: cargo
+    directory: /desktop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "build(deps)"
+    allow:
+      - dependency-type: all
+    groups:
+      desktop:
+        patterns: ["*"]
+        exclude-patterns: ["gpui*"]
         update-types: [minor, patch]
