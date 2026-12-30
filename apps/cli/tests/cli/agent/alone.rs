@@ -255,7 +255,7 @@ fn a_turn_is_called_stopped_only_when_all_of_it_was_seen_to_end() {
     install(&w, "claude", &claude::whole("Never."));
     keep_the_version(&w);
     let (mut turn, window) = follow_with_a_window(&w, "claude");
-    marked(&w, "processes");
+    marked(&w, "asked");
     drop(window);
     let events = turn.end();
     let result = result(&events);
@@ -267,6 +267,19 @@ fn a_turn_is_called_stopped_only_when_all_of_it_was_seen_to_end() {
          cannot tell whether all of it has ended. What it changed stays."
     );
     gone(&w);
+    assert!(!w.0.join("agent/processes").exists());
+}
+
+#[test]
+fn a_lost_window_after_launch_before_the_first_read_ends_the_dialogue() {
+    let w = Workspace::new();
+    let (mut turn, window) = followed(&w, "claude", &hold_with_child(Vec::new()));
+    marked(&w, "up");
+    drop(window);
+    let events = turn.end();
+    unattended(&events, &mut turn, STOPPED);
+    gone(&w);
+    assert!(heard(&w).is_empty());
 }
 
 /// The app writes `stop` before it lets go of the turn.

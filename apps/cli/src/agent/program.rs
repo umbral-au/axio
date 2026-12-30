@@ -1,10 +1,12 @@
 //! Which program an agent is and what it gets from Axio.
 
+mod project;
+
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use axio_agents::{Launch, Variable};
+use axio_agents::{Agent, Launch, SignIn, Variable};
 use axio_runtime::process::{Cleanup, End, Spec};
 use axio_runtime::{Cancel, Runtime};
 
@@ -20,29 +22,56 @@ pub(super) fn start_limit() -> Duration {
     Duration::from_secs(60)
 }
 
-/// The first program called `name` on the search path. A relative entry
-/// is passed over and so is a program inside `project`, which could have
-/// put it there, unless the project holds the person's whole home folder.
-pub(crate) fn find(name: &str, project: Option<&Path>) -> Option<PathBuf> {
-    let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
-    let project = project.filter(|it| home.is_none_or(|home| !home.starts_with(it)));
+/// Keep the accepted search path with the program. A launcher may in turn
+/// use PATH to find its interpreter.
+pub(crate) struct Program {
+    pub path: PathBuf,
+    search: OsString,
+}
+
+pub(crate) enum Missing {
+    NotInstalled,
+    InsideProject,
+}
+
+/// The first executable on an absolute search path outside `project`.
+pub(crate) fn find(name: &str, project: &Path) -> Result<Program, Missing> {
     let ends: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd"]
     } else {
         &[""]
     };
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .filter(|entry| entry.is_absolute())
-        .flat_map(|entry| {
-            ends.iter()
-                .map(move |end| entry.join(format!("{name}{end}")))
-        })
-        .find(|program| {
-            let real = program.canonicalize();
-            let own = |real: PathBuf| project.is_none_or(|it| !real.starts_with(it));
-            executable(program) && real.is_ok_and(own)
-        })
+    let project = project::Project::new(project);
+    let search = std::env::var_os("PATH").ok_or(Missing::NotInstalled)?;
+    let mut entries = Vec::new();
+    let mut found = None;
+    let mut missing = Missing::NotInstalled;
+    for entry in std::env::split_paths(&search).filter(|p| p.is_absolute() && p.is_dir()) {
+        let outside = project.outside(&entry);
+        if found.is_none() {
+            for end in ends {
+                let path = entry.join(format!("{name}{end}"));
+                let runnable = executable(&path);
+                if !runnable && (!path.is_symlink() || matches!(path.try_exists(), Ok(false))) {
+                    continue;
+                }
+                // An unresolved link cannot establish that the agent is outside.
+                if !outside || !project.outside(&path) {
+                    missing = Missing::InsideProject;
+                } else if runnable {
+                    found = Some(path);
+                    break;
+                }
+            }
+        }
+        if outside {
+            entries.push(entry);
+        }
+    }
+    Ok(Program {
+        path: found.ok_or(missing)?,
+        search: std::env::join_paths(entries).map_err(|_| Missing::NotInstalled)?,
+    })
 }
 
 #[cfg(unix)]
@@ -57,38 +86,67 @@ fn executable(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Starts `program` in `folder` as the agent's driver says, with this
-/// process's own environment except for what is Axio's and what the
-/// driver keeps from it.
-pub(crate) fn spec(program: &Path, launch: &Launch, folder: &Path) -> Spec {
-    let spec = Spec::new(program, folder).envs(environment(std::env::vars_os(), launch.remove));
+/// Apply the driver's arguments and environment changes to the program
+/// and search path chosen together.
+pub(crate) fn spec(program: &Program, launch: &Launch, folder: &Path) -> Spec {
+    let spec = Spec::new(&program.path, folder).envs(environment(
+        std::env::vars_os(),
+        launch.remove,
+        launch.set,
+        &program.search,
+    ));
     launch.arguments.iter().fold(spec, Spec::arg)
 }
 
-/// Runs `program` for one line of text about itself, such as its version,
-/// and gives whether it ended well and what it printed, and what is left of
-/// it. It has as long as an agent has to start, but at most 10 seconds.
-pub(crate) fn ask(
+fn probe(program: &Program, launch: &Launch, folder: &Path) -> Spec {
+    spec(program, launch, folder).timeout(start_limit().min(Duration::from_secs(10)))
+}
+
+pub(crate) enum VersionError {
+    Unreadable,
+    TimedOut,
+}
+
+pub(crate) fn version(
     runtime: &Runtime,
-    program: &Path,
-    launch: &Launch,
+    program: &Program,
+    agent: Agent,
     folder: &Path,
     stop: &Cancel,
-) -> (Option<(bool, String)>, Cleanup) {
-    let spec = spec(program, launch, folder).timeout(start_limit().min(Duration::from_secs(10)));
+) -> (Result<String, VersionError>, Cleanup) {
+    let spec = probe(program, &agent.version_command(), folder).stdout_only();
     let Ok(outcome) = runtime.run_process(spec, stop) else {
-        return (None, Cleanup::Done);
+        return (Err(VersionError::Unreadable), Cleanup::Done);
+    };
+    let read = match outcome.end {
+        End::Exited(0) if !outcome.output.is_cut() => std::str::from_utf8(outcome.output.head())
+            .ok()
+            .and_then(|line| agent.read_version(line))
+            .ok_or(VersionError::Unreadable),
+        End::TimedOut => Err(VersionError::TimedOut),
+        _ => Err(VersionError::Unreadable),
+    };
+    (read, outcome.cleanup)
+}
+
+/// Sign-in status can come on either stream, even when the command fails.
+pub(crate) fn status(runtime: &Runtime, program: &Program, agent: Agent, folder: &Path) -> SignIn {
+    let spec = probe(program, &agent.sign_in_status_command(), folder);
+    let Ok(outcome) = runtime.run_process(spec, &Cancel::new()) else {
+        return SignIn::Unknown;
+    };
+    let End::Exited(code) = outcome.end else {
+        return SignIn::Unknown;
     };
     let printed = [outcome.output.head(), outcome.output.tail()].concat();
-    let printed = String::from_utf8_lossy(&printed).into_owned();
-    let said = (outcome.end == End::Exited(0), printed);
-    let said = matches!(outcome.end, End::Exited(_)).then_some(said);
-    (said, outcome.cleanup)
+    agent.sign_in(code == 0, &String::from_utf8_lossy(&printed))
 }
 
 fn environment(
     all: impl Iterator<Item = (OsString, OsString)>,
     remove: &[Variable],
+    set: &[(&str, &str)],
+    search: &OsStr,
 ) -> Vec<(OsString, OsString)> {
     let is = |name: &OsStr, other: &str| match cfg!(windows) {
         true => name.eq_ignore_ascii_case(other),
@@ -98,8 +156,20 @@ fn environment(
         let start = name.as_encoded_bytes().get(..5);
         start.is_some_and(|start| start.eq_ignore_ascii_case(b"AXIO_"))
     };
-    all.filter(|(name, _)| !own(name) && !remove.iter().any(|it| is(name, it.name)))
-        .collect()
+    let mut vars: Vec<_> = all
+        .filter(|(name, _)| {
+            !own(name)
+                && !is(name, "PATH")
+                && !(cfg!(windows) && is(name, "NoDefaultCurrentDirectoryInExePath"))
+                && !remove.iter().any(|it| is(name, it.name))
+                && !set.iter().any(|(key, _)| is(name, key))
+        })
+        .collect();
+    vars.extend(set.iter().map(|&(name, value)| (name.into(), value.into())));
+    vars.push(("PATH".into(), search.into()));
+    #[cfg(windows)]
+    vars.push(("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
+    vars
 }
 
 #[cfg(test)]
@@ -122,11 +192,15 @@ mod tests {
             name: "OUTER",
             why: "a test",
         }];
-        let left = environment(all.into_iter(), &remove);
+        let left = environment(all.into_iter(), &remove, &[], OsStr::new("/outside"));
         let names: Vec<_> = left
             .iter()
             .map(|(name, _)| name.to_str().unwrap())
             .collect();
-        assert_eq!(names, ["PATH", "AXIOM", "PROVIDER_API_KEY"]);
+        let expected = ["AXIOM", "PROVIDER_API_KEY", "PATH"];
+        #[cfg(windows)]
+        let expected = [expected.as_slice(), &["NoDefaultCurrentDirectoryInExePath"]].concat();
+        assert_eq!(names, expected);
+        assert_eq!(left[2].1, "/outside");
     }
 }
