@@ -143,9 +143,9 @@ A folder in this table includes the file of the same name beside it.
 | [`voice/`](../apps/desktop/src/voice.rs) | Dictation, its key, the speech model, the user's words and the controls of voice builds |
 | [`work/`](../apps/desktop/src/work.rs) | Starting and stopping turns, answering their questions and sending queued follow-ups |
 | [`worktrees/`](../apps/desktop/src/worktrees.rs) | Switching to worktrees, and making, setting up and removing them |
-| `main.rs`, `areas.rs`, `rules.rs`, `keys.rs` | The state of the window, its commands, what each of them closes, and keyboard shortcuts |
-| `prompt.rs`, `commits.rs` | The commands of the message box, and the list of commits |
-| `workspace.rs`, `page.rs` | The chat on screen, and pages that take its place |
+| `main.rs`, `areas.rs`, `rules.rs`, `keys.rs` | The state of the window, its commands, what each of them closes, and keyboard shortcuts with where the keyboard goes |
+| `prompt.rs`, `commits.rs` | The message box with its commands and what goes into its text, and the list of commits |
+| `workspace.rs`, `page.rs`, `layout.rs` | The chat on screen, pages that take its place, and how the window is divided |
 | `ask.rs`, `decision.rs`, `question.rs` | Questions from the system, from Axio and from an agent |
 | `editor.rs`, `markdown.rs`, `symbols.rs`, `syntax.rs`, `theme.rs` | The native text view, Markdown, the outline of a file, and colours |
 | `closing.rs`, `meanwhile.rs`, `recovery.rs` | Closing the window, turns that went on without it, and edits whose file changed or is gone |

@@ -176,7 +176,7 @@ impl crate::Project {
         }
         let file = self.expanded_patch().ok_or(changed)?;
         let label = scope_label(self.changes.scope, self.changes.reference.as_deref());
-        crate::work::context_block(
+        crate::prompt::context_block(
             &file.path,
             &file.patch,
             &format!(" · {label} patch (snapshot)"),
@@ -229,7 +229,7 @@ impl crate::Project {
         };
         // The side is named above the quote. A leading marker would alter
         // the text and could hide a credential prefix from screening.
-        crate::work::context_block(
+        crate::prompt::context_block(
             &target.path,
             &target.text,
             &format!(

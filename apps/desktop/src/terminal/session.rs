@@ -335,7 +335,7 @@ fn draft_block(text: &str, lines: &str, draft: usize) -> Result<String, &'static
             "A selected line may contain credentials or hidden characters. Check the output before sharing it.",
         );
     }
-    crate::work::context_block("Terminal output", text, "", "text", draft)
+    crate::prompt::context_block("Terminal output", text, "", "text", draft)
 }
 
 pub const SELECTION_LOST: &str = "The selected text changed or is no longer in the terminal, so nothing was copied. Select it again, or click in the terminal and copy to take the whole screen.";
