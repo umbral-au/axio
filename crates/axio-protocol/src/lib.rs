@@ -10,6 +10,7 @@ pub mod provider;
 pub mod review_text;
 pub mod speech;
 pub mod token;
+pub mod tool;
 pub mod words;
 
 /// The stream's version, in its first event and in the result.

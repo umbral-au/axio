@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use axio_protocol::event::EventName;
+use axio_protocol::tool;
 use axio_runtime::places::Places;
 use axio_runtime::runs::{self, Seen, State};
 use serde_json::{Value, json};
@@ -77,19 +78,27 @@ enum Doing {
 type Tool = &'static (&'static str, &'static str, &'static str);
 
 const TOOLS: &[(&str, &str, &str)] = &[
-    ("shell", "running a command", "asks to run a command"),
-    ("edit_file", "editing a file", "asks to edit a file"),
-    ("write_file", "writing a file", "asks to write a file"),
-    ("read_file", "reading a file", "asks to read a file"),
-    ("find_files", "finding files", "asks to find files"),
-    ("search_files", "searching files", "asks to search files"),
+    (tool::SHELL, "running a command", "asks to run a command"),
+    (tool::EDIT_FILE, "editing a file", "asks to edit a file"),
+    (tool::WRITE_FILE, "writing a file", "asks to write a file"),
+    (tool::READ_FILE, "reading a file", "asks to read a file"),
+    (tool::FIND_FILES, "finding files", "asks to find files"),
     (
-        "process",
+        tool::SEARCH_FILES,
+        "searching files",
+        "asks to search files",
+    ),
+    (
+        tool::PROCESS,
         "using a background command",
         "asks to use a background command",
     ),
-    ("read_output", "reading output", "asks to read output"),
-    ("update_tasks", "updating its tasks", "asks to update tasks"),
+    (tool::READ_OUTPUT, "reading output", "asks to read output"),
+    (
+        tool::UPDATE_TASKS,
+        "updating its tasks",
+        "asks to update tasks",
+    ),
 ];
 
 /// The kinds of steps that another agent takes.
@@ -180,7 +189,7 @@ fn read(record: impl BufRead) -> Read {
             (Some(EventName::TurnEnded | EventName::Result), _) => read.doing = Doing::End,
             (Some(EventName::DesktopReview), _) => {
                 let tool = match event["tool"].as_str() {
-                    Some("agent") => kind(&event["kind"]),
+                    Some(tool::AGENT) => kind(&event["kind"]),
                     _ => tool(&event["tool"]),
                 };
                 read.asked = ask(tool, "asks to use a tool");

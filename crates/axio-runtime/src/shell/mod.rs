@@ -27,7 +27,7 @@ use crate::process::{self, Cleanup, End, Kept, Limits, Outcome, Progress, Spec};
 use crate::{Cancel, Runtime};
 
 /// The tool's name in declarations and calls.
-pub const NAME: &str = "shell";
+pub use axio_protocol::tool::SHELL as NAME;
 /// The timeout of a call that sets none.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
 /// The longest timeout a call may set.

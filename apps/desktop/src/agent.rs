@@ -3,6 +3,7 @@
 use crate::markdown;
 use crate::pictures::{Message, Picture};
 use axio_protocol::event::EventName;
+use axio_protocol::tool;
 use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
@@ -65,11 +66,11 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
     match mode {
         Mode::ReadOnly => cmd.args([
             "--deny",
-            "shell",
+            tool::SHELL,
             "--deny",
-            "write_file",
+            tool::WRITE_FILE,
             "--deny",
-            "edit_file",
+            tool::EDIT_FILE,
         ]),
         Mode::Review | Mode::Alone => &mut cmd,
     };
@@ -120,7 +121,7 @@ const READ_ONLY: &str = "This turn was Read only, so Axio blocked what would cha
 // Whether the app's own rules for a Read only turn refused the call.
 fn only_reads(refusal: &Value) -> bool {
     let tool = refusal["tool"].as_str().unwrap_or_default();
-    matches!(tool, "shell" | "write_file" | "edit_file")
+    matches!(tool, tool::SHELL | tool::WRITE_FILE | tool::EDIT_FILE)
         && refusal["reason"].as_str() == Some(&format!("the rule deny {tool} forbids it"))
 }
 
@@ -130,7 +131,7 @@ fn blocked(refusal: &Value, read_only: bool) -> String {
         return why.into();
     }
     if read_only && only_reads(refusal) {
-        return if refusal["tool"] == "shell" {
+        return if refusal["tool"] == tool::SHELL {
             "This turn was Read only, so the command did not run."
         } else {
             "This turn was Read only, so the file was not changed."
@@ -314,8 +315,9 @@ impl Review {
             return Err(());
         }
         match v["tool"].as_str() {
-            Some("shell") if path.is_empty() && preview.len() <= 4096 => {}
-            Some("write_file" | "edit_file") if crate::project::visible(Path::new(path)) => {}
+            Some(tool::SHELL) if path.is_empty() && preview.len() <= 4096 => {}
+            Some(tool::WRITE_FILE | tool::EDIT_FILE)
+                if crate::project::visible(Path::new(path)) => {}
             _ => return Err(()),
         }
         Ok(Self {
@@ -596,11 +598,11 @@ impl Answer {
             }
             EventName::ItemStarted if v["item"]["type"] == "tool_call" => {
                 let name = match v["item"]["name"].as_str() {
-                    Some("read_file") => "Read file",
-                    Some("find_files") => "Find files",
-                    Some("search_files") => "Search files",
-                    Some("shell") => "Shell requested",
-                    Some("edit_file" | "write_file") => "Write requested",
+                    Some(tool::READ_FILE) => "Read file",
+                    Some(tool::FIND_FILES) => "Find files",
+                    Some(tool::SEARCH_FILES) => "Search files",
+                    Some(tool::SHELL) => "Shell requested",
+                    Some(tool::EDIT_FILE | tool::WRITE_FILE) => "Write requested",
                     _ => "Tool requested",
                 };
                 self.status = name;
@@ -664,14 +666,14 @@ impl Answer {
                         .unwrap_or_default();
                 let field = |key: &str| arguments[key].as_str().unwrap_or_default();
                 let (target, path) = match name {
-                    "read_file" | "edit_file" | "write_file" => {
+                    tool::READ_FILE | tool::EDIT_FILE | tool::WRITE_FILE => {
                         (field("path").into(), field("path"))
                     }
-                    "find_files" | "search_files" if !field("path").is_empty() => {
+                    tool::FIND_FILES | tool::SEARCH_FILES if !field("path").is_empty() => {
                         (format!("{} in {}", field("pattern"), field("path")), "")
                     }
-                    "find_files" | "search_files" => (field("pattern").into(), ""),
-                    "shell" => (field("command").into(), ""),
+                    tool::FIND_FILES | tool::SEARCH_FILES => (field("pattern").into(), ""),
+                    tool::SHELL => (field("command").into(), ""),
                     _ => (String::new(), ""),
                 };
                 if let Some(step) = self.tools.iter_mut().find(|s| s.id == id) {

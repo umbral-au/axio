@@ -1,0 +1,10 @@
+pub const READ_FILE: &str = "read_file";
+pub const EDIT_FILE: &str = "edit_file";
+pub const WRITE_FILE: &str = "write_file";
+pub const FIND_FILES: &str = "find_files";
+pub const SEARCH_FILES: &str = "search_files";
+pub const SHELL: &str = "shell";
+pub const PROCESS: &str = "process";
+pub const READ_OUTPUT: &str = "read_output";
+pub const UPDATE_TASKS: &str = "update_tasks";
+pub const AGENT: &str = "agent";

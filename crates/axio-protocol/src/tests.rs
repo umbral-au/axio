@@ -217,3 +217,34 @@ fn event_names_round_trip_including_words_from_a_newer_sender() {
         assert_eq!(expected.name(), word);
     }
 }
+
+#[test]
+fn the_tool_names_are_stable() {
+    use super::tool;
+    assert_eq!(
+        [
+            tool::READ_FILE,
+            tool::EDIT_FILE,
+            tool::WRITE_FILE,
+            tool::FIND_FILES,
+            tool::SEARCH_FILES,
+            tool::SHELL,
+            tool::PROCESS,
+            tool::READ_OUTPUT,
+            tool::UPDATE_TASKS,
+            tool::AGENT
+        ],
+        [
+            "read_file",
+            "edit_file",
+            "write_file",
+            "find_files",
+            "search_files",
+            "shell",
+            "process",
+            "read_output",
+            "update_tasks",
+            "agent"
+        ]
+    );
+}

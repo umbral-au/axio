@@ -268,7 +268,7 @@ pub(super) fn review(review: &Review<'_>) -> Value {
     let mut event = json!({
         "type": EventName::DesktopReview.name(),
         "id": review.step,
-        "tool": "agent",
+        "tool": axio_protocol::tool::AGENT,
         "kind": kind(review.kind),
         "title": review.title,
         "folder": review.folder,
