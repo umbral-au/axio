@@ -182,6 +182,28 @@ Desktop keeps the last agent beside the last Axio model. It leaves a newer
 file or one it could not read in full alone. The regular window still uses
 only the Axio model and offers no other agents.
 
+In that trial the first message needs an answer for this chat. The
+[question](../../apps/desktop/src/models/agents/plan.rs) names the program
+and the folder, lists only the modes that program offers and explains
+which rules it follows. Desktop checks again after the answer and before
+each later message. A change in the program, its resolved path, its
+permissions, the kind of account or its plan ends that consent. Two
+accounts on the same plan can look the same to Axio. A new worktree
+gets its own check after set-up. If Codex finds project rules the
+question did not mention, the draft stays where it was.
+
+Changing agents after a conversation has begun starts a new chat with
+the draft and its pictures. The transcript and [queued messages](desktop/queues.md)
+stay in the first chat. A saved chat keeps its agent by ID. Desktop
+does not open a chat with an unreadable agent as one of its own.
+
+Desktop gives back an unsent message once, including its pictures,
+only in the window that took it from the draft. It needs proof that the
+agent never started or a matching delivery report saying the message
+did not arrive. A newer draft stays in place. A missing or conflicting
+report after the turn began leaves delivery uncertain and the queue
+paused. Desktop never retries such a message on its own.
+
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
 search path that holds nothing else. They run on macOS, Linux and Windows,

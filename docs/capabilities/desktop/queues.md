@@ -49,3 +49,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   start. The
   [history trial](../../../apps/desktop/tests/window/history.rs) keeps a message
   that is taken back or fails the model check.
+  The queue tests also cover switching agents during a check, going
+  back and keeping the first message after a failed start.
+  [Recovery across versions](../../../apps/desktop/src/drafts/queues/tests/agents.rs)
+  covers a missing agent ID, two recovery files and a restart.
+  [Delivery tests](../../../apps/desktop/src/agent/start/tests.rs)
+  keep the queue paused when delivery is uncertain.

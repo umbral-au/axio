@@ -19,7 +19,11 @@ def run(ctx):
     for name in [".bash_profile", ".zshrc", ".zlogin"]:
         (state / name).write_text(startup)
     for name, version, signed_in in [
-            ("claude", "9.8.7 (Claude Code)", 'echo \'{"loggedIn": true, "authMethod": "claude.ai"}\''),
+            ("claude", "9.8.7 (Claude Code)", """if [ -e "$here/../changed-plan" ]; then
+  echo '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}'
+else
+  echo '{"loggedIn": true, "authMethod": "claude.ai"}'
+fi"""),
             ("codex", "codex-cli 9.8.7", "[ -e \"$here/../signed-in\" ] && echo Logged in using ChatGPT || { echo Not logged in >&2; exit 1; }")]:
         program = programs / name
         program.write_text(f"""#!/bin/sh

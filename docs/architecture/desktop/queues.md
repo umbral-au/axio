@@ -30,3 +30,18 @@ associates pending messages with their chat. Recovery checks capacity
 before merging, leaves the composer alone and keeps the queue paused
 until the user starts it. Unsaved queues return in new chats. Draft
 snapshots exclude the queue.
+
+Every follow-up belongs to the agent chosen when it was queued. No
+agent ID means Axio. Changing agents invalidates any check under way
+and pauses the queue. Choosing the original agent again still leaves
+the queue paused. The user can choose **Send next** with the original
+agent or load the message and send it to the current agent. Either
+way the new send goes through the usual checks.
+
+An older window can remove its recovery file even when it cannot read
+it. [Queue storage](../../../apps/desktop/src/storage/queues.rs) keeps a
+queue containing other agents’ messages in `agent-queues.json` under
+the same lease as `queues.json`. It writes the new copy before removing
+the previous one. If both exist, recovery joins only rows with the
+same saved chat ID, counting each matching message once across the two
+copies by its text, time and agent. Unreadable copies stay untouched.

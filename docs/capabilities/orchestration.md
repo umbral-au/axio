@@ -607,6 +607,13 @@ ORC-029 is about coding agents that are not Axio's own.
   for sign-in with an editable command and checking again,
   `apps/desktop/src/models/agents/list/tests.rs` for selection during a
   refresh, and `apps/desktop/src/storage/last_choice.rs` for the saved
-  choice. Desktop cannot start such a turn
-  yet, so statement 9 remains open along with statement 8.
+  choice. The trial checks that cancelling the first question or
+  changing the plan before answering keeps the draft. See
+  `apps/desktop/src/models/agents/tests.rs` for permissions, the program,
+  account and new worktree checks, `apps/desktop/src/work/turn.rs` for
+  matching the chosen agent at launch and `apps/desktop/src/agent/start/tests.rs`
+  for delivery and recovery. See `apps/desktop/src/closing.rs` for what
+  each agent may do when the window closes. The regular window still
+  offers no new turn of another agent, so statement 9 remains open
+  along with statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)

@@ -1,8 +1,8 @@
 // Chooses who works in a chat, from the real list. Two made-up programs stand
 // in for the agents, on a search path that holds nothing else, so the trial
 // never finds one that the person who runs it has.
-use super::access::until;
-use super::interaction::draw;
+use super::access::{answer, next_question, until};
+use super::interaction::{draw, wait_for_answer};
 use super::pictures::{act, says, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::{agents, models, terminal};
@@ -106,6 +106,39 @@ fn fits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
         })
         .unwrap();
     draw(handle, cx);
+}
+
+/// The answer belongs only to what the person saw in the question.
+async fn asks_first(handle: WindowHandle<Axio>, cx: &mut AsyncApp, programs: &std::path::Path) {
+    for changed in [false, true] {
+        act(handle, cx, Command::Turns(crate::turns::Command::Ask));
+        next_question(handle, cx, "Send to Claude Code?").await;
+        draw(handle, cx);
+        if changed {
+            std::fs::write(programs.with_file_name("changed-plan"), "").unwrap();
+            answer(handle, cx, 1).await;
+            until(handle, cx, "the change of plan", |app| {
+                app.notice
+                    .problem
+                    .as_deref()
+                    .is_some_and(|s| s.contains("account changed"))
+            })
+            .await;
+        } else {
+            list_key(handle, cx, "escape");
+            wait_for_answer(handle, cx).await;
+        }
+        handle
+            .read_with(cx, |app, _| {
+                let chat = app.project().chat();
+                assert!(!chat.agent.running() && chat.agent.history.is_empty());
+                assert!(chat.agent.consent.is_none() && chat.agent.access.is_none());
+                assert_eq!(app.editor.text(), DRAFT);
+            })
+            .unwrap();
+        let log = std::fs::read_to_string(programs.with_file_name("asked")).unwrap();
+        assert!(!log.contains("--input-format"));
+    }
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -244,6 +277,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     for percent in [100, 150] {
         fits(handle, cx, percent);
     }
+    asks_first(handle, cx, &programs).await;
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
     eprintln!("Agent choice passed.");
