@@ -81,6 +81,7 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     draw(handle, cx);
+    crate::runner::as_a_person("enter");
     down(handle, cx, "enter", false);
     draw(handle, cx);
     handle
