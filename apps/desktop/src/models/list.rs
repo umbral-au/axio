@@ -518,12 +518,9 @@ impl Axio {
             let used = || format!("This chat and new ones here use {label}. Nothing sent.");
             dropped.unwrap_or_else(used)
         };
-        if self.remember_choice(&choice) {
-            self.tell(said);
-        } else {
-            self.fail(format!(
-                "{said} Axio could not keep that for its next start. Check the data folder."
-            ));
+        match self.remember_choice(&choice) {
+            Ok(()) => self.tell(said),
+            Err(why) => self.fail(format!("{said} {why}")),
         }
         self.focus_editor(window, cx);
         cx.notify();

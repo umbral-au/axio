@@ -16,16 +16,26 @@ fn open(data: &Path) -> io::Result<Option<(Store, Value)>> {
     Ok(doc.map(|doc| (store, doc)))
 }
 
+fn unknown_level(doc: &Value) -> bool {
+    doc["reasoning"].is_string() && crate::choice::level(&doc["reasoning"]).is_err()
+}
+
+fn unavailable_agent(doc: &Value) -> bool {
+    !doc["agent"].is_null()
+        && (!crate::agents::offered() || crate::agents::Other::read(&doc["agent"]).is_none())
+}
+
 pub(crate) fn read(data: &Path) -> io::Result<Choice> {
     match open(data)? {
         None => Ok(Choice::default()),
         Some((_, mut doc)) => {
             // One that nobody can choose here is passed over. The model beside
             // it still counts.
-            if !crate::agents::offered()
-                && let Some(doc) = doc.as_object_mut()
-            {
-                doc.remove("agent");
+            if unavailable_agent(&doc) {
+                doc["agent"] = Value::Null;
+            }
+            if unknown_level(&doc) {
+                doc["reasoning"] = Value::Null;
             }
             Choice::read(&doc).ok_or_else(reject)
         }
@@ -42,15 +52,24 @@ pub(super) fn save(data: &Path, choice: &Choice) -> io::Result<()> {
     let mut store = Store::acquire(data, None, FILE, dir)?;
     // A damaged file holds nothing to keep. One of a newer Axio does, and
     // nobody knows what is in one that could not be read whole.
-    if let Err(e) = store.document(CAP)
-        && !damaged(&e)
-    {
-        return Err(e);
-    }
-    if plain {
+    let before = match store.document(CAP) {
+        Ok(Some(doc)) => doc,
+        Ok(None) => Value::Null,
+        Err(e) if damaged(&e) => Value::Null,
+        Err(e) => return Err(io::Error::new(io::ErrorKind::Unsupported, e)),
+    };
+    let mut doc = choice.json();
+    let keep_agent = choice.agent.is_none() && unavailable_agent(&before);
+    let keep_level = choice.reasoning.is_none() && unknown_level(&before);
+    if plain && !keep_agent && !keep_level {
         return store.erase();
     }
-    let mut doc = choice.json();
+    if keep_agent {
+        doc["agent"] = before["agent"].clone();
+    }
+    if keep_level {
+        doc["reasoning"] = before["reasoning"].clone();
+    }
     doc["project"] = json!(store.id());
     doc["version"] = json!(1);
     store.replace(&doc, CAP).map(drop)
@@ -73,10 +92,16 @@ impl crate::Axio {
         }
     }
 
-    /// Whether the choice is also kept for the next time Axio starts.
-    pub fn remember_choice(&mut self, choice: &Choice) -> bool {
+    /// Keep the choice in this window even if the saved choice must stay.
+    pub fn remember_choice(&mut self, choice: &Choice) -> Result<(), &'static str> {
         self.agents.last = choice.clone();
-        data_dir().and_then(|data| save(&data, choice)).is_ok()
+        data_dir().and_then(|data| save(&data, choice)).map_err(|e| {
+            if e.kind()==io::ErrorKind::Unsupported {
+                "Axio left a newer or unreadable choice file alone. Clear saved preferences in Settings to remove it."
+            } else {
+                "Axio could not keep that for its next start. Check the data folder."
+            }
+        })
     }
 }
 
@@ -146,6 +171,11 @@ mod tests {
             save(&base, &choice).unwrap();
             assert_eq!(read(&base).unwrap(), choice);
         }
+        // The same missing owner on a newer document does not allow
+        // the window to replace it as damaged.
+        let newer = crate::storage::tests::store(&path, r#"{"version":2}"#);
+        assert!(save(&base, &choice).is_err());
+        assert_eq!(fs::read(&path).unwrap(), newer);
     }
 
     #[test]
@@ -225,6 +255,29 @@ mod tests {
     }
 
     #[test]
+    fn a_level_this_window_does_not_know_leaves_the_model_usable() {
+        let base = fixture();
+        let path = base.join("desktop/model/local/last.json");
+        let mut choice = Choice {
+            model: Some("chatgpt:gpt-tide".into()),
+            ..Default::default()
+        };
+        save(&base, &choice).unwrap();
+        let original =
+            json!({"project":"local","version":1,"model":choice.model,"reasoning":"tidal"});
+        crate::storage::tests::store(&path, &original.to_string());
+        assert_eq!(read(&base).unwrap(), choice);
+        choice.model = Some("chatgpt:gpt-bay".into());
+        save(&base, &choice).unwrap();
+        let kept: Value = serde_json::from_str(&crate::storage::tests::stored(&path)).unwrap();
+        assert_eq!(kept["reasoning"], "tidal");
+        assert_eq!(read(&base).unwrap(), choice);
+        choice.reasoning = Some("high");
+        save(&base, &choice).unwrap();
+        assert_eq!(read(&base).unwrap(), choice);
+    }
+
+    #[test]
     fn an_agent_that_cannot_be_chosen_here_is_passed_over_and_its_file_stays() {
         let base = fixture();
         let path = base.join("desktop/model/local/last.json");
@@ -241,6 +294,20 @@ mod tests {
         choice.agent = None;
         assert_eq!(read(&base).unwrap(), choice);
         assert_eq!(fs::read(&path).unwrap(), before);
+        for next in [
+            Choice {
+                model: Some("openai:reef".into()),
+                ..Choice::default()
+            },
+            Choice::default(),
+        ] {
+            save(&base, &next).unwrap();
+            let kept: Value = serde_json::from_str(&crate::storage::tests::stored(&path)).unwrap();
+            assert_eq!(kept["agent"], json!({"id":"reef-1","name":"Reef agent"}));
+            assert_eq!(read(&base).unwrap(), next);
+        }
+        clear(&base).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]
