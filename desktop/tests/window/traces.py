@@ -1,5 +1,6 @@
 """A Linux window trial. A second copy of this file stands in for the engine."""
 import ctypes
+from difflib import SequenceMatcher
 import hashlib
 import json
 import os
@@ -10,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from difflib import SequenceMatcher
 
 
 CASES = {
@@ -31,7 +31,7 @@ def record(data, text):
 def wait(path):
     until = time.monotonic() + 15
     while not path.exists():
-        if time.monotonic() >= until or os.getppid() == 1:
+        if time.monotonic() >= until or not path.parent.exists() or os.getppid() == 1:
             raise RuntimeError(f"waiting for {path.name}")
         time.sleep(.01)
 
@@ -47,8 +47,11 @@ def engine():
     case = os.environ["AXIO_TRACE_CASE"]
     args = sys.argv[1:]
     folder = Path.cwd().relative_to(data.parent)
-    if Path.home() != data or "AXIO_DEV_SCRIPT" in os.environ:
+    if data != Path(__file__).parent / "data" or Path.home() != data or "AXIO_DEV_SCRIPT" in os.environ:
         raise RuntimeError("unexpected engine environment")
+    if sys.stdin.buffer.read(1):
+        record(data, "unexpected engine input")
+        raise RuntimeError("unexpected engine input")
     if args == ["models", "--json"]:
         record(data, f"{folder} models --json")
         (data / "listing").touch()
@@ -108,16 +111,21 @@ class Effects:
         for path in (desktop, desktop / "queues", desktop / "drafts"):
             path.mkdir(mode=0o700)
         libc = ctypes.CDLL(None, use_errno=True)
-        self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         self.watches = {}
         self.names = {}
         project = hashlib.sha256(os.fsencode(data.parent / "shore")).hexdigest()
-        for path in (data / "runs", data / "seen",
-                     data / "desktop/queues" / project, data / "desktop/drafts" / project):
+        paths = (data / "runs", data / "seen",
+                 desktop / "queues" / project, desktop / "drafts" / project)
+        for path in paths:
             path.mkdir(mode=0o700)
+        self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if self.fd == -1:
+            raise OSError(ctypes.get_errno(), "cannot watch the trial")
+        for path in paths:
             # IN_MOVED_TO, IN_CREATE, IN_DELETE
             wd = libc.inotify_add_watch(self.fd, os.fsencode(path), 0x80 | 0x100 | 0x200)
             if wd == -1:
+                os.close(self.fd)
                 raise OSError(ctypes.get_errno(), "cannot watch the trial")
             self.watches[wd] = path
 
@@ -191,7 +199,10 @@ def compare(area, lines):
         target = Path(out) / path.name
         with target.open("x") as file:
             file.write(now)
-    if stored == now and not out:
+    if stored == now:
+        if out:
+            print(f"Wrote {path.name} for review. Run again without AXIO_TABLES_OUT.")
+            return False
         return True
     print(f"traces/{path.name} differs. Change it only if the effects should change.")
     old = stored.splitlines(keepends=True)
@@ -210,7 +221,7 @@ def compare(area, lines):
 def run(root, app, env, verify):
     passed = True
     for area, cases in CASES.items():
-        lines = []
+        lines = ["Every engine call: HOME = AXIO_DIR = trial data, AXIO_DEV_SCRIPT unset, empty stdin."]
         for case in cases:
             print(f"Tracing {case}", flush=True)
             with tempfile.TemporaryDirectory(dir=root) as folder:

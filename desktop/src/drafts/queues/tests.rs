@@ -372,6 +372,36 @@ fn skipped_items_stay_open_and_are_counted() {
 }
 
 #[test]
+fn a_waiting_chat_cannot_supply_the_copy_for_an_identical_unsent_message() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, now()).unwrap();
+    let twin = FollowUp::new("same words", now());
+    for n in 0..MAX_COUNT {
+        if n.is_multiple_of(MAX_FOLLOW_UPS) {
+            if n != 0 {
+                p.new_chat();
+            }
+            p.chat_mut().agent.session = Some(format!("waiting-{n}"));
+        }
+        p.chat_mut().follow_ups.push_back(twin.clone());
+    }
+    assert_eq!(p.save_queues(now()).unwrap(), 0);
+    drop(p);
+
+    let mut p = Project::open(&root).unwrap();
+    assert_eq!(p.enable_queues(&data, true, now()).unwrap(), (0, MAX_COUNT));
+    p.chat_mut().agent.session = Some("open".into());
+    p.chat_mut().follow_ups.push_back(twin);
+    assert_eq!(p.save_queues(now()).unwrap(), 1);
+    assert!(
+        !p.next_is_copied(0),
+        "a failed launch would discard the only copy of the open chat's message"
+    );
+    assert_eq!(p.waiting_follow_ups(None), MAX_COUNT);
+}
+
+#[test]
 fn a_full_store_keeps_the_items_already_saved() {
     let (root, data) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
