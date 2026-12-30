@@ -718,16 +718,6 @@ impl Axio {
         transcript::announce(&text);
         self.notice.failure(text);
     }
-    fn capture_prompt(&mut self) {
-        let cursor = self.editor.cursor();
-        let note = self.editor.text();
-        let chat = self.project_mut().chat_mut();
-        chat.note = note;
-        chat.cursor = cursor;
-        if chat.note.is_empty() {
-            chat.drop_draft();
-        }
-    }
     fn capture(&mut self) {
         self.capture_prompt();
         self.capture_layout();

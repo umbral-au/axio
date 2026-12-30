@@ -227,4 +227,165 @@ impl Axio {
             }
         }
     }
+
+    pub(crate) fn capture_prompt(&mut self) {
+        let cursor = self.editor.cursor();
+        let note = self.editor.text();
+        let chat = self.project_mut().chat_mut();
+        chat.note = note;
+        chat.cursor = cursor;
+        if chat.note.is_empty() {
+            chat.drop_draft();
+        }
+    }
+
+    pub fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.is_some() {
+            return self.focus_surface(window, cx);
+        }
+        window.focus(&self.editor.view.focus_handle(cx), cx);
+        self.editor.focus_text();
+    }
+
+    pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = self.project();
+        if self.index == 0 || !p.editing() || p.review || self.confirming || self.work().expanded {
+            self.tell("Open a project file to add a selection.");
+            return;
+        }
+        let Some(range) = self.document.selection() else {
+            self.tell("Select the text to include in your draft first.");
+            return;
+        };
+        let path = p.active.as_deref().unwrap();
+        let block = excerpt(path, &p.buffers[path].text, range, p.chat().note.len());
+        self.append_to_draft(block, "Selection added", window, cx);
+    }
+
+    pub fn append_to_draft(
+        &mut self,
+        block: Result<String, &'static str>,
+        message: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let text = match block {
+            Err(message) => {
+                self.fail(message);
+                return false;
+            }
+            Ok(text) => text,
+        };
+        if !self.editor.append_context(&text) {
+            self.fail("Finish editing the draft before adding a selection.");
+            return false;
+        }
+        self.show_draft(window, cx);
+        self.tell(format!("{message} to the draft. Check it before sending."));
+        true
+    }
+
+    pub fn show_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.capture_prompt();
+        self.work_mut().expanded = false;
+        if self.compact(window) {
+            self.project_mut().dock = None;
+        }
+        self.focus_editor(window, cx);
+        #[cfg(axio_appkit)]
+        {
+            let this = cx.weak_entity();
+            window.on_next_frame(move |window, cx| {
+                let _ = this.update(cx, |app, cx| {
+                    if app.editor.focused(window, cx) {
+                        app.editor.focus_text();
+                    }
+                });
+            });
+        }
+    }
+}
+
+pub(super) fn sendable(prompt: &str) -> Result<(), &'static str> {
+    if prompt.trim().is_empty() {
+        Err("Write a prompt first.")
+    } else if prompt.len() > 65536 {
+        Err("This prompt is over 64 KiB. Shorten it, or save the text in a file and name that.")
+    } else if prompt.contains('\0') {
+        Err("This prompt has a character that cannot be sent. Remove it, or type the text again.")
+    } else {
+        Ok(())
+    }
+}
+
+fn excerpt(
+    path: &str,
+    source: &str,
+    range: std::ops::Range<usize>,
+    draft: usize,
+) -> Result<String, &'static str> {
+    let text = source
+        .get(range.clone())
+        .filter(|s| !s.is_empty())
+        .ok_or("Select some text first.")?;
+    let line = source[..range.start]
+        .replace("\r\n", "\n")
+        .matches(['\n', '\r'])
+        .count()
+        + 1;
+    context_block(path, text, &format!(":{line}"), "", draft)
+}
+
+pub(super) fn context_block(
+    path: &str,
+    text: &str,
+    suffix: &str,
+    language: &str,
+    draft: usize,
+) -> Result<String, &'static str> {
+    if text.len() > 65536 {
+        return Err("Select a smaller excerpt to fit the 64 KiB prompt limit.");
+    }
+    let normalized = text.replace('\r', "\n");
+    // A selection can start in the middle of a literal. Never infer Rust
+    // syntax from a fragment or relax prompt screening for a file type.
+    if drafts::sensitive_path(&path.replace('\\', "/"))
+        || drafts::sensitive("prompt", text)
+        || path.chars().any(char::is_control)
+        || markdown::clean(path) != path
+        || markdown::clean(&normalized) != normalized
+    {
+        return Err(
+            "The selection may contain credentials or hidden characters. Review it before copying manually.",
+        );
+    }
+    let ticks = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat((ticks + 1).max(3));
+    let gap = if draft == 0 { "" } else { "\n\n" };
+    let end = if text.ends_with('\n') { "" } else { "\n" };
+    let chunk = format!("{gap}{path}{suffix}\n{fence}{language}\n{text}{end}{fence}\n");
+    if draft + chunk.len() > 65536 {
+        return Err("Select a smaller excerpt to fit the 64 KiB prompt limit.");
+    }
+    Ok(chunk)
+}
+
+#[test]
+fn excerpt_is_literal_bounded_and_only_contains_the_selected_text() {
+    let src = "private\r\n🌊\n~~~\nmore";
+    assert_eq!(
+        excerpt("tide.rs", src, 9..13, 3).unwrap(),
+        "\n\ntide.rs:2\n```\n🌊\n```\n"
+    );
+    assert_eq!(
+        excerpt("a.md", "```", 0..3, 0).unwrap(),
+        "a.md:1\n````\n```\n````\n"
+    );
+    assert!(excerpt("a.txt", src, 10..13, 0).is_err());
+    assert!(excerpt("a.txt", src, 0..0, 0).is_err());
+    assert!(excerpt("a.txt", src, 9..13, 65530).is_err());
+    assert!(excerpt("secrets.json", src, 9..13, 0).is_err());
+    assert!(excerpt("a.txt", "password=private", 0..16, 0).is_err());
+    let suspicious = "let password = private;";
+    assert!(excerpt("a.rs", suspicious, 0..suspicious.len(), 0).is_err());
 }
