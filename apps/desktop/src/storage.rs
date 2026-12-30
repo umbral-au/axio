@@ -1,7 +1,7 @@
 //! What the app keeps in Axio's data folder. Here is where each file lies and who may
 //! open it.
 use crate::places::{data_dir, reject};
-use crate::project::{self, Project};
+use crate::project;
 use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, readable, sensitive_name, tokens};
 use serde_json::{Value, json};

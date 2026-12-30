@@ -28,6 +28,7 @@ pub use chats::Organization;
 mod capture;
 mod controls;
 mod forget;
+mod panes;
 mod place;
 mod queues;
 pub use queues::Queues;
