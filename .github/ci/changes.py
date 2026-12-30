@@ -83,7 +83,8 @@ RISKY = {
         "crates/axio-runtime/src/process/", "crates/axio-runtime/src/runs.rs",
         "crates/axio-runtime/src/shell/", "desktop/src/local/output.rs",
         "desktop/src/shell", "desktop/src/terminal",
-        "desktop/src/work", "src/interactive/external.rs", "src/interrupt", "src/runs.rs",
+        "desktop/src/work", "src/agent", "src/interactive/external.rs", "src/interrupt",
+        "src/runs.rs",
     ),
     "workflows and release scripts": (
         ".github/", "desktop/build.sh", "desktop/check.sh", "desktop/fetch.sh",
