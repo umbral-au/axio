@@ -90,7 +90,9 @@ in the target architecture. The user-facing behaviour is in
   `apps/desktop/tests/window/agents.rs`). A question that gives a chat rights,
   or deletes a chat, a file, edits or saved copies, starts on the button
   that does nothing on every system, so a stray key does neither
-  (`apps/desktop/tests/window/rights.rs`).
+  (`apps/desktop/tests/window/rights.rs`). It goes back there when the user
+  comes back to the window, and no key gives another answer in the first
+  700 ms (`chosen_before` in `apps/desktop/tests/window/interaction.rs`).
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash
   of the policy. A command's prompt offers `Yes, once`, `Yes for this

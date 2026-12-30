@@ -39,7 +39,7 @@
 //! | `agent.usage` | What the agent reports of `input`, `output`, `cached`, `context` (`used`, `window`) and `cost` (`usd`, `source` `agent`) |
 //! | `agent.limit` | `name`, `used_percent`, `resets_at` |
 //! | `agent.delivery` | `message` or `steer`, and the `state` of it: `arrived`, `not_arrived` or `unknown`. Only what did not arrive may be sent again. A `steer` that none names was never read |
-//! | `agent.notice` | `text`, one short line |
+//! | `agent.notice` | `text`, one short line. `axio` is true for Axio’s own notices, such as what it stopped |
 //! | `turn.ended` | `outcome` and `stop` |
 //! | `result` | The last line, as in a turn of Axio's own, with `cause` and `next` for a turn that failed, and `cleanup`: `complete`, `incomplete` or `unknown`, which is all that is said unless the end was seen. `items` is the last id that an item got and `steers` the last number of a `steer`, by which a reader knows that it lacks none. It never has `desktop_turn`, since Axio cannot undo what another program did. A `text` that is too long for the line is cut |
 //!

@@ -369,8 +369,12 @@ pub(super) fn limit(limit: &Limit, filter: &Filter) -> Value {
     })
 }
 
-pub(super) fn notice(text: &str) -> Value {
+pub(super) fn agent_notice(text: &str) -> Value {
     json!({"type": EventName::AgentNotice.name(), "text": text})
+}
+
+pub(super) fn notice(text: &str) -> Value {
+    json!({"type": EventName::AgentNotice.name(), "text": text, "axio": true})
 }
 
 /// What a delivery is about: the turn's message, or a word sent while the

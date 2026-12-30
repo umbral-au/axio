@@ -466,10 +466,25 @@ fn a_chat_that_is_not_this_agents_or_not_here_starts_nothing() {
     install(&w, "claude", &claude::whole("Never."));
     theirs(&w, "theirs", 10);
     super::super::super::sessions::session(&w, "mine", &here(&w), &[prompt("Hello")], 60);
+    // A chat of this very agent, in another folder.
+    let other = Workspace::new();
+    chat(
+        &other,
+        "elsewhere",
+        json!({"id": "claude", "kind": "claude", "name": "Claude Code"}),
+        &[prompt("Hello")],
+        60,
+    );
+    w.put("data/sessions/elsewhere.jsonl", &log(&other, "elsewhere"));
     for (id, session, needle) in [
         ("turn-1", "theirs", "This chat belongs to Example agent."),
         ("turn-2", "mine", "Could not open the chat"),
         ("turn-3", "missing", "Could not open the chat"),
+        (
+            "turn-4",
+            "elsewhere",
+            "This chat belongs to another folder.",
+        ),
     ] {
         let before = fs::read(w.data().join(format!("sessions/{session}.jsonl"))).ok();
         let mut about = about(&w, "claude", "review");
