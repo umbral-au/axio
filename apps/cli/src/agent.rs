@@ -102,11 +102,12 @@
 //! Work that the agent said still runs is part of the turn. Stop interrupts
 //! the agent in its own way. After 2 seconds Axio stops its process group and
 //! [what left it](axio_runtime::process::Strays). A stuck turn has 5 seconds.
-//! Once the agent has exited or its group has been told to stop, the turn
-//! has up to 6.5 seconds from the same Stop to finish checking for strays
-//! and write the log and result. An end that the agent reported before that
-//! stays what it was. What still ran then, or was never announced, is ended
-//! and named in an `agent.notice`, which says "by force" only if it was.
+//! If the agent has exited or was never started, or if its group has been
+//! told to stop, the turn has up to 6.5 seconds from the same Stop to finish
+//! checking for strays and write the log and result. An end that the agent
+//! reported before that stays what it was. What still ran then, or was never
+//! announced, is ended and named in an `agent.notice`, which says "by force"
+//! only if it was.
 //!
 //! An agent that can act without a question does not wait when nobody is
 //! there to answer. So in a turn that works without asking, this process

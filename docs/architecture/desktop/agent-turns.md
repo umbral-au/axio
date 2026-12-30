@@ -235,6 +235,7 @@ since nobody could then answer or stop it. Desktop ends an engine it
 started after 3.5 seconds for Axio's own turn or 7 seconds for
 [another agent](../other-agents.md#turns-of-other-agents). Even when
 Desktop is gone, a stuck engine ends itself 5 seconds after it sees
-Stop. If the other agent has exited or its group has been told to stop,
-the engine has up to 6.5 seconds from the same Stop to finish cleanup
-and write the result. On macOS and Linux a log-out interrupts the turn too.
+Stop. If the other agent has exited or was never started, or if its group
+has been told to stop, the engine has up to 6.5 seconds from the same
+Stop to finish cleanup and write the result. On macOS and Linux a
+log-out interrupts the turn too.

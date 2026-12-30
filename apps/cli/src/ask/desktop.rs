@@ -61,7 +61,7 @@ fn late() -> Duration {
 pub(crate) struct Watch(Arc<AtomicBool>);
 
 impl Watch {
-    /// The agent has exited or its group has been told to stop.
+    /// The agent has exited or was never started, or its group has been told to stop.
     pub(crate) fn finishing(self) {
         self.0.store(true, Ordering::Release);
     }
