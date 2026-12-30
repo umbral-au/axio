@@ -357,13 +357,13 @@ impl Project {
         }
         let (mut store, mut rows) = open(data, &self.root, now)?;
         let Some(at) = rows.iter().position(own) else {
-            self.queues_found = !rows.is_empty();
+            self.queues_found = store.unreadable || !rows.is_empty();
             return Ok(None);
         };
         let split = too_many(&rows);
         let row = rows.remove(at);
         write(&mut store, &rows)?;
-        self.queues_found = !rows.is_empty();
+        self.queues_found = store.unreadable || !rows.is_empty();
         Ok(Some(Removed {
             row,
             split: split.then(|| Box::new((store, rows))),
@@ -391,7 +391,7 @@ impl Project {
         }
         rows.retain(|row| !row.items.is_empty());
         write(&mut store, &rows)?;
-        self.queues_found = !rows.is_empty();
+        self.queues_found = store.unreadable || !rows.is_empty();
         Ok(())
     }
 

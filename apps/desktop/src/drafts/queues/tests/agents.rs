@@ -473,6 +473,24 @@ fn an_unreadable_agent_file_still_allows_axio_to_save_its_own_messages() {
 }
 
 #[test]
+fn an_unreadable_file_still_counts_as_a_copy_after_deletion() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = project(&root);
+    preceding(&data, &p.root, 30, true);
+    let path = SECOND.path(&data, &p.root);
+    let original = store(&path, "unreadable");
+    p.check_queues(&data, 30);
+    let key = fingerprint(b"chat");
+    let removed = p.drop_queue(&data, &key, 30).unwrap().unwrap();
+    assert_eq!(p.queue_recovery(), "Copies found");
+    assert!(p.drop_queue(&data, &key, 30).unwrap().is_none());
+    assert_eq!(p.queue_recovery(), "Copies found");
+    p.return_queue(&data, removed, 30 + TTL).unwrap();
+    assert_eq!(p.queue_recovery(), "Copies found");
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
 fn if_deletion_fails_both_full_queues_get_their_copies_back() {
     for active in [false, true] {
         let (root, data) = (fixture(), fixture());
