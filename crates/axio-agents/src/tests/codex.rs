@@ -641,10 +641,11 @@ fn what_lasts_longer_than_one_action_is_declined_and_said() {
             decline.clone(),
         ),
         (
-            // Only what was offered can be said, also for a no.
+            // Codex takes this no also where it offers only the one that
+            // stops the turn.
             "item/commandExecution/requestApproval",
             about(json!({ "availableDecisions": ["acceptForSession", "cancel"] })),
-            json!({ "decision": "cancel" }),
+            decline.clone(),
         ),
         (
             "item/permissions/requestApproval",
@@ -660,11 +661,11 @@ fn what_lasts_longer_than_one_action_is_declined_and_said() {
             assert_eq!(script.sent(), [json!({ "id": 4, "result": wanted })]);
         }
     }
-    // A plain yes among others is taken.
+    // A plain yes among others is taken, and the turn goes on after a no.
     let mut script = working(Access::Review);
     let decisions = json!({ "command": "ls",
         "availableDecisions": ["accept", "acceptForSession", "cancel"] });
-    for (answer, wanted) in [(Answer::Allow, "accept"), (no(), "cancel")] {
+    for (answer, wanted) in [(Answer::Allow, "accept"), (no(), "decline")] {
         script.hear(asks_to_run(json!(4), decisions.clone()));
         let id = script.approval().id;
         script.approve(&id, answer);
