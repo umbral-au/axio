@@ -886,13 +886,19 @@ fn a_log_out_ends_a_turn_as_a_stop_does() {
 #[cfg(unix)]
 fn a_killed_turn_looks_dead_ends_its_command_and_never_runs_it_again() {
     let w = Workspace::new();
-    let mut turn = begin(&w, "alone", json!([shell("long", LONG)]), &[]);
+    // One of its programs ignores the request to end, as one that is only
+    // just starting can miss it. The folder is taken until it is killed.
+    let line = format!("trap '' TERM; sleep 60 & trap - TERM; {LONG}");
+    let mut turn = begin(&w, "alone", json!([shell("long", &line)]), &[]);
     let pid = busy(&w);
     assert!(working(&turn.dir));
     turn.child.kill().unwrap();
     let events = turn.end();
     assert!(events.iter().all(|e| e["type"] != "result"));
-    wait_for("the command to end", || gone(pid).then_some(()));
+    wait_for("the whole command to end", || gone(-pid).then_some(()));
+    drop(wait_for("the folder to be free", || {
+        axio_runtime::folders::lock(&w.data(), &w.work(), true).unwrap()
+    }));
 
     // The same folder cannot start a second engine, which would act again.
     let id = turn.dir.file_name().unwrap().to_str().unwrap();
@@ -912,7 +918,14 @@ fn a_killed_turn_looks_dead_ends_its_command_and_never_runs_it_again() {
         child: start(engine(&w, "two", &dir).args(["--session", &session])),
         dir,
     };
-    assert_eq!(result(&next.end())["outcome"], "completed");
+    let events = next.end();
+    let last = events.last().unwrap_or(&Value::Null);
+    assert_eq!(
+        (&last["type"], &last["outcome"]),
+        (&json!("result"), &json!("completed")),
+        "{}",
+        next.errors()
+    );
     assert!(
         next.errors().contains("may have partly run"),
         "{}",
