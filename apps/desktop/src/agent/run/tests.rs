@@ -806,12 +806,13 @@ fn the_first_answer_counts_and_silence_is_not_one() {
     let run = made(&data);
     let (other, ..) = Run::attach(run.dir()).unwrap();
     let reply = |allow: bool| json!({"request":1,"allow":allow});
-    assert_eq!(run.answered(1).unwrap(), None);
-    other.answer(1, &reply(false)).unwrap();
+    let answered = |n| run.answered(n, axio_protocol::answer::AGENT_LIMIT);
+    assert_eq!(answered(1).unwrap(), None);
+    assert!(other.answer(1, &reply(false)).unwrap());
     let second = run.answer(1, &reply(true)).unwrap_err();
     assert_eq!(second.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(run.answered(1).unwrap(), Some(false));
-    assert_eq!(run.answered(2).unwrap(), None);
+    assert_eq!(answered(1).unwrap(), Some(false));
+    assert_eq!(answered(2).unwrap(), None);
     assert_eq!(
         fs::read_to_string(run.file("answer-1")).unwrap(),
         "{\"request\":1,\"allow\":false}\n"
@@ -839,11 +840,11 @@ fn the_first_answer_counts_and_silence_is_not_one() {
     {
         let request = n as u64 + 2;
         fs::write(run.file(&format!("answer-{request}")), damaged).unwrap();
-        assert_eq!(run.answered(request).unwrap(), None, "{damaged}");
+        assert_eq!(answered(request).unwrap(), None, "{damaged}");
     }
     // It may have read what this window cannot.
     fs::create_dir(run.file("answer-9")).unwrap();
-    assert!(run.answered(9).is_err());
+    assert!(answered(9).is_err());
     run.stop().unwrap();
     other.stop().unwrap();
     assert!(run.answer(10, &json!({"request":10,"allow":true})).is_err());
@@ -1509,4 +1510,43 @@ fn answer_and_stop_use_the_shared_file_names() {
     assert!(run.file(&format!("{ANSWER_PREFIX}7")).is_file());
     run.stop().unwrap();
     assert!(run.file(STOP).is_file());
+}
+
+#[test]
+fn an_answer_to_axios_own_turn_has_a_limit_of_its_own() {
+    use axio_protocol::answer::NATIVE_LIMIT;
+    let yes = "{\"request\":1,\"allow\":true}";
+    for (size, counts) in [(NATIVE_LIMIT, true), (NATIVE_LIMIT + 1, false)] {
+        let data = fixture();
+        let asked =
+            json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"});
+        let (dir, _engine) = asking(&data, Mode::Review, &asked);
+        let mut agent = Agent::default();
+        agent.attach(&dir).unwrap();
+        for _ in 0..200 {
+            agent.pump();
+            if agent.pending_review().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(agent.pending_review().is_some());
+        let answer = format!("{yes}{}\n", " ".repeat(size - yes.len() - 1));
+        fs::write(dir.join("answer-1"), answer).unwrap();
+        agent.pump();
+        assert_eq!(agent.pending_review().is_none(), counts, "{size} bytes");
+    }
+}
+
+#[test]
+fn an_answer_that_a_stop_overtook_stays_but_does_not_count() {
+    for allow in [true, false] {
+        let data = fixture();
+        let run = made(&data);
+        let reply = json!({"request":1,"allow":allow});
+        let counts = run.answer_and(1, &reply, || run.stop().unwrap()).unwrap();
+        assert!(!counts, "the stop came before anybody could read it");
+        let kept = fs::read_to_string(run.file("answer-1")).unwrap();
+        assert_eq!(kept, format!("{reply}\n"));
+    }
 }

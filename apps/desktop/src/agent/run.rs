@@ -1,8 +1,9 @@
 // The private folder of one turn. The engine's `runs` module says what each
 // file is for. Everything the app learns about a turn comes from here, so a
 // turn reads the same whether or not this app started it.
+use super::valid_decline_note;
 use crate::{disk, pictures::Picture};
-use axio_protocol::answer::{AGENT_LIMIT, OBSERVATION_LIMIT};
+use axio_protocol::answer::exact;
 use axio_protocol::folder::{
     self as names, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, STEER_PREFIX,
 };
@@ -29,6 +30,8 @@ pub use lock::{Lock, State};
 pub use record::{Output, follow};
 
 const SHOWN: u64 = 16384;
+// More than the longest choice.
+const KEEP_LIMIT: u64 = 64;
 
 fn choice(seen: u64) -> String {
     format!("{{\"seen\":{seen}}}\n")
@@ -145,8 +148,13 @@ impl Run {
 
     /// Answers a question once. The answer appears whole, and only the first
     /// one counts, whichever window it comes from. A turn that has to stop
-    /// takes none.
-    pub fn answer(&self, request: u64, reply: &Value) -> io::Result<()> {
+    /// takes none. False if a stop may have come before the answer was there.
+    pub fn answer(&self, request: u64, reply: &Value) -> io::Result<bool> {
+        self.answer_and(request, reply, || {})
+    }
+
+    // Calls `placed` once the answer is there.
+    fn answer_and(&self, request: u64, reply: &Value, placed: impl FnOnce()) -> io::Result<bool> {
         if self.may_be_stopping() {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -157,38 +165,40 @@ impl Run {
         if sent.is_err() {
             let _ = fs::remove_file(&draft);
         }
-        sent
+        sent?;
+        placed();
+        Ok(!self.may_be_stopping())
     }
 
-    /// The answer to question `request`, if there is one: a yes or a no. The
-    /// engine allows nothing for anything else in its place, so that is none.
-    pub fn answered(&self, request: u64) -> io::Result<Option<bool>> {
-        let Some(reply) = self.read_answer(request, OBSERVATION_LIMIT)? else {
+    /// The answer to question `request` in at most `limit` bytes, if there is
+    /// one: a yes or a no. The turn's process allows nothing for anything else
+    /// in its place, so that is none.
+    pub fn answered(&self, request: u64, limit: usize) -> io::Result<Option<bool>> {
+        let Some(reply) = self.reply(request, limit)? else {
             return Ok(None);
         };
+        let mut no = json!({"request":request,"allow":false});
+        if let Some(note) = reply["note"].as_str().filter(|it| valid_decline_note(it)) {
+            no["note"] = note.into();
+        }
         let yes = reply == json!({"request":request,"allow":true});
-        Ok((yes || reply["allow"] == false).then_some(yes))
+        Ok((yes || reply == no).then_some(yes))
     }
 
-    /// A complete answer to another agent's questions.
-    pub(super) fn reply(&self, request: u64) -> io::Result<Option<Value>> {
-        self.read_answer(request, AGENT_LIMIT as u64)
-    }
-
-    fn read_answer(&self, request: u64, limit: u64) -> io::Result<Option<Value>> {
-        let mut text = String::new();
+    /// One whole answer, for a review or a set of questions.
+    pub(super) fn reply(&self, request: u64, limit: usize) -> io::Result<Option<Value>> {
+        let mut bytes = Vec::new();
         let read = disk::read(&self.file(&format!("{ANSWER_PREFIX}{request}")))
-            .and_then(|file| file.take(limit + 1).read_to_string(&mut text));
+            .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes));
         match read {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Ok(None),
             read => read?,
         };
-        let reply: Option<Value> = serde_json::from_str(&text).ok();
-        let whole = |reply: &Value| {
-            text.len() as u64 <= limit && text.ends_with('\n') && reply["request"] == request
-        };
-        Ok(reply.filter(whole))
+        let reply: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        if bytes.len() > limit || !exact(&bytes, &reply.to_string()) {
+            return Ok(None);
+        }
+        Ok(Some(reply))
     }
 
     /// Hands the agent at work a word from the user, under the next number
@@ -273,9 +283,7 @@ impl Run {
     fn kept(&self) -> Option<u64> {
         let mut text = String::new();
         let file = disk::read(&self.file(names::KEEP)).ok()?;
-        file.take(OBSERVATION_LIMIT)
-            .read_to_string(&mut text)
-            .ok()?;
+        file.take(KEEP_LIMIT).read_to_string(&mut text).ok()?;
         let seen = text.strip_prefix("{\"seen\":")?.strip_suffix("}\n")?;
         let seen = seen.parse().ok()?;
         (text == choice(seen)).then_some(seen)

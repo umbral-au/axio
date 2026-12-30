@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 axio-core = { path = "../axio-core" }
+axio-files = { path = "../axio-files" }
 axio-protocol = { path = "../axio-protocol" }
 axio-providers = { path = "../axio-providers" }
 axio-runtime = { path = "../axio-runtime" }

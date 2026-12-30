@@ -50,6 +50,11 @@ pub struct Other {
     /// What was asked and not agreed to so far, whether the user said no or
     /// the agent took it back.
     pub(super) asked: BTreeSet<u64>,
+    /// The latest of them, if the answer was a yes. It counts as one only when
+    /// the next question comes, since the agent can still have taken it back.
+    pub(super) agreed: Vec<u64>,
+    // The number of the latest question that this version cannot show.
+    unshown: Option<u64>,
     // The number of the latest item.
     last: u64,
     // Text that found no more room.
@@ -504,9 +509,13 @@ impl Answer {
             }
             EventName::DesktopReview if self.ended.is_none() => self.other_review(v)?,
             EventName::DesktopQuestion if self.ended.is_none() => {
-                let next = self.next_request()?;
-                self.questions = Some(Questions::read(v, next, self.who())?);
-                self.last_request = next;
+                let next = self.number(v)?;
+                let asked = Questions::read(v, next, self.who())?;
+                if asked.all.iter().any(|it| it.text.is_empty()) {
+                    self.other_mut().unshown = Some(next);
+                } else {
+                    self.questions = Some(asked);
+                }
             }
             EventName::DesktopReview | EventName::DesktopQuestion => return Err(()),
             EventName::RequestWithdrawn => self.withdrawn(v["request"].as_u64().ok_or(())?),
@@ -569,14 +578,23 @@ impl Answer {
         }
     }
 
-    // Only one question is open at a time, and each has the next number.
-    fn next_request(&self) -> Result<u64, ()> {
-        let free = self.review.is_none() && self.questions.is_none();
-        self.last_request.checked_add(1).filter(|_| free).ok_or(())
+    // Only one question is open at a time, and each has the next number,
+    // whatever it is about.
+    fn number(&mut self, v: &Value) -> Result<u64, ()> {
+        let next = self.last_request.checked_add(1).ok_or(())?;
+        if self.waits() || v["request"] != next {
+            return Err(());
+        }
+        self.last_request = next;
+        let other = self.other_mut();
+        for what in std::mem::take(&mut other.agreed) {
+            other.asked.remove(&what);
+        }
+        Ok(next)
     }
 
     fn other_review(&mut self, v: &Value) -> Result<(), ()> {
-        let next = self.next_request()?;
+        let next = self.number(v)?;
         let other = self.other.as_ref().ok_or(())?;
         let mut review = Review::of_other(v, next, &self.root, other)?;
         if let Some(step) = self.tools.iter_mut().find(|step| {
@@ -588,17 +606,24 @@ impl Answer {
         if review.tried() {
             self.approved.extend(review.action());
         }
+        let command = review.command();
         if let Some(asks) = &mut review.other {
-            asks.again = !self.other_mut().asked.insert(asks.what);
+            let asked = &mut self.other_mut().asked;
+            asks.again = !asked.insert(asks.what);
+            asks.doubted = command.is_some_and(|it| !asked.insert(it));
         }
         self.review = Some(review);
-        self.last_request = next;
         Ok(())
     }
 
     // The agent went on without an answer. One that came too late did nothing.
     fn withdrawn(&mut self, request: u64) {
         if request != self.last_request {
+            return;
+        }
+        let other = self.other_mut();
+        other.agreed.clear();
+        if other.unshown == Some(request) {
             return;
         }
         let tried = self.review.as_ref().is_some_and(Review::tried);
@@ -831,19 +856,23 @@ impl Answer {
 
     /// Closes the open questions and keeps what the user said to them, if
     /// `reply` is an answer to these. The turn's process passes on no other.
-    pub(super) fn keep_reply(&mut self, reply: &Value) -> bool {
+    pub(super) fn keep_reply(&mut self, reply: &Value, counts: bool) -> bool {
         let asked = self.questions.as_ref();
         let Some((answers, text)) = asked.and_then(|it| Some((it.request, it.told(reply)?))) else {
             return false;
         };
         self.questions = None;
-        self.status = "Thinking";
+        self.status = if counts { "Thinking" } else { "Stopping" };
         let other = self.other_mut();
         other.words.push(Word {
             number: 0,
             answers: Some(answers),
             text,
-            state: Delivery::Arrived,
+            state: if counts {
+                Delivery::Arrived
+            } else {
+                Delivery::Unknown
+            },
             after: other.last,
         });
         true

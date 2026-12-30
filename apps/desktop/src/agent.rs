@@ -2,6 +2,7 @@
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
 use crate::pictures::{Message, Picture};
+use axio_protocol::answer;
 use axio_protocol::cause;
 use axio_protocol::event::EventName;
 use axio_protocol::item;
@@ -856,7 +857,8 @@ impl Answer {
         // Its record does not say who declined a step.
         self.refused |= !allow && self.other.is_some();
         if allow && let Some(asks) = &review.other {
-            self.other_mut().asked.remove(&asks.what);
+            let agreed = [Some(asks.what), review.command()];
+            self.other_mut().agreed = agreed.into_iter().flatten().collect();
         }
         if !allow && review.tried() {
             self.other_mut().late_no = true;
@@ -886,32 +888,46 @@ impl Answer {
     // been answered long ago.
     fn see_answer(&mut self, run: &run::Run) -> bool {
         if let Some(asked) = &self.questions {
-            let reply = run.reply(asked.request).ok().flatten();
-            return reply.is_some_and(|reply| self.keep_reply(&reply));
+            let reply = run.reply(asked.request, self.longest()).ok().flatten();
+            return reply.is_some_and(|reply| self.keep_reply(&reply, !run.may_be_stopping()));
         }
         let request = self.review.as_ref().map(|review| review.request);
-        let Some(Ok(Some(allow))) = request.map(|n| run.answered(n)) else {
+        let Some(Ok(Some(allow))) = request.map(|n| run.answered(n, self.longest())) else {
             return false;
         };
-        if !run.may_be_stopping() {
-            self.answered(allow);
-        } else if allow {
-            // It may have come too late, so nothing says that the action runs.
-            self.unsettled();
-        } else {
-            self.review = None;
-        }
+        self.given(allow, !run.may_be_stopping());
         true
     }
     // The same once the engine is gone. An answer that this window cannot read
     // may have been a yes that the engine could read.
     fn see_last_answer(&mut self, run: &run::Run) {
         let request = self.review.as_ref().map(|review| review.request);
-        if !self.see_answer(run) && request.is_some_and(|n| run.answered(n).is_err()) {
+        let longest = self.longest();
+        if !self.see_answer(run) && request.is_some_and(|n| run.answered(n, longest).is_err()) {
             self.unsettled();
         }
         if self.outcome.is_none() {
             self.doubt_reply(run.may_be_stopping());
+        }
+    }
+    // How long an answer can be for the process of this turn.
+    fn longest(&self) -> usize {
+        if self.other.is_some() {
+            answer::AGENT_LIMIT
+        } else {
+            answer::NATIVE_LIMIT
+        }
+    }
+    // The answer is in its place, and `counts` unless a stop may have come
+    // first.
+    fn given(&mut self, allow: bool, counts: bool) {
+        if counts {
+            self.answered(allow);
+        } else if allow {
+            // Nothing says that the action runs.
+            self.unsettled();
+        } else {
+            self.review = None;
         }
     }
     // Closes the open question, whose action may run or not.
@@ -2026,7 +2042,8 @@ impl Agent {
             !self.waits(request) && !review.again() && !(review.changes() && unsaved(review))
         } else {
             // A web page can try to make the model run one of them.
-            !self.web_search()
+            !review.doubted()
+                && !self.web_search()
                 && self.held().is_none()
                 && !self.allowed.is_empty()
                 && review
@@ -2098,6 +2115,10 @@ impl Agent {
         {
             return false;
         }
+        let refused = self
+            .pending_review()
+            .filter(|(_, review)| !allow && review.other.is_some())
+            .and_then(|(_, review)| review.allowed());
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
             return false;
         };
@@ -2106,9 +2127,10 @@ impl Agent {
             reply["note"] = note.into();
         }
         match flight.run.answer(request, &reply) {
-            Ok(()) => {
-                answer.answered(allow);
-                true
+            Ok(counts) => {
+                answer.given(allow, counts);
+                self.allowed.retain(|it| Some(it) != refused.as_ref());
+                counts
             }
             // The first answer counts, and this one came second.
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {

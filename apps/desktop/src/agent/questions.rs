@@ -263,9 +263,13 @@ impl Agent {
             return Err(GONE);
         };
         match flight.run.answer(request, &reply) {
-            Ok(()) => {
-                answer.keep_reply(&reply);
-                Ok(())
+            Ok(counts) => {
+                answer.keep_reply(&reply, counts);
+                if counts {
+                    Ok(())
+                } else {
+                    Err("The turn is stopping. Axio can’t tell whether your answer arrived.")
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 answer.see_answer(&flight.run);
