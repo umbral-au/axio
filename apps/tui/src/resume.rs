@@ -14,8 +14,9 @@ use axio_settings::settings::{Layer, Settings};
 use axio_term::{Notice, Outcome, Transcript};
 
 use super::backend::{Backend, Log, model};
+use super::pickers::Picker;
 use super::sessions::{self, Sessions};
-use super::{Message, Picker, Session, activity, copy, status, wording, workspace};
+use super::{Message, Session, activity, copy, status, wording, workspace};
 
 /// Lines of the last answer a resumed session shows.
 const RESUMED_LINES: usize = 12;

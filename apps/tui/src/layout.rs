@@ -1,9 +1,10 @@
 //! Assemble the live rows above and below the editor and position the cursor.
 
+use super::pickers::Picker;
 use super::questions::{Pending, Pick, Reply};
 use super::{
-    ADDED, BOLD, CHOSEN, DIM, Picker, REMOVED, Retrying, Session, Shade, WARNING, commands,
-    mentions, query_tail, wording,
+    ADDED, BOLD, CHOSEN, DIM, REMOVED, Retrying, Session, Shade, WARNING, commands, mentions,
+    wording,
 };
 use axio_runtime::files::mention;
 use axio_term::{Colour, Cursor, Drawn, Span, Style, Work};
@@ -633,4 +634,23 @@ impl Session {
         while self.inline.draw(&mut self.transcript, &mut out)? == Drawn::Pending {}
         out.flush()
     }
+}
+
+/// Keep the end of a search and a cell for the cursor in view.
+pub(super) fn query_tail(prefix: &str, query: &str, width: usize) -> (String, usize) {
+    use axio_term::width as cells;
+    let room = width.saturating_sub(cells(prefix) + 1);
+    let mut shown = Vec::new();
+    let mut used = 0;
+    for c in query.chars().rev() {
+        let n = cells(c.encode_utf8(&mut [0; 4]));
+        if used + n > room {
+            break;
+        }
+        used += n;
+        shown.push(c);
+    }
+    let shown: String = shown.into_iter().rev().collect();
+    let column = (cells(prefix) + used).min(width.saturating_sub(1));
+    (shown, column)
 }

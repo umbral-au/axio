@@ -12,7 +12,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use axio_core::permission::{Decision, Rule, Rules};
 use axio_settings::settings::{File, Layer, Settings};
 
+use super::Session;
 use axio_settings::Standing;
+use axio_term::Outcome;
 
 #[cfg(test)]
 mod tests;
@@ -122,4 +124,16 @@ pub(super) fn listing(settings: &Settings, session: &[Rule], unapplied: &[String
     lines.extend(unapplied.iter().cloned());
     lines.push("Without a matching rule, reads inside the workspace run, as do task updates, saved output reads and polling or stopping background commands started here. Other calls ask.".into());
     lines.join("\n")
+}
+
+impl Session {
+    /// Lists the rules that apply and where each comes from, in the
+    /// transcript. Nothing is sent to the model.
+    pub(super) fn show_permissions(&mut self) {
+        let session = self.approved.rules();
+        let text = listing(&self.settings, &session, &self.unapplied);
+        let id = self.transcript.output("Permissions");
+        self.transcript.append(id, &text);
+        self.transcript.finish(id, Outcome::Done);
+    }
 }
