@@ -2,12 +2,14 @@
 //! Its private parts start and end programs, so nothing else is written there.
 mod click;
 mod commands;
+mod output;
 mod panes;
 mod session;
 mod tabs;
 mod view;
 use super::*;
 pub(crate) use click::{Frame, TerminalPress};
+pub use output::OutputTarget;
 use panes::split_width;
 pub use session::*;
 pub use tabs::Terminals;
