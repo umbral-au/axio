@@ -27,12 +27,12 @@ mod web_search;
 
 use server::{BOUND, Event, Reply, Server};
 
-const READ: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/read-call.sse");
-const EDIT: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/edit-call.sse");
-const ANSWER: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/answer.sse");
-const TEXT: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/text.sse");
-const ERROR: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/error.sse");
-const INCOMPLETE: &[u8] = include_bytes!("../../../axio-openai/tests/fixtures/incomplete.sse");
+const READ: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/read-call.sse");
+const EDIT: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/edit-call.sse");
+const ANSWER: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/answer.sse");
+const TEXT: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/text.sse");
+const ERROR: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/error.sse");
+const INCOMPLETE: &[u8] = include_bytes!("../../../../axio-openai/tests/fixtures/incomplete.sse");
 
 /// A plain answer that cites a page without linking it in its text.
 fn cited() -> Reply {
