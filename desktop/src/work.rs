@@ -113,12 +113,7 @@ impl Project {
 
 impl Chat {
     pub fn failed(&self) -> bool {
-        !self.agent.running()
-            && self
-                .agent
-                .history
-                .last()
-                .is_some_and(|answer| matches!(answer.label(), "Errors" | "Failed" | "Blocked"))
+        state::turn(self).is_some_and(state::State::failed)
     }
 
     /// Archived chats wait for nothing, as in the sidebar's Activity counts.
@@ -351,7 +346,7 @@ impl Axio {
                                 redraw = true;
                                 #[cfg(axio_appkit)]
                                 if !waiting && chat.agent.pending_review().is_some() {
-                                    transcript::announce("An agent action needs review.");
+                                    transcript::announce("An agent needs you.");
                                 }
                             }
                             if running && !chat.agent.running() {
@@ -565,7 +560,7 @@ impl Axio {
             self.tell(if filter == picker::Filter::Unread {
                 "No unread replies."
             } else {
-                "No agent is waiting for review."
+                "Nothing needs you."
             });
             return;
         };
@@ -1365,21 +1360,42 @@ fn status_counts_only_this_window_and_reports_the_selected_turn() {
         workspace_status(&projects, 1),
         "Window · 0 running · This chat · Stopped"
     );
+    for (status, word) in [
+        ("Complete", "Done"),
+        ("Incomplete reply", "Failed"),
+        ("From another version of Axio", "Can’t tell"),
+    ] {
+        projects[1].chat_mut().agent.history[0].status = status;
+        assert_eq!(
+            workspace_status(&projects, 1),
+            format!("Window · 0 running · This chat · {word}")
+        );
+    }
     projects[1].new_chat();
     assert_eq!(
         workspace_status(&projects, 1),
         "Window · 0 running · This chat · idle"
     );
+    let data = project::fixture();
+    let (chat, _engine) = state::tests::at_work(&data, None, false);
+    assert!(chat.agent.running());
+    *projects[1].chat_mut() = chat;
+    assert_eq!(
+        workspace_status(&projects, 1),
+        "Window · 0 running · This chat · Can’t tell"
+    );
 }
 
 #[cfg(feature = "voice-local")]
 pub fn workspace_status(projects: &[Project], selected: usize) -> String {
-    let running: usize = projects.iter().map(|p| p.work.active_count()).sum();
-    let agent = &projects[selected].chat().agent;
-    let state = if agent.running() && agent.target().is_none() {
-        "Stopping"
+    let works = |c: &&Chat| state::turn(c).is_some_and(state::State::works);
+    let chats = projects.iter().flat_map(|p| &p.work.chats);
+    let running = chats.filter(works).count();
+    let chat = projects[selected].chat();
+    let state = if chat.agent.running() && chat.agent.target().is_none() {
+        "Stopping".into()
     } else {
-        agent.history.last().map_or("idle", |a| a.status)
+        state::turn(chat).map_or("idle".into(), state::State::word)
     };
     format!("Window · {running} running · This chat · {state}")
 }

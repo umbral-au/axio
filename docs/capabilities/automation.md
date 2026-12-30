@@ -1176,6 +1176,23 @@ permission modes keep working names until the first terminal release.
       records that belong to another one, a worktree is a project of its
       own. Each folder keeps its own files, terminals, drafts and one
       writer at a time.
+  73. Give a chat one state, with the same word, mark and colour in the
+      sidebar, in Activity, in Commands and in the window's status. Show
+      the most urgent one and speak all of them. Mark how a turn ended
+      until it was seen, then keep only the word of one that did not
+      finish. Say that Axio can't tell about a turn it cannot read, never
+      that it runs or is done. Never show the text of a draft.
+- **Verification for 73.** [State tests](../../desktop/src/state.rs) go
+  through every kind of turn with and without a draft, a queue and a busy
+  folder. They cover seen and unseen failures, a turn from another version
+  while it works and after it ended, and chats that the last window left.
+  They fix the place, mark and colour of each state and count each chat
+  once. [Agent tests](../../desktop/src/agent/tests.rs) check that a
+  question ends with its turn and that a failure shows before the engine is
+  gone.
+  A [row test](../../desktop/src/ui/picker.rs) compares Activity with the
+  sidebar, and [theme tests](../../desktop/src/theme.rs) hold the marks to
+  a contrast floor. No automated test looks at the drawn marks.
 - **Verification for 72.** [Group tests](../../desktop/src/group.rs) read
   records that Git wrote, for named, detached and nested worktrees and a
   submodule, and refuse copied, moved and altered ones and links to a

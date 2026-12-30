@@ -1,4 +1,35 @@
 use super::*;
+use crate::state::{self, State};
+
+/// What a row of Activity or Commands says about its chat.
+struct Row {
+    state: Option<State>,
+    detail: String,
+    heard: String,
+}
+
+// The state is the one that the chat's row in the sidebar shows. What else is
+// true comes with the detail.
+fn activity(chat: &project::Chat) -> Row {
+    let mut states = state::all(chat);
+    let turn = chat.agent.activity();
+    let mut heard = state::spoken(&states);
+    if chat.unread {
+        heard.push_str(" · unread");
+    }
+    if !turn.is_empty() {
+        heard.push_str(" · ");
+        heard.push_str(&turn);
+    }
+    states.retain(|state| state.shows());
+    let mut detail: Vec<_> = states.iter().skip(1).map(|state| state.word()).collect();
+    detail.extend((!turn.is_empty()).then_some(turn));
+    Row {
+        state: state::shown(&states),
+        detail: detail.join(" · "),
+        heard,
+    }
+}
 
 impl Axio {
     pub(super) fn picker_panel(
@@ -188,7 +219,7 @@ impl Axio {
                         Filter::Unread => "All replies have been read.",
                         Filter::Failed => "No failed or blocked turns.",
                         Filter::Running => "No agents are running.",
-                        Filter::Review => "No actions are waiting for review.",
+                        Filter::Review => "Nothing needs you.",
                     }
                 } else if picker.files
                     && picker.position.is_some()
@@ -226,22 +257,24 @@ impl Axio {
             } else {
                 ("", e.label.as_str())
             };
-            let hint = if let Command::OpenHit(hit) = &e.command {
-                format!("Line {}", hit.at.line)
-            } else if let Some(chat) = match e.command {
+            let chat = match e.command {
                 Command::Chat(i, n) => Some(&self.projects[i].work.chats[n]),
                 Command::Returned(turn) => crate::picker::turn_chat(&self.returned, turn),
                 _ => None,
-            } {
-                let mut hint = format!(
-                    "{}{}",
-                    if chat.unread { "New · " } else { "" },
-                    chat.agent.activity()
-                );
-                if !chat.follow_ups.is_empty() {
-                    hint.push_str(&format!(" · {} queued", chat.follow_ups.len()));
+            };
+            let activity = chat.map(activity);
+            let mut state = None;
+            let mut heard = None;
+            let hint = if let Command::OpenHit(hit) = &e.command {
+                format!("Line {}", hit.at.line)
+            } else if let Some(row) = activity {
+                state = row.state;
+                heard = Some(format!("{}{}", e.label, row.heard));
+                if state.is_none() && row.detail.is_empty() {
+                    e.hint.clone()
+                } else {
+                    row.detail
                 }
-                hint
             } else {
                 e.hint.to_owned()
             };
@@ -317,7 +350,7 @@ impl Axio {
                     } else {
                         Role::Button
                     })
-                    .aria_label(format!("{} {}", e.label, hint))
+                    .aria_label(heard.unwrap_or_else(|| format!("{} {}", e.label, hint)))
                     .aria_selected(selected)
                     .when(selected, |s| s.bg(SURFACE_SELECTED))
                     .child(icon(glyph))
@@ -338,6 +371,7 @@ impl Axio {
                         )
                     })
                     .child(div().flex_1())
+                    .children(state.map(parts::state_mark))
                     .child(muted(hint).flex_shrink_0())
                     .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                     .when(!picker.shortcuts, |s| {
@@ -558,7 +592,7 @@ impl Axio {
                         for (filter, label, glyph) in [
                             (Filter::All, "All", Icon::History),
                             (Filter::Running, "Running", Icon::Chat),
-                            (Filter::Review, "Needs review", Icon::Diff),
+                            (Filter::Review, "Needs you", Icon::Diff),
                             (Filter::Unread, "Unread", Icon::Down),
                             (Filter::Failed, "Failed", Icon::Stop),
                             (Filter::Queued, "Queued", Icon::History),
@@ -830,4 +864,50 @@ impl Axio {
                 .child(footer),
         )
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_chat_has_the_same_state_in_activity_as_in_the_sidebar() {
+    for (status, unread, draft, detail, heard) in [
+        ("Complete", true, false, "0:00", " · done · unread · 0:00"),
+        ("Complete", false, false, "0:00", " · done · 0:00"),
+        (
+            "Incomplete reply",
+            true,
+            true,
+            "Draft · Incomplete reply · 0:00",
+            " · failed · draft · unread · Incomplete reply · 0:00",
+        ),
+        (
+            "Tool refused",
+            false,
+            true,
+            "Blocked · 0:00",
+            " · draft · blocked · 0:00",
+        ),
+        (
+            "From another version of Axio",
+            false,
+            false,
+            "From another version of Axio · 0:00",
+            " · can’t tell · From another version of Axio · 0:00",
+        ),
+    ] {
+        let mut answer = agent::Answer::default();
+        answer.status = status;
+        let mut chat = project::Chat {
+            unread,
+            ..Default::default()
+        };
+        chat.agent.history.push(answer);
+        if draft {
+            chat.note = "private words".into();
+        }
+        let row = activity(&chat);
+        assert_eq!(row.state, state::shown(&state::all(&chat)));
+        assert_eq!((row.detail.as_str(), row.heard.as_str()), (detail, heard));
+    }
+    let new = activity(&project::Chat::default());
+    assert!(new.state.is_none() && new.detail.is_empty() && new.heard.is_empty());
 }

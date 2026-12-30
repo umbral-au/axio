@@ -21,35 +21,6 @@ pub(super) fn divider(cx: &mut Context<Axio>) -> impl IntoElement {
         ))
 }
 
-fn row_action(
-    id: &'static str,
-    label: String,
-    glyph: Icon,
-    cmd: Command,
-    cx: &mut Context<Axio>,
-) -> Stateful<Div> {
-    row()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .h(px(24.))
-        .px(px(4.))
-        .flex_shrink_0()
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(|s| s.bg(SURFACE_ACTIVE))
-        .child(icon(glyph))
-        // Keep the press away from the row, which would open the file.
-        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
-        .on_click(cx.listener(move |app, _, window, cx| {
-            cx.stop_propagation();
-            app.act(cmd.clone(), window, cx);
-        }))
-}
-
 fn track_hover(row: Stateful<Div>, path: &str, cx: &mut Context<Axio>) -> Stateful<Div> {
     let path = path.to_owned();
     row.on_hover(cx.listener(move |app, over: &bool, _, cx| {
@@ -459,12 +430,7 @@ impl Axio {
                 .child(muted(format!("Reading {}…", title.to_lowercase())))
                 .into_any_element();
         }
-        let mut scopes = row()
-            .gap(px(2.))
-            .p(px(3.))
-            .bg(SURFACE_RAISED)
-            .rounded(px(8.))
-            .flex_shrink_0();
+        let mut scopes = parts::segments();
         for (scope, label) in [
             (All, "All changes"),
             (Tracked, "Tracked files"),
@@ -477,32 +443,13 @@ impl Axio {
             if matches!(scope, Tracked | Untracked) && !selected {
                 continue;
             }
-            scopes = scopes.child(
-                div()
-                    .id(label)
-                    .role(Role::Button)
-                    .aria_label(format!("Review {}", label.to_lowercase()))
-                    .aria_selected(selected)
-                    .focusable()
-                    .tab_stop(true)
-                    .flex_1()
-                    .text_center()
-                    .text_size(type_size(12.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .border_2()
-                    .border_color(CLEAR)
-                    .focus_visible(|s| s.border_color(FOCUS_RING))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(SURFACE_HOVER))
-                    .when(selected, |s| {
-                        s.bg(SURFACE_SELECTED).font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .child(label)
-                    .on_click(cx.listener(move |app, _, window, cx| {
-                        app.act(Command::CompareScope(scope), window, cx)
-                    })),
-            );
+            scopes = scopes.child(parts::segment(
+                label,
+                format!("Review {}", label.to_lowercase()),
+                selected,
+                Command::CompareScope(scope),
+                cx,
+            ));
         }
         use crate::picker::branches::Purpose;
         let controls = row()

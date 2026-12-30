@@ -5,6 +5,7 @@ mod choice;
 mod conversation;
 mod dictation;
 mod dock;
+mod parts;
 mod picker;
 mod pictures;
 mod pull_request;
@@ -718,6 +719,36 @@ fn button_in(
         },
     ))
 }
+// A small button inside a row that does something itself.
+fn row_action(
+    id: &'static str,
+    label: String,
+    glyph: Icon,
+    cmd: Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    row()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .h(px(24.))
+        .px(px(4.))
+        .flex_shrink_0()
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|s| s.bg(SURFACE_ACTIVE))
+        .child(icon(glyph))
+        // Keep the press away from the row, which would open the file.
+        .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(cx.listener(move |app, _, window, cx| {
+            cx.stop_propagation();
+            app.act(cmd.clone(), window, cx);
+        }))
+}
+
 fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<Axio>) -> Div {
     let on = |active| {
         if active {
