@@ -129,7 +129,8 @@ impl Axio {
             | Command::ReviewRemoval(_)
             | Command::PickBase(_)
             | Command::ReviewTask(..) => unreachable!(),
-            Command::Switch | Command::Remove | Command::SetUp | Command::Branches(_) => {
+            Command::SetUp => self.setup_picker(window, cx),
+            Command::Switch | Command::Remove | Command::Branches(_) => {
                 self.open_picker(crate::Command::Worktrees(cmd), window, cx)
             }
         }

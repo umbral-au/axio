@@ -51,8 +51,6 @@ impl Axio {
             "Commit staged changes"
         } else if picker.task.is_some() {
             "New branch name"
-        } else if picker.setup.is_some() {
-            "Set up new worktrees"
         } else if picker.removal {
             "Remove Git worktree"
         } else if picker.worktrees {
@@ -121,7 +119,6 @@ impl Axio {
             }
             .into(),
             _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
-            _ if picker.setup.is_some() && picker.loading.is_some() => "Reading choices…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
@@ -148,10 +145,6 @@ impl Axio {
             "Name the new branch. Git will use the same name for a folder beside this project."
         } else if picker.branches.is_some() && picker.entries.is_empty() {
             "No local branches yet. Make a commit first."
-        } else if picker.setup.is_some() && self.field.text().trim().is_empty() {
-            crate::picker::setup::NOTHING
-        } else if picker.setup.is_some() {
-            "No ignored file with this name. Type its path in the main folder."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
@@ -213,7 +206,7 @@ impl Axio {
             Some("↵  Move draft")
         } else if picker.queue {
             Some("↵  Load draft")
-        } else if picker.choosing.is_some() || picker.setup.is_some() || picker.setting_up {
+        } else if picker.choosing.is_some() || picker.setting_up {
             Some("↵  Choose")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
@@ -612,9 +605,6 @@ impl Axio {
                         }))
                     })
                     .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
-                    .when(picker.setup.is_some(), |s| {
-                        s.child(muted(crate::picker::setup::NOTE))
-                    })
                     .when_some(set_up, |s, set_up| s.child(set_up_steps(set_up)))
                     .when_some(
                         picker

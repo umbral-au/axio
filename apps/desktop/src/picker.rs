@@ -102,8 +102,6 @@ pub struct Picker {
     pub activity: Option<Filter>,
     pub settings: bool,
     pub dictionary: Option<Vec<dictation::text::Entry>>,
-    /// What new worktrees get, to choose from.
-    pub setup: Option<setup::Chooser>,
     /// The steps of the newest set-up are shown above the list.
     pub setting_up: bool,
     pub shortcuts: bool,
@@ -536,11 +534,6 @@ impl Picker {
             self.dictionary = Some(words);
             return;
         }
-        if let Some(chooser) = self.setup.take() {
-            self.search_setup(&chooser, query);
-            self.setup = Some(chooser);
-            return;
-        }
         if let Some(id) = self.terminal_name {
             self.entries.clear();
             if let Some(name) = terminal::terminal_label(query) {
@@ -942,8 +935,6 @@ impl Axio {
                 window,
                 cx,
             )
-        } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
-            self.setup_picker(window, cx)
         } else if matches!(kind, Command::Chats(chats::Command::RecentProjects)) {
             let mut picker = Picker {
                 recent: true,
@@ -1403,8 +1394,6 @@ impl Axio {
                 (21, "New path for this file")
             } else if words {
                 (31, "Dictation words")
-            } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
-                (34, "What new worktrees get")
             } else if matches!(
                 kind,
                 Command::Settings(settings::Command::Open)
