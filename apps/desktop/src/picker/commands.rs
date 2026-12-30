@@ -563,3 +563,113 @@ impl Picker {
         picker
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_find_projects_and_chats_by_name_after_the_commands() {
+        let root = project::fixture();
+        let mut projects = Vec::new();
+        for name in ["", "shore-files", "reef"] {
+            let mut p = Project::default();
+            if !name.is_empty() {
+                p.root = root.join(name);
+            }
+            projects.push(p);
+        }
+        for title in ["Count the waves", "", "Files of the reef"] {
+            let chat = project::Chat {
+                custom_title: title.into(),
+                note: "an unsent draft".into(),
+                archived: title.starts_with("Files"),
+                ..Default::default()
+            };
+            projects[2].work.chats.push(chat);
+        }
+        let mut menu = Picker::commands(true);
+        menu.add_places(&projects, &[]);
+        let mut found = |query: &str| -> Vec<String> {
+            menu.search(query);
+            let entries = menu.matches.iter().map(|&i| &menu.entries[i]);
+            entries.map(|e| e.label.clone()).collect()
+        };
+        assert_eq!(found("reef")[..2], ["reef", "reef · Count the waves"]);
+        assert_eq!(found("count the")[0], "reef · Count the waves");
+        let all = found("");
+        assert!(
+            !all.iter()
+                .any(|label| label.contains("draft") && label.contains('·'))
+        );
+        assert!(
+            !all.iter().any(|label| label.contains("Files of")),
+            "archived"
+        );
+        // A command with the same word stays above a project.
+        let files = found("files");
+        let at = |label: &str| files.iter().position(|l| l == label).unwrap();
+        assert!(at("Toggle files") < at("shore-files"));
+        menu.search("waves");
+        assert!(matches!(
+            menu.choice(),
+            Some(Command::Chats(chats::Command::Show(2, _)))
+        ));
+        menu.search("reef");
+        assert!(matches!(
+            menu.choice(),
+            Some(Command::Chats(chats::Command::Project(2)))
+        ));
+    }
+
+    #[test]
+    fn branch_actions_are_separate_project_commands() {
+        for active in [true, false] {
+            let mut picker = Picker::commands(active);
+            for label in ["New task worktree…", "Compare with branch…"] {
+                picker.search(label.trim_end_matches('…'));
+                assert_eq!(
+                    picker
+                        .matches
+                        .iter()
+                        .filter(|&&i| picker.entries[i].label == label)
+                        .count(),
+                    usize::from(active),
+                    "{label}",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn worktree_switching_is_discoverable_only_in_a_project() {
+        for active in [true, false] {
+            let mut menu = Picker::commands(active);
+            menu.search("worktree");
+            assert_eq!(menu.total, 4 * usize::from(active));
+            let count = |wanted: fn(&Command) -> bool| {
+                let entries = menu.matches.iter().map(|&i| &menu.entries[i].command);
+                entries.filter(|command| wanted(command)).count()
+            };
+            let switch = count(|command| {
+                matches!(
+                    command,
+                    Command::Worktrees(crate::worktrees::Command::Switch)
+                )
+            });
+            let remove = count(|command| {
+                matches!(
+                    command,
+                    Command::Worktrees(crate::worktrees::Command::Remove)
+                )
+            });
+            let setup = count(|command| {
+                matches!(
+                    command,
+                    Command::Worktrees(crate::worktrees::Command::SetUp)
+                )
+            });
+            assert_eq!([switch, remove, setup], [usize::from(active); 3]);
+        }
+    }
+}

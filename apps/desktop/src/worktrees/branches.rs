@@ -173,3 +173,25 @@ impl Axio {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Command;
+    use crate::worktrees::branches;
+    use picker::Picker;
+
+    #[test]
+    fn held_return_cannot_choose_an_arbitrary_comparison() {
+        let mut rows = Rows::default();
+        let main = Command::Changes(changes::Command::Compare);
+        rows.entries.push(Entry::new("main".into(), "", main));
+        let mut p = Picker::with(branches::Purpose::Compare, rows);
+        branches::sift(&mut p.rows, "");
+        assert!(p.choice().is_none());
+        p.step(true);
+        assert!(p.choice().is_some());
+        branches::sift(&mut p.rows, "main");
+        assert!(p.choice().is_some());
+    }
+}
