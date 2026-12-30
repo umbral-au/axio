@@ -19,8 +19,9 @@ mod setting_rows;
 #[path = "worktrees/setup.rs"]
 pub mod setup;
 mod shortcuts;
+pub use crate::files::SymbolJump;
 pub use list::{Back, List, Look, Place};
-pub use outline::{SymbolJump, folded};
+pub use outline::folded;
 #[path = "worktrees/task.rs"]
 mod task;
 mod transfer;
@@ -98,7 +99,6 @@ pub struct Picker {
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
-    pub symbols: Option<Arc<project::lines::Target>>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
 }
@@ -567,7 +567,7 @@ impl Picker {
             self.matches = (0..self.total).collect();
             return;
         }
-        let query = if self.symbols.is_some() || self.worktrees {
+        let query = if self.worktrees {
             outline::folded(query)
         } else {
             query.trim().to_lowercase()
@@ -578,15 +578,6 @@ impl Picker {
         self.position = None;
         let normalized;
         let mut search = query.as_str();
-        let mut symbol_line = None;
-        if self.symbols.is_some()
-            && let Some((name, suffix)) = search.rsplit_once(':')
-            && let Ok(line) = suffix.parse::<usize>()
-            && !self.entries.iter().any(|e| e.searchable == search)
-        {
-            symbol_line = Some(line);
-            search = name.trim_end();
-        }
         if self.files {
             normalized = query.replace('\\', "/");
             search = normalized.strip_prefix("./").unwrap_or(&normalized);
@@ -628,12 +619,6 @@ impl Picker {
             .enumerate()
             .filter(|(_, e)| !current_only || self.active_file.as_ref() == Some(&e.label))
             .filter_map(|(i, e)| {
-                if let (Some(line), Command::Files(files::Command::JumpToSymbol(jump))) =
-                    (symbol_line, &e.command)
-                    && line != jump.line
-                {
-                    return None;
-                }
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
                 let score = if exact {
@@ -690,7 +675,10 @@ impl Picker {
     fn announce_selection(&self) {
         if let Some(index) = self.matches.get(self.selected) {
             let entry = &self.entries[*index];
-            if self.symbols.is_some() {
+            if matches!(
+                entry.command,
+                Command::Files(files::Command::JumpToSymbol(_))
+            ) {
                 transcript::announce(&format!("{}, {}", entry.label, entry.hint));
             } else {
                 transcript::announce(&entry.label);
@@ -732,7 +720,7 @@ impl Picker {
     }
 }
 
-fn rank(path: &str, query: &str) -> Option<u8> {
+pub(crate) fn rank(path: &str, query: &str) -> Option<u8> {
     let file = path.rsplit('/').next()?;
     if query.is_empty() || file == query || path == query {
         Some(0)
@@ -753,17 +741,6 @@ impl Axio {
         let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
             return;
         };
-        let outline = matches!(kind, Command::Files(files::Command::GoToSymbol));
-        if outline {
-            if !self.project().editing() || self.project().review || self.work().expanded {
-                self.tell("Open a file in the editor to go to a line.");
-                if let Some(handle) = restore {
-                    window.focus(&handle, cx);
-                }
-                return;
-            }
-            restore = Some(self.document.view.focus_handle(cx));
-        }
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
         let creating = matches!(kind, Command::Files(files::Command::New));
@@ -786,18 +763,6 @@ impl Axio {
                 decline: Some((run, request)),
                 ..Default::default()
             }
-        } else if outline {
-            let Some(target) = self.line_target() else {
-                return;
-            };
-            let Some(list) = Picker::outline(target, &self.document.text()) else {
-                self.tell(
-                    "Symbol search supports Rust, Python, JavaScript, TypeScript and Markdown.",
-                );
-                self.focus_surface(window, cx);
-                return;
-            };
-            list
         } else if creating {
             Picker {
                 creating: Some(self.index),
@@ -1173,8 +1138,6 @@ impl Axio {
                     | Command::Worktrees(crate::worktrees::Command::Remove)
             ) {
                 (24, "Branch, folder or commit")
-            } else if outline {
-                (23, "Search symbols in this file")
             } else if creating {
                 (14, "New file path")
             } else if matches!(naming, Some(files::Naming::Folder(_))) {

@@ -1,12 +1,14 @@
 //! Create a folder, or move or delete one file, from Files and the command
 //! list. The project module checks every path again before it changes disk.
 mod go_to;
+mod outline;
 pub(crate) mod quick;
 mod refresh;
 mod view;
 
 use super::*;
 pub(crate) use go_to::GoTo;
+pub use outline::SymbolJump;
 use project::Target;
 use rules::{OnList, OnPage, Rules};
 #[cfg(test)]
@@ -211,7 +213,8 @@ impl Axio {
                 }
             }
             Command::GoToLine => self.open_go_to(window, cx),
-            Command::QuickOpen | Command::GoToSymbol | Command::New | Command::NewFolder => {
+            Command::GoToSymbol => self.open_outline(window, cx),
+            Command::QuickOpen | Command::New | Command::NewFolder => {
                 self.open_picker(crate::Command::Files(cmd), window, cx)
             }
             Command::EditLines(action, target) => {

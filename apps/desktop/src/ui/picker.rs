@@ -26,8 +26,6 @@ impl Axio {
         let set_up_title = set_up.map(|s| s.title());
         let title = if let Some(title) = &set_up_title {
             title.as_str()
-        } else if picker.symbols.is_some() {
-            "Go to symbol in file"
         } else if picker.creating.is_some() {
             "New file"
         } else if let Some(naming) = &picker.naming {
@@ -116,8 +114,6 @@ impl Axio {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
             "No available worktrees for this repository."
-        } else if picker.symbols.is_some() && picker.entries.is_empty() {
-            "No declarations or headings found in this file."
         } else if picker.creating.is_some() {
             "Enter a file name or a project path in an existing folder."
         } else if let Some(naming) = &picker.naming {
@@ -153,8 +149,6 @@ impl Axio {
             None
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
-        } else if picker.symbols.is_some() {
-            Some("↵  Go")
         } else if picker.moving_draft {
             Some("↵  Move draft")
         } else if picker.queue {
