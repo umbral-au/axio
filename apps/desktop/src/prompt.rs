@@ -116,7 +116,8 @@ impl Axio {
             Command::AddPicture => self.choose_pictures(window, cx),
             Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
-            Command::MoveDraft | Command::InsertPath | Command::FollowUps => {
+            Command::FollowUps => self.open_follow_ups(window, cx),
+            Command::MoveDraft | Command::InsertPath => {
                 self.open_picker(crate::Command::Prompt(cmd), window, cx)
             }
             Command::AddSelection => self.add_selection(window, cx),

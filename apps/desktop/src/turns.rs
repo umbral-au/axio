@@ -2,6 +2,8 @@
 use super::*;
 use rules::{OnField, OnList, OnPage, Rules};
 
+pub(crate) mod queue;
+
 #[derive(Clone)]
 pub enum Command {
     Files(turn_files::Action, u64),
