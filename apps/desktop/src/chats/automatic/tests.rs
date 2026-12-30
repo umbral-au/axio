@@ -227,3 +227,43 @@ fn deleting_one_of_fifty_one_chats_reads_again_only_after_the_outcome() {
         assert!(!projects[1].history.offer_retry());
     }
 }
+
+#[test]
+fn the_short_list_has_no_refresh_row_but_the_full_page_does() {
+    let mut history = History::default();
+    history.listed(page("", 0, None).unwrap());
+    assert_eq!(history.list_label(false), None);
+    assert_eq!(history.list_label(true), Some("Refresh history"));
+}
+
+#[test]
+fn trying_again_keeps_the_same_row_while_the_list_loads() {
+    let root = fixture();
+    let mut projects = [Project::default(), Project::open(&root).unwrap()];
+    let job = Listing::begin(&mut projects, 1).unwrap();
+    job.read(None).apply(&mut projects[1]);
+    let history = &mut projects[1].history;
+    assert_eq!(history.list_label(false), Some("Saved chats · Try again"));
+    history.loading = true;
+    history.refreshing = true;
+    assert_eq!(history.list_label(false), Some("Reading saved chats…"));
+    history.loading = false;
+    history.refreshing = false;
+    assert_eq!(history.list_label(false), Some("Saved chats · Try again"));
+}
+
+#[test]
+fn automatic_reads_only_show_progress_after_a_delay() {
+    let root = fixture();
+    let mut projects = [Project::default(), Project::open(&root).unwrap()];
+    let job = Listing::begin(&mut projects, 1).unwrap();
+    let history = &mut projects[1].history;
+    assert_eq!(history.list_label(false), None);
+    history.show_progress();
+    assert_eq!(history.list_label(false), Some("Reading saved chats…"));
+    job.read(None).apply(&mut projects[1]);
+    assert_eq!(
+        projects[1].history.list_label(false),
+        Some("Saved chats · Try again")
+    );
+}

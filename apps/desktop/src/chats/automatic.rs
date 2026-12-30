@@ -10,11 +10,14 @@ use std::sync::{
 #[cfg(test)]
 mod tests;
 
-pub(super) struct Reading(Arc<AtomicBool>);
+pub(super) struct Reading {
+    cancel: Arc<AtomicBool>,
+    slow: bool,
+}
 
 impl Drop for Reading {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.cancel.store(true, Ordering::Relaxed);
     }
 }
 
@@ -37,6 +40,22 @@ impl History {
 
     pub(super) fn offer_retry(&self) -> bool {
         self.retry && !self.loading && !self.listing()
+    }
+
+    fn show_progress(&mut self) {
+        if let Some(read) = &mut self.listing {
+            read.slow = true;
+        }
+    }
+
+    pub(super) fn list_label(&self, expanded_here: bool) -> Option<&'static str> {
+        if self.refreshing || self.listing.as_ref().is_some_and(|read| read.slow) {
+            Some("Reading saved chats…")
+        } else if self.offer_retry() {
+            Some("Saved chats · Try again")
+        } else {
+            (expanded_here && !self.listing()).then_some("Refresh history")
+        }
     }
 
     pub(super) fn listed(&mut self, page: saved::Page) {
@@ -74,7 +93,10 @@ impl Listing {
             return None;
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        p.history.listing = Some(Reading(cancel.clone()));
+        p.history.listing = Some(Reading {
+            cancel: cancel.clone(),
+            slow: false,
+        });
         Some(Self {
             root: p.root.clone(),
             keys: p.wanted_chats(),
@@ -126,6 +148,20 @@ impl Axio {
             let Some(job) = Listing::begin(&mut self.projects, i) else {
                 continue;
             };
+            let cancel = job.cancel.clone();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    if !cancel.load(Ordering::Relaxed) {
+                        app.projects[i].history.show_progress();
+                        app.chat_browser.keep_place();
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
             let task = cx
                 .background_executor()
                 .spawn(async move { job.read(work::executable().ok().as_deref()) });

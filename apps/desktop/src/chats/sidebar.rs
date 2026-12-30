@@ -1,5 +1,4 @@
 use super::*;
-
 use crate::Command;
 use crate::state::{self, State};
 use crate::theme::*;
@@ -455,11 +454,9 @@ impl Axio {
             if !self.archived || load_archives || !saved.is_empty() {
                 if query.is_empty() {
                     for &i in &members {
-                        if self.projects[i].history.offer_retry() {
-                            let label = in_branch(
-                                "Saved chats · Try again",
-                                group::branch(&self.projects, i),
-                            );
+                        let refresh = full && self.index == i && !self.archived;
+                        if let Some(label) = self.projects[i].history.list_label(refresh) {
+                            let label = in_branch(label, group::branch(&self.projects, i));
                             items.push(
                                 button(
                                     format!("history-{i}"),

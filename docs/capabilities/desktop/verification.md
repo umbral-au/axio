@@ -41,7 +41,9 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   check that temporary styling and wrapping preserve selection and undo.
   For 23, the [opening tests](../../../apps/desktop/src/chats/automatic/tests.rs)
   check that 2,000 chats wait for a worker, folded projects wait for
-  expansion and late replies cannot restore a removed chat.
+  expansion and late replies cannot restore a removed chat. They check
+  slow reads, retry, refresh and deletion with 51 chats. [History tests](../../../apps/desktop/src/chats/history.rs)
+  distinguish a damaged chat from a failed listing in another project.
   [Sidebar tests](../../../apps/desktop/src/chats/sidebar/recent.rs) check
   the five newest across worktrees, pinned and left-open chats, search
   and archives. The

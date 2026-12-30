@@ -126,7 +126,7 @@ async fn three_projects(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(!app.projects[1].history.full && !app.projects[2].history.full);
             assert!(app.projects[3].history.full);
-            assert_eq!(app.chat_browser.scroll.children_count(), before + 1);
+            assert_eq!(app.chat_browser.scroll.children_count(), before + 2);
             assert!(app.chat_browser.focus.contains_focused(w, cx));
             assert_eq!(app.project().selected, 0);
         })
@@ -149,6 +149,7 @@ async fn keep_place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             app.projects[1].history.catalog = None;
+            app.projects[1].history.full = true;
             app.projects[2]
                 .work
                 .chats
@@ -183,13 +184,25 @@ async fn keep_place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     wait_loaded(handle, cx).await;
-    handle
-        .update(cx, |app, w, _| {
+    let (before, count) = handle
+        .update(cx, |app, w, cx| {
             let scroll = &app.chat_browser.scroll;
             assert!(scroll.children_count() > rows);
             assert_eq!(scroll.top_item(), top + (scroll.children_count() - rows));
             assert!(focus.is_focused(w));
             assert_eq!(app.editor.text(), "still typing");
+            let here = (scroll.top_item(), scroll.children_count());
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
+            here
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            let scroll = &app.chat_browser.scroll;
+            // Refresh history appears above the visible part of the second project.
+            assert_eq!(scroll.children_count(), count + 1);
+            assert_eq!(scroll.top_item(), before + 1);
         })
         .unwrap();
 }

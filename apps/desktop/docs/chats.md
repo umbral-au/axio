@@ -459,14 +459,17 @@ Choose **Show more** to see the full page until you close the project.
 Pressing Return moves the keyboard to the first chat that appears.
 Search and **Archived chats** show all matches on the page.
 A damaged chat is marked **Damaged**. You can still open the others.
+If it takes more than a second, the sidebar says **Reading saved chats…**.
 If the list fails to load, choose **Saved chats · Try again**.
+To include chats started in the terminal, choose **Refresh history** in
+Commands or on the full page.
 Search by a custom name or open **Archived chats** to find a hidden chat.
 
 Use **Older chats** and **Newer chats** to browse this folder's history
 or saved search results in pages of 50. Pins from other pages can add
 rows. Open and archived sessions count toward the page size and are
 hidden from the saved list. If chats
-move between pages, choose **Saved chats · Try again** or repeat the search.
+move between pages, choose **Refresh history** or repeat the search.
 Choose a ready chat to read its redacted history and continue it. In a
 long chat, use **Show earlier messages** at the top or **Show newer
 messages** at the bottom. **Jump to latest** returns to the end when

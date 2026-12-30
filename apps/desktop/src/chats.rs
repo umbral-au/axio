@@ -150,6 +150,7 @@ pub struct History {
     // Independent of a transcript or a search the person asked for.
     listing: Option<automatic::Reading>,
     retry: bool,
+    refreshing: bool,
     pub full: bool,
     pub catalog: Option<crate::saved::Page>,
     pub saved_matches: Option<(crate::saved::Search, crate::saved::Page)>,
@@ -243,7 +244,8 @@ impl Axio {
                 self.switch_to_chat(window, cx);
             }
             Command::LoadSaved(i) => {
-                if !self.projects[i].root.as_os_str().is_empty() {
+                let p = &self.projects[i];
+                if !p.root.as_os_str().is_empty() && !p.history.listing() {
                     self.load_saved(i, None, None, None, window, cx);
                 }
             }

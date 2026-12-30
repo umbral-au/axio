@@ -23,6 +23,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       and scroll position in place, and the session logs unchanged.
       Skip closed and folded projects. Keep readable chats available
       when one is damaged and offer a retry when the list fails.
+      Show progress for slow reads, allow a refresh and reload a page
+      displaced by deletion once the outcome is known.
 
 - **38.** Resume each project's saved chat without displacing new drafts.
       Identify recovered follow-ups waiting for a saved chat. Reopen
