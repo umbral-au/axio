@@ -129,11 +129,13 @@ impl Pane {
         let k = &event.keystroke;
         let m = k.modifiers;
         let mut d = self.raw.borrow_mut();
-        if d.marked.is_some() || m.alt || m.platform {
+        let key = k.key.as_str();
+        // The message box takes Alt+Enter as a new line, like Shift+Enter.
+        let line = key == "enter" && d.mode == 3;
+        if d.marked.is_some() || m.alt && !line || m.platform {
             return;
         }
         let rev = d.revision;
-        let key = k.key.as_str();
         match key {
             "backspace" | "delete" if d.editable() => d.delete(key == "backspace", m.control),
             "enter" if d.editable() && !d.field() && !m.control => d.newline(),

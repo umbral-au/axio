@@ -4,6 +4,7 @@
 
 [Axio]
 alt-down             -
+alt-enter            -
 alt-escape           -
 alt-left             LocationBack
 alt-right            LocationForward
@@ -94,6 +95,12 @@ up                   -
 
 [Axio > AgentComposer]
 ctrl-shift-m         InsertPath
+
+[Axio > AgentComposer ReturnSends]
+alt-enter            NewLine
+ctrl-shift-m         InsertPath
+enter                SendMessage
+shift-enter          NewLine
 
 [Axio > AgentComposer Holding]
 alt-escape           CancelVoice

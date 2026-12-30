@@ -419,7 +419,7 @@ impl Axio {
         } else {
             "VoicePrompt"
         };
-        self.hold_to_dictate(view, cx)
+        self.hear_return(self.hold_to_dictate(view, cx), cx)
             .key_context(format!("{context}{}", self.key_context()).as_str())
             .on_action(cx.listener(|app, _: &DemoDictate, window, cx| {
                 app.act(

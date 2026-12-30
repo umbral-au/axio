@@ -5,6 +5,7 @@ use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle};
 use crate::find;
 use crate::saved::{Direction::Older, Part};
 use crate::{chats, files, prompt, turns, worktrees};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 async fn load(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
@@ -545,6 +546,8 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     wait_notice(handle, cx, "Draft kept. It changed").await;
+    send_anew(handle, cx).await;
+    return_sends(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert_eq!((app.index, app.project().selected), next);
@@ -615,6 +618,168 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!(
         "Model check passed. Declined in another chat during a check and explained each send that was dropped."
     );
+}
+
+// A second send ends the first, also if it is refused itself, and a send ends
+// when what the chat may do changes.
+async fn send_anew(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            let first = Arc::downgrade(app.checking.as_ref().unwrap());
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            let same = Arc::downgrade(app.checking.as_ref().unwrap());
+            assert!(first.ptr_eq(&same), "a key held down sent twice");
+
+            let place = app.project_mut().chat_mut().pictures.reserve(1).unwrap();
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            assert!(app.checking.is_none());
+            let problem = app.notice.problem.take().unwrap();
+            assert!(problem.contains("still being added"), "{problem}");
+            assert!(problem.contains("earlier send was cancelled"), "{problem}");
+            let tray = &mut app.project_mut().chat_mut().pictures;
+            let at = tray.holds(&place[0]).unwrap();
+            tray.settle(at, None);
+
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            let agent = &mut app.project_mut().chat_mut().agent;
+            let _ = agent.agree(crate::agent::Mode::Alone);
+        })
+        .unwrap();
+    wait_notice(
+        handle,
+        cx,
+        "Nothing sent. What this chat may do changed during the model check.",
+    )
+    .await;
+    handle
+        .update(cx, |app, _, _| {
+            let agent = &mut app.project_mut().chat_mut().agent;
+            agent.forget_rights();
+            assert!(!agent.running() && agent.history.is_empty());
+            assert!(!app.confirming && app.picker.is_none());
+        })
+        .unwrap();
+}
+
+fn checking(handle: WindowHandle<Axio>, cx: &AsyncApp) -> bool {
+    handle
+        .read_with(cx, |app, _| app.checking.is_some())
+        .unwrap()
+}
+
+// Return sends like the other key, but only as a press of its own, and not
+// right after the keyboard came to the box.
+async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::list_key;
+    let settled = Duration::from_millis(800);
+    let open = Command::Settings(crate::settings::Command::Open);
+    handle
+        .update(cx, |app, w, cx| app.act(open, w, cx))
+        .unwrap();
+    list_key(handle, cx, "escape");
+    let (text, active) = handle
+        .update(cx, |app, w, cx| {
+            assert!(app.picker.is_none() && app.editor.focused(w, cx));
+            (app.editor.text(), w.is_window_active())
+        })
+        .unwrap();
+    // A window behind others gets no keys, and nobody is told that the
+    // keyboard came to a part of it.
+    if active {
+        list_key(handle, cx, "enter");
+        assert!(!checking(handle, cx), "a list that closed sent the draft");
+    } else {
+        eprintln!("Return right after a list closed was not tried in a window behind others.");
+    }
+    cx.background_executor().timer(settled).await;
+
+    // The native text keeps these to itself.
+    #[cfg(not(axio_appkit))]
+    {
+        use crate::runner::{down, up};
+        let holds = |cx: &mut AsyncApp, wanted: &str| {
+            handle
+                .read_with(cx, |app, _| assert_eq!(app.editor.text(), wanted))
+                .unwrap();
+        };
+        handle
+            .update(cx, |app, _, _| {
+                let end = app.editor.text().len();
+                app.editor.raw.borrow_mut().marked = Some(end - 1..end);
+            })
+            .unwrap();
+        list_key(handle, cx, "enter");
+        assert!(!checking(handle, cx), "a word being composed was sent");
+        handle
+            .update(cx, |app, _, _| app.editor.raw.borrow_mut().marked = None)
+            .unwrap();
+        for key in ["shift-enter", "alt-enter"] {
+            list_key(handle, cx, key);
+            holds(cx, &format!("{text}\n"));
+            assert!(!checking(handle, cx), "{key} sent the draft");
+            list_key(handle, cx, "backspace");
+        }
+
+        let set = || Command::Settings(crate::settings::Command::ReturnKey);
+        handle
+            .update(cx, |app, w, cx| app.act(set(), w, cx))
+            .unwrap();
+        wait_loaded(handle, cx).await;
+        list_key(handle, cx, "enter");
+        holds(cx, &format!("{text}\n"));
+        assert!(!checking(handle, cx), "Return sent against the setting");
+        list_key(handle, cx, "backspace");
+        handle
+            .update(cx, |app, w, cx| app.act(set(), w, cx))
+            .unwrap();
+        wait_loaded(handle, cx).await;
+
+        list_key(handle, cx, "ctrl-a");
+        list_key(handle, cx, "backspace");
+        handle.update(cx, |app, _, _| app.notice.settle()).unwrap();
+        list_key(handle, cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                assert!(app.checking.is_none() && app.editor.text().is_empty());
+                assert!(app.notice.text.is_empty() && app.notice.problem.is_none());
+            })
+            .unwrap();
+        list_key(handle, cx, "ctrl-z");
+        holds(cx, &text);
+
+        // X11 does not mark the presses of a key that is held down.
+        down(handle, cx, "enter", false);
+        assert!(checking(handle, cx));
+        handle.update(cx, |app, _, _| app.checking = None).unwrap();
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+        for marked in [false, true] {
+            down(handle, cx, "enter", marked);
+            assert!(!checking(handle, cx), "a held Return sent the draft");
+        }
+        up(handle, cx, "enter");
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+    }
+
+    list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.checking.is_some(), "Return did not send the draft");
+            assert_eq!(app.editor.text(), text);
+            let agent = &mut app.project_mut().chat_mut().agent;
+            let _ = agent.agree(crate::agent::Mode::Alone);
+        })
+        .unwrap();
+    wait_notice(handle, cx, "Nothing sent. What this chat may do changed").await;
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent.forget_rights();
+        })
+        .unwrap();
 }
 
 async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {

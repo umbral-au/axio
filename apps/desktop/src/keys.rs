@@ -1,6 +1,10 @@
 //! Keyboard shortcuts and the rules for where focus and ⌘W go.
 
 use super::*;
+use prompt::send_key::{CONTEXT, NewLine, SendMessage};
+
+mod names;
+pub use names::{named, said};
 
 // Tab belongs to the shell and to a file being edited. Everywhere else,
 // the prompt included, it moves focus. In a picker it steps through results.
@@ -209,6 +213,10 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("tab", FocusNext, Some(MOVES_FOCUS)),
         bind("shift-tab", FocusPrevious, Some(MOVES_FOCUS)),
         bind("enter", ActivateLink, Some("Transcript")),
+        bind("enter", SendMessage, Some(CONTEXT)),
+        // The text itself makes the line. These are here for the list of keys.
+        bind("shift-enter", NewLine, Some(CONTEXT)),
+        bind("alt-enter", NewLine, Some(CONTEXT)),
         bind("ctrl-tab", NextRegion, None),
         bind("ctrl-shift-tab", PreviousRegion, None),
         bind(shortcut!("q"), Quit, None),
@@ -378,7 +386,7 @@ mod tests {
     use gpui::{KeyContext, Keymap, Keystroke};
 
     // The action a key runs where the given key contexts apply, outermost first.
-    fn bound(key: &'static str, contexts: &[&str]) -> Option<String> {
+    pub(super) fn bound(key: &'static str, contexts: &[&str]) -> Option<String> {
         let stack: Vec<_> = contexts
             .iter()
             .map(|c| KeyContext::parse(c).unwrap())
@@ -454,7 +462,7 @@ mod tests {
         }
     }
 
-    fn action(name: &str) -> Option<String> {
+    pub(super) fn action(name: &str) -> Option<String> {
         Some(format!("axio::{name}"))
     }
 
