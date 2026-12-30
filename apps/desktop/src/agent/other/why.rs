@@ -4,6 +4,7 @@ use super::*;
 
 const PARTLY: &str = "The last step may have partly run, so check Changes.";
 const OUTLIVES: &str = "A command of this agent may still be running.";
+const MIDDLE: &str = " ended in the middle of the turn.";
 const UNKNOWN: &str = " Axio can’t tell whether your message arrived.";
 
 impl Answer {
@@ -70,12 +71,13 @@ impl Other {
             cause::NOT_SIGNED_IN => format!("{name} isn’t signed in."),
             cause::START_TIMEOUT => format!("{name} didn’t start in time."),
             // It never had the message, so no step of it can have run.
-            cause::SILENT | cause::CRASHED if self.unsent() => {
-                match failure.error.is_empty() {
-                    true => format!("{name} ended before it got your message."),
-                    false => failure.error.clone(),
+            cause::SILENT | cause::CRASHED if self.unsent() => match &*failure.error {
+                // An older record puts every crash in the middle of the turn.
+                error if error.is_empty() || error.ends_with(MIDDLE) => {
+                    format!("{name} ended before it got your message.")
                 }
-            }
+                error => error.into(),
+            },
             cause::SILENT | cause::CRASHED => {
                 format!("{name} ended in the middle of its work. {PARTLY}")
             }

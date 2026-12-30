@@ -492,6 +492,18 @@ fn an_agent_that_did_not_get_the_message_is_not_told_as_one_at_work() {
 }
 
 #[test]
+fn an_older_reason_does_not_put_an_unsent_message_in_the_middle_of_a_turn() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+    let error = "Harbour ended in the middle of the turn.";
+    turn.end("failed", json!({"cause":"crashed","error":error}));
+    assert_eq!(
+        turn.answer().cause,
+        "Harbour ended before it got your message. Nothing was sent."
+    );
+}
+
+#[test]
 fn nothing_was_sent_does_not_outlast_a_later_word() {
     for cause in ["crashed", "limit"] {
         for (state, unsent) in [
