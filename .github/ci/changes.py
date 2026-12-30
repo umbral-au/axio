@@ -79,6 +79,7 @@ RISKY = {
         "apps/desktop/src/ui/turn.rs",
         # Their checks say what waits while somebody speaks.
         "apps/desktop/src/changes/commands.rs", "apps/desktop/src/prompt.rs", "apps/desktop/src/turns.rs",
+        "apps/desktop/src/voice/",
     ),
     "sign-in and keys": (
         "crates/axio-protocol/src/provider.rs",
