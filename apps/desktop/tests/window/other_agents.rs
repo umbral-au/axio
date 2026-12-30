@@ -244,8 +244,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
 
     questions(handle, cx, &mut turn).await;
     keyboard(handle, cx, &mut turn).await;
-    buttons(handle, cx, &mut turn).await;
-    stopping(handle, cx, &mut turn).await;
+    let next = buttons(handle, cx, &mut turn).await;
+    stopping(handle, cx, &mut turn, next).await;
 
     handle
         .update(cx, |app, _, _| {
@@ -518,7 +518,8 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
 
 // The buttons go with their request. The next Return must not send a draft,
 // follow a link selected before or answer the request that came instead.
-async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
+// Gives the number of the next request.
+async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) -> u64 {
     let command = |number: u64| {
         json!({"type":"desktop.review","request":number,"tool":"agent","kind":"run",
             "title":"Run a command","action":"make low","outside":false,"repeat":false,"note":true})
@@ -600,7 +601,7 @@ async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn)
         }
     };
     // Taken back, or another one in its place, for both kinds of card.
-    let mut number = 20;
+    let mut number = 9;
     for next in [None, Some(false), Some(true)] {
         for asks in [false, true] {
             let says = |asks: bool, number| {
@@ -671,12 +672,15 @@ async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn)
         })
         .unwrap();
     draw(handle, cx);
+    number
 }
 
 // A failed send explains itself. The next draw must not report a lost draft too.
-async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
-    turn.says(json!({"type":"desktop.question","request":9,"questions":[
-        {"text":"Which harbour?","free":true}]}));
+async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, number: u64) {
+    turn.says(
+        json!({"type":"desktop.question","request":number,"questions":[
+        {"text":"Which harbour?","free":true}]}),
+    );
     until(handle, cx, "the final question", |app| {
         app.project().chat().agent.questions().is_some()
     })
@@ -704,5 +708,5 @@ async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
             app.notice.problem = None;
         })
         .unwrap();
-    assert!(turn.answer(9).is_none());
+    assert!(turn.answer(number).is_none());
 }
