@@ -90,10 +90,17 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
             );
         })
         .unwrap();
-    for (query, enabled, disabled) in [
-        ("Spoken reply length", "Short", "Standard"),
-        ("Spoken replies", "Muted", "On"),
-    ] {
+    type On = fn(&Axio) -> bool;
+    let rows: [(_, _, _, On); 3] = [
+        ("Local voice controls", "On", "Off", |app| {
+            app.voice_controls
+        }),
+        ("Spoken reply length", "Short", "Standard", |app| {
+            app.replies.short
+        }),
+        ("Spoken replies", "Muted", "On", |app| app.replies.muted),
+    ];
+    for (query, enabled, disabled, chosen) in rows {
         super::settings_page::search(handle, cx, query);
         for (on, expected) in [(true, enabled), (false, disabled)] {
             if !on {
@@ -113,14 +120,7 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
                             .is_some()
                     );
                     assert_eq!(super::settings_page::value(app, query), expected);
-                    assert_eq!(
-                        if query == "Spoken replies" {
-                            app.replies.muted
-                        } else {
-                            app.replies.short
-                        },
-                        on
-                    );
+                    assert_eq!(chosen(app), on);
                     assert!(!app.recording && !app.replies.busy() && app.voice.active.is_none());
                     assert!(app.voice.hands_free.is_none() && app.editor.text().is_empty());
                 })
