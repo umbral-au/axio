@@ -31,7 +31,6 @@ mod window_trial;
 use portable as editor;
 mod find;
 mod first_window;
-mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
@@ -85,6 +84,7 @@ use gpui::{
 };
 use project::{Dock, Project};
 use std::path::{Path, PathBuf};
+use worktrees::group;
 
 actions!(
     axio,

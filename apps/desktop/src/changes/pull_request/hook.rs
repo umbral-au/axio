@@ -53,7 +53,7 @@ pub(super) fn hook(tools: &Tools, root: &Path) -> Result<Option<Hook>, Trouble> 
     seen.extend(settings.into_bytes());
     Ok((!names.is_empty()).then(|| Hook {
         names,
-        print: crate::drafts::fingerprint(&seen),
+        print: axio_files::digest::fingerprint(&seen),
     }))
 }
 
