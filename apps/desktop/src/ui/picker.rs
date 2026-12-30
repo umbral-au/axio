@@ -49,7 +49,10 @@ impl Axio {
         let count = self.picker_count(picker);
         let list = picker.list();
         let returns = list.returns();
-        let mut results = column()
+        let results = column();
+        #[cfg(feature = "navigation-trial")]
+        let results = results.on_children_prepainted(runner::watch("pick".into()));
+        let mut results = results
             .id("picker-results")
             .track_scroll(&picker.scroll)
             .overflow_y_scroll()

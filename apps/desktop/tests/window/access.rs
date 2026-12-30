@@ -118,6 +118,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(!send(handle, cx, "second"), "the chat asked again");
     assert_eq!(finish(handle, cx).await, "Complete");
     queue(handle, cx).await;
+    clicks_to_the_front(handle, cx).await;
     holds(handle, cx).await;
     clear();
 
@@ -300,6 +301,74 @@ async fn queue(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     clear_draft(handle, cx);
+}
+
+// A turn runs, a draft waits and Commands shows the row that queues it. The
+// click that brings the window back runs nothing. The next one does.
+async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::runner::{drawn, front::FRONT};
+    let open = vec![
+        ("working", Command::Turns(turns::Command::Ask)),
+        ("later", Command::Commands),
+    ];
+    type_and(handle, cx, open);
+    let title = "Queue follow-up in this chat";
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set(title, (12, "Commands"), title.len(), "", cx);
+            app.update_picker(0, w, cx);
+            assert!(matches!(
+                app.picker.as_ref().unwrap().choice(),
+                Some(Command::Prompt(prompt::Command::QueueFollowUp))
+            ));
+        })
+        .unwrap();
+    let row = drawn(handle, cx, &"pick".into()).expect("no row");
+    let mut click = |first_mouse, front| {
+        let position = row.center();
+        let down = gpui::MouseDownEvent {
+            position,
+            first_mouse,
+            click_count: 1,
+            ..Default::default()
+        };
+        let up = gpui::MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        FRONT.set(front);
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                w.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+                FRONT.set(true);
+                w.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+            })
+            .unwrap();
+        draw(handle, cx);
+        handle
+            .read_with(cx, |app, _| (app.picker.is_some(), app.editor.text()))
+            .unwrap()
+    };
+    let nothing = (true, "later".to_owned());
+    // Windows sends the press before it says that the window is in front.
+    let first = [click(true, true), click(false, false)];
+    assert_eq!(
+        first,
+        [nothing.clone(), nothing],
+        "a click to the front ran"
+    );
+    assert_eq!(click(false, true), (false, String::new()), "the next click");
+    until(handle, cx, "the queued draft", |app| {
+        let chat = app.project().chat();
+        !chat.agent.running() && chat.follow_ups.is_empty()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(prompts(app, app.project().selected).ends_with(&["working", "later"]));
+        })
+        .unwrap();
 }
 
 pub async fn until(
