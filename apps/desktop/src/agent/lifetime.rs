@@ -239,6 +239,7 @@ impl Agent {
             && f.told
             && f.child.is_none()
             && !f.run.stopping()
+            && f.lock.state() != run::State::Ended
         {
             f.told = false;
             answer.status = UNCHECKED;
@@ -259,6 +260,14 @@ impl Agent {
     /// Stops the turn because Axio closes. Unlike `stop_target` it also fails if
     /// the turn was not told to and nobody can tell whether it still runs.
     pub fn stop_to_close(&mut self) -> io::Result<()> {
+        if let Some(f) = &mut self.flight
+            && !f.alive()
+        {
+            // `pump` says how it ended. Nothing goes out after it.
+            f.unheard = None;
+            self.history.last_mut().unwrap().stopped = true;
+            return Ok(());
+        }
         let mut told = self.stop();
         let Some(f) = &mut self.flight else {
             return told;

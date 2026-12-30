@@ -1121,20 +1121,63 @@ mod closed_folder {
     #[test]
     fn a_turn_whose_stop_got_lost_is_not_said_to_have_stopped() {
         for (mode, waited) in [(0o700, false), (0o700, true), (0o500, true)] {
-            let data = fixture();
-            let (mut agent, dir, engine) = waiting(&data, Mode::Review);
-            assert!(agent.stop_target(agent.target().unwrap()).unwrap());
-            fs::remove_file(dir.join("stop")).unwrap();
-            set(&dir, mode);
-            // It dies by itself, with nothing said about a stop.
-            end_engines([engine]);
-            if waited {
-                late(&mut agent);
+            for closes in [false, true] {
+                let data = fixture();
+                let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+                assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+                fs::remove_file(dir.join("stop")).unwrap();
+                set(&dir, mode);
+                // It dies by itself, with nothing said about a stop.
+                end_engines([engine]);
+                if waited {
+                    late(&mut agent);
+                }
+                if closes {
+                    closes_over(&mut agent);
+                }
+                finish(&mut agent);
+                let case = format!("{mode:o} {waited} {closes}");
+                assert_eq!(agent.last().status, "Incomplete reply", "{case}");
+                assert!(!agent.last().finished());
             }
-            finish(&mut agent);
-            assert_eq!(agent.last().status, "Incomplete reply", "{mode:o} {waited}");
-            assert!(!agent.last().finished());
         }
+    }
+
+    // Closing finds nothing to stop in a turn that has just ended.
+    fn closes_over(agent: &mut Agent) {
+        let mut chat = crate::project::Chat {
+            agent: std::mem::take(agent),
+            ..Default::default()
+        };
+        let stop = crate::closing::Agents::Stop;
+        let (end, _) = crate::closing::stop_turns(&mut [&mut chat], &stop);
+        *agent = chat.agent;
+        assert_eq!(end, crate::closing::End::Closed);
+        assert_eq!(agent.unheard(), None);
+    }
+
+    #[test]
+    fn closing_tells_no_engine_to_stop_that_is_over() {
+        let data = fixture();
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        set(&dir, 0o500);
+        agent.stop_target(agent.target().unwrap()).unwrap_err();
+        set(&dir, 0o700);
+        end_engines([engine]);
+        closes_over(&mut agent);
+        assert!(!dir.join("stop").exists());
+        assert!(agent.stopped(), "its queue could go on");
+        finish(&mut agent);
+        assert_eq!(agent.last().status, "Incomplete reply");
+
+        // One whose folder is gone by then.
+        let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+        assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+        agent.flight.as_mut().unwrap().lock.state();
+        end_engines([engine]);
+        fs::remove_dir_all(&dir).unwrap();
+        closes_over(&mut agent);
+        assert_eq!(agent.last().status, "Stopping");
     }
 
     #[test]
