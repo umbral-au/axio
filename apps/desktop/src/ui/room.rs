@@ -63,6 +63,18 @@ pub(super) struct Rows {
     pub(super) strip: gpui::Pixels,
 }
 
+impl Rows {
+    // Keep a pending question's layout intact, including when its full
+    // text can only be read in the review. Offers have their own button.
+    pub(super) fn in_heading(&mut self, reading: bool, pending: bool, offer: bool) -> bool {
+        let above = self.notice && reading && !pending && !offer;
+        if above {
+            self.notice = false;
+        }
+        above
+    }
+}
+
 // Heights that give way in a short window, so every control stays in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Fit {
@@ -523,4 +535,42 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
     over.sort_by(|a, b| b.4.partial_cmp(&a.4).unwrap());
     over.dedup();
     assert!(over.is_empty(), "{} overflow: {over:?}", over.len());
+}
+
+#[cfg(test)]
+#[test]
+fn short_status_messages_take_no_space_from_a_conversation() {
+    for height in [px(470.), px(900.)] {
+        for problem in [false, true] {
+            let rows = Rows {
+                problem,
+                tools: true,
+                find: true,
+                queue: true,
+                ..Default::default()
+            };
+            let layout = |rows| {
+                let fit = Fit::new(height, true, false, px(30.), rows);
+                (fit, fit.extra(rows))
+            };
+            let mut with_status = Rows {
+                notice: true,
+                ..rows
+            };
+            assert!(with_status.in_heading(true, false, false));
+            assert_eq!(layout(with_status), layout(rows));
+            for (reading, pending, offer) in [
+                (false, false, false),
+                (true, true, false),
+                (true, false, true),
+            ] {
+                let mut reserved = Rows {
+                    notice: true,
+                    ..rows
+                };
+                assert!(!reserved.in_heading(reading, pending, offer));
+                assert!(reserved.notice);
+            }
+        }
+    }
 }

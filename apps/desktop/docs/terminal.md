@@ -219,9 +219,10 @@ Escape cancels and returns to the previous control. Read long details
 with the arrow keys, Page Up, Page Down, Home and End.
 
 Errors stay in a red strip below the workspace, above any open
-terminal, until you choose **Dismiss**. VoiceOver announces them. A short
-window can show a status message beside the error. Scroll either message
-to read it in full. The status message clears at your next action.
+terminal, until you choose **Dismiss**. VoiceOver announces them. A status
+message can appear in the chat header or beside the error in a short
+window. Scroll either message to read it in full. The status message
+clears at your next action.
 
 Use **Restart** after shell exit. Refresh **Files** to see new files.
 Multiline paste and tabs require bracketed paste support. The terminal

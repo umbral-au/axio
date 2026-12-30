@@ -111,6 +111,12 @@ impl Render for Axio {
         self.show_words(form.is_some(), window, cx);
         rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
+        let near = composer && self.picker.is_none();
+        let heading = rows.in_heading(
+            near && self.project().chat().has_messages(),
+            self.project().chat().agent.asks().is_some() || self.decision_pending(window),
+            self.notice.offers,
+        );
         // A question needs the room more, and so does the conversation.
         let plan = self
             .plan()
@@ -173,23 +179,40 @@ impl Render for Axio {
         } else {
             p.chat().label()
         };
+        let narrow = heading && area < px(620.) * scale;
         let mut head = self.head(fit.head, cx).child(
             drag()
                 .pl(px(6.))
                 .gap(px(7.))
                 // New chats all have the same title.
-                .when(self.index != 0 && area >= px(580.) * scale, |s| {
-                    let project = project_label(&self.projects, self.index);
-                    s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
-                        .child(muted("/"))
+                .when(
+                    self.index != 0 && !narrow && area >= px(580.) * scale,
+                    |s| {
+                        let project = project_label(&self.projects, self.index);
+                        s.child(muted(project).flex_shrink_0().max_w(px(200.)).truncate())
+                            .child(muted("/"))
+                    },
+                )
+                .when(!narrow, |s| {
+                    s.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
                 })
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                ),
+                .when(heading, |s| {
+                    s.child(
+                        self.status()
+                            .min_w_0()
+                            .max_h(fit.head - px(6.))
+                            .max_w(px(340.) * scale)
+                            .px(px(9.))
+                            .py(px(3.))
+                            .rounded(px(7.)),
+                    )
+                }),
         );
         if self.index != 0 {
             head = head
@@ -349,8 +372,7 @@ impl Render for Axio {
             });
         // Beside the composer a message takes its height from the conversation.
         // The buttons stay where they are, also for a second press.
-        let near = composer && self.picker.is_none();
-        let mut said = Some(self.messages(&fit, near, cx));
+        let mut said = Some(self.messages(&fit, near, rows.notice, cx));
         // Stretch the columns to the row and clip them. Centring let a tall
         // transcript grow past both edges, over the header and the terminal.
         let content = div()

@@ -54,6 +54,43 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     draw(cx);
     let (tail, _) = draw(cx);
+    for error in [false, true] {
+        if error {
+            handle
+                .update(cx, |app, _, cx| {
+                    app.fail("The chart could not be read.");
+                    cx.notify();
+                })
+                .unwrap();
+        }
+        let before = draw(cx);
+        handle
+            .update(cx, |app, _, cx| {
+                app.tell("Window layout reset.");
+                cx.notify();
+            })
+            .unwrap();
+        assert_eq!(draw(cx), before, "a confirmation moved the last line");
+        handle
+            .update(cx, |app, _, cx| {
+                app.notice.settle();
+                assert_eq!(app.notice.problem.is_some(), error);
+                cx.notify();
+            })
+            .unwrap();
+        assert_eq!(
+            draw(cx),
+            before,
+            "clearing a confirmation moved the last line"
+        );
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Dismiss, w, cx);
+            assert!(app.notice.problem.is_none());
+        })
+        .unwrap();
+    assert_eq!(draw(cx).0, tail);
     #[cfg(not(axio_appkit))]
     {
         use gpui::{

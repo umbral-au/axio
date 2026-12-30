@@ -7,21 +7,28 @@ pub(super) struct Said {
 }
 
 impl Axio {
+    pub(super) fn status(&self) -> Stateful<Div> {
+        div()
+            .id("notice-text")
+            .role(Role::Status)
+            .aria_label(self.notice.text.clone())
+            .overflow_y_scroll()
+            .bg(STATUS_INFO_BG)
+            .child(self.notice.text.clone())
+    }
+
     /// What Axio last did and what it could not do. `near` puts them beside
     /// the composer. Both places take the height that `fit` counts, so the gap
     /// to the composer comes out of the padding.
-    pub(super) fn messages(&self, fit: &Fit, near: bool, cx: &mut Context<Self>) -> Said {
+    pub(super) fn messages(
+        &self,
+        fit: &Fit,
+        near: bool,
+        show_notice: bool,
+        cx: &mut Context<Self>,
+    ) -> Said {
         let gap = |pad: gpui::Pixels| {
             if near { (pad * 2.).min(px(6.)) } else { px(0.) }
-        };
-        let text = || {
-            div()
-                .id("notice-text")
-                .role(Role::Status)
-                .aria_label(self.notice.text.clone())
-                .overflow_y_scroll()
-                .bg(STATUS_INFO_BG)
-                .child(self.notice.text.clone())
         };
         let problem = self.notice.problem.as_ref().map(|problem| {
             let gap = gap(fit.problem_pad);
@@ -54,16 +61,23 @@ impl Axio {
                         .child(problem.clone()),
                 )
                 .when(fit.beside, |s| {
-                    s.child(text().flex_1().min_w_0().max_h(fit.problem).px(px(8.)))
+                    s.child(
+                        self.status()
+                            .flex_1()
+                            .min_w_0()
+                            .max_h(fit.problem)
+                            .px(px(8.)),
+                    )
                 })
                 .child(
                     button("dismiss", "Dismiss", Icon::Close, Command::Dismiss, cx)
                         .aria_label("Dismiss error"),
                 )
         });
-        let notice = (!self.notice.text.is_empty() && !fit.beside).then(|| {
+        let notice = (show_notice && !fit.beside).then(|| {
             let gap = gap(fit.notice_pad);
-            let said = text()
+            let said = self
+                .status()
                 .flex_shrink_0()
                 .max_h(fit.notice - gap)
                 .py(fit.notice_pad - gap / 2.)

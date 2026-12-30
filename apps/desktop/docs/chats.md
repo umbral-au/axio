@@ -387,6 +387,11 @@ review opens at its beginning and keeps its selection separate from chat.
 If you open Find while a saved chat loads, the chat opens in the
 background and Find stays with the conversation you were reading.
 
+While you read a chat, short confirmations appear in its header and clear
+at your next action. Scroll a long message to read it in full. Errors stay
+above the message box until you choose **Dismiss**. With a question open,
+messages keep their own space beside the message box.
+
 ## Move a draft to another chat
 
 Open the destination chat once, then return to your unsent prompt. Press

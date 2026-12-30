@@ -89,7 +89,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       step was blocked, and offer to change what a **Read only** chat may
       do. Find projects, chats and settings in Commands.
 - **Verification for 70.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
-  opens a pane and lengthens the prompt with both text renderers. The
+  opens a pane and lengthens the prompt with both text renderers. It
+  checks the last line as a confirmation appears and clears, with and
+  without an error. [Layout tests](../../../apps/desktop/src/ui/room.rs)
+  also check short windows, pending questions and offers. The
   [interaction trial](../../../apps/desktop/tests/window/interaction.rs) measures
   the buttons with and without messages and presses the empty part of the
   prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)
