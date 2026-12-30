@@ -402,7 +402,7 @@ impl Run {
             .read_until(b'\n', &mut line)
             .ok()?;
         let first: Value = serde_json::from_slice(&line).ok()?;
-        (first["type"] == "turn.started")
+        (first["type"] == axio_protocol::event::EventName::TurnStarted.name())
             .then(|| super::session(&first))
             .flatten()
     }

@@ -1,5 +1,7 @@
 //! What a provider's own web search came to, and the pages it found.
 
+use axio_protocol::status;
+
 /// How far a web search came.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -18,10 +20,10 @@ impl Found {
     /// The name a session record and a turn's output use.
     pub fn name(self) -> &'static str {
         match self {
-            Found::Running => "running",
-            Found::Done => "done",
-            Found::Failed => "failed",
-            Found::Later => "later",
+            Found::Running => status::RUNNING,
+            Found::Done => status::DONE,
+            Found::Failed => status::FAILED,
+            Found::Later => status::LATER,
         }
     }
 

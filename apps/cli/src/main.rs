@@ -15,6 +15,7 @@ mod context;
 mod doctor;
 mod help;
 mod interactive;
+mod json;
 mod launcher;
 mod models;
 mod provider;

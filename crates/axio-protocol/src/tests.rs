@@ -176,3 +176,242 @@ fn the_speech_model_address_is_stable() {
         "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb/parakeet-tdt-0.6b-v2-Q4_K_M.gguf"
     );
 }
+
+#[test]
+fn event_names_round_trip_including_words_from_a_newer_sender() {
+    use super::event::EventName;
+    use super::event::EventName::*;
+    for (word, expected) in [
+        ("turn.started", TurnStarted),
+        ("step.started", StepStarted),
+        ("item.started", ItemStarted),
+        ("item.updated", ItemUpdated),
+        ("item.delta", ItemDelta),
+        ("item.completed", ItemCompleted),
+        ("step.usage", StepUsage),
+        ("step.retrying", StepRetrying),
+        ("turn.ended", TurnEnded),
+        ("result", Result),
+        ("settings", Settings),
+        ("instructions", Instructions),
+        ("resume.files", ResumeFiles),
+        ("compaction.started", CompactionStarted),
+        ("compaction.completed", CompactionCompleted),
+        ("tool.refused", ToolRefused),
+        ("desktop.review", DesktopReview),
+        ("desktop.question", DesktopQuestion),
+        ("request.withdrawn", RequestWithdrawn),
+        ("agent.starting", AgentStarting),
+        ("agent.ready", AgentReady),
+        ("agent.can", AgentCan),
+        ("agent.plan", AgentPlan),
+        ("agent.waiting", AgentWaiting),
+        ("agent.usage", AgentUsage),
+        ("agent.limit", AgentLimit),
+        ("agent.notice", AgentNotice),
+        ("agent.delivery", AgentDelivery),
+        ("future.event", Unknown("future.event")),
+        ("", Unknown("")),
+    ] {
+        assert_eq!(EventName::parse(word), expected);
+        assert_eq!(expected.name(), word);
+    }
+}
+
+#[test]
+fn the_tool_names_are_stable() {
+    use super::tool;
+    assert_eq!(
+        [
+            tool::READ_FILE,
+            tool::EDIT_FILE,
+            tool::WRITE_FILE,
+            tool::FIND_FILES,
+            tool::SEARCH_FILES,
+            tool::SHELL,
+            tool::PROCESS,
+            tool::READ_OUTPUT,
+            tool::UPDATE_TASKS,
+            tool::AGENT
+        ],
+        [
+            "read_file",
+            "edit_file",
+            "write_file",
+            "find_files",
+            "search_files",
+            "shell",
+            "process",
+            "read_output",
+            "update_tasks",
+            "agent"
+        ]
+    );
+}
+
+#[test]
+fn the_item_names_are_stable() {
+    use super::item;
+    assert_eq!(
+        [
+            item::STEER,
+            item::MESSAGE,
+            item::REASONING,
+            item::WEB_SEARCH,
+            item::TOOL_CALL,
+            item::TOOL_RESULT,
+            item::UNKNOWN,
+            item::AGENT_STEP,
+            item::READ,
+            item::SEARCH,
+            item::EDIT,
+            item::RUN,
+            item::WEB,
+            item::OTHER
+        ],
+        [
+            "steer",
+            "message",
+            "reasoning",
+            "web_search",
+            "tool_call",
+            "tool_result",
+            "unknown",
+            "agent_step",
+            "read",
+            "search",
+            "edit",
+            "run",
+            "web",
+            "other"
+        ]
+    );
+}
+
+#[test]
+fn the_status_names_are_stable() {
+    use super::status;
+    assert_eq!(
+        [
+            status::RUNNING,
+            status::DONE,
+            status::FAILED,
+            status::INTERRUPTED,
+            status::NOT_RUN,
+            status::LATER,
+            status::DECLINED,
+            status::COMPLETED,
+            status::COMPLETE,
+            status::INCOMPLETE,
+            status::LINGERING,
+            status::UNKNOWN,
+            status::ACTIVE,
+            status::PENDING,
+            status::COMPACTED,
+            status::UNCHANGED,
+            status::ARRIVED,
+            status::NOT_ARRIVED
+        ],
+        [
+            "running",
+            "done",
+            "failed",
+            "interrupted",
+            "not_run",
+            "later",
+            "declined",
+            "completed",
+            "complete",
+            "incomplete",
+            "lingering",
+            "unknown",
+            "active",
+            "pending",
+            "compacted",
+            "unchanged",
+            "arrived",
+            "not_arrived"
+        ]
+    );
+}
+
+#[test]
+fn the_cause_names_are_stable() {
+    use super::cause;
+    assert_eq!(
+        [
+            cause::CANCELLED,
+            cause::INPUT,
+            cause::PROVIDER,
+            cause::OUTPUT,
+            cause::STEP_LIMIT,
+            cause::TOOL,
+            cause::TRUNCATED,
+            cause::UNKNOWN,
+            cause::INVALID,
+            cause::REFUSED,
+            cause::STOPPED,
+            cause::OTHER,
+            cause::RATE_LIMIT,
+            cause::OVERLOADED,
+            cause::SERVER_ERROR,
+            cause::NETWORK,
+            cause::ENDED_EARLY,
+            cause::CONTEXT_LENGTH,
+            cause::NOT_INSTALLED,
+            cause::TOO_OLD,
+            cause::NOT_SIGNED_IN,
+            cause::START_TIMEOUT,
+            cause::SILENT,
+            cause::CRASHED,
+            cause::PROTOCOL,
+            cause::LIMIT,
+            cause::CONVERSATION_LOST,
+            cause::CANNOT_READ_ONLY,
+            cause::FOLDER_BUSY,
+            cause::TOO_LARGE,
+            cause::PROGRAM_CHANGED,
+            cause::AGENT_ERROR,
+            cause::UNATTENDED,
+            cause::NOTHING,
+            cause::LARGER
+        ],
+        [
+            "cancelled",
+            "input",
+            "provider",
+            "output",
+            "step_limit",
+            "tool",
+            "truncated",
+            "unknown",
+            "invalid",
+            "refused",
+            "stopped",
+            "other",
+            "rate_limit",
+            "overloaded",
+            "server_error",
+            "network",
+            "ended_early",
+            "context_length",
+            "not_installed",
+            "too_old",
+            "not_signed_in",
+            "start_timeout",
+            "silent",
+            "crashed",
+            "protocol",
+            "limit",
+            "conversation_lost",
+            "cannot_read_only",
+            "folder_busy",
+            "too_large",
+            "program_changed",
+            "agent_error",
+            "unattended",
+            "nothing",
+            "larger"
+        ]
+    );
+}

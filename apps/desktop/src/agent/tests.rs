@@ -3416,3 +3416,30 @@ fn the_engine_takes_the_switch_from_the_turns_folder() {
     assert_eq!(sent, false);
     assert_eq!(a.last().status, "Complete", "{}", a.last().diagnostic);
 }
+
+#[test]
+fn a_new_event_name_is_allowed_during_a_turn_but_not_after_the_result() {
+    let future = br#"{"type":"future.event","field":true}"#;
+    let mut answer = Answer::default();
+    let turn = whole_turn("bay", "Low.");
+    answer.event(turn[0].to_string().as_bytes()).unwrap();
+    answer.event(future).unwrap();
+    for event in &turn[1..] {
+        answer.event(event.to_string().as_bytes()).unwrap();
+    }
+    assert_eq!(answer.text, "Low.");
+    assert_eq!(answer.outcome, Some("Complete"));
+    assert!(answer.event(future).is_err());
+    assert!(Answer::default().event(br#"{"type":1}"#).is_err());
+}
+
+#[test]
+fn known_stop_causes_keep_their_meaning() {
+    use axio_protocol::cause::*;
+    for cause in [PROVIDER, TOOL, STEP_LIMIT, OUTPUT, INPUT] {
+        assert_eq!(stop(&Value::from(cause)), Some(cause));
+    }
+    for cause in [CANCELLED, "future"] {
+        assert_eq!(stop(&Value::from(cause)), None);
+    }
+}

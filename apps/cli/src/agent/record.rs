@@ -4,11 +4,16 @@
 use std::io::{self, Write};
 
 use axio_agents::{Abilities, Cause, Kind, Limit, Model, State, Usage};
+use axio_protocol::cause;
+use axio_protocol::event::EventName;
+use axio_protocol::item;
+use axio_protocol::status;
 use axio_protocol::{LINE_LIMIT as LINE, exit};
 use serde_json::{Value, json};
 
 use super::filter::Filter;
-use crate::ask::json::{VERSION, line};
+use crate::ask::json::VERSION;
+use crate::json::line;
 
 /// The most a turn may write. An agent that never stops talking would
 /// fill the disk.
@@ -99,11 +104,11 @@ impl Record {
 }
 
 pub(super) fn started(session: &str) -> Value {
-    json!({"type": "turn.started", "version": VERSION, "experimental": true, "session": session})
+    json!({"type": EventName::TurnStarted.name(), "version": VERSION, "experimental": true, "session": session})
 }
 
 pub(super) fn starting(name: &str) -> Value {
-    json!({"type": "agent.starting", "name": name})
+    json!({"type": EventName::AgentStarting.name(), "name": name})
 }
 
 /// What is known once the agent has answered.
@@ -127,7 +132,7 @@ pub(super) fn ready(ready: &Ready<'_>, filter: &Filter) -> Value {
     });
     let models: Value = models.take(MANY).collect();
     json!({
-        "type": "agent.ready",
+        "type": EventName::AgentReady.name(),
         "name": ready.name,
         "version": ready.version,
         "model": ready.model,
@@ -139,7 +144,7 @@ pub(super) fn ready(ready: &Ready<'_>, filter: &Filter) -> Value {
 
 /// What it can do was found out later or changed.
 pub(super) fn abilities(now: Abilities) -> Value {
-    json!({"type": "agent.can", "can": can(now)})
+    json!({"type": EventName::AgentCan.name(), "can": can(now)})
 }
 
 pub(crate) fn can(can: Abilities) -> Value {
@@ -156,20 +161,20 @@ pub(crate) fn can(can: Abilities) -> Value {
 }
 
 pub(super) fn item_started(id: u64, item: &Value) -> Value {
-    json!({"type": "item.started", "id": id, "item": item})
+    json!({"type": EventName::ItemStarted.name(), "id": id, "item": item})
 }
 
 pub(super) fn item_updated(id: u64, item: &Value) -> Value {
-    json!({"type": "item.updated", "id": id, "item": item})
+    json!({"type": EventName::ItemUpdated.name(), "id": id, "item": item})
 }
 
 pub(super) fn item_delta(id: u64, kind: &str, delta: &str) -> Value {
-    json!({"type": "item.delta", "id": id, "kind": kind, "delta": delta})
+    json!({"type": EventName::ItemDelta.name(), "id": id, "kind": kind, "delta": delta})
 }
 
 pub(super) fn item_completed(id: u64, item: &Value, stopped: bool) -> Value {
-    let stop = stopped.then_some("cancelled");
-    json!({"type": "item.completed", "id": id, "item": item, "stop": stop})
+    let stop = stopped.then_some(cause::CANCELLED);
+    json!({"type": EventName::ItemCompleted.name(), "id": id, "item": item, "stop": stop})
 }
 
 pub(super) fn text(kind: &str, text: &str) -> Value {
@@ -178,12 +183,12 @@ pub(super) fn text(kind: &str, text: &str) -> Value {
 
 pub(super) fn kind(kind: Kind) -> &'static str {
     match kind {
-        Kind::Read => "read",
-        Kind::Search => "search",
-        Kind::Edit => "edit",
-        Kind::Run => "run",
-        Kind::Web => "web",
-        Kind::Other => "other",
+        Kind::Read => item::READ,
+        Kind::Search => item::SEARCH,
+        Kind::Edit => item::EDIT,
+        Kind::Run => item::RUN,
+        Kind::Web => item::WEB,
+        Kind::Other => item::OTHER,
     }
 }
 
@@ -229,7 +234,7 @@ pub(super) struct End<'a> {
 
 pub(super) fn step(step: &Step<'_>) -> Value {
     let mut item = json!({
-        "type": "agent_step",
+        "type": item::AGENT_STEP,
         "kind": kind(step.kind),
         "title": step.title,
         "target": step.target,
@@ -264,9 +269,9 @@ pub(super) struct Review<'a> {
 
 pub(super) fn review(review: &Review<'_>) -> Value {
     let mut event = json!({
-        "type": "desktop.review",
+        "type": EventName::DesktopReview.name(),
         "id": review.step,
-        "tool": "agent",
+        "tool": axio_protocol::tool::AGENT,
         "kind": kind(review.kind),
         "title": review.title,
         "folder": review.folder,
@@ -301,7 +306,7 @@ pub(super) fn questions(asked: &axio_agents::Questions, by: Option<&Actor>, f: &
         })
     });
     said(json!({
-        "type": "desktop.question",
+        "type": EventName::DesktopQuestion.name(),
         "actor": actor(by),
         "questions": questions.collect::<Vec<_>>(),
     }))
@@ -318,17 +323,17 @@ fn said(mut event: Value) -> Value {
 pub(super) fn plan(steps: &[axio_agents::PlanStep], filter: &Filter) -> Value {
     let steps = steps.iter().take(MANY).map(|step| {
         let state = match step.state {
-            State::Pending => "pending",
-            State::Active => "active",
-            State::Done => "done",
+            State::Pending => status::PENDING,
+            State::Active => status::ACTIVE,
+            State::Done => status::DONE,
         };
         json!({"text": filter.raw(&step.text), "state": state})
     });
-    json!({"type": "agent.plan", "steps": steps.collect::<Value>()})
+    json!({"type": EventName::AgentPlan.name(), "steps": steps.collect::<Value>()})
 }
 
 pub(super) fn withdrawn(request: u64) -> Value {
-    json!({"type": "request.withdrawn", "request": request})
+    json!({"type": EventName::RequestWithdrawn.name(), "request": request})
 }
 
 pub(super) fn waiting<'a>(titles: impl Iterator<Item = &'a String>) -> Value {
@@ -336,12 +341,12 @@ pub(super) fn waiting<'a>(titles: impl Iterator<Item = &'a String>) -> Value {
         .take(MANY)
         .map(|title| json!({"title": title}))
         .collect();
-    json!({"type": "agent.waiting", "for": titles})
+    json!({"type": EventName::AgentWaiting.name(), "for": titles})
 }
 
 pub(super) fn usage(usage: &Usage) -> Value {
     json!({
-        "type": "agent.usage",
+        "type": EventName::AgentUsage.name(),
         "input": usage.input,
         "output": usage.output,
         "cached": usage.cached,
@@ -352,7 +357,7 @@ pub(super) fn usage(usage: &Usage) -> Value {
 
 pub(super) fn limit(limit: &Limit, filter: &Filter) -> Value {
     json!({
-        "type": "agent.limit",
+        "type": EventName::AgentLimit.name(),
         "name": filter.raw(&limit.name),
         "used_percent": limit.used_percent,
         "resets_at": limit.resets_at,
@@ -360,7 +365,7 @@ pub(super) fn limit(limit: &Limit, filter: &Filter) -> Value {
 }
 
 pub(super) fn notice(text: &str) -> Value {
-    json!({"type": "agent.notice", "text": text})
+    json!({"type": EventName::AgentNotice.name(), "text": text})
 }
 
 /// What a delivery is about: the turn's message, or a word sent while the
@@ -373,9 +378,11 @@ pub(super) enum Parcel {
 
 pub(super) fn delivery(parcel: &Parcel, state: &str) -> Value {
     match parcel {
-        Parcel::Message(id) => json!({"type": "agent.delivery", "message": id, "state": state}),
+        Parcel::Message(id) => {
+            json!({"type": EventName::AgentDelivery.name(), "message": id, "state": state})
+        }
         Parcel::Steer(number) => {
-            json!({"type": "agent.delivery", "steer": number, "state": state})
+            json!({"type": EventName::AgentDelivery.name(), "steer": number, "state": state})
         }
     }
 }
@@ -384,38 +391,40 @@ pub(super) fn delivery(parcel: &Parcel, state: &str) -> Value {
 /// why it stopped and the exit code.
 pub(super) fn outcome(cause: Cause) -> (&'static str, Option<&'static str>, u8) {
     match cause {
-        Cause::Completed => ("completed", None, exit::SUCCESS),
-        Cause::Interrupted | Cause::Unattended => {
-            ("interrupted", Some("cancelled"), exit::INTERRUPTED)
-        }
-        _ => ("failed", Some("provider"), exit::FAILURE),
+        Cause::Completed => (status::COMPLETED, None, exit::SUCCESS),
+        Cause::Interrupted | Cause::Unattended => (
+            status::INTERRUPTED,
+            Some(cause::CANCELLED),
+            exit::INTERRUPTED,
+        ),
+        _ => (status::FAILED, Some(cause::PROVIDER), exit::FAILURE),
     }
 }
 
 pub(super) fn cause(cause: Cause) -> Option<&'static str> {
     Some(match cause {
         Cause::Completed | Cause::Interrupted => return None,
-        Cause::NotInstalled => "not_installed",
-        Cause::TooOld => "too_old",
-        Cause::NotSignedIn => "not_signed_in",
-        Cause::StartTimeout => "start_timeout",
-        Cause::Silent => "silent",
-        Cause::Crashed => "crashed",
-        Cause::Protocol => "protocol",
-        Cause::Limit => "limit",
-        Cause::ConversationLost => "conversation_lost",
-        Cause::CannotReadOnly => "cannot_read_only",
-        Cause::FolderBusy => "folder_busy",
-        Cause::TooLarge => "too_large",
-        Cause::ProgramChanged => "program_changed",
-        Cause::Failed => "agent_error",
-        Cause::Unattended => "unattended",
+        Cause::NotInstalled => cause::NOT_INSTALLED,
+        Cause::TooOld => cause::TOO_OLD,
+        Cause::NotSignedIn => cause::NOT_SIGNED_IN,
+        Cause::StartTimeout => cause::START_TIMEOUT,
+        Cause::Silent => cause::SILENT,
+        Cause::Crashed => cause::CRASHED,
+        Cause::Protocol => cause::PROTOCOL,
+        Cause::Limit => cause::LIMIT,
+        Cause::ConversationLost => cause::CONVERSATION_LOST,
+        Cause::CannotReadOnly => cause::CANNOT_READ_ONLY,
+        Cause::FolderBusy => cause::FOLDER_BUSY,
+        Cause::TooLarge => cause::TOO_LARGE,
+        Cause::ProgramChanged => cause::PROGRAM_CHANGED,
+        Cause::Failed => cause::AGENT_ERROR,
+        Cause::Unattended => cause::UNATTENDED,
     })
 }
 
 pub(super) fn ended(how: Cause) -> Value {
     let (outcome, stop, _) = outcome(how);
-    json!({"type": "turn.ended", "outcome": outcome, "stop": stop})
+    json!({"type": EventName::TurnEnded.name(), "outcome": outcome, "stop": stop})
 }
 
 pub(super) struct Result<'a> {
@@ -434,7 +443,7 @@ pub(super) struct Result<'a> {
 pub(super) fn result(result: &Result<'_>) -> Value {
     let (outcome, stop, code) = outcome(result.cause);
     json!({
-        "type": "result",
+        "type": EventName::Result.name(),
         "version": VERSION,
         "outcome": outcome,
         "turn_outcome": self::outcome(result.turn).0,

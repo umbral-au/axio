@@ -82,6 +82,7 @@ RISKY = {
         "apps/cli/src/saved.rs",
     ),
     "starting and stopping processes": (
+        "crates/axio-protocol/src/tool.rs",
         "crates/axio-runtime/src/background/", "crates/axio-runtime/src/cancel.rs",
         "crates/axio-runtime/src/process/", "crates/axio-runtime/src/shell/",
         "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",

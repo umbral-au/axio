@@ -16,9 +16,9 @@ use axio_core::{Item, Picture, Source, Status};
 use axio_runtime::session::{Body, Delivery, Log, Record, Store, Summary, deliveries};
 use serde_json::json;
 
-use crate::interactive::sessions::{one_line, tag, turns};
 use crate::redact::Redactor;
 use crate::report;
+use crate::session::text::{one_line, tag, turns};
 use crate::session::{self, Choice, Found};
 
 fn output_redactor() -> Result<Redactor, String> {

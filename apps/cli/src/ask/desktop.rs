@@ -315,7 +315,7 @@ pub(super) fn review(
         // Nobody can have answered a question that was not asked.
         return Err(Stop::Input);
     }
-    let mut event = json!({"type":"desktop.review", "request":request, "call_id":call_id,
+    let mut event = json!({"type":EventName::DesktopReview.name(), "request":request, "call_id":call_id,
         "tool":name,"path":target});
     match shorten(&text, PREVIEW_LIMIT) {
         (_, 0) => event["preview"] = text.into(),

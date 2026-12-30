@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdict};
 use axio_core::{Batch, Event, History, Item, Measure, Prompt, Status, Stop, StopToken, Turn};
+use axio_protocol::event::EventName;
 use axio_protocol::exit;
+use axio_protocol::status;
 use axio_runtime::background::{self, Processes};
 use axio_runtime::files::{self, Files, Snapshot};
 use axio_runtime::outputs::{self, Outputs};
@@ -807,10 +809,15 @@ impl Run {
             }
             result["strict"] = output.strict.into();
             result["turn_outcome"] = json::outcome_name(ended.outcome).into();
-            result["cleanup"] = if lingering { "lingering" } else { "complete" }.into();
+            result["cleanup"] = if lingering {
+                status::LINGERING
+            } else {
+                status::COMPLETE
+            }
+            .into();
             result["context"] = context.as_ref().map_or(Value::Null, json::context);
             let mut bytes = std::mem::take(&mut host.out.held);
-            bytes.extend_from_slice(&json::line(&result));
+            bytes.extend_from_slice(&crate::json::line(&result));
             match stdio::finish(&bytes, FINISH_LIMIT) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
@@ -1145,7 +1152,7 @@ impl Host<'_> {
                 if self.json {
                     let _ = self.replied();
                     let _ = self.out.line(&json!({
-                        "type": "compaction.started",
+                        "type": EventName::CompactionStarted.name(),
                         "step": step,
                         "automatic": true,
                         "trigger": trigger.name(),
@@ -1329,7 +1336,7 @@ impl Host<'_> {
         if self.json {
             let _ = self.replied();
             let _ = self.out.line(&json!({
-                "type": "tool.refused",
+                "type": EventName::ToolRefused.name(),
                 "call_id": call_id,
                 "tool": tool,
                 "decision": verdict.decision.as_str(),
@@ -1389,7 +1396,7 @@ impl Host<'_> {
             (outcome, _) => json::outcome_name(outcome),
         };
         json!({
-            "type": "result",
+            "type": EventName::Result.name(),
             "version": json::VERSION,
             "outcome": name,
             "stop": outcome.err().map(json::stop_name),
@@ -1438,7 +1445,7 @@ struct Out<'t> {
 
 impl Out<'_> {
     fn line(&mut self, value: &Value) -> io::Result<()> {
-        self.write(&json::line(value))
+        self.write(&crate::json::line(value))
     }
 
     /// Writes answer text, made safe first for a terminal even when a

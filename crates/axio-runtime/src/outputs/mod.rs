@@ -30,7 +30,7 @@ use crate::session::storage::{self, Access};
 mod tests;
 
 /// The tool's name in declarations and calls.
-pub const NAME: &str = "read_output";
+pub use axio_protocol::tool::READ_OUTPUT as NAME;
 /// The most lines one read returns, and the default.
 pub const READ_LINES: usize = 2000;
 /// The most bytes one result holds.

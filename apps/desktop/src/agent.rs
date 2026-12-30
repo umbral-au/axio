@@ -2,6 +2,11 @@
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
 use crate::pictures::{Message, Picture};
+use axio_protocol::cause;
+use axio_protocol::event::EventName;
+use axio_protocol::item;
+use axio_protocol::status;
+use axio_protocol::tool;
 use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
@@ -64,11 +69,11 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
     match mode {
         Mode::ReadOnly => cmd.args([
             "--deny",
-            "shell",
+            tool::SHELL,
             "--deny",
-            "write_file",
+            tool::WRITE_FILE,
             "--deny",
-            "edit_file",
+            tool::EDIT_FILE,
         ]),
         Mode::Review | Mode::Alone => &mut cmd,
     };
@@ -119,7 +124,7 @@ const READ_ONLY: &str = "This turn was Read only, so Axio blocked what would cha
 // Whether the app's own rules for a Read only turn refused the call.
 fn only_reads(refusal: &Value) -> bool {
     let tool = refusal["tool"].as_str().unwrap_or_default();
-    matches!(tool, "shell" | "write_file" | "edit_file")
+    matches!(tool, tool::SHELL | tool::WRITE_FILE | tool::EDIT_FILE)
         && refusal["reason"].as_str() == Some(&format!("the rule deny {tool} forbids it"))
 }
 
@@ -129,7 +134,7 @@ fn blocked(refusal: &Value, read_only: bool) -> String {
         return why.into();
     }
     if read_only && only_reads(refusal) {
-        return if refusal["tool"] == "shell" {
+        return if refusal["tool"] == tool::SHELL {
             "This turn was Read only, so the command did not run."
         } else {
             "This turn was Read only, so the file was not changed."
@@ -313,8 +318,9 @@ impl Review {
             return Err(());
         }
         match v["tool"].as_str() {
-            Some("shell") if path.is_empty() && preview.len() <= 4096 => {}
-            Some("write_file" | "edit_file") if crate::project::visible(Path::new(path)) => {}
+            Some(tool::SHELL) if path.is_empty() && preview.len() <= 4096 => {}
+            Some(tool::WRITE_FILE | tool::EDIT_FILE)
+                if crate::project::visible(Path::new(path)) => {}
             _ => return Err(()),
         }
         Ok(Self {
@@ -538,10 +544,10 @@ impl Answer {
     }
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
-        let kind = v["type"].as_str().ok_or(())?;
+        let kind = EventName::parse(v["type"].as_str().ok_or(())?);
         // Nothing follows an open question but its answer or the end of the
         // turn, which another program can stop.
-        if self.outcome.is_some() || (self.review.is_some() && kind != "turn.ended") {
+        if self.outcome.is_some() || (self.review.is_some() && kind != EventName::TurnEnded) {
             return Err(());
         }
         // Whatever comes next, the wait the notice describes is over.
@@ -550,14 +556,14 @@ impl Answer {
             self.status = "Thinking";
         }
         match kind {
-            "turn.started" => {
+            EventName::TurnStarted => {
                 if v["version"] != VERSION || self.session.is_some() {
                     return Err(());
                 }
                 self.session = Some(session(&v).ok_or(())?);
                 self.status = "Thinking";
             }
-            "item.delta" if v["kind"] == "message" => {
+            EventName::ItemDelta if v["kind"] == item::MESSAGE => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -578,7 +584,7 @@ impl Answer {
                 }
                 self.status = "Responding";
             }
-            "item.completed" if v["item"]["type"] == "message" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::MESSAGE => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -593,13 +599,13 @@ impl Answer {
                     self.join();
                 }
             }
-            "item.started" if v["item"]["type"] == "tool_call" => {
+            EventName::ItemStarted if v["item"]["type"] == item::TOOL_CALL => {
                 let name = match v["item"]["name"].as_str() {
-                    Some("read_file") => "Read file",
-                    Some("find_files") => "Find files",
-                    Some("search_files") => "Search files",
-                    Some("shell") => "Shell requested",
-                    Some("edit_file" | "write_file") => "Write requested",
+                    Some(tool::READ_FILE) => "Read file",
+                    Some(tool::FIND_FILES) => "Find files",
+                    Some(tool::SEARCH_FILES) => "Search files",
+                    Some(tool::SHELL) => "Shell requested",
+                    Some(tool::EDIT_FILE | tool::WRITE_FILE) => "Write requested",
                     _ => "Tool requested",
                 };
                 self.status = name;
@@ -614,7 +620,7 @@ impl Answer {
                     self.unlisted.push(id);
                 }
             }
-            "item.started" if v["item"]["type"] == "web_search" => {
+            EventName::ItemStarted if v["item"]["type"] == item::WEB_SEARCH => {
                 self.status = "Searching the web";
                 let id = v["id"].as_u64().ok_or(())?;
                 if self.tools.len() < STEPS {
@@ -627,10 +633,10 @@ impl Answer {
                     self.unlisted.push(id);
                 }
             }
-            "item.completed" if v["item"]["type"] == "web_search" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::WEB_SEARCH => {
                 let (id, item) = (v["id"].as_u64().ok_or(())?, &v["item"]);
                 // It runs in the next reply, which has a step for it.
-                if item["status"] == "later" {
+                if item["status"] == status::LATER {
                     self.tools.retain(|s| s.id != id);
                     self.unlisted.retain(|other| *other != id);
                 } else if let Some(step) = self.tools.iter_mut().find(|s| s.id == id) {
@@ -639,7 +645,7 @@ impl Answer {
                     // It left this machine, so all of it shows. The engine
                     // bounds it and marks what it had to cut.
                     step.target = one_line(item["query"].as_str().unwrap_or_default(), LIMIT);
-                    if step.target.is_empty() && item["status"] == "done" {
+                    if step.target.is_empty() && item["status"] == status::DONE {
                         step.name = "Web page";
                         step.target = match &step.pages[..] {
                             [page] => page.url.split_once("://").map_or("", |(_, rest)| rest),
@@ -648,14 +654,14 @@ impl Answer {
                         .into();
                     }
                     step.result = match item["status"].as_str() {
-                        Some("done") => "Done",
+                        Some(status::DONE) => "Done",
                         _ => "Failed",
                     };
                 }
                 self.status = "Thinking";
             }
             // The arguments are complete only once the call is.
-            "item.completed" if v["item"]["type"] == "tool_call" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::TOOL_CALL => {
                 let id = v["id"].as_u64().ok_or(())?;
                 let name = v["item"]["name"].as_str().unwrap_or_default();
                 let arguments: Value =
@@ -663,14 +669,14 @@ impl Answer {
                         .unwrap_or_default();
                 let field = |key: &str| arguments[key].as_str().unwrap_or_default();
                 let (target, path) = match name {
-                    "read_file" | "edit_file" | "write_file" => {
+                    tool::READ_FILE | tool::EDIT_FILE | tool::WRITE_FILE => {
                         (field("path").into(), field("path"))
                     }
-                    "find_files" | "search_files" if !field("path").is_empty() => {
+                    tool::FIND_FILES | tool::SEARCH_FILES if !field("path").is_empty() => {
                         (format!("{} in {}", field("pattern"), field("path")), "")
                     }
-                    "find_files" | "search_files" => (field("pattern").into(), ""),
-                    "shell" => (field("command").into(), ""),
+                    tool::FIND_FILES | tool::SEARCH_FILES => (field("pattern").into(), ""),
+                    tool::SHELL => (field("command").into(), ""),
                     _ => (String::new(), ""),
                 };
                 if let Some(step) = self.tools.iter_mut().find(|s| s.id == id) {
@@ -682,7 +688,7 @@ impl Answer {
                     };
                 }
             }
-            "desktop.review" => {
+            EventName::DesktopReview => {
                 if self.session.is_none() || self.ended.is_some() {
                     return Err(());
                 }
@@ -696,19 +702,19 @@ impl Answer {
                 self.last_request = next;
                 self.status = "Needs you";
             }
-            "item.completed" if v["item"]["type"] == "tool_result" => {
+            EventName::ItemCompleted if v["item"]["type"] == item::TOOL_RESULT => {
                 let item = &v["item"];
                 let call = item["call_id"].as_str().ok_or(())?;
                 if matches!(
                     item["status"].as_str(),
-                    Some("done" | "failed" | "not_run" | "interrupted")
+                    Some(status::DONE | status::FAILED | status::NOT_RUN | status::INTERRUPTED)
                 ) {
                     self.approved.remove(call);
                 }
                 // A tool or command that failed can have written something.
                 let step = self.tools.iter().rev().find(|s| s.call_id == call);
                 self.writes += usize::from(
-                    item["status"] != "not_run"
+                    item["status"] != status::NOT_RUN
                         && step.is_none_or(|s| s.name.ends_with(" requested")),
                 );
                 if let Some(step) = self
@@ -718,12 +724,12 @@ impl Answer {
                     .find(|s| s.call_id == call && s.result.is_empty())
                 {
                     step.result = match item["status"].as_str() {
-                        Some("done") => "Done",
-                        Some("failed") => "Failed",
-                        Some("not_run") if step.declined => "Declined",
-                        Some("not_run") if item["reason"] == "refused" => "Blocked",
-                        Some("not_run") => "Skipped",
-                        Some("interrupted") => "Stopped",
+                        Some(status::DONE) => "Done",
+                        Some(status::FAILED) => "Failed",
+                        Some(status::NOT_RUN) if step.declined => "Declined",
+                        Some(status::NOT_RUN) if item["reason"] == cause::REFUSED => "Blocked",
+                        Some(status::NOT_RUN) => "Skipped",
+                        Some(status::INTERRUPTED) => "Stopped",
                         _ => return Err(()),
                     };
                     // A declined call's output only repeats that to the model.
@@ -747,7 +753,7 @@ impl Answer {
                 self.status = "Thinking";
             }
             // It comes just before the call's result.
-            "tool.refused" => {
+            EventName::ToolRefused => {
                 let call = v["call_id"].as_str().ok_or(())?;
                 if let Some(step) = self
                     .tools
@@ -761,7 +767,7 @@ impl Answer {
             }
             // A reply that is sent again voids its text and the calls it
             // had started, which never ran. Earlier replies stand.
-            "step.retrying" => {
+            EventName::StepRetrying => {
                 let void = v["discarded"].as_array().ok_or(())?;
                 let gone = |id: u64| void.iter().any(|v| v.as_u64() == Some(id));
                 self.tools.retain(|s| !gone(s.id));
@@ -771,11 +777,11 @@ impl Answer {
                 self.status = retrying(v["attempt"].as_u64());
                 self.notice = wait(&v, !void.is_empty());
             }
-            "compaction.started" => {
+            EventName::CompactionStarted => {
                 self.status = "Compacting";
                 self.notice = "Summarizing earlier messages to free up context.".into();
             }
-            "turn.ended" => {
+            EventName::TurnEnded => {
                 if self.ended.is_some() || self.session.is_none() {
                     return Err(());
                 }
@@ -786,7 +792,7 @@ impl Answer {
                     self.status = "Thinking";
                 }
             }
-            "result" => {
+            EventName::Result => {
                 if v["version"] != VERSION
                     || self.ended.is_none()
                     || self.ended.as_deref() != v["turn_outcome"].as_str()
@@ -796,7 +802,7 @@ impl Answer {
                 }
                 self.used = crate::choice::used(&v);
                 self.stop = stop(&v["stop"]).or(self.stop);
-                if v["cleanup"] == "complete" {
+                if v["cleanup"] == status::COMPLETE {
                     self.receipt = crate::turn_files::digest(&v["desktop_turn"]);
                 }
                 self.usage = spent(&v["usage"], &v["cost"]);
@@ -808,22 +814,23 @@ impl Answer {
                 // A refusal explains only a turn that otherwise completed. One
                 // that failed, was not recorded or had a tool fail has a cause
                 // of its own.
-                let outcome = if v["turn_outcome"] == "interrupted" || v["outcome"] == "interrupted"
+                let outcome = if v["turn_outcome"] == status::INTERRUPTED
+                    || v["outcome"] == status::INTERRUPTED
                 {
                     "Stopped"
-                } else if v["turn_outcome"] != "completed" || error.starts_with(UNRECORDED) {
+                } else if v["turn_outcome"] != status::COMPLETED || error.starts_with(UNRECORDED) {
                     "Turn failed"
                 } else if v["strict"] == true
                     && v["exit_code"] == exit::FAILURE
-                    && v["cleanup"] == "complete"
+                    && v["cleanup"] == status::COMPLETE
                     && self.tools.iter().any(|s| s.result == "Failed")
                 {
                     "Finished with errors"
                 } else if !refusals.is_empty() {
                     "Tool refused"
-                } else if v["outcome"] == "completed"
+                } else if v["outcome"] == status::COMPLETED
                     && v["exit_code"] == exit::SUCCESS
-                    && v["cleanup"] == "complete"
+                    && v["cleanup"] == status::COMPLETE
                 {
                     "Complete"
                 } else {
@@ -936,12 +943,12 @@ fn wait(v: &Value, discarded: bool) -> String {
         out.push_str("Summarizing earlier messages. ");
     }
     out.push_str(match v["reason"].as_str() {
-        Some("rate_limit") => "The provider limited the request rate",
-        Some("overloaded") => "The provider is overloaded",
-        Some("server_error") => "The provider had a server error",
-        Some("network") => "The connection to the provider failed",
-        Some("ended_early") => "The reply ended early",
-        Some("context_length") => "The request was too long for the model",
+        Some(cause::RATE_LIMIT) => "The provider limited the request rate",
+        Some(cause::OVERLOADED) => "The provider is overloaded",
+        Some(cause::SERVER_ERROR) => "The provider had a server error",
+        Some(cause::NETWORK) => "The connection to the provider failed",
+        Some(cause::ENDED_EARLY) => "The reply ended early",
+        Some(cause::CONTEXT_LENGTH) => "The request was too long for the model",
         _ => "The request failed",
     });
     // A failure inside a reply comes with status 200, which explains nothing.
@@ -1058,13 +1065,15 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
         (UNCHECKED, _) => {
             "Axio could not check whether this turn has ended, so it may still be at work. Check the project before you send another message."
         }
-        (_, Some("provider")) => "The model provider returned an error or could not be reached.",
-        (_, Some("step_limit")) => {
+        (_, Some(cause::PROVIDER)) => {
+            "The model provider returned an error or could not be reached."
+        }
+        (_, Some(cause::STEP_LIMIT)) => {
             "The turn reached its step limit while the model was still using tools."
         }
-        (_, Some("tool")) => "A tool stopped before it answered.",
-        (_, Some("output")) => "The engine could not write its reply.",
-        (_, Some("input")) => "The engine could not read the answer to its question.",
+        (_, Some(cause::TOOL)) => "A tool stopped before it answered.",
+        (_, Some(cause::OUTPUT)) => "The engine could not write its reply.",
+        (_, Some(cause::INPUT)) => "The engine could not read the answer to its question.",
         ("Could not start", _) => "The engine stopped before the turn began.",
         ("Engine failed", _) => "The engine reported a result but exited with an error.",
         _ => "The engine ended without a complete reply.",

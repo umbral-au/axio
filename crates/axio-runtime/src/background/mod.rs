@@ -29,7 +29,7 @@ use crate::{Cancel, outputs};
 mod tests;
 
 /// The tool's name in declarations and calls.
-pub const NAME: &str = "process";
+pub use axio_protocol::tool::PROCESS as NAME;
 /// The most handles open at once.
 pub const OPEN: usize = 16;
 /// The longest a poll may wait, in seconds.
