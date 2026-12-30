@@ -27,7 +27,8 @@ use axio_runtime::{Cancel, Config, Runtime};
 use axio_term::Sanitizer;
 use serde_json::{Value, json};
 
-use crate::compaction::{Automatic, Context, Hooks, Progress};
+use crate::compaction::{Automatic, Hooks, Progress};
+use crate::context::Context;
 use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};

@@ -11,8 +11,8 @@ use axio_runtime::provider::{self, Retry};
 use axio_runtime::usage::{Spent, Usage};
 use serde_json::{Value, json};
 
-use crate::compaction::{Context, Report, Uncompacted};
-use crate::context;
+use crate::compaction::{Report, Uncompacted};
+use crate::context::{self, Context};
 use crate::session::display_path;
 use crate::settings::Loaded;
 
