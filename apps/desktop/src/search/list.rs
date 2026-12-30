@@ -90,7 +90,7 @@ impl Axio {
                         Entry::new(
                             format!("{}:{} · {}", hit.at.path, hit.at.line, hit.preview),
                             "",
-                            Command::OpenHit(hit),
+                            crate::Command::ProjectSearch(Command::Hit(hit)),
                         )
                     })
                     .collect();
@@ -121,7 +121,7 @@ impl Axio {
 
     pub fn open_result(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(results) = &self.project().results else {
-            self.open_picker(Command::ProjectSearch, window, cx);
+            self.open_picker(crate::Command::ProjectSearch(Command::Open), window, cx);
             return;
         };
         let i = (results.selected as i32 + step).rem_euclid(results.lines.len() as i32) as usize;
@@ -131,7 +131,7 @@ impl Axio {
             .select_checked(&at.path, Some(&at.stamp))
             .is_err()
         {
-            self.open_picker(Command::ProjectSearch, window, cx);
+            self.open_picker(crate::Command::ProjectSearch(Command::Open), window, cx);
             if let Some(picker) = &mut self.picker {
                 picker.outdated = true;
             }

@@ -1,6 +1,6 @@
 //! Keyboard decisions made before the directory scan or field change lands.
 use super::list_key;
-use crate::{Axio, Command, find};
+use crate::{Axio, Command, find, search};
 #[cfg(not(axio_appkit))]
 use gpui::EntityInputHandler;
 use gpui::{AsyncApp, Focusable, Pixels, Size, WindowHandle};
@@ -49,7 +49,7 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
             assert!(app.picker.is_none());
             assert_eq!(app.project().active.as_deref(), Some("main.rs"));
             assert_eq!(app.document.line(), 2);
-            app.act(Command::ProjectSearch, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
             app.field.set("ocean", 12, 5, "", cx);
             app.choose(w, cx);
         })
@@ -69,7 +69,7 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
         let mut lost = false;
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::ProjectSearch, w, cx);
+                app.act(Command::ProjectSearch(search::Command::Open), w, cx);
                 app.field.set("find me", 12, 7, "", cx);
                 app.choose(w, cx);
                 match action {

@@ -1,6 +1,7 @@
 // Project search must leave disk alone even when it opens several tabs.
 use super::{AsyncApp, Axio, Command, WindowHandle, lines::history, list_key, settle};
 use crate::keys::hint;
+use crate::search;
 use gpui::{Bounds, Pixels};
 
 thread_local! {
@@ -30,7 +31,7 @@ fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 async fn preview(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::ProjectSearch, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
             app.field.set("atoll", 12, 5, "", cx);
             app.update_picker(0, w, cx);
         })
@@ -218,7 +219,7 @@ async fn background_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.act(Command::File(NAME.into()), w, cx);
             app.act(Command::File(ONE.into()), w, cx);
             std::fs::write(path, SOURCE).unwrap();
-            app.act(Command::ProjectSearch, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
             app.field.set("atoll", 12, 5, "", cx);
             app.update_picker(0, w, cx);
             app.request_replace(w, cx);

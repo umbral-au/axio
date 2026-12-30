@@ -99,7 +99,7 @@ pub fn keeps_page(cmd: &Command, index: usize) -> bool {
         // Folds the project whose chat is under the page.
         Project(i) => *i == index && *i != 0,
         ActivityList | ActivityFilter(_) | Commands | Settings | Shortcuts | QuickOpen
-        | ProjectSearch | RecentProjects | DictationWords => true,
+        | RecentProjects | DictationWords => true,
         Sidebar | Narrower | Wider | Search | CancelField | SearchSaved | SearchMessages
         | SavedPage(..) | LoadSaved | Archived | Step(_) | Region(_) => true,
         Dismiss | ToggleAttention | Notify(_) | ChooseNotifications | SavePreferences

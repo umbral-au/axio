@@ -201,7 +201,6 @@ fn keeps_list(cmd: &Command) -> bool {
             | Command::QuickOpen
             | Command::InsertPath
             | Command::PlacePath(_)
-            | Command::ProjectSearch
             | Command::ActivityList
             | Command::ActivityFilter(_)
     )
@@ -289,9 +288,6 @@ fn records_place(cmd: &Command) -> bool {
             | Command::JumpToSymbol(_)
             | Command::CreateFile(..)
             | Command::OpenChange(..)
-            | Command::OpenHit(_)
-            | Command::NextResult
-            | Command::PreviousResult
     )
 }
 

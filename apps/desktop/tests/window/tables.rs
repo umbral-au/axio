@@ -5,7 +5,7 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, list_key, px};
 use crate::project::{self, Dock};
 use crate::tables::{compare::compare, labels::label};
-use crate::{Field, VoiceMessage, decision, find, theme};
+use crate::{Field, VoiceMessage, decision, find, search, theme};
 use gpui::{Action, App, Context, Focusable, Window};
 use std::time::{Duration, Instant};
 
@@ -244,11 +244,14 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
         ("Recent projects", act!(Command::RecentProjects)),
         ("Quick open", act!(Command::QuickOpen)),
         ("A path for the prompt", act!(Command::InsertPath)),
-        ("Search in the project", act!(Command::ProjectSearch)),
+        (
+            "Search in the project",
+            act!(Command::ProjectSearch(search::Command::Open)),
+        ),
         (
             "Search in the project, with a match",
             &[
-                Act(|app, w, cx| app.act(Command::ProjectSearch, w, cx)),
+                Act(|app, w, cx| app.act(Command::ProjectSearch(search::Command::Open), w, cx)),
                 Type("f"),
             ],
         ),
@@ -480,9 +483,9 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::Latest, JumpLatest;
         Command::QuickOpen, QuickOpen;
         Command::InsertPath, InsertPath;
-        Command::ProjectSearch, ProjectSearch;
-        Command::NextResult, NextResult;
-        Command::PreviousResult, PreviousResult;
+        Command::ProjectSearch(search::Command::Open), search::ProjectSearch;
+        Command::ProjectSearch(search::Command::Next), search::NextResult;
+        Command::ProjectSearch(search::Command::Previous), search::PreviousResult;
         Command::Commands, Commands;
         Command::Settings, Settings;
         Command::Shortcuts, Shortcuts;

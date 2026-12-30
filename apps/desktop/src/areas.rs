@@ -13,6 +13,11 @@ pub trait Act {
     fn rules(&self, _: &Open) -> Rules {
         Rules::default()
     }
+    /// Whether it may still run. A click can come from rows that were painted
+    /// before the list changed.
+    fn ready(&self, _: &mut Axio) -> bool {
+        true
+    }
 }
 
 impl Command {
@@ -20,6 +25,7 @@ impl Command {
     pub fn of(&self) -> Option<&dyn Act> {
         match self {
             Self::Find(cmd) => Some(cmd),
+            Self::ProjectSearch(cmd) => Some(cmd),
             _ => None,
         }
     }
@@ -57,7 +63,7 @@ pub enum Text {
     Other,
 }
 
-pub const AREAS: &[&dyn Area] = &[&find::Here];
+pub const AREAS: &[&dyn Area] = &[&find::Here, &search::Here];
 
 pub fn keys() -> Vec<KeyBinding> {
     AREAS.iter().flat_map(|area| area.keys()).collect()

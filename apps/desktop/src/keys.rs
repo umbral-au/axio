@@ -106,7 +106,6 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("/"), ToggleLineComment, Some("FileEditor")),
         bind(shortcut!("p"), QuickOpen, None),
         bind(shortcut!("shift-m"), InsertPath, Some("AgentComposer")),
-        bind(shortcut!("shift-f"), ProjectSearch, None),
         bind(
             shortcut!("alt-f"),
             PreviewProjectReplace,
@@ -124,8 +123,6 @@ pub fn bindings() -> Vec<KeyBinding> {
             Some("!Terminal && !Picker"),
         ),
         bind(shortcut!("r"), GoToSymbol, Some("!Terminal && !Picker")),
-        bind("f4", NextResult, Some("!Terminal && !Picker")),
-        bind("shift-f4", PreviousResult, Some("!Terminal && !Picker")),
         bind(shortcut!("shift-p"), Commands, None),
         bind(shortcut!(","), Settings, None),
         bind(shortcut!("="), LargerText, Some("Axio")),

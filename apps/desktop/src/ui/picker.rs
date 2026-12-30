@@ -323,7 +323,8 @@ impl Axio {
         let revision = self.field.revision();
         for (n, i) in picker.matches.iter().enumerate() {
             let e = &picker.entries[*i];
-            let (dir, title) = if let Command::OpenHit(hit) = &e.command {
+            let (dir, title) = if let Command::ProjectSearch(search::Command::Hit(hit)) = &e.command
+            {
                 (hit.at.path.as_str(), hit.preview.as_str())
             } else if let Command::VisitWorktree(at) | Command::ReviewRemoval(at) = &e.command {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
@@ -351,7 +352,7 @@ impl Axio {
             let activity = chat.map(activity);
             let mut state = None;
             let mut heard = None;
-            let hint = if let Command::OpenHit(hit) = &e.command {
+            let hint = if let Command::ProjectSearch(search::Command::Hit(hit)) = &e.command {
                 format!("Line {}", hit.at.line)
             } else if let Some(row) = activity {
                 state = row.state;
@@ -376,7 +377,7 @@ impl Axio {
                 | Command::File(_)
                 | Command::InsertPath
                 | Command::PlacePath(_)
-                | Command::OpenHit(_)
+                | Command::ProjectSearch(search::Command::Hit(_))
                 | Command::FocusFile => Icon::File,
                 Command::SwitchWorktree
                 | Command::VisitWorktree(_)

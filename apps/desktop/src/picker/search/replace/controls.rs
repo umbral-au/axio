@@ -113,7 +113,9 @@ impl Picker {
         if !self.project_search || self.loading.is_some() {
             return None;
         }
-        let Command::OpenHit(hit) = &self.entries.first()?.command else {
+        let Command::ProjectSearch(crate::search::Command::Hit(hit)) =
+            &self.entries.first()?.command
+        else {
             return None;
         };
         Some(Command::ProjectEdit(Action::Start(hit.at.clone())))
@@ -215,7 +217,7 @@ impl Axio {
             return;
         };
         let Some(Entry {
-            command: Command::OpenHit(hit),
+            command: Command::ProjectSearch(crate::search::Command::Hit(hit)),
             ..
         }) = picker.entries.first()
         else {
@@ -229,7 +231,7 @@ impl Axio {
             &query,
             picker.search_options,
             picker.entries.iter().filter_map(|e| {
-                if let Command::OpenHit(hit) = &e.command {
+                if let Command::ProjectSearch(crate::search::Command::Hit(hit)) = &e.command {
                     Some(&hit.at)
                 } else {
                     None

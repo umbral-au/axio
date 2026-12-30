@@ -1,6 +1,6 @@
 //! Search real editor buffers. Verify the filters also govern the edit.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::find;
+use crate::{find, search};
 use gpui::{Bounds, Focusable, Pixels, px};
 
 thread_local! {
@@ -133,7 +133,7 @@ async fn project_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             std::fs::write(app.project().root.join("test-query.rs"), SAMPLE).unwrap();
-            app.act(Command::ProjectSearch, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
             app.field.set("litmus", 12, 6, "", cx);
             app.update_picker(0, w, cx);
         })
@@ -192,10 +192,10 @@ async fn project_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.find.count, "1 of 2");
             app.act(Command::Find(find::Command::MatchCase), w, cx);
             assert_eq!(app.find.count, "2 of 3");
-            app.act(Command::NextResult, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Next), w, cx);
             assert_eq!(app.document.line(), 4);
             assert_eq!(app.find.count, "2 of 2");
-            app.act(Command::ProjectSearch, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
         })
         .unwrap();
     super::settle(handle, cx).await;

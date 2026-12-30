@@ -1222,7 +1222,7 @@ impl Axio {
                                     "show-results",
                                     format!("Project results · {}", results.label()),
                                     Icon::Search,
-                                    Command::ProjectSearch,
+                                    Command::ProjectSearch(search::Command::Open),
                                     cx,
                                 )
                                 .min_w_0()
@@ -1234,14 +1234,20 @@ impl Axio {
                                     "previous-result",
                                     "",
                                     Icon::Up,
-                                    Command::PreviousResult,
+                                    Command::ProjectSearch(search::Command::Previous),
                                     cx,
                                 )
                                 .aria_label("Previous project result, Shift F4"),
                             )
                             .child(
-                                button("next-result", "F4", Icon::Down, Command::NextResult, cx)
-                                    .aria_label("Next project result, F4"),
+                                button(
+                                    "next-result",
+                                    "F4",
+                                    Icon::Down,
+                                    Command::ProjectSearch(search::Command::Next),
+                                    cx,
+                                )
+                                .aria_label("Next project result, F4"),
                             ),
                     )
                 },
@@ -1751,7 +1757,6 @@ impl Render for Axio {
             .on_action(handle!(QuickOpen, QuickOpen))
             .on_action(handle!(SwitchWorktree, SwitchWorktree))
             .on_action(handle!(InsertPath, InsertPath))
-            .on_action(handle!(ProjectSearch, ProjectSearch))
             .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
                 app.request_replace(window, cx);
             }))
@@ -1760,8 +1765,6 @@ impl Render for Axio {
                     app.act(panel.review(), window, cx);
                 }
             }))
-            .on_action(handle!(NextResult, NextResult))
-            .on_action(handle!(PreviousResult, PreviousResult))
             .on_action(handle!(Commands, Commands))
             .on_action(handle!(Settings, Settings))
             .on_action(handle!(Shortcuts, Shortcuts))

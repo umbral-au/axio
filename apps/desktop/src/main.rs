@@ -84,11 +84,8 @@ actions!(
         QuickOpen,
         SwitchWorktree,
         InsertPath,
-        ProjectSearch,
         PreviewProjectReplace,
         ApplyProjectReplace,
-        NextResult,
-        PreviousResult,
         Commands,
         Settings,
         Shortcuts,
@@ -188,10 +185,7 @@ enum Command {
     DropPaths(Vec<PathBuf>),
     AddPicture,
     RemovePicture(String),
-    ProjectSearch,
-    NextResult,
-    PreviousResult,
-    OpenHit(search::Hit),
+    ProjectSearch(search::Command),
     ProjectEdit(picker::search::replace::Action),
     Commands,
     Settings,
@@ -551,9 +545,6 @@ impl Axio {
         native.reserve_action::<QuickOpen>();
         native.reserve_action::<SwitchWorktree>();
         native.reserve_action::<InsertPath>();
-        native.reserve_action::<ProjectSearch>();
-        native.reserve_action::<NextResult>();
-        native.reserve_action::<PreviousResult>();
         native.reserve_action::<Commands>();
         native.reserve_action::<Settings>();
         native.reserve_action::<NewFile>();
@@ -1918,9 +1909,7 @@ impl Axio {
         {
             return;
         }
-        if let Command::OpenHit(hit) = &cmd
-            && !self.remember_hit(hit)
-        {
+        if cmd.of().is_some_and(|own| !own.ready(self)) {
             return;
         }
         let position = match &cmd {
@@ -2035,6 +2024,7 @@ impl Axio {
                 }
             }
             Command::Find(cmd) => self.run_find(cmd, window, cx),
+            Command::ProjectSearch(cmd) => self.run_search(cmd, window, cx),
             Command::RefreshChat => self.read_saved_page(workspace::SavedRead::Refresh, window, cx),
             Command::Latest => {
                 self.act(Command::Draft, window, cx);
@@ -2057,9 +2047,7 @@ impl Axio {
             },
             Command::CreateFolder(_, name) => self.create_folder(&name, window, cx),
             Command::MoveTo(_, target, to) => self.confirm_move(target, to, window, cx),
-            Command::QuickOpen | Command::ProjectSearch | Command::NewFile | Command::NewFolder
-                if self.index == 0 =>
-            {
+            Command::QuickOpen | Command::NewFile | Command::NewFolder if self.index == 0 => {
                 self.pick(false, window, cx)
             }
             Command::MoveFile
@@ -2074,9 +2062,6 @@ impl Axio {
             Command::DeleteFile => self.manage_focused(true, row, window, cx),
             Command::MoveRow(path) => self.name_file(&path, window, cx),
             Command::DeleteRow(path) => self.confirm_delete(&path, window, cx),
-            Command::NextResult | Command::PreviousResult if self.index == 0 => {
-                self.tell("Open a project to find text across files.");
-            }
             Command::JumpToSymbol(jump) => {
                 let selection = self.project().current().and_then(|buffer| {
                     project::Selection::from_bytes(&buffer.text, jump.range, false)
@@ -2096,7 +2081,6 @@ impl Axio {
                     self.field.select_all();
                 }
             }
-            Command::OpenHit(_) => self.open_result(0, window, cx),
             Command::ProjectEdit(action) => self.project_edit(action, window, cx),
             Command::SendInWorktree => self.send_in_worktree(window, cx),
             Command::RemoveThisWorktree => self.check_removal(None, window, cx),
@@ -2109,8 +2093,6 @@ impl Axio {
             Command::AddPicture => self.choose_pictures(window, cx),
             Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
-            Command::NextResult => self.open_result(1, window, cx),
-            Command::PreviousResult => self.open_result(-1, window, cx),
             Command::VisitWorktree(_)
             | Command::ReviewRemoval(_)
             | Command::SendDecline(..)
@@ -2128,7 +2110,6 @@ impl Axio {
             | Command::QuickOpen
             | Command::MoveDraft
             | Command::InsertPath
-            | Command::ProjectSearch
             | Command::GoToLine
             | Command::GoToSymbol
             | Command::Commands
@@ -2958,9 +2939,9 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Delete File…", DeleteFile),
                     MenuItem::action("Quick Open…", QuickOpen),
                     MenuItem::action("Switch Worktree…", SwitchWorktree),
-                    MenuItem::action("Find in Project…", ProjectSearch),
-                    MenuItem::action("Next Project Result", NextResult),
-                    MenuItem::action("Previous Project Result", PreviousResult),
+                    MenuItem::action("Find in Project…", search::ProjectSearch),
+                    MenuItem::action("Next Project Result", search::NextResult),
+                    MenuItem::action("Previous Project Result", search::PreviousResult),
                     MenuItem::action("New Chat", StartChat),
                     MenuItem::action("Find Chat", FindChat),
                     MenuItem::action("Focus Chat", FocusChat),

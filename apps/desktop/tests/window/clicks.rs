@@ -1,7 +1,7 @@
 //! Click a control that goes away, then use the keyboard. Both text renderers.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, output::click, settle};
-use crate::find;
 use crate::{changes::Scope, keys::hint, runner::prepare_viewport};
+use crate::{find, search};
 use gpui::{AnyWindowHandle, App, Bounds, ElementId, Pixels, Size, Window, px, size};
 use std::{
     cell::RefCell,
@@ -264,7 +264,7 @@ async fn in_picker(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::ProjectSearch, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
             app.field.set("low", 12, 3, "", cx);
             app.update_picker(0, w, cx);
         })

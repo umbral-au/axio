@@ -3,9 +3,9 @@
 //! A table never changes because a command gets another name or moves into the
 //! enum of its area. Only the two sides on the right of its label change here:
 //! what the label means now and, for a command that carries data, one of it.
-use crate::find;
 use crate::picker::{Filter, branches::Purpose, search::replace::Action as Edit, setup::Act};
 use crate::{Command, changes::Scope, notify::Kind, project::lines, turn_files};
+use crate::{find, search};
 #[cfg(test)]
 use sample::*;
 
@@ -47,10 +47,10 @@ labels! {
     "DropPaths" [Command::DropPaths(_)] => Command::DropPaths(vec![]);
     "AddPicture" [Command::AddPicture];
     "RemovePicture" [Command::RemovePicture(_)] => Command::RemovePicture(String::new());
-    "ProjectSearch" [Command::ProjectSearch];
-    "NextResult" [Command::NextResult];
-    "PreviousResult" [Command::PreviousResult];
-    "OpenHit" [Command::OpenHit(_)] => Command::OpenHit(hit());
+    "ProjectSearch" [Command::ProjectSearch(search::Command::Open)];
+    "NextResult" [Command::ProjectSearch(search::Command::Next)];
+    "PreviousResult" [Command::ProjectSearch(search::Command::Previous)];
+    "OpenHit" [Command::ProjectSearch(search::Command::Hit(_))] => Command::ProjectSearch(search::Command::Hit(hit()));
     "ProjectEdit.Start" [Command::ProjectEdit(Edit::Start(_))] => Command::ProjectEdit(Edit::Start(Arc::new(Location::sample())));
     "ProjectEdit.Toggle" [Command::ProjectEdit(Edit::Toggle(..))] => Command::ProjectEdit(Edit::Toggle(Arc::default(), 0));
     "ProjectEdit.All" [Command::ProjectEdit(Edit::All(_))] => Command::ProjectEdit(Edit::All(Arc::default()));

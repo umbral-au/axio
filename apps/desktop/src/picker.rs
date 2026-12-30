@@ -462,17 +462,9 @@ impl Picker {
                         Branches(branches::Purpose::History),
                     ),
                     ("Quick open file", keys::hint("⌘P", "Ctrl+P"), QuickOpen),
-                    (
-                        "Find in project",
-                        keys::hint("⇧⌘F", "Ctrl+Shift+F"),
-                        ProjectSearch,
-                    ),
-                    ("Next project result", "F4", NextResult),
-                    (
-                        "Previous project result",
-                        keys::hint("⇧F4", "Shift+F4"),
-                        PreviousResult,
-                    ),
+                    crate::search::FIND,
+                    crate::search::NEXT,
+                    crate::search::PREVIOUS,
                     ("New file…", keys::hint("⌥⌘N", "Ctrl+Alt+N"), NewFile),
                     ("New folder…", "", NewFolder),
                     ("Rename or move file…", "F2 in Files", MoveFile),
@@ -1243,7 +1235,7 @@ impl Axio {
         let inserting = matches!(kind, Command::InsertPath);
         let files_only = inserting || matches!(kind, Command::QuickOpen);
         let activity = matches!(kind, Command::ActivityFilter(_));
-        let in_project = matches!(kind, Command::ProjectSearch);
+        let in_project = matches!(kind, Command::ProjectSearch(crate::search::Command::Open));
         let creating = matches!(kind, Command::NewFile);
         let naming = files::Naming::from_command(&kind, self.index);
         let snapshot = self
@@ -1906,7 +1898,9 @@ impl Axio {
             Pending::Choice => picker.choice().filter(|cmd| {
                 matches!(
                     cmd,
-                    Command::File(_) | Command::PlacePath(_) | Command::OpenHit(_)
+                    Command::File(_)
+                        | Command::PlacePath(_)
+                        | Command::ProjectSearch(crate::search::Command::Hit(_))
                 )
             }),
         };

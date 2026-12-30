@@ -19,7 +19,7 @@ impl Results {
             .entries
             .iter()
             .filter_map(|e| match &e.command {
-                Command::OpenHit(hit) => Some(hit.at.clone()),
+                crate::Command::ProjectSearch(Command::Hit(hit)) => Some(hit.at.clone()),
                 _ => None,
             })
             .collect();
