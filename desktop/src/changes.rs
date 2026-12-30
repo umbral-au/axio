@@ -9,6 +9,8 @@ mod navigation;
 mod pages;
 pub mod pull_request;
 pub mod review;
+#[cfg(test)]
+mod samples;
 pub mod stage;
 #[cfg(all(test, windows))]
 mod starter;

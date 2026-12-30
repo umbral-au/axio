@@ -1,0 +1,144 @@
+Before the first commit
+
+== All
+branch "main", base ""
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "first.txt" Untracked +1 -0
+opens "first.txt" at 7: 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806
+pages 1, held false, wide false, None, 60b99b08fe38b413585161c478b4c1149120369b1f42cef40f91831a71ed9514
+| @@ -0,0 +1,1 @@\n
+| +one\n
+== Tracked
+branch "main", base ""
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Staged
+branch "main", base ""
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Unstaged
+branch "main", base ""
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Untracked
+branch "main", base ""
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "first.txt" Untracked +1 -0
+opens "first.txt" at 7: 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806
+pages 1, held false, wide false, None, 60b99b08fe38b413585161c478b4c1149120369b1f42cef40f91831a71ed9514
+| @@ -0,0 +1,1 @@\n
+| +one\n
+
+The first commit is staged
+
+== All
+branch "main", base ""
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "first.txt" Added +1 -0
+opens "first.txt" at 7: 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806
+pages 1, held false, wide false, None, 60b99b08fe38b413585161c478b4c1149120369b1f42cef40f91831a71ed9514
+| @@ -0,0 +1,1 @@\n
+| +one\n
+== Tracked
+branch "main", base ""
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "first.txt" Added +1 -0
+opens "first.txt" at 7: 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806
+pages 1, held false, wide false, None, 60b99b08fe38b413585161c478b4c1149120369b1f42cef40f91831a71ed9514
+| @@ -0,0 +1,1 @@\n
+| +one\n
+== Staged
+branch "main", base ""
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "first.txt" Added +1 -0
+opens "first.txt" at 7: 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806
+pages 1, held false, wide false, None, 60b99b08fe38b413585161c478b4c1149120369b1f42cef40f91831a71ed9514
+| @@ -0,0 +1,1 @@\n
+| +one\n
+== Unstaged
+branch "main", base ""
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Untracked
+branch "main", base ""
+truncated false, nothing true, Partial result · comparison limit reached
+None
+
+Nothing changed
+
+== All
+branch "main", base "9a44757"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Tracked
+branch "main", base "9a44757"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Staged
+branch "main", base "9a44757"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Unstaged
+branch "main", base "9a44757"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+== Untracked
+branch "main", base "9a44757"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+
+A merge stopped at a conflict
+
+== All
+branch "main", base "f0e15b1"
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "first.txt" Changed +4 -0
+opens "first.txt" at 7: 6550b021046f9c7b8a7f2b516006cd35d63db7149a88d1817995fc4e4b51d700
+pages 1, held false, wide false, None, 5d4b47b007050b40187afaa86514fc5f55c15cbbbdfbf8e0fe1f5fad41f4b300
+| @@ -1,1 +1,5 @@\n
+| +<<<<<<< HEAD\n
+|  three\n
+| +=======\n
+| +two\n
+| +>>>>>>> other\n
+== Tracked
+branch "main", base "f0e15b1"
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "first.txt" Changed +4 -0
+opens "first.txt" at 7: 6550b021046f9c7b8a7f2b516006cd35d63db7149a88d1817995fc4e4b51d700
+pages 1, held false, wide false, None, 5d4b47b007050b40187afaa86514fc5f55c15cbbbdfbf8e0fe1f5fad41f4b300
+| @@ -1,1 +1,5 @@\n
+| +<<<<<<< HEAD\n
+|  three\n
+| +=======\n
+| +two\n
+| +>>>>>>> other\n
+== Staged
+refused: Resolve the merge conflicts before comparing the index.
+== Unstaged
+refused: Resolve the merge conflicts before comparing the index.
+== Untracked
+branch "main", base "f0e15b1"
+truncated false, nothing true, Partial result · comparison limit reached
+None
+
+No repository
+
+== All
+refused: This project is not a Git working tree.
+== Tracked
+refused: This project is not a Git working tree.
+== Staged
+refused: This project is not a Git working tree.
+== Unstaged
+refused: This project is not a Git working tree.
+== Untracked
+refused: This project is not a Git working tree.
+
