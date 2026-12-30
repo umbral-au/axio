@@ -125,7 +125,7 @@ RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py",
 GUIDE_TESTS = {".github/ci/test_public_docs.py", ".github/ci/test_install.py",
                ".github/ci/test_references.py", ".github/ci/references.py"}
 # This writes Markdown of its own into a scratch folder and reads only that.
-MADE_UP = {"apps/desktop/tests/window/trials.py"}
+MADE_UP = {"apps/desktop/tests/window/trials/reopen.py"}
 
 
 def parse(raw):

@@ -4,11 +4,15 @@ import os
 import subprocess
 import sys
 
+from voice_trials import app
+
+ORDER = 18
 FILES = {"chart.txt": b"shoal\nreef\nharbour\n", "tide.rs": b"fn high() {}\nfn low() {}\n",
          "docs/notes.txt": b"gulls\n"}
 
 
-def run(root, program, env):
+def run(ctx):
+    root, program, env = ctx.root, ctx.bin_dir / app.name, ctx.env
     lagoon, state = root / "lagoon-tables", root / "tables-data"
     for folder in [lagoon, state, lagoon / "docs"]:
         folder.mkdir(mode=0o700)
