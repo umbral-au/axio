@@ -67,17 +67,17 @@ fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
             app.capture();
             assert!(app.open(&folder, w, cx));
             assert_eq!(app.project().chat().agent.choice, chosen);
-            app.last_choice = Default::default();
+            app.agents.last = Default::default();
             app.load_last_choice();
-            assert_eq!(app.last_choice, chosen);
+            assert_eq!(app.agents.last, chosen);
             app.act(
                 Command::Settings(settings::Command::ClearPreferences),
                 w,
                 cx,
             );
-            assert_eq!(app.last_choice, Default::default());
+            assert_eq!(app.agents.last, Default::default());
             app.load_last_choice();
-            assert_eq!(app.last_choice, Default::default());
+            assert_eq!(app.agents.last, Default::default());
             app.act(Command::Chats(chats::Command::Project(from)), w, cx);
             assert_eq!(app.project().chat().agent.choice, chosen);
         })
@@ -147,6 +147,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     act(handle, cx, Command::Models(models::Command::Open));
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
+    // There is no arrow press before choosing the first row this time.
+    // Give the two Return taps the same separation as in the other lists.
+    cx.background_executor()
+        .timer(std::time::Duration::from_millis(120))
+        .await;
     pick(handle, cx, 0);
     told(handle, cx, "Web search is off now: ").await;
 

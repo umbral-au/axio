@@ -1,4 +1,5 @@
 pub mod access;
+pub mod agent_choice;
 pub mod agents;
 pub mod changes;
 pub mod deletion;
@@ -63,6 +64,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-presses" => presses::run(handle, cx).await,
             "--test-access" => access::run(handle, cx).await,
             "--test-changes" => changes::run(handle, cx).await,
+            "--test-agent-choice" => agent_choice::run(handle, cx).await,
             "--test-agents" => agents::run(handle, cx).await,
             "--test-place" => place::run(handle, cx).await,
             "--test-launch" => launch::run(handle, cx).await,
@@ -112,6 +114,17 @@ fn pump_until(a: &mut super::agent::Agent, done: impl Fn(&super::agent::Agent) -
         a.pump();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+/// Asks for the tree that a screen reader gets. Without this there is none, and
+/// [`accessible`] has nothing to read.
+#[cfg(target_os = "macos")]
+fn request_tree() {
+    unsafe extern "C" {
+        fn axio_trial_request_tree();
+    }
+    // The trial runs on the main thread after the window opens.
+    unsafe { axio_trial_request_tree() };
 }
 
 #[cfg(target_os = "macos")]

@@ -192,7 +192,7 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
     step("Terminal excerpt");
     output::run(handle, cx).await;
     step("Move draft");
-    transfer::run(handle, cx);
+    transfer::run(handle, cx).await;
     step("Precise Find");
     precision::run(handle, cx).await;
     step("Symbol navigation");

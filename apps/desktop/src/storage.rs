@@ -34,7 +34,7 @@ pub(crate) use chats::CHAT_FILE;
 pub(crate) use drafts::{Batch, DRAFT_FILE, Draft, Excluded, MAX_BYTES, MAX_COUNT, MAX_DISK};
 pub(crate) use layout::{Layout, Panes};
 pub(crate) use place::{Keep, Left, Place, Row};
-pub(crate) use store::{Store, Version};
+pub(crate) use store::{Store, Version, damaged};
 
 pub(crate) const TTL: u64 = 7 * 24 * 3600;
 

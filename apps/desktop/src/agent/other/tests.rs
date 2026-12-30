@@ -459,7 +459,7 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         assert!(
             answer
                 .cause
-                .contains("Nothing was sent. Run `harbour login`"),
+                .contains("Nothing was sent. Run “harbour login” in a terminal."),
             "{}",
             answer.cause
         );

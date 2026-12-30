@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(crate) fn base(exe: &Path, root: &Path) -> Command {
     let mut cmd = Command::new(exe);
@@ -23,7 +23,18 @@ pub(crate) fn run(
     phrase: Option<&str>,
     cancel: Option<&AtomicBool>,
 ) -> Result<String, Option<&'static str>> {
-    read_output(cmd, args, phrase, cancel, move |out| {
+    run_for(cmd, args, limit, phrase, cancel, TIMEOUT)
+}
+
+pub(crate) fn run_for(
+    cmd: Command,
+    args: &[&str],
+    limit: usize,
+    phrase: Option<&str>,
+    cancel: Option<&AtomicBool>,
+    timeout: Duration,
+) -> Result<String, Option<&'static str>> {
+    read_output(cmd, args, phrase, cancel, timeout, move |out| {
         let mut buf = Vec::new();
         out.take(limit as u64 + 1)
             .read_to_end(&mut buf)
@@ -40,6 +51,7 @@ pub(super) fn read_output<T: Send + 'static>(
     args: &[&str],
     phrase: Option<&str>,
     cancel: Option<&AtomicBool>,
+    timeout: Duration,
     read: impl FnOnce(std::process::ChildStdout) -> Result<T, &'static str> + Send + 'static,
 ) -> Result<T, Option<&'static str>> {
     let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
@@ -69,7 +81,7 @@ pub(super) fn read_output<T: Send + 'static>(
         }
         let _ = tx.send(read(out));
     });
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let value = loop {
         if cancelled() {
             return Err(stop(child, None));

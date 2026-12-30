@@ -29,7 +29,8 @@ impl Codex {
         }
         if shown.len() == WARNINGS {
             self.warnings = None;
-            return out.notice("Codex sent more warnings.");
+            out.events.push(Event::MoreWarnings);
+            return;
         }
         shown.push(notice.clone());
         out.events.push(Event::Notice(notice));

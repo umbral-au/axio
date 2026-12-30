@@ -511,6 +511,25 @@ fn settings_warnings_are_quoted_once_without_configuration_details() {
 }
 
 #[test]
+fn axio_reports_the_omitted_warnings_in_its_own_notice() {
+    let w = Workspace::new();
+    let mut script = codex::open();
+    for n in 0..8 {
+        script.push(codex::note(
+            "warning",
+            json!({"message":format!("Rule {n}")}),
+        ));
+    }
+    script.push(codex::done("completed"));
+    let events = run(&w, "codex", "review", &script);
+    let shown = of(&events, "agent.notice");
+    assert_eq!(shown.len(), 6);
+    assert!(shown[..5].iter().all(|v| v["axio"] != true));
+    assert_eq!(shown[5]["text"], "Codex sent more warnings.");
+    assert_eq!(shown[5]["axio"], true);
+}
+
+#[test]
 fn an_agent_that_ends_before_it_got_the_message_is_told_as_such() {
     let greeted = vec![codex::call("initialize")];
     let asked = vec![claude::prompt()];

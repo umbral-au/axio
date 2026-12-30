@@ -98,18 +98,25 @@ impl Section {
             return;
         }
         if !scripted {
+            let other = agent.choice.agent.as_ref().filter(|_| agents::offered());
+            let model = other
+                .map(|a| a.name.as_str())
+                .or(agent.choice.model.as_deref())
+                .unwrap_or("Default");
             self.add(
                 "Chat model…",
                 "Choose the model for this chat and new chats here.",
-                agent.choice.model.as_deref().unwrap_or("Default"),
+                model,
                 Command::Models(models::Command::Open),
             );
-            self.add(
-                "Chat reasoning…",
-                "Choose how much the model reasons on the next turn.",
-                agent.choice.reasoning.unwrap_or("Default"),
-                Command::Models(models::Command::Choose(choice::Pick::Levels)),
-            );
+            if other.is_none() {
+                self.add(
+                    "Chat reasoning…",
+                    "Choose how much the model reasons on the next turn.",
+                    agent.choice.reasoning.unwrap_or("Default"),
+                    Command::Models(models::Command::Choose(choice::Pick::Levels)),
+                );
+            }
         }
         self.add(
             "What this chat may do…",
