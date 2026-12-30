@@ -120,7 +120,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   review. Instruction and documentation files have size limits checked
   in CI. Tests keep every action pinned to a commit and require read-only permissions.
   They allow one cache, of built outside packages for Desktop, which only
-  the run after a merge saves and only pull requests read.
+  the run after a merge saves and only pull requests read. An older entry
+  counts only for the same machine and build settings.
 - **Scope.** Workflow files, local check scripts and instruction files.
 - **Depends on.** OPS-001
 - **Acceptance.**
