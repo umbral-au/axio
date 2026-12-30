@@ -65,6 +65,8 @@ labels! {
     "ProjectEdit.Undo" [Command::ProjectSearch(search::Command::Edit(Edit::Undo(_)))] => Command::ProjectSearch(search::Command::Edit(Edit::Undo(Arc::new(Batch::sample()))));
     "Commands" [Command::Commands];
     "Settings" [Command::Settings(settings::Command::Open)];
+    "VisitSetting" [Command::Settings(settings::Command::Visit(_))] => Command::Settings(settings::Command::Visit("Wrap editor lines".into()));
+    "SettingsSection" [Command::Settings(settings::Command::Section(_))] => Command::Settings(settings::Command::Section("Look"));
     "Shortcuts" [Command::Shortcuts];
     "RecentProjects" [Command::Chats(chats::Command::RecentProjects)];
     "SwitchWorktree" [Command::Worktrees(worktrees::Command::Switch)];
@@ -175,6 +177,7 @@ labels! {
     "TogglePlan" [Command::Turns(turns::Command::TogglePlan)];
     "ApiKey" [Command::Settings(settings::Command::ApiKey(_))] => Command::Settings(settings::Command::ApiKey(PROVIDERS[0]));
     "MissingKey" [Command::Settings(settings::Command::MissingKey)];
+    "ReturnKey" [Command::Settings(settings::Command::ReturnKey)];
     "SignIn" [Command::Settings(settings::Command::SignIn)];
     "StopSignIn" [Command::Settings(settings::Command::StopSignIn)];
     "DeclineNote" [Command::Turns(turns::Command::DeclineNote(..))] => Command::Turns(turns::Command::DeclineNote(1, 1));
@@ -184,6 +187,8 @@ labels! {
     "Access" [Command::Turns(turns::Command::Access)];
     "WebSearch" [Command::Turns(turns::Command::WebSearch)];
     "Choose" [Command::Models(models::Command::Choose(_))] => Command::Models(models::Command::Choose(choice::Pick::Levels));
+    "CheckAgents" [Command::Models(models::Command::CheckAgents)];
+    "SignInAgent" [Command::Models(models::Command::SignInAgent(..))] => Command::Models(models::Command::SignInAgent(crate::agents::Other { id: String::new(), name: String::new() }));
     "NewChat" [Command::Chats(chats::Command::New)];
     "NewChatHere" [Command::Chats(chats::Command::NewHere)];
     "Chat" [Command::Chats(chats::Command::Show(..))] => Command::Chats(chats::Command::Show(1, 1));

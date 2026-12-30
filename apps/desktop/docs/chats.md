@@ -17,6 +17,11 @@ enter a complete `openai:ID`, `anthropic:ID` or `opencode-go:ID`. Use
 **Reasoning** to choose a supported level. Unknown models use their
 default. Choosing a model sends nothing. The buttons under the
 prompt show the choice for the next turn, and so does the confirmation.
+In a narrow window or with larger text, they keep their usual width while
+the words beside them give way: first how to make a new line, then the model
+of the last turn, the key that sends and the words on **New worktree…**. Only
+then do they get narrower. A model name of more than 28 letters is always
+shortened in the middle.
 
 Axio remembers the last model and reasoning level you chose, also after you
 quit. The next project you open starts with them. A new chat, or a saved one
@@ -32,15 +37,73 @@ The helper uses the CLI's settings, credentials
 and session storage. Run `axio doctor` in the terminal to check setup.
 Axio finds the [tools you installed](settings.md#find-your-developer-tools) for
 commands and Git hooks.
-The conversation shows retries, compaction, token counts and estimated
-cost when the engine reports them. Estimates are not a billing record.
+The conversation shows retries, token counts and estimated cost when the
+engine reports them. Once the chat has cost more than its last turn, the
+cost of the whole chat stands beside it. Estimates are not a billing
+record. See also [what changed beside a turn](#what-changed-beside-a-turn).
 
-Click **Send** or press **⌘Return**. The first time in a chat, review the
-project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
+Click **Send** or press **Return** (Enter on Windows and Linux). The first
+time in a chat, review the project and model. Later prompts [send straight away](#choose-what-the-agent-may-do).
+A click that brings Axio back from another app only shows the window. Click
+once more to send. **New worktree…**, **Queue**, **Send next** and **Resume**
+work the same way. The **Stop** button takes the first click. On Linux with
+X11 the first click can count everywhere.
 The provider may receive the prompt, previous conversation, instructions
 and saved files, including hidden files that the editor omits. Usage may
 incur charges. Only use folders you trust. Unsaved buffers and terminal
 output are not attached automatically.
+
+### How full is this chat?
+
+**Context 34%** under the message box means the latest request used
+about a third of the space the model can work with at once. At 80% the
+label adds **High**. A screen reader gives both counts, for example
+“68,400 of 200,000 tokens”.
+
+The label makes way for the controls in a narrow chat. It keeps the last
+number until the next turn reports its own. A new chat or a different
+model starts without one, and so does a chat you reopen. With **Default
+model**, Axio looks up which model that is when you send or open the
+list of models, and shows no number before that or if the look fails.
+It only shows what the provider or the agent reported. Without a count
+or the size of the model’s window, it leaves the label out.
+
+### Choose what Return does
+
+Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
+On Windows and Linux that is Enter, and Shift+Enter or Alt+Enter. In an
+open list Return picks the entry, once for each press. A Return that you
+still hold from before picks nothing and follows no link in the
+conversation. While you compose a word, as in Japanese, it only finishes
+that word. Line breaks that you paste or dictate stay in the text.
+
+Return does nothing in an empty box and while you hold it down. It also
+does nothing in the first 0.7 seconds after the keyboard came to the
+box, for example from a question that closed or another app, or after
+another chat, a recovered draft, dictated words, a picture or the name of
+a dropped file came into it, or failed to. So a key meant for something
+else sends nothing. If there is a message, Axio says so, and you can
+press the key again. On Linux with X11, Axio can't tell a key that you
+still hold from before you came back. The first Enter after that sends
+nothing and asks you to press it again, unless you typed, deleted or
+moved the cursor in between. Shift, Ctrl, Alt and Caps Lock alone don't
+count. If you let go of Shift and Enter in the same moment, X11 may not
+tell Axio about Enter. The next one is then ignored once, unless you
+typed something first. After you held Enter there, a message goes only
+0.7 seconds later, because the Enter key of the number pad could still be
+down. If you hold both and let go of one, the other can still send after
+that, for example if your system waits longer before a key repeats. The
+**Send** and **Queue** buttons take Enter and Space the same way.
+
+While Axio still adds a file that you dropped, records you or writes down
+what you said, neither key sends, and Axio says what it waits for.
+
+To type new lines with Return instead, choose **Settings → General →
+Return key**, then save your preferences to keep that for new windows.
+⌘Return or Ctrl+Enter sends either way, once for each press, but not
+while you compose a word or write an agent an answer in your own words.
+Return in other fields, files and the scratchpad stays as it is. If an earlier version of Axio saves its
+preferences, it drops this choice, and Return sends again.
 
 ### Add unsaved text to your question
 
@@ -89,8 +152,8 @@ documents that the model of that name reads them.
 
 ### Let a chat search the web
 
-**Web search off** under the prompt, or **Search the web in this chat…** in
-Commands, lets the model use its provider's own web search. Axio first says
+Choose **Web search off** under the prompt or **Search the web in this chat…**
+in **Settings → Chat** to let the model use its provider's web search. Axio first says
 what that means. The button then shows **Web search on** until you switch
 it off or close the project. A new chat starts without it.
 
@@ -145,16 +208,21 @@ the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
 do…** in Settings. That sends nothing.
 
-Every question that Axio asks opens inside the window. The keyboard starts
-on the button that does nothing, so Return, Space or a key you hold down
-gives, sends, closes and deletes nothing. Tab moves to the other answers,
-and a short press of Space or Return chooses one. A click or a key counts
-for one of them if you press it once the question has been on screen for a
-moment. That moment starts again when the question moves, for example with
-larger text, and when you come back to the window, with the keyboard back
-on the button that does nothing. A double click chooses none, so it cannot
-answer two questions in a row. If a question opens while you type or
-paste, that doesn't answer it. Escape always cancels.
+Every question that Axio asks opens inside the window. The keyboard
+starts on the button that does nothing, so Return, Space or a key you
+hold down gives, sends, closes and deletes nothing. Tab moves to the
+other answers, and a short press of Space or Return chooses one. A click
+or a key counts for one of them if you press it once the question has
+been on screen for a moment. That moment starts again when the question
+moves, for example with larger text, and when you come back to the
+window, with the keyboard back on the button that does nothing. A Tab
+that you hold down moves once. On Linux with X11, the first Tab after you
+come back can be one that you still hold, so it moves nothing, and
+neither does one within 0.1 seconds of the last. A Tab that moved
+nothing, and the next one after it, start the moment again, so you can
+see which answer has the keyboard. A double click chooses none, so it
+cannot answer two questions in a row. If a question opens while you type
+or paste, that doesn't answer it. Escape always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -188,7 +256,9 @@ With **Review actions**:
   for a moment. That moment starts again when you come back to the window,
   answer another question over it or move it, for example with the terminal
   or larger text. A double click, a key you hold down or a press that began
-  before that approves nothing.
+  before that approves nothing. While a request waits, Tab moves once for
+  each press, and one that moved nothing starts the moment again, as does
+  the next.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.
@@ -257,8 +327,9 @@ decline work in another chat. If the check finishes after you switch
 chats, edit the prompt or change the model or what the chat may do, Axio
 keeps the draft and explains why it did not send. The same holds while Axio
 asks before a first message. Sending again ends the send that still waits.
-**Outcome unknown** means a tool result never arrived. Check
-the project before retrying an action that may have partly run.
+**Outcome unknown** means a tool result never arrived. That can happen
+when you stop a turn just after you allowed its action in another window.
+Check the project before retrying an action that may have partly run.
 
 A failed turn says why in one line, such as a missing model, sign-in or
 an unreachable provider. **Show details** reveals the engine's error
@@ -307,8 +378,15 @@ Replies render Markdown, including headings, emphasis, lists, quotes,
 tables and code. Select any part of the conversation and copy it with
 **⌘C**. **Copy** beside a reply or a code block copies just that text.
 The link shows **Copied** until your next action or until that reply
-grows. Long code lines wrap. Tables become plain rows of text. HTML in a
-reply is shown as text.
+grows. Long code lines wrap. HTML in a reply is shown as text.
+
+Tables follow the column alignment in the reply. If the spacing would
+push a row past 80 columns or add more than 80 spaces to a longer row,
+Axio leaves just the separators between cells. Rows wrap to fit the chat,
+so you may see more lines in a narrow window or with larger text.
+Links inside cells work like other links.
+Copy a selection to keep the spacing when you paste into a fixed-width
+font. **Copy** beside the reply gives you the original Markdown.
 
 The time beside the agent’s name shows how long the turn has been running.
 If a reply pauses for two seconds, **Thinking** appears below its last
@@ -387,6 +465,24 @@ show:
 - a value on the line after its name
 - a key or token that is split over two lines
 - a password after an option that does not name it, such as `-p`
+
+### What changed beside a turn
+
+A turn can begin with a quiet line about:
+
+- files that changed since Axio’s last edit. A file is named once, and
+  again after Axio has edited it or when one of its own commands may have
+  changed it since. If a command of the agent changed the file before, the
+  line says that it may have been the command. Click a name to open the
+  file.
+- the `AGENTS.md` files that Axio follows, in the first turn and when they
+  are no longer the same files. If one is too long or cannot be used, a
+  warning says what is missing. It comes again when that changes.
+
+When Axio summarizes earlier messages to make room, a line between the
+steps says how many tokens they took before and after, or why it did not
+work. A saved chat that you open again shows none of these lines for its
+earlier turns.
 
 ### Keep your place
 
@@ -493,7 +589,7 @@ and says so, but cannot detect all of them.
 They don't expire. Once a folder has 1,024, the next one replaces the
 oldest choice for a chat that Axio can no longer find, or else for one that
 is only archived. Names and pins of the other chats are never replaced. To
-delete all of them for a project, choose **Settings → Names and pins…** and
+delete all of them for a project, choose **Settings → Projects → Names and pins…** and
 **Delete**. Open chats keep theirs until you close the window.
 
 When you open a project, the sidebar shows its open chats, pins, chats

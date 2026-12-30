@@ -55,6 +55,27 @@ impl Answer {
         self.questions = None;
     }
 
+    // The same while the turn stops. The engine may still get an answer that
+    // came from another window.
+    pub(super) fn put_aside(&mut self) {
+        self.aside = (self.review.take(), self.questions.take());
+    }
+
+    pub(super) fn take_up(&mut self) {
+        let (review, questions) = std::mem::take(&mut self.aside);
+        // The engine asks one thing at a time, so it is done with the older one.
+        if !self.waits() {
+            (self.review, self.questions) = (review, questions);
+        }
+    }
+
+    // The engine says what came of `call`, so an answer to it says no more.
+    pub(super) fn reported(&mut self, call: &str) {
+        self.approved.remove(call);
+        let of_it = |review: &mut Review| review.action().as_deref() == Some(call);
+        self.aside.0.take_if(of_it);
+    }
+
     pub(super) fn open_review(&mut self) {
         if let Some(review) = &mut self.review {
             review.open = true;
@@ -66,19 +87,30 @@ impl Answer {
     pub(super) fn see_answer(&mut self, run: &run::Run) -> bool {
         if let Some(asked) = &self.questions {
             let reply = run.reply(asked.request, self.longest()).ok().flatten();
-            return reply.is_some_and(|reply| self.keep_reply(&reply, !run.may_be_stopping()));
+            let kept = reply.is_some_and(|it| self.keep_reply(&it, !run.may_be_stopping()));
+            self.see_stop(run);
+            return kept;
         }
         let request = self.review.as_ref().map(|review| review.request);
         let Some(Ok(Some(allow))) = request.map(|n| run.answered(n, self.longest())) else {
             return false;
         };
         self.given(allow, !run.may_be_stopping());
+        self.see_stop(run);
         true
+    }
+
+    // An answer that may have come after a stop does not say that there is one.
+    pub(super) fn see_stop(&mut self, run: &run::Run) {
+        if self.status == "Stopping" && !run.stopping() {
+            self.status = UNCHECKED;
+        }
     }
 
     // The same once the engine is gone. An answer that this window cannot read
     // may have been a yes that the engine could read.
     pub(super) fn see_last_answer(&mut self, run: &run::Run) {
+        self.take_up();
         let request = self.review.as_ref().map(|review| review.request);
         let longest = self.longest();
         if !self.see_answer(run) && request.is_some_and(|n| run.answered(n, longest).is_err()) {
@@ -151,9 +183,15 @@ impl Agent {
 
     /// Whether Axio approves the running turn's actions as they arrive.
     pub fn alone(&self) -> bool {
-        self.flight
-            .as_ref()
-            .is_some_and(|f| f.mode == Mode::Alone && (f.kept.is_some() || f.goes_on.is_some()))
+        let chosen = |f: &Flight| f.kept.is_some() || f.goes_on.is_some();
+        let flight = self.flight.as_ref().filter(|f| f.mode == Mode::Alone);
+        !self.defied() && flight.is_some_and(chosen)
+    }
+
+    /// Whether the user tried to stop the latest turn and it went on. From then
+    /// on nobody else answers for them.
+    pub fn defied(&self) -> bool {
+        self.history.last().is_some_and(|answer| answer.unstopped)
     }
 
     // Whether only the user may answer `request`.
@@ -175,7 +213,9 @@ impl Agent {
 
     /// What the running turn does about its next action, in a few words.
     pub fn stance(&self) -> &'static str {
-        if self.asks().is_some() {
+        if self.target().is_none() && self.untold().is_some() {
+            "may still be working"
+        } else if self.asks().is_some() {
             "waiting for your answer"
         } else if self.held().is_some() {
             "waits before its next change"
@@ -219,6 +259,7 @@ impl Agent {
     pub fn offers_web_search(&self) -> bool {
         let model = self.choice.model.as_deref();
         self.access != Some(Mode::Alone)
+            && self.choice.agent.is_none()
             && !self.running()
             && (self.web || model.is_none_or(crate::choice::searches))
     }
@@ -228,13 +269,14 @@ impl Agent {
         self.configured |= self.web;
     }
 
-    /// Records a model or reasoning choice. Returns true if it switched web
-    /// search off because the new model pays for it in another way.
+    /// Records a model or reasoning choice. Search ends when another
+    /// agent takes over or the new model pays for it in another way.
     #[must_use]
     pub fn chose_model(&mut self, before: &crate::choice::Choice) -> bool {
         self.configured = true;
         let plan = before.on_plan();
-        plan.is_some() && plan != self.choice.on_plan() && std::mem::take(&mut self.web)
+        let moved = self.choice.agent.is_some() || plan.is_some() && plan != self.choice.on_plan();
+        moved && std::mem::take(&mut self.web)
     }
 
     /// How many commands run in this chat without a question, in words.
@@ -287,18 +329,23 @@ impl Agent {
     /// turn works alone, or they allowed this command in this chat and the
     /// turn cannot search the web. A question
     /// they were told would wait stays with them, and so does a change to a
-    /// file with unsaved edits, which they can lose.
+    /// file with unsaved edits, which they can lose. A second try always asks
+    /// them, since some of it may have happened already.
     pub fn approve_unasked(&mut self, unsaved: impl Fn(&Review) -> bool) -> bool {
         let Some((run, review)) = self.pending_review() else {
             return false;
         };
         let request = review.request;
+        if review.tried() {
+            return false;
+        }
         let alone = self.alone();
         let agreed = if alone {
             !self.waits(request) && !review.again() && !(review.changes() && unsaved(review))
         } else {
             // A web page can try to make the model run one of them.
-            !review.doubted()
+            !self.defied()
+                && !review.doubted()
                 && !self.web_search()
                 && self.held().is_none()
                 && !self.allowed.is_empty()
@@ -309,9 +356,12 @@ impl Agent {
         if !agreed {
             return false;
         }
-        let call = review.call.clone();
+        let (call, open) = (review.call.clone(), review.open);
         self.show_review(run, request, true);
         let approved = self.answer(run, request, true, None);
+        if !approved {
+            self.show_review(run, request, open);
+        }
         if approved && !alone {
             let steps = self
                 .history
@@ -371,7 +421,7 @@ impl Agent {
         {
             return false;
         }
-        let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
+        let (Some(flight), Some(answer)) = (&mut self.flight, self.history.last_mut()) else {
             return false;
         };
         let mut reply = serde_json::json!({"request":request,"allow":allow});
@@ -380,18 +430,23 @@ impl Agent {
         }
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
+                flight.unheard = None;
                 answer.given(allow, counts);
+                answer.see_stop(&flight.run);
                 self.take_back();
                 counts
             }
             // The first answer counts, and this one came second.
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                answer.see_answer(&flight.run);
+                flight.see_answer(answer);
                 self.take_back();
                 false
             }
             Err(_) => {
-                self.stop();
+                // If neither got through, the question still waits.
+                if let (Err(e), Some(flight)) = (self.stop(), &mut self.flight) {
+                    flight.missed(&e, lifetime::UNSENT);
+                }
                 false
             }
         }

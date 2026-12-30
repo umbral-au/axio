@@ -195,8 +195,16 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   changes separately from unsaved drafts.
   [Markdown tests](../../../apps/desktop/src/markdown.rs) cover rendering,
   replies that are still arriving, hostile input, markup shown as text
-  and which links may lead where, and
-  [conversation tests](../../../apps/desktop/src/transcript.rs) cover the blocks
+  and which links may lead where. They check table alignment with wide
+  characters, links and styles inside cells, and the limit on padding
+  in wide tables with many empty cells. They follow a reply one character
+  at a time across the 80-column boundary and check the final row with
+  and without a line break.
+  [Saved search tests](../../../apps/desktop/src/saved/matches.rs) find wide
+  characters and emoji in tables. [Reading tests](../../../apps/desktop/src/transcript/reading.rs)
+  check the top row and selections across cells, rows and the header
+  divider when a later row widens a column.
+  [Conversation tests](../../../apps/desktop/src/transcript.rs) cover the blocks
   each chat shows. The [native conversation test](../../../apps/desktop/tests/TranscriptView.m)
   checks that the conversation is selectable and read-only, that a
   growing reply leaves earlier text, a selection and the reading

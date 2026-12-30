@@ -94,6 +94,15 @@ pub trait List: Any {
     fn lists_files(&self) -> bool {
         false
     }
+    /// The lines above the row in this place, or below the last one, for a list
+    /// whose rows stand in groups.
+    fn above(&self, _: &Rows, _: usize) -> Option<Div> {
+        None
+    }
+    /// How high it may grow, in pixels.
+    fn height(&self) -> f32 {
+        486.
+    }
     /// Gives `to` back with what the list adds there.
     fn add(&self, _: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
         to
@@ -122,6 +131,19 @@ impl Rows {
     /// Whether a person went to a row since these rows were shown.
     pub fn moved(&self) -> bool {
         self.moved
+    }
+
+    /// Makes room for other rows. None of them gets the id of an earlier one,
+    /// or a mouse button that is down would choose what came in its place.
+    pub fn renew(&mut self) {
+        self.past += self.entries.len();
+        self.entries.clear();
+        self.query = None;
+    }
+
+    /// What the row of this entry is called on screen.
+    pub fn id(&self, entry: usize) -> usize {
+        self.past + entry
     }
 
     /// Stays on the row a person went to, now that there are other rows.
@@ -193,7 +215,7 @@ impl Axio {
         let row = self.focused_row(window, cx);
         let restore = self
             .finish_picker()
-            .or_else(|| self.page.as_ref()?.list.keyboard(window, cx))
+            .or_else(|| self.page.as_ref()?.keyboard(window, cx))
             .or_else(|| window.focused(cx));
         Some(Back { row, restore })
     }

@@ -108,6 +108,8 @@ pub(super) struct Turn {
     steer: u64,
     /// Whether it is known what came of the prompt.
     settled: bool,
+    /// The prompt did not get there, and nothing sent later may have.
+    unsent: bool,
     /// The agent is only asked to end now.
     ending: bool,
     /// The agent can act without a question, so none of its turns goes on
@@ -165,6 +167,7 @@ impl Turn {
             sent: Vec::new(),
             steer: 1,
             settled: false,
+            unsent: false,
             ending: false,
             unasked: true,
             unattended: false,
@@ -626,12 +629,14 @@ impl Turn {
         };
         let sent = self.sent.remove(at);
         self.settled |= sent.is_prompt();
+        self.unsent &= state == axio_agents::Delivery::Refused;
         let state = match state {
             axio_agents::Delivery::Accepted => {
                 self.log.delivery(&sent.message, Delivery::Arrived);
                 status::ARRIVED
             }
             axio_agents::Delivery::Refused => {
+                self.unsent |= sent.is_prompt();
                 self.log.delivery(&sent.message, Delivery::NotArrived);
                 status::NOT_ARRIVED
             }
@@ -739,8 +744,10 @@ impl Turn {
         for sent in std::mem::take(&mut self.sent) {
             self.tell(&record::delivery(&sent.parcel, status::UNKNOWN));
             self.settled |= sent.is_prompt();
+            self.unsent = false;
         }
         if !self.settled {
+            self.unsent = true;
             let parcel = Parcel::Message(self.folder.message().to_owned());
             self.tell(&record::delivery(&parcel, status::NOT_ARRIVED));
         }
@@ -910,6 +917,9 @@ impl Turn {
             }
             Cause::StartTimeout => format!("{name} did not answer in time after it was started."),
             Cause::Silent => format!("{name} said nothing for too long."),
+            Cause::Crashed if self.unsent => {
+                format!("{name} ended before it got your message.")
+            }
             Cause::Crashed => format!("{name} ended in the middle of the turn."),
             Cause::Protocol => format!("Axio could not understand {name}."),
             Cause::Limit => format!("{name} has reached a usage limit."),

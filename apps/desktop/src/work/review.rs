@@ -24,16 +24,22 @@ impl Axio {
             let accepted = decision.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
-                if accepted
-                    && (app.index, app.project().selected) == (project, chat)
-                    && let Some(late) = app.project_mut().chat_mut().stop_turn(id)
-                {
-                    app.tell(late);
+                if accepted && (app.index, app.project().selected) == (project, chat) {
+                    app.stop_turn(id);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    // Stops the turn on screen and says so if that did not work.
+    fn stop_turn(&mut self, id: u64) {
+        let stopped = self.project_mut().chat_mut().stop_turn(id);
+        self.heard();
+        if let Ok(Some(late)) = stopped {
+            self.tell(late);
+        }
     }
 
     pub fn review_action(
@@ -48,10 +54,11 @@ impl Axio {
             return;
         }
         if !allow {
-            self.project_mut()
-                .chat_mut()
-                .agent
-                .decide(id, request, false);
+            let agent = &mut self.project_mut().chat_mut().agent;
+            if agent.decide(id, request, false) {
+                self.heard();
+                self.answered((id, request), cx);
+            }
             return;
         }
         if !self.has_read(id, request) {
@@ -92,11 +99,11 @@ impl Axio {
                 "Run once",
             )
         } else {
-            self.approve(id, request, false);
+            self.approve(id, request, false, cx);
             return;
         };
-        self.ask_again(title, &detail, yes, window, cx, move |app| {
-            app.approve(id, request, false);
+        self.ask_again(title, &detail, yes, window, cx, move |app, cx| {
+            app.approve(id, request, false, cx);
         });
     }
 
@@ -113,6 +120,28 @@ impl Axio {
     pub(crate) fn takes(&self, id: u64, request: u64, began: Option<std::time::Instant>) -> bool {
         let asked = self.asked.as_ref().zip(began);
         asked.is_some_and(|(asked, at)| asked.read(id, request, at))
+    }
+
+    /// Moves the keyboard with Tab. While a request waits in the chat, one that
+    /// repeats moves nothing. That and the step after it start the time again.
+    pub(crate) fn step_with_tab(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let agent = &self.project().chat().agent;
+        let waits = agent.pending_review().is_some() || agent.questions().is_some();
+        let nothing = waits && question::tab_repeats(cx);
+        if let Some(asked) = &mut self.asked
+            && (nothing || asked.skipped)
+        {
+            asked.count_again(nothing, std::time::Instant::now());
+            cx.notify();
+        }
+        if !nothing {
+            self.act(Command::Step(forward), window, cx);
+        }
     }
 
     /// Asks whether the command that waits may run, now and whenever the agent
@@ -144,8 +173,8 @@ impl Axio {
             }
         };
         let title = "Allow this command in this chat?";
-        self.ask_again(title, &detail, "Allow", window, cx, move |app| {
-            app.approve(id, request, true);
+        self.ask_again(title, &detail, "Allow", window, cx, move |app, cx| {
+            app.approve(id, request, true, cx);
         });
     }
 
@@ -157,7 +186,7 @@ impl Axio {
         yes: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self) + 'static,
+        then: impl FnOnce(&mut Self, &App) + 'static,
     ) {
         let decision = decision::ask(title, detail, vec![(yes, ())], window, cx);
         self.confirming = true;
@@ -166,7 +195,7 @@ impl Axio {
             let _ = this.update(cx, move |app, cx| {
                 app.confirming = false;
                 if accepted {
-                    then(app);
+                    then(app, cx);
                 }
                 cx.notify();
             });
@@ -174,7 +203,7 @@ impl Axio {
         .detach();
     }
 
-    fn approve(&mut self, id: u64, request: u64, always: bool) {
+    fn approve(&mut self, id: u64, request: u64, always: bool, cx: &App) {
         self.capture();
         let agent = &mut self.project_mut().chat_mut().agent;
         let open = agent.pending_review().is_some_and(|(_, r)| r.open);
@@ -192,10 +221,16 @@ impl Axio {
             agent.decide(id, request, true)
         };
         if approved {
+            self.heard();
+            self.answered((id, request), cx);
             self.follow_reply();
             self.project_mut().changes.stale = true;
         } else {
-            self.fail("The request changed. Nothing was approved.");
+            // One that still waits asks as it did before.
+            agent.show_review(id, request, open);
+            if !self.say_unheard() {
+                self.fail("The request changed. Nothing was approved.");
+            }
         }
     }
 }

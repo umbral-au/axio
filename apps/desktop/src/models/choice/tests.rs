@@ -21,7 +21,46 @@ fn choose(model: &str, reasoning: Option<&'static str>) -> Choice {
     Choice {
         model: (!model.is_empty()).then(|| model.into()),
         reasoning,
+        agent: None,
     }
+}
+fn other() -> Choice {
+    Choice {
+        agent: Some(Other {
+            id: "reef-1".into(),
+            name: "Reef agent".into(),
+        }),
+        ..choose("chatgpt:gpt-tide", Some("high"))
+    }
+}
+
+// The model beside it is Axio's own and must not get what is meant for the
+// other agent.
+#[test]
+fn what_is_meant_for_another_agent_never_goes_to_a_model_of_axio() {
+    let list = unset();
+    let mut choice = other();
+    assert_eq!(choice.label(), "Reef agent");
+    assert_eq!(choice.on_plan(), None);
+    // The model needs a sign-in that isn't there.
+    let out: String = MODELS
+        .split_inclusive('\n')
+        .filter(|line| !line.contains("chatgpt:"))
+        .collect();
+    let out = Catalogue::parse(&out, r#"{"key":"reasoning","value":null}"#).unwrap();
+    let own = choose("chatgpt:gpt-tide", None);
+    assert_eq!(out.lacks(&own), Some(Lacks::SignIn));
+    assert_eq!(out.lacks(&choice), None);
+    let error = list.plan(&choice).unwrap_err();
+    assert!(error.contains("Reef agent") && error.contains("Nothing was sent"));
+    let none = MODELS.replace("\"default\":true", "\"default\":false");
+    let none = Catalogue::parse(&none, r#"{"key":"reasoning","value":null}"#).unwrap();
+    choice.model = None;
+    assert!(!none.undecided(&choice) && none.plan(&choice).is_err());
+
+    // Choosing a model goes back to Axio's own agent.
+    list.select(&mut choice, Some("openai:gpt-tide".into()));
+    assert_eq!(choice, choose("openai:gpt-tide", Some("high")));
 }
 
 #[test]
@@ -104,10 +143,15 @@ fn an_unsupported_level_stops_the_send_instead_of_being_adjusted() {
 fn a_turn_that_cannot_start_is_refused_before_confirmation() {
     let list = unset();
     let error = |spec| list.plan(&choose(spec, None)).unwrap_err();
-    assert!(error("anthropic:claude-reef").contains("Settings → Anthropic key…"));
+    assert!(
+        error("anthropic:claude-reef").contains("Settings → Sign-in and keys → Anthropic key…")
+    );
     let gone = error("chatgpt:gpt-gone");
     assert!(gone.contains("does not list chatgpt:gpt-gone"), "{gone}");
-    assert!(gone.contains("Settings → ChatGPT sign-in…"), "{gone}");
+    assert!(
+        gone.contains("Settings → Sign-in and keys → ChatGPT sign-in…"),
+        "{gone}"
+    );
     assert!(error("cove:gone").contains("cove:gone"));
     let none = MODELS.replace("\"default\":true", "\"default\":false");
     let none = Catalogue::parse(&none, r#"{"key":"reasoning","value":null}"#).unwrap();
@@ -150,10 +194,12 @@ fn a_model_of_the_chatgpt_plan_asks_for_a_sign_in_and_never_for_a_key() {
         assert!(!out.signed_in());
         assert_eq!(out.lacks(&choice), Some(Lacks::SignIn));
         let error = out.plan(&choice).unwrap_err();
-        assert!(error.contains("needs a ChatGPT sign-in"), "{error}");
-        assert!(
-            !error.contains("key") && !error.contains("axio "),
-            "{error}"
+        let spec = choice.model.as_deref().unwrap_or("chatgpt:gpt-gone");
+        assert_eq!(
+            error,
+            format!(
+                "{spec} needs a ChatGPT sign-in. Sign in under Settings → Sign-in and keys → ChatGPT sign-in…"
+            )
         );
     }
     // Signed in, but the account no longer has the model of the settings.

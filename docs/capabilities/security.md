@@ -86,15 +86,18 @@ in the target architecture. The user-facing behaviour is in
   works without asking has to wait with it, opens in part and asks a second
   time. A click counts if it began once the text had been on screen in
   the front window for 700 ms, in the same place, and a held key never
-  does (tests in
-  `apps/desktop/src/question.rs`, `decide` and `commands` in
+  does (tests in `apps/desktop/src/question.rs` and
+  `apps/desktop/src/question/press/mouse.rs`, `decide` and `commands` in
   `apps/desktop/tests/window/agents.rs`, and
-  `apps/desktop/tests/window/question_presses.rs`). A question that gives a chat rights,
-  or deletes a chat, a file, edits or saved copies, starts on the button
-  that does nothing on every system, so a stray key does neither
+  `apps/desktop/tests/window/question_presses.rs`). A question that gives a
+  chat rights, or deletes a chat, a file, edits or saved copies, starts on the
+  button that does nothing on every system, so a stray key does neither
   (`apps/desktop/tests/window/rights.rs`). It goes back there when the user
   comes back to the window, and no key gives another answer in the first
   700 ms (`chosen_before` in `apps/desktop/tests/window/interaction.rs`).
+  The click that brings the window to the front lets no turn go on without
+  asking, while every Stop button takes it (`clicks_on_links` in
+  `apps/desktop/tests/window/agents.rs`). X11 does not mark that click.
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash
   of the policy. A command's prompt offers `Yes, once`, `Yes for this

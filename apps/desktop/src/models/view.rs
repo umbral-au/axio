@@ -6,11 +6,14 @@ use gpui::Div;
 impl Axio {
     /// The chat's model and reasoning, as buttons while they can change,
     /// and what the engine used last.
-    pub(crate) fn choice_controls(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn choice_controls(&self, last: bool, cx: &mut Context<Self>) -> Div {
         let agent = &self.project().chat().agent;
         let choice = &agent.choice;
         let used = agent.history.last().map_or("", |a| a.used.as_str());
         let controls = row().gap(px(4.)).min_w_0();
+        #[cfg(feature = "navigation-trial")]
+        let controls =
+            controls.on_children_prepainted(runner::watch_each(&["model-name", "reasoning-name"]));
         if work::scripted() {
             return controls.child(muted("Offline fixture").ml(px(8.)));
         }
@@ -24,7 +27,20 @@ impl Axio {
         }
         let model = choice.model.as_deref().unwrap_or("Default model");
         // The list and the spoken name have all of it.
-        let short = short(model);
+        let (short, heard) = match &choice.agent {
+            Some(other) => (
+                short(&other.name),
+                format!(
+                    "Agent and model for this chat, {}, its own default",
+                    other.name
+                ),
+            ),
+            None if agents::offered() => (
+                short(model),
+                format!("Agent and model for this chat, Axio, {model}"),
+            ),
+            None => (short(model), format!("Model for this chat, {model}")),
+        };
         let level = choice.reasoning.unwrap_or("Default");
         controls
             .child(
@@ -37,23 +53,27 @@ impl Axio {
                 )
                 .flex_shrink(1.)
                 .min_w_0()
-                .max_w(px(240.))
-                .aria_label(format!("Model for this chat, {model}")),
+                .aria_label(heard),
             )
-            .child(
-                button(
-                    "reasoning",
-                    format!("Reasoning: {level}"),
-                    Icon::Down,
-                    Command::Models(models::Command::Choose(crate::choice::Pick::Levels)),
-                    cx,
+            .when(choice.agent.is_none(), |s| {
+                s.child(
+                    button(
+                        "reasoning",
+                        format!("Reasoning: {level}"),
+                        Icon::Down,
+                        Command::Models(models::Command::Choose(crate::choice::Pick::Levels)),
+                        cx,
+                    )
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .aria_label(format!("Reasoning for this chat, {level}")),
                 )
-                .flex_shrink(1.)
-                .min_w_0()
-                .aria_label(format!("Reasoning for this chat, {level}")),
-            )
-            .when(!used.is_empty(), |s| {
-                s.child(muted(format!("Last turn: {used}")).min_w_0().truncate())
+            })
+            .when(last && !used.is_empty(), |s| {
+                let last = muted(format!("Last turn: {used}")).min_w_0().truncate();
+                #[cfg(feature = "navigation-trial")]
+                let last = last.on_children_prepainted(runner::watch("last-turn".into()));
+                s.child(last)
             })
     }
 }

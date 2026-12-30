@@ -24,6 +24,17 @@ mod sessions;
 mod speech_model;
 mod stdio;
 
+/// The saved chats. A unit test has to name a folder of its own for them, or
+/// it would reach those of whoever runs it.
+fn chats() -> io::Result<axio_runtime::session::Store> {
+    #[cfg(test)]
+    assert!(
+        std::env::var_os(axio_protocol::folder::DIR_VARIABLE).is_some_and(|dir| !dir.is_empty()),
+        "a test reached for the real chats"
+    );
+    axio_runtime::session::Store::locate()
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();

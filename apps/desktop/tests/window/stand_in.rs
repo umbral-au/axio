@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 pub struct Turn {
     pub dir: PathBuf,
     record: File,
-    engine: File,
+    pub engine: File,
 }
 
 impl Turn {
-    pub fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
+    pub fn new(handle: WindowHandle<Axio>, mode: &str, cx: &mut AsyncApp) -> Self {
         let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
         let mut folders = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -31,7 +31,7 @@ impl Turn {
             file.write_all(text.as_bytes()).unwrap();
             file
         };
-        let about = json!({"format":2,"mode":"review","prompt":"look at the tide","project":root,
+        let about = json!({"format":2,"mode":mode,"prompt":"look at the tide","project":root,
             "session":null,"used":"","started":1,"message":"0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11",
             "agent":{"id":"harbour-1","kind":"acp","name":"Harbour","program":"/opt/harbour",
                 "command":["harbour"],"model":null,"effort":null}});
@@ -63,7 +63,7 @@ impl Turn {
         Some(serde_json::from_slice(&bytes).unwrap())
     }
 
-    pub fn end(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    pub fn leave(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .update(cx, |app, _, _| {
                 app.project_mut().chat_mut().agent = Default::default();
@@ -98,8 +98,8 @@ pub async fn until(
     draw(handle, cx);
 }
 
-// The trials before leave a small window with everything open, in which no
-// question has room beside its buttons.
+// In a small window with everything open no question has room beside its
+// buttons.
 pub async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
     prepare_viewport(handle.into(), target, cx).await;
     handle

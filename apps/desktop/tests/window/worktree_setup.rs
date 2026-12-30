@@ -1,6 +1,6 @@
 // Sets up new worktrees through the real list, review, Git and shell, and
 // sends a prompt after each. The fixture's script asks for one file change.
-use super::access::{answer, finish, until};
+use super::access::{answer, click_to_the_front, finish, until};
 use super::changes::git;
 use super::interaction::draw;
 use super::launch::write;
@@ -88,6 +88,48 @@ async fn under_way(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
+/// Where the row with this label is in the open list.
+pub fn row(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    label: &str,
+) -> gpui::Point<gpui::Pixels> {
+    draw(handle, cx);
+    let place = handle.read_with(cx, |app, _| {
+        let list = app.picker.as_ref().unwrap();
+        let mut rows = list.matches.iter().map(|&i| &list.entries[i].label);
+        let n = rows.position(|it| it == label);
+        let n = n.unwrap_or_else(|| panic!("no row says {label}"));
+        list.scroll.bounds_for_item(n).unwrap().center()
+    });
+    place.unwrap()
+}
+
+fn mouse(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    position: gpui::Point<gpui::Pixels>,
+    down: bool,
+) {
+    let event = if down {
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    } else {
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    };
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
+    draw(handle, cx);
+}
+
 async fn sent(handle: WindowHandle<Axio>, cx: &mut AsyncApp, folder: &Path, prompt: &str) {
     until(handle, cx, "the agent", |app| app.project().root == folder).await;
     assert_eq!(finish(handle, cx).await, "Complete");
@@ -164,12 +206,35 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 
     // A failure sends nothing. The user may start the agent all the same.
-    run_in_each(handle, cx, "echo last words; exit 3").await;
+    // No later command is a part of this one, or its list would offer to stop
+    // running it first.
+    run_in_each(handle, cx, "sleep 3; echo last words; exit 3").await;
     let prompt = "Count the gulls";
     let made = send(handle, cx, &root, prompt).await;
+    under_way(handle, cx).await;
+    let cancel = row(handle, cx, "Cancel the set-up");
+    mouse(handle, cx, cancel, true);
     says(handle, cx, "exit code 3").await;
-    kept(handle, cx, prompt);
-    draw(handle, cx);
+    // The press was for Cancel. The second row is another action by now, and
+    // the reason above the list has moved it down.
+    let again = row(handle, cx, "Try again");
+    mouse(handle, cx, again, false);
+    let still = |cx: &AsyncApp, what: &str| {
+        let set_up = |app: &Axio, _: &gpui::App| {
+            let set_up = app.setting_up.as_ref().unwrap();
+            (set_up.running(), set_up.problem().is_some())
+        };
+        let now = handle.read_with(cx, set_up).unwrap();
+        assert_eq!(now, (false, true), "{what}");
+    };
+    still(cx, "a press on Cancel ran the set-up again");
+    // Nor does the click that only brings the window back start anything.
+    for label in ["Try again", "Start the agent anyway"] {
+        let place = row(handle, cx, label);
+        click_to_the_front(handle, cx, place, true);
+        still(cx, label);
+        kept(handle, cx, prompt);
+    }
     handle
         .read_with(cx, |app, _| {
             let set_up = app.setting_up.as_ref().unwrap();
@@ -402,11 +467,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
     assert!(made.is_dir());
-    act(
-        handle,
-        cx,
-        Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel)),
-    );
+    // It takes the click that brings the window back, like every Stop.
+    let place = row(handle, cx, "Cancel the set-up");
+    click_to_the_front(handle, cx, place, true);
+    let cancelled = |app: &Axio, _: &gpui::App| {
+        let set_up = app.setting_up.as_ref();
+        set_up.is_none_or(|s| !s.steps().iter().any(|(_, word)| *word == "Now…"))
+    };
+    let cancelled = handle.read_with(cx, cancelled).unwrap();
+    assert!(cancelled, "Cancel needs a second click");
     until(handle, cx, "the folder to go", |app| {
         app.setting_up.is_none()
     })

@@ -5,8 +5,8 @@ To check how the current turn is going, see [Agent turns](agent-turns.md).
 ## Queue follow-ups
 
 While a turn runs, write the next prompt and choose **Queue**, or press
-⌘Return or Ctrl+Enter, which queues while this chat works. Axio
-sends it when the turn finishes, then sends the rest in order, one per
+[the key that sends](chats.md#choose-what-return-does), which queues while
+this chat works. Axio sends it when the turn finishes, then sends the rest in order, one per
 turn. This goes on while you work in another chat or project, and your
 current draft stays where it is. Each message uses the model and
 permission set for its chat at that moment.
@@ -42,7 +42,7 @@ the selection again and keeps the message if it cannot update queue
 recovery. Finish the queue before archiving the chat.
 
 Queues stay in this window by default. To keep copies for this project,
-choose **Settings → Follow-up recovery… → Keep follow-ups**. This choice
+choose **Settings → Projects → Follow-up recovery… → Keep follow-ups**. This choice
 is separate from draft recovery. Axio updates the copy when you queue,
 reorder, remove or load a message, and before it sends one. A draft
 copied before queueing can remain in the previous draft snapshot until

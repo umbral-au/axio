@@ -161,7 +161,8 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Close the open pane, or the window | ⌘W or ⇧⌘W |
 | Toggle Files or Changes | ⌘1 or ⌘2 |
 | Switch Git worktrees | ⇧⌘X or Ctrl+Shift+X |
-| Send a prompt, or queue it while this chat works | ⌘Return |
+| Send a prompt, or queue it while this chat works | [Return](chats.md#choose-what-return-does) or ⌘Return |
+| Make a new line in a prompt | ⇧Return or ⌥Return |
 | Open or close Activity | ⇧⌘A |
 | Visit the next chat that needs you | ⌥⌘A |
 | Visit the next unread reply | ⌥⌘U |

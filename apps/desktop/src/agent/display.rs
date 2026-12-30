@@ -69,15 +69,25 @@ impl Answer {
         let mut placed = 0;
         let mut unlisted = self.unlisted.first();
         let words = self.other.iter().flat_map(|other| &other.words);
-        let mut words = words.filter(|word| !word.text.is_empty()).peekable();
+        let words = words.filter(|word| !word.text.is_empty());
+        let words = words.map(|word| (word.after, Piece::Word(word)));
+        let notes = self.news.notes.iter();
+        let notes = notes.map(|note| (note.after, Piece::Note(note)));
+        // Only another agent has words, and only Axio's own engine notes.
+        let mut between = words.chain(notes).peekable();
         for (id, text) in self.said.iter().chain([&rest]) {
-            while let Some(word) = words.next_if(|word| Some(word.after) < *id) {
+            while let Some((after, piece)) = between.next_if(|(after, _)| Some(*after) < *id) {
                 let from = placed;
-                placed += self.tools[from..].partition_point(|step| step.id <= word.after);
+                placed += self.tools[from..].partition_point(|step| step.id <= after);
                 if from < placed {
                     out.push(Piece::Steps(from..placed));
                 }
-                out.push(Piece::Word(word));
+                // That line stands already, and what comes now goes below it.
+                if unlisted.is_some_and(|first| *first <= after) {
+                    unlisted = None;
+                    out.push(Piece::Unlisted(self.unlisted.len()));
+                }
+                out.push(piece);
             }
             let from = placed;
             placed += self.tools[from..].partition_point(|step| Some(step.id) < *id);

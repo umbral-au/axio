@@ -30,8 +30,59 @@ fn question_height(card: &question::Card, room: gpui::Pixels, scale: f32) -> gpu
     px(4. + 16. + 2. + 6. + 8. + 2. + 1.) + px((18. * rows + 16. * note) * scale)
 }
 
+/// What the row below the draft leaves out when it gets short, each with all
+/// before it. Only then may the names of the model and the reasoning shrink.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Without {
+    Nothing,
+    LongHint,
+    LastTurn,
+    Hint,
+    WorktreeLabel,
+}
+
+impl Without {
+    const ORDER: [Self; 5] = [
+        Self::Nothing,
+        Self::LongHint,
+        Self::LastTurn,
+        Self::Hint,
+        Self::WorktreeLabel,
+    ];
+}
+
 impl Axio {
+    /// The row below the draft. It is made once its real width is known, so
+    /// there is none behind a page that could keep a press on a button.
     fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
+        let view = cx.entity();
+        let fitting = gpui::container_query(move |room, window, cx| {
+            view.update(cx, |app, cx| app.fitting_row(width, room.width, window, cx))
+        });
+        div().w_full().h(px(35.)).flex_shrink_0().child(fitting)
+    }
+
+    /// The row with as much as there is room for.
+    fn fitting_row(
+        &self,
+        width: gpui::Pixels,
+        room: gpui::Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let any = gpui::AvailableSpace::MaxContent;
+        let mut row = gpui::Empty.into_any_element();
+        for without in Without::ORDER {
+            let controls = self.agent_row(without, width, cx);
+            row = controls.w_full().into_any_element();
+            if row.layout_as_root(size(any, any), window, cx).width <= room {
+                break;
+            }
+        }
+        row
+    }
+
+    fn agent_row(&self, without: Without, width: gpui::Pixels, cx: &mut Context<Self>) -> Div {
         let p = self.project();
         let a = &p.chat().agent;
         let work = self.work();
@@ -84,18 +135,27 @@ impl Axio {
             );
         }
         let can_send = p.allows_turn(agent::Mode::ReadOnly);
+        let empty = p.chat().note.trim().is_empty();
+        let hint = (without < Without::Hint)
+            .then(|| self.send_hint(empty, without < Without::LongHint))
+            .flatten();
         controls = controls
-            .child(self.choice_controls(cx))
+            .child(self.choice_controls(without < Without::LastTurn, cx))
             .child(div().flex_1())
-            .when(can_send && !p.chat().note.trim().is_empty(), |s| {
-                s.child(muted(keys::hint("⌘↩", "Ctrl+Enter")).mr(px(4.)))
-            })
+            .children(hint.filter(|_| can_send || a.running()).map(|hint| {
+                let hint = muted(hint).flex_shrink_0().mr(px(4.));
+                #[cfg(feature = "navigation-trial")]
+                let hint = hint.on_children_prepainted(runner::watch("send-hint".into()));
+                hint
+            }))
             .when(
                 p.git && self.can_move_draft() && width >= px(240.) + px(260.) * scale,
                 |s| {
-                    // The composer is never wider than its column.
-                    let roomy = width.min(px(736.)) >= px(300.) + px(420.) * scale;
-                    let label = if roomy { "New worktree…" } else { "" };
+                    let label = if without < Without::WorktreeLabel {
+                        "New worktree…"
+                    } else {
+                        ""
+                    };
                     s.child(
                         button(
                             "send-worktree",
@@ -159,14 +219,15 @@ impl Axio {
                     Command::Turns(turns::Command::Ask),
                     cx,
                 )
-                .aria_label(if a.consent.is_some() {
-                    keys::hint("Send, Command Return", "Send, Control Enter")
-                } else {
-                    keys::hint(
-                        "Send for confirmation, Command Return",
-                        "Send for confirmation, Control Enter",
-                    )
-                })
+                .aria_label(format!(
+                    "{}, {}",
+                    if a.consent.is_some() {
+                        "Send"
+                    } else {
+                        "Send for confirmation"
+                    },
+                    self.send_said()
+                ))
             });
         controls
     }
@@ -475,13 +536,13 @@ impl Axio {
                 )
                 .aria_label("Decline with note")
             }))
-            .child(button(
+            .child(question::for_readers(button(
                 own("decline"),
                 "Decline",
                 (!compact).then_some(Icon::Close),
                 Command::Turns(turns::Command::DecideAction(run, request, false)),
                 cx,
-            ))
+            )))
             .children(allow)
             // What nobody can see in full, nobody can allow.
             .children((approvable || !opened).then_some(primary_action))

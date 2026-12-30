@@ -42,7 +42,7 @@ pub async fn moves(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut As
         presses.stays(kind, cx).await;
         presses.words(kind, cx).await;
     }
-    presses.turn.end(handle, cx);
+    presses.turn.leave(handle, cx);
     let wrong = presses.wrong;
     #[cfg(feature = "window-trial")]
     let wrong = dialog::moves(handle, wrong, cx);
@@ -61,7 +61,7 @@ pub async fn presses(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut 
     presses.repeats(cx).await;
     presses.allows(cx).await;
     presses.chooses(cx).await;
-    presses.turn.end(handle, cx);
+    presses.turn.leave(handle, cx);
     let wrong = presses.wrong;
     #[cfg(feature = "window-trial")]
     let wrong = dialog::presses(handle, wrong, cx);
@@ -105,7 +105,7 @@ fn too_early(asked: Instant) {
 
 impl Presses {
     async fn new(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) -> Self {
-        let turn = Turn::new(handle, cx);
+        let turn = Turn::new(handle, "review", cx);
         room(handle, target, cx).await;
         Self {
             handle,
@@ -213,7 +213,13 @@ impl Presses {
         for front in [false, true] {
             FRONT.set(front);
             self.handle
-                .update(cx, |app, w, cx| app.switched_window(w, cx))
+                .update(cx, |app, w, cx| {
+                    app.switched_window(w, cx);
+                    // The trial's own window is never the active one.
+                    if front {
+                        app.back_from_another_app(w, cx);
+                    }
+                })
                 .unwrap();
         }
         draw(self.handle, cx);
@@ -429,27 +435,41 @@ impl Presses {
         }
     }
 
-    // The shortcut of Stop comes while the button is down and starts the time
-    // again, so the button takes no release. Where Stop asks first, Escape says
-    // no. A later press beside the button that ends on it answers nothing.
+    // The shortcut of Stop comes while the button is down, and Escape takes it
+    // back. Once the request can be answered again, letting go of the button
+    // answers nothing. If that happened over the question of Stop, a later press
+    // beside the button that ends on it answers nothing either.
     async fn before_stop(&mut self, cx: &mut AsyncApp) {
-        let what = "An old press from before the shortcut of Stop";
-        let id = self.ask(Kind::Action, cx).await;
-        ready(self.handle, cx).await;
-        let place = self.place(cx, &id);
-        mouse(self.handle, cx, place, true, 1);
-        list_key(self.handle, cx, hint("cmd-.", "ctrl-."));
-        mouse(self.handle, cx, place, false, 1);
-        list_key(self.handle, cx, "escape");
-        draw(self.handle, cx);
-        ready(self.handle, cx).await;
-        let place = self.place(cx, &id);
-        mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
-        mouse(self.handle, cx, place, false, 1);
-        draw(self.handle, cx);
-        let answered = self.answered();
-        self.expect(what, answered, false);
-        self.finish(what, &id, cx).await;
+        for held in [true, false] {
+            let what = if held {
+                "Held while Stop asked and was taken back"
+            } else {
+                "An old press from before the shortcut of Stop"
+            };
+            let id = self.ask(Kind::Action, cx).await;
+            ready(self.handle, cx).await;
+            let place = self.place(cx, &id);
+            mouse(self.handle, cx, place, true, 1);
+            list_key(self.handle, cx, hint("cmd-.", "ctrl-."));
+            let asks = |app: &Axio, _: &gpui::App| app.confirming;
+            let asks = self.handle.read_with(cx, asks).unwrap();
+            assert!(asks, "Stop asked nothing");
+            if !held {
+                mouse(self.handle, cx, place, false, 1);
+            }
+            list_key(self.handle, cx, "escape");
+            self.closes(cx).await;
+            ready(self.handle, cx).await;
+            let place = self.place(cx, &id);
+            if !held {
+                mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
+            }
+            mouse(self.handle, cx, place, false, 1);
+            draw(self.handle, cx);
+            let answered = self.answered();
+            self.expect(what, answered, false);
+            self.finish(what, &id, cx).await;
+        }
     }
 
     // The time is over, but nothing has drawn the button again since. Sleeping
@@ -500,11 +520,9 @@ impl Presses {
     }
 
     // The button has the keyboard, and Return or Space went down in another
-    // window. On X11 its next repeat looks like a new press. Other systems mark
-    // it, so what looks new there is new. A marked one never counts.
+    // window. On X11 its next repeat looks like a new press, so the first press
+    // here answers nothing, marked or not. The other systems do the same.
     async fn repeats(&mut self, cx: &mut AsyncApp) {
-        let x11 = |_: &Axio, cx: &gpui::App| cx.compositor_name() == "X11";
-        let marked = !self.handle.read_with(cx, x11).unwrap();
         for (key, is_held) in [("enter", false), ("space", true)] {
             let mark = if is_held { ", marked" } else { "" };
             let what = format!("{key} held since another window{mark}");
@@ -519,7 +537,7 @@ impl Presses {
             ready(self.handle, cx).await;
             comes_up(self.handle, cx, key, is_held);
             let answered = self.answered();
-            self.expect(&what, answered, marked && !is_held);
+            self.expect(&what, answered, false);
             if !answered {
                 wait(cx, Duration::from_millis(150)).await;
                 tap(self.handle, cx, key);

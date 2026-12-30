@@ -686,6 +686,7 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     wait_notice(handle, cx, "Draft kept. It changed").await;
     send_anew(handle, cx).await;
+    return_sends(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert_eq!((app.index, app.project().selected), next);
@@ -796,6 +797,284 @@ async fn send_anew(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             agent.forget_rights();
             assert!(!agent.running() && agent.history.is_empty());
             assert!(!app.confirming && app.picker.is_none());
+        })
+        .unwrap();
+}
+
+fn checking(handle: WindowHandle<Axio>, cx: &AsyncApp) -> bool {
+    handle
+        .read_with(cx, |app, _| app.checking.is_some())
+        .unwrap()
+}
+
+// Return sends like the other key, but only as a press of its own, and not
+// right after the keyboard came to the box.
+async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::list_key;
+    let settled = Duration::from_millis(800);
+    let open = Command::Settings(crate::settings::Command::Open);
+    handle
+        .update(cx, |app, w, cx| app.act(open, w, cx))
+        .unwrap();
+    list_key(handle, cx, "escape");
+    let text = handle
+        .update(cx, |app, w, cx| {
+            assert!(app.picker.is_none() && app.editor.focused(w, cx));
+            app.editor.text()
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "a list that closed sent the draft");
+    cx.background_executor().timer(settled).await;
+
+    // Another chat comes into the box, which has the keyboard already.
+    let here = handle
+        .update(cx, |app, w, cx| {
+            let here = (app.index, app.project().selected);
+            app.act(Command::Chats(chats::Command::New), w, cx);
+            here
+        })
+        .unwrap();
+    // The new chat has no draft yet, and these letters were for the last one.
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, _, cx| {
+            assert!(app.editor.text().is_empty());
+            assert!(app.editor.insert(app.editor.draft_stamp(), "ok"));
+            app.capture();
+            cx.notify();
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(
+        !checking(handle, cx),
+        "a chat that just came up sent a message"
+    );
+    handle
+        .update(cx, |app, _, cx| {
+            let why = &app.notice.text;
+            assert!(why.starts_with("Nothing sent."), "{why:?}");
+            assert_eq!(app.editor.text(), "ok");
+            app.editor.set("", (3, "Agent prompt"), 0, "no draft", cx);
+            app.capture();
+        })
+        .unwrap();
+    cx.background_executor().timer(settled).await;
+    let back = Command::Chats(chats::Command::Show(here.0, here.1));
+    handle
+        .update(cx, |app, w, cx| app.act(back, w, cx))
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "a draft just shown was sent");
+    cx.background_executor().timer(settled).await;
+    handle
+        .update(cx, |app, _, _| app.confirming = true)
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "Return sent behind a question");
+    handle
+        .update(cx, |app, _, _| app.confirming = false)
+        .unwrap();
+
+    // The window can come back without having been drawn in the background.
+    handle
+        .update(cx, |app, w, cx| app.back_from_another_app(w, cx))
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "Return sent as the window came back");
+    cx.background_executor().timer(settled).await;
+
+    // A file that is still being looked at belongs to the message.
+    handle
+        .update(cx, |app, _, _| app.path_drop = Some(gpui::Task::ready(())))
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "Return sent without the file");
+    handle
+        .update(cx, |app, w, cx| {
+            let ask = || Command::Turns(turns::Command::Ask);
+            assert_eq!(app.notice.text, "Still adding the file.");
+            assert!(app.path_drop.take().is_some(), "Return dropped the file");
+            app.act(ask(), w, cx);
+            let queue = Command::Prompt(prompt::Command::QueueFollowUp);
+            let reuse = Command::Prompt(prompt::Command::ReusePrompt(1, true));
+            let away = Command::Worktrees(worktrees::Command::Send);
+            for cmd in [ask(), queue, reuse, away] {
+                app.notice.settle();
+                app.path_drop = Some(gpui::Task::ready(()));
+                app.act(cmd, w, cx);
+                assert_eq!(app.notice.text, "Still adding the file.");
+                assert!(app.path_drop.is_some(), "the file was dropped");
+                assert!(app.checking.is_some(), "it cancelled the send before");
+                assert_eq!(app.editor.text(), text);
+            }
+            // Anything else still ends the look-up.
+            app.act(Command::Sidebar, w, cx);
+            assert!(app.path_drop.is_none());
+            app.act(Command::Sidebar, w, cx);
+            app.focus_editor(w, cx);
+            app.checking = None;
+        })
+        .unwrap();
+    cx.background_executor().timer(settled).await;
+
+    // Nobody has read the name of a file that just came.
+    handle
+        .update(cx, |app, w, cx| {
+            let file = app.project().root.join("shell.txt");
+            std::fs::write(&file, "shell").unwrap();
+            app.drop_paths(vec![file], w, cx);
+            assert!(app.path_drop.is_some(), "the drop was refused");
+        })
+        .unwrap();
+    until(handle, cx, "the drop", |app| app.path_drop.is_none()).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(
+                app.editor.text().contains("shell.txt"),
+                "{:?}",
+                app.notice.text
+            );
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!checking(handle, cx), "a name that just came was sent");
+    handle
+        .update(cx, |app, _, cx| {
+            let field = (3, "Agent prompt");
+            app.editor
+                .set(&text, field, text.len(), "before the drop", cx);
+            app.capture();
+            assert_eq!(app.editor.text(), text);
+        })
+        .unwrap();
+    cx.background_executor().timer(settled).await;
+
+    // The native text keeps these to itself.
+    #[cfg(not(axio_appkit))]
+    {
+        use crate::runner::{down, up};
+        let holds = |cx: &mut AsyncApp, wanted: &str| {
+            handle
+                .read_with(cx, |app, _| assert_eq!(app.editor.text(), wanted))
+                .unwrap();
+        };
+        handle
+            .update(cx, |app, _, _| {
+                let end = app.editor.text().len();
+                app.editor.raw.borrow_mut().marked = Some(end - 1..end);
+            })
+            .unwrap();
+        // As a system hands it over: it has no text for Return.
+        down(handle, cx, "enter", false);
+        up(handle, cx, "enter");
+        assert!(!checking(handle, cx), "a word being composed was sent");
+        holds(cx, &text);
+        handle
+            .update(cx, |app, _, _| app.editor.raw.borrow_mut().marked = None)
+            .unwrap();
+        for key in ["shift-enter", "alt-enter"] {
+            list_key(handle, cx, key);
+            holds(cx, &format!("{text}\n"));
+            assert!(!checking(handle, cx), "{key} sent the draft");
+            list_key(handle, cx, "backspace");
+        }
+
+        let set = || Command::Settings(crate::settings::Command::ReturnKey);
+        handle
+            .update(cx, |app, w, cx| app.act(set(), w, cx))
+            .unwrap();
+        wait_loaded(handle, cx).await;
+        list_key(handle, cx, "enter");
+        holds(cx, &format!("{text}\n"));
+        assert!(!checking(handle, cx), "Return sent against the setting");
+        list_key(handle, cx, "backspace");
+        handle
+            .update(cx, |app, w, cx| app.act(set(), w, cx))
+            .unwrap();
+        wait_loaded(handle, cx).await;
+
+        list_key(handle, cx, crate::keys::hint("cmd-a", "ctrl-a"));
+        list_key(handle, cx, "backspace");
+        handle.update(cx, |app, _, _| app.notice.settle()).unwrap();
+        list_key(handle, cx, "enter");
+        handle
+            .read_with(cx, |app, _| {
+                assert!(app.checking.is_none() && app.editor.text().is_empty());
+                assert!(app.notice.text.is_empty() && app.notice.problem.is_none());
+            })
+            .unwrap();
+        list_key(handle, cx, crate::keys::hint("cmd-z", "ctrl-z"));
+        holds(cx, &text);
+        // Undo selects again what was selected.
+        list_key(handle, cx, "end");
+        cx.background_executor().timer(settled).await;
+
+        // The system commits an accent, then hands over the Return that ended
+        // it.
+        let accent = |cx: &mut AsyncApp, commit: bool| {
+            use gpui::EntityInputHandler;
+            handle
+                .update(cx, |app, w, cx| {
+                    app.editor.view.update(cx, |view, cx| {
+                        if commit {
+                            view.replace_text_in_range(None, "´", w, cx);
+                        } else {
+                            view.replace_and_mark_text_in_range(None, "´", None, w, cx);
+                        }
+                    })
+                })
+                .unwrap();
+        };
+        accent(cx, false);
+        accent(cx, true);
+        list_key(handle, cx, "enter");
+        assert!(!checking(handle, cx), "the end of a word sent the draft");
+        holds(cx, &format!("{text}´"));
+        list_key(handle, cx, "backspace");
+        holds(cx, &text);
+        let apart = Duration::from_millis(150);
+        cx.background_executor().timer(apart).await;
+
+        // Held since another app had the keyboard, so only its mark tells.
+        down(handle, cx, "enter", true);
+        assert!(!checking(handle, cx), "a held Return sent the draft");
+        up(handle, cx, "enter");
+        cx.background_executor().timer(apart).await;
+
+        // X11 does not mark the presses of a key that is held down.
+        down(handle, cx, "enter", false);
+        assert!(checking(handle, cx));
+        handle.update(cx, |app, _, _| app.checking = None).unwrap();
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+        let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
+        for marked in [Some(true), x11.then_some(false)].into_iter().flatten() {
+            down(handle, cx, "enter", marked);
+            assert!(!checking(handle, cx), "a held Return sent the draft");
+        }
+        up(handle, cx, "enter");
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
+    }
+
+    list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, _, _| {
+            assert!(app.checking.is_some(), "Return did not send the draft");
+            assert_eq!(app.editor.text(), text);
+            let agent = &mut app.project_mut().chat_mut().agent;
+            let _ = agent.agree(crate::agent::Mode::Alone);
+        })
+        .unwrap();
+    wait_notice(handle, cx, "Nothing sent. What this chat may do changed").await;
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent.forget_rights();
         })
         .unwrap();
 }

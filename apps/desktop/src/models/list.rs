@@ -16,9 +16,11 @@ pub enum List {
     Levels,
 }
 
-const FIELD: (i32, &str) = (22, "Search choices for this chat");
-const NOTHING: &str = "Try a shorter search or clear the field.";
-const CHOOSE: Option<&str> = Some("↵  Choose");
+pub(super) const FIELD: (i32, &str) = (22, "Search choices for this chat");
+pub(super) const NOTHING: &str = "Try a shorter search or clear the field.";
+pub(super) const CHOOSE: Option<&str> = Some("↵  Choose");
+
+pub(super) const NOTE: &str = "Choosing sends nothing. New chats here use it too. To use an unlisted model, type PROVIDER:ID.";
 
 /// The models, and behind the first `listed` rows one that a person has typed.
 struct Models {
@@ -49,9 +51,7 @@ impl picker::List for Models {
     }
     fn add(&self, place: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
         match place {
-            Place::Note => to.child(muted(
-                "Choosing sends nothing. New chats here use it too. To use an unlisted model, type PROVIDER:ID.",
-            )),
+            Place::Note => to.child(muted(NOTE)),
             _ => to,
         }
     }
@@ -62,18 +62,12 @@ impl Models {
     fn search(&self, rows: &mut Rows, typed: &str) {
         let before = rows.entries.len();
         rows.entries.truncate(self.listed);
-        if let Some(spec) = self.catalogue.typed(typed) {
-            rows.entries.push(entry(
-                spec.clone(),
-                "Not in the list".into(),
-                Pick::Model(self.catalogue.clone(), Some(spec)),
-            ));
-        }
+        rows.entries.extend(unlisted(&self.catalogue, typed));
         // Ids that differ only in case can add or drop the row.
         if rows.entries.len() != before {
             rows.query = None;
         }
-        sift(rows, typed);
+        sift(rows, typed, ROW_LIMIT);
     }
 }
 
@@ -94,7 +88,7 @@ impl picker::List for Levels {
         Some(|app, _, _| {
             let typed = app.field.text();
             if let Some((_, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
-                sift(rows, &typed);
+                sift(rows, &typed, ROW_LIMIT);
             }
         })
     }
@@ -111,8 +105,8 @@ impl picker::List for Levels {
     }
 }
 
-/// Keeps the rows that have every word, in their order.
-fn sift(rows: &mut Rows, typed: &str) {
+/// Keeps the rows that have every word, in their order, but only so many.
+pub(super) fn sift(rows: &mut Rows, typed: &str, most: usize) {
     let words = typed.trim().to_lowercase();
     if rows.query.as_ref() == Some(&words) {
         return;
@@ -126,12 +120,12 @@ fn sift(rows: &mut Rows, typed: &str) {
         .filter(|&i| fits(&rows.entries[i]))
         .collect();
     let total = hits.len();
-    rows.show(words, hits.into_iter().take(ROW_LIMIT).collect(), total);
+    rows.show(words, hits.into_iter().take(most).collect(), total);
 }
 
-const SIGN_IN: &str = "Sign in with ChatGPT…";
+pub(super) const SIGN_IN: &str = "Sign in with ChatGPT…";
 
-fn entry(label: String, hint: String, pick: Pick) -> Entry {
+pub(super) fn entry(label: String, hint: String, pick: Pick) -> Entry {
     let mut entry = Entry::new(
         label,
         "",
@@ -141,42 +135,59 @@ fn entry(label: String, hint: String, pick: Pick) -> Entry {
     entry
 }
 
+pub(super) fn mark(chosen: bool, hint: String) -> String {
+    match (chosen, hint.is_empty()) {
+        (false, _) => hint,
+        (true, true) => "Chosen".to_owned(),
+        (true, false) => format!("Chosen · {hint}"),
+    }
+}
+
+/// The rows of Axio's own models.
+pub(super) fn own(list: &Arc<Catalogue>, choice: &Choice) -> Vec<Entry> {
+    let own = choice.agent.is_none();
+    let effective = list.default_model().unwrap_or("Not set");
+    let mut entries = vec![entry(
+        "Default model".into(),
+        mark(own && choice.model.is_none(), effective.to_owned()),
+        Pick::Model(list.clone(), None),
+    )];
+    // What can be used at once comes first.
+    let offer = |entries: &mut Vec<Entry>, ready: bool| {
+        for row in list.rows.iter().filter(|row| row.ready() == ready) {
+            let chosen = own && choice.model.as_ref() == Some(&row.spec);
+            let mut entry = entry(
+                row.spec.clone(),
+                mark(chosen, row.access()),
+                Pick::Model(list.clone(), Some(row.spec.clone())),
+            );
+            entry.searchable = format!("{} {}", entry.searchable, row.access().to_lowercase());
+            entries.push(entry);
+        }
+    };
+    offer(&mut entries, true);
+    if !list.signed_in() {
+        let hint = "Uses your ChatGPT plan";
+        entries.push(Entry::new(
+            SIGN_IN.into(),
+            hint,
+            Command::Settings(settings::Command::SignIn),
+        ));
+    }
+    offer(&mut entries, false);
+    entries
+}
+
+/// A row for an explicit id that the list lacks.
+pub(super) fn unlisted(list: &Arc<Catalogue>, typed: &str) -> Option<Entry> {
+    let spec = list.typed(typed)?;
+    let pick = Pick::Model(list.clone(), Some(spec.clone()));
+    Some(entry(spec, "Not in the list".into(), pick))
+}
+
 impl Picker {
     fn models(list: Arc<Catalogue>, choice: &Choice) -> Self {
-        let mark = |chosen: bool, hint: String| match (chosen, hint.is_empty()) {
-            (false, _) => hint,
-            (true, true) => "Chosen".to_owned(),
-            (true, false) => format!("Chosen · {hint}"),
-        };
-        let effective = list.default_model().unwrap_or("Not set");
-        let mut entries = vec![entry(
-            "Default model".into(),
-            mark(choice.model.is_none(), effective.to_owned()),
-            Pick::Model(list.clone(), None),
-        )];
-        // What can be used at once comes first.
-        let offer = |entries: &mut Vec<Entry>, ready: bool| {
-            for row in list.rows.iter().filter(|row| row.ready() == ready) {
-                let chosen = choice.model.as_ref() == Some(&row.spec);
-                let mut entry = entry(
-                    row.spec.clone(),
-                    mark(chosen, row.access()),
-                    Pick::Model(list.clone(), Some(row.spec.clone())),
-                );
-                entry.searchable = format!("{} {}", entry.searchable, row.access().to_lowercase());
-                entries.push(entry);
-            }
-        };
-        offer(&mut entries, true);
-        if !list.signed_in() {
-            let hint = "Uses your ChatGPT plan";
-            entries.push(Entry::new(
-                SIGN_IN.into(),
-                hint,
-                Command::Settings(settings::Command::SignIn),
-            ));
-        }
-        offer(&mut entries, false);
+        let entries = own(&list, choice);
         let listed = entries.len();
         let catalogue = list;
         Self::choices(Models { catalogue, listed }, entries)
@@ -208,7 +219,7 @@ impl Picker {
     fn choices(list: impl picker::List, entries: Vec<Entry>) -> Self {
         let mut rows = Rows::default();
         rows.entries = entries;
-        sift(&mut rows, "");
+        sift(&mut rows, "", ROW_LIMIT);
         Self::with(list, rows)
     }
 }
@@ -229,6 +240,8 @@ pub fn listed(root: &std::path::Path, sends: bool) -> Listed {
 }
 
 const CHECKING: &str = "Checking the model…";
+const UNDECIDED: &str =
+    "Choose a model for this chat. Nothing was sent, and your draft is still here.";
 const ENDED: &str = "Your earlier send was cancelled. Nothing was sent.";
 
 #[derive(PartialEq)]
@@ -301,6 +314,19 @@ fn end_send(checking: &mut Option<Arc<Check>>) -> bool {
     checking.take_if(|check| check.sends()).is_some()
 }
 
+/// Tells a project's chats what a look at its models found. After a failed one
+/// nobody knows the default, since the settings can have changed. An earlier
+/// look can end after a later one, and then says nothing.
+pub(crate) fn note_default(projects: &mut [Project], look: &Arc<()>, list: &Listed) {
+    let default = list.as_ref().ok().and_then(Catalogue::default_model);
+    let latest = projects
+        .iter_mut()
+        .filter(|p| p.work.look.as_ptr() == Arc::as_ptr(look));
+    for chat in latest.flat_map(|p| &mut p.work.chats) {
+        chat.agent.default_is(default);
+    }
+}
+
 impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
@@ -326,6 +352,8 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
+        let look = Arc::new(());
+        self.project_mut().work.look = Arc::downgrade(&look);
         let sends = check.sends();
         let task = cx
             .background_executor()
@@ -333,6 +361,9 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let list = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
+                // This stays true when the user has moved on meanwhile.
+                note_default(&mut app.projects, &look, &list);
+                cx.notify();
                 let newest = app.checking.as_ref();
                 // The check that replaced this one has already said so.
                 if !newest.is_some_and(|c| Arc::ptr_eq(c, &check)) {
@@ -342,7 +373,6 @@ impl Axio {
                 if app.notice.text.starts_with(CHECKING) {
                     app.notice.settle();
                 }
-                cx.notify();
                 if let Some(reason) = app.superseded(&check, window) {
                     if check.sends() {
                         app.tell(format!("Nothing sent. {reason} during the model check."));
@@ -432,8 +462,13 @@ impl Axio {
                 None => {}
             }
             if list.undecided(choice) {
+                if agents::offered() {
+                    app.check_agents(window, cx);
+                    app.tell(UNDECIDED);
+                    return app.show_agents(Ok(Arc::new(list)), window, cx);
+                }
                 let picker = Picker::models(Arc::new(list), choice);
-                app.tell("Choose a model for this chat. Nothing was sent, and your draft is still here.");
+                app.tell(UNDECIDED);
                 return app.show_choice(picker, "", (22, "Search choices for this chat"), window, cx);
             }
             let plan = (list.plan(choice))
@@ -462,10 +497,23 @@ impl Axio {
         if self.index == 0 || self.project().chat().agent.running() || work::scripted() {
             return;
         }
+        if let Pick::Agent(other) = &pick
+            && (!agents::offered()
+                || !self.agents.here(&self.project().root)
+                || !self.agents.found.iter().any(|row| {
+                    row.agent == *other && (row.state == agents::State::Ready || row.can_try())
+                }))
+        {
+            return;
+        }
         let agent = &mut self.project_mut().chat_mut().agent;
         let before = agent.choice.clone();
         let choice = &mut agent.choice;
         let dropped = match pick {
+            Pick::Agent(other) => {
+                choice.agent = Some(other);
+                None
+            }
             Pick::Levels => return self.open_choice(List::Levels, None, window, cx),
             Pick::Model(list, model) => list.select(choice, model),
             Pick::Level(level) => {
@@ -477,18 +525,19 @@ impl Axio {
         let label = choice.label();
         // The notice shows about 80 characters without scrolling.
         let said = if agent.chose_model(&before) {
-            let ended = format!("Web search is off now: {label} pays for it in another way.");
+            let ended = if choice.agent.is_some() {
+                format!("Web search is off now: Axio can’t switch it for {label}.")
+            } else {
+                format!("Web search is off now: {label} pays for it in another way.")
+            };
             dropped.map_or(ended.clone(), |dropped| format!("{ended} {dropped}"))
         } else {
             let used = || format!("This chat and new ones here use {label}. Nothing sent.");
             dropped.unwrap_or_else(used)
         };
-        if self.remember_choice(&choice) {
-            self.tell(said);
-        } else {
-            self.fail(format!(
-                "{said} Axio could not keep that for its next start. Check the data folder."
-            ));
+        match self.remember_choice(&choice) {
+            Ok(()) => self.tell(said),
+            Err(why) => self.fail(format!("{said} {why}")),
         }
         self.focus_editor(window, cx);
         cx.notify();
@@ -508,8 +557,17 @@ impl Axio {
         if self.confirming || self.project().chat().agent.running() || work::scripted() {
             return;
         }
+        let all = kind == List::Models && agents::offered();
         let purpose = Purpose::Choose(kind);
         self.list_models(purpose, window, cx, move |app, list, window, cx| {
+            if all {
+                if let Some(said) = said {
+                    app.tell(said);
+                }
+                // Other agents can be chosen whatever became of Axio's list.
+                app.check_agents(window, cx);
+                return app.show_agents(list.map(Arc::new), window, cx);
+            }
             let choice = app.project().chat().agent.choice.clone();
             let list = match list {
                 Ok(list) => list,
@@ -646,6 +704,17 @@ fn a_send_ends_when_what_the_chat_may_do_changes_either_way() {
         // Sending again is another send, and a list only shows models.
         assert!(!check.repeats(&send(&chat)), "{n}");
         assert_eq!(list.left(&chat), None);
+    }
+
+    let mut chat = agreed(Review);
+    let check = Check::new(&chat, Purpose::Send("reef".into()));
+    let elsewhere = Check::new(&chat, Purpose::Worktree("reef".into()));
+    chat.agent.choice.agent = Some(agents::Other {
+        id: "reef".into(),
+        name: "Reef".into(),
+    });
+    for check in [check, elsewhere] {
+        assert_eq!(check.left(&chat), Some("The model choice changed"));
     }
 }
 

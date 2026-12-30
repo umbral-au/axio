@@ -6,11 +6,11 @@ use gpui::{
     Keystroke, Modifiers, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
     RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-/// The title and the buttons of the latest question in a window.
+/// The title, the buttons and the text of the latest question in a window.
 #[cfg(feature = "window-trial")]
-struct Latest(String, Vec<String>);
+struct Latest(String, Vec<String>, String);
 
 #[cfg(feature = "window-trial")]
 impl gpui::Global for Latest {}
@@ -25,6 +25,13 @@ pub fn latest_title(cx: &App) -> &str {
 #[cfg(feature = "window-trial")]
 pub fn latest_buttons(cx: &App) -> &[String] {
     cx.try_global::<Latest>().map_or(&[], |latest| &latest.1)
+}
+
+/// The text below its title.
+#[cfg(feature = "window-trial")]
+#[cfg_attr(not(unix), allow(dead_code, reason = "only a trial for Unix reads it"))]
+pub fn latest_detail(cx: &App) -> &str {
+    cx.try_global::<Latest>().map_or("", |latest| &latest.2)
 }
 
 /// The question that a trial asked last, in both of its programs.
@@ -108,6 +115,7 @@ fn prompt(
     cx.set_global(Latest(
         title.to_owned(),
         buttons.iter().map(|b| b.label().to_string()).collect(),
+        detail.unwrap_or_default().to_owned(),
     ));
     let view = cx.new(|cx| Decision {
         since: Instant::now(),
@@ -120,6 +128,7 @@ fn prompt(
         cancel,
         place: Default::default(),
         astray: None,
+        miscount: Miscount::default(),
         scroll: ScrollHandle::new(),
     });
     #[cfg(feature = "navigation-trial")]
@@ -154,6 +163,54 @@ fn writes(key: &Keystroke) -> bool {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Tab {
+    Moves,
+    /// Somebody still writes elsewhere.
+    Astray,
+    Nothing,
+}
+
+/// What a Tab does that finds the question there for so long. One that is down
+/// since before the question was not meant for it.
+fn tab(repeats: bool, shown: Duration) -> Tab {
+    if repeats {
+        Tab::Nothing
+    } else if shown < question::READ {
+        Tab::Astray
+    } else {
+        Tab::Moves
+    }
+}
+
+/// Somebody who counts the presses of Tab expects the keyboard elsewhere after
+/// one that moved nothing, and still does after the next one.
+#[derive(Default)]
+struct Miscount {
+    skipped: bool,
+    since: Option<Instant>,
+}
+
+impl Miscount {
+    fn tab(&mut self, does: &Tab, at: Instant) {
+        // One that went astray moves nothing either, and has a time of its own.
+        if *does == Tab::Astray {
+            return;
+        }
+        let skips = *does == Tab::Nothing;
+        if std::mem::replace(&mut self.skipped, skips) || skips {
+            self.since = Some(at);
+        }
+    }
+
+    /// How long the keyboard had surely been where it is seen when a key went
+    /// down. Only the button that does nothing takes one that came too soon.
+    fn shown(&self, at: Instant) -> Duration {
+        self.since
+            .map_or(Duration::MAX, |since| at.saturating_duration_since(since))
+    }
+}
+
 struct Decision {
     since: Instant,
     title: String,
@@ -163,6 +220,7 @@ struct Decision {
     place: question::Place,
     /// When a key or a press last came in that was not meant for the question.
     astray: Option<Instant>,
+    miscount: Miscount,
     scroll: ScrollHandle,
 }
 
@@ -179,7 +237,7 @@ impl Decision {
     // the next Return would give the answer that the click did not.
     fn press(&mut self, button: &ElementId, window: &mut Window, cx: &mut Context<Self>) {
         window.prevent_default();
-        let began = question::pressed(button, cx);
+        let began = question::mouse_went_down(button, cx);
         if !self.meant(began, false) {
             self.go_astray(window, cx);
         }
@@ -187,19 +245,25 @@ impl Decision {
 
     /// Whether a click, or the tap of a `key`, was meant for the question. That
     /// can come up under a pointer that still clicks what was there before, like
-    /// the question before this one.
+    /// the question before this one. A key also needs the keyboard where it is
+    /// seen.
     fn meant(&self, began: Option<Instant>, key: bool) -> bool {
-        began.is_some_and(|at| self.looked(key) || question::counts(at, self.since))
+        began.is_some_and(|at| {
+            if key {
+                self.shown(at).min(self.miscount.shown(at)) >= question::READ
+            } else {
+                question::counts(at, self.since)
+            }
+        })
     }
 
-    #[cfg(feature = "navigation-trial")]
-    fn looked(&self, key: bool) -> bool {
-        key && super::runner::front::LOOKED.get()
-    }
-
-    #[cfg(not(feature = "navigation-trial"))]
-    fn looked(&self, _: bool) -> bool {
-        false
+    /// How long the question had been there when a key went down.
+    fn shown(&self, at: Instant) -> Duration {
+        #[cfg(feature = "navigation-trial")]
+        if super::runner::front::LOOKED.get() {
+            return question::READ;
+        }
+        at.saturating_duration_since(self.since)
     }
 
     /// Larger text or another size of the window moves its buttons, maybe under
@@ -214,7 +278,7 @@ impl Decision {
     // it either, and the answer that has the keyboard was chosen before.
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.since = Instant::now();
-        question::wait_for_press(cx);
+        question::came_back(cx);
         self.go_astray(window, cx);
     }
 
@@ -321,7 +385,7 @@ impl Render for Decision {
             .map(|(index, (label, focus))| {
                 let id = ElementId::from(("decision-button", index));
                 let on = id.clone();
-                div()
+                let button = div()
                     .id(id.clone())
                     .track_focus(focus)
                     .role(Role::Button)
@@ -352,10 +416,12 @@ impl Render for Decision {
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
                         if !astray && (index == view.cancel || meant) {
+                            question::used(event, cx);
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
-                    }))
+                    }));
+                question::for_readers(button)
             });
         let actions = div()
             .flex()
@@ -434,10 +500,15 @@ impl Render for Decision {
                     return;
                 }
                 if key.key == "tab" {
-                    // One that is down since before the question was not meant
-                    // for it.
-                    if !e.is_held && !question::tab_repeats(cx) {
-                        view.cycle(key.modifiers.shift, window, cx);
+                    let does = tab(
+                        e.is_held || question::tab_repeats(cx),
+                        view.shown(Instant::now()),
+                    );
+                    view.miscount.tab(&does, Instant::now());
+                    match does {
+                        Tab::Moves => view.cycle(key.modifiers.shift, window, cx),
+                        Tab::Astray => view.go_astray(window, cx),
+                        Tab::Nothing => {}
                     }
                     cx.stop_propagation();
                     return;
@@ -518,6 +589,47 @@ mod tests {
         }
         around.sort();
         around
+    }
+
+    // Tab and Return can be the first two keys after a word that somebody was
+    // writing when the question came up.
+    #[test]
+    fn a_tab_moves_only_once_the_question_could_be_read() {
+        let soon = question::READ - Duration::from_millis(1);
+        for (repeats, shown, does) in [
+            (false, Duration::ZERO, Tab::Astray),
+            (false, soon, Tab::Astray),
+            (false, question::READ, Tab::Moves),
+            (true, soon, Tab::Nothing),
+            (true, question::READ, Tab::Nothing),
+        ] {
+            assert_eq!(tab(repeats, shown), does, "{repeats} {shown:?}");
+        }
+    }
+
+    #[test]
+    fn no_answer_comes_right_after_a_tab_that_moved_nothing() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut miscount = Miscount::default();
+        miscount.tab(&Tab::Moves, at(0));
+        // It counts from when the key went down, however long it is held.
+        let answers = |miscount: &Miscount, ms| miscount.shown(at(ms)) >= question::READ;
+        assert!(answers(&miscount, 50), "a Tab alone made it wait");
+        miscount.tab(&Tab::Nothing, at(120));
+        assert!(!answers(&miscount, 350) && !answers(&miscount, 819));
+        assert!(answers(&miscount, 820));
+        // The next one, however late, doesn't end where it was counted to.
+        miscount.tab(&Tab::Moves, at(1000));
+        assert!(!answers(&miscount, 1699) && answers(&miscount, 1700));
+        miscount.tab(&Tab::Moves, at(2000));
+        assert!(answers(&miscount, 2000), "it never ends");
+        // One that came before the question could be read doesn't move either.
+        miscount.tab(&Tab::Nothing, at(3000));
+        miscount.tab(&Tab::Astray, at(3230));
+        miscount.tab(&Tab::Moves, at(4030));
+        assert!(!answers(&miscount, 4180), "the step after it was forgotten");
+        assert!(answers(&miscount, 4730));
     }
 
     #[test]

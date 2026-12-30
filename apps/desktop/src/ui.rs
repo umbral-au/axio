@@ -3,6 +3,7 @@ pub(crate) mod activity;
 pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod buttons;
+mod card;
 mod changes_view;
 mod conversation;
 mod dock;
@@ -20,9 +21,10 @@ pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
 use buttons::{answers, face, placed, row_action};
 pub(crate) use buttons::{button, button_in};
+pub(crate) use card::Card;
 use gpui::{
-    AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, rgb,
+    AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
+    WindowControlArea, canvas, div, rgb,
 };
 pub(crate) use icons::{Icon, icon};
 use messages::Said;
@@ -46,6 +48,19 @@ pub(crate) fn in_front(window: &Window) -> bool {
     front(window)
 }
 
+/// Whether a press only brings the window to the front. Windows sends it before
+/// it says that the window is there.
+pub(crate) fn brings_to_front(press: &MouseDownEvent, window: &Window) -> bool {
+    press.first_mouse || !in_front(window)
+}
+
+/// Keeps such a press from what is under the pointer, which nobody chose.
+pub(crate) fn only_to_front(press: &MouseDownEvent, window: &mut Window, cx: &mut App) {
+    if brings_to_front(press, window) {
+        cx.stop_propagation();
+    }
+}
+
 /// Runs `then` when the window comes to the front or goes behind another one.
 pub(crate) fn watch_front<V: 'static>(
     window: &mut Window,
@@ -65,6 +80,8 @@ impl Render for Axio {
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
+        self.send_key
+            .keyboard(self.editor.focused(window, cx), self.waits_for_more());
         if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
@@ -75,6 +92,7 @@ impl Render for Axio {
         self.watch_agents(window, cx);
         self.await_click(window, cx);
         self.await_offer(window, cx);
+        self.watch_settings(window);
         let scale = self.text_size.factor();
         window.set_rem_size(px(16.) * scale);
         self.sync_transcript();
@@ -142,6 +160,7 @@ impl Render for Axio {
             questions::height(it, turn::question_width(chat_width), space, scale)
         });
         self.show_words(form.is_some(), window, cx);
+        self.follow_card(window, cx);
         rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
         // A question needs the room more, and so does the conversation.
@@ -449,7 +468,7 @@ impl Render for Axio {
         let mut grid = None;
         let open = self.page.as_ref();
         if let Some(open) = open {
-            head = self.page_head(open, fit.head, cx);
+            head = self.page_head(open, fit.head, window, cx);
         }
         let page = column()
             .flex_1()
@@ -469,8 +488,9 @@ impl Render for Axio {
             })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
             .when_some(open.filter(|_| self.picker.is_none()), |d, open| {
-                d.child(match open.page {
+                d.child(match &open.page {
                     Page::Activity => self.activity_page(open, window, cx),
+                    Page::Settings(state) => self.settings_view(open, state, space, window, cx),
                 })
             })
             // Above the terminal, because the shell keeps Tab once it has focus.
@@ -640,17 +660,10 @@ impl Render for Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
-                app.choose(window, cx);
+                app.once(prompt::send_key::Once::Choose, window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
-                app.update_picker(0, window, cx);
-                if let Some(cmd) = app
-                    .picker
-                    .as_ref()
-                    .and_then(crate::picker::Picker::prioritize)
-                {
-                    app.act(cmd, window, cx);
-                }
+                app.once(prompt::send_key::Once::MakeNext, window, cx);
             }))
             .on_action(cx.listener(|app, _: &RemoveFollowUp, window, cx| {
                 app.update_picker(0, window, cx);
@@ -668,7 +681,7 @@ impl Render for Axio {
             }))
             .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
             .on_action(handle!(CancelField, Command::CancelField))
-            .on_action(handle!(AskAgent, Command::Turns(turns::Command::Ask)))
+            .map(|view| Self::hear_ask(view, cx))
             .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
             .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
             .on_action(handle!(Save, Command::Files(files::Command::Save)))
@@ -727,11 +740,11 @@ impl Render for Axio {
             .on_action(handle!(Reload, Command::Files(files::Command::Reload)))
             .on_action(handle!(FocusChat, Command::Prompt(prompt::Command::Draft)))
             .on_action(handle!(FocusFile, Command::Files(files::Command::Focus)))
-            .on_action(cx.listener(|app, _: &FocusNext, window, cx| {
-                app.act(Command::Step(true), window, cx)
-            }))
+            .on_action(
+                cx.listener(|app, _: &FocusNext, window, cx| app.step_with_tab(true, window, cx)),
+            )
             .on_action(cx.listener(|app, _: &FocusPrevious, window, cx| {
-                app.act(Command::Step(false), window, cx)
+                app.step_with_tab(false, window, cx)
             }))
             .on_action(cx.listener(|app, _: &NextRegion, window, cx| {
                 app.act(Command::Region(true), window, cx)

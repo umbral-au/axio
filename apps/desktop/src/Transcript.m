@@ -475,14 +475,20 @@ static const CGFloat kPad=12;
     [self scrollRangeToVisible:found];
     return YES;
 }
-- (BOOL)activate {
+- (id)selectedLink {
     NSRange selected=self.selectedRange;
-    if (!selected.length) return NO;
+    if (!selected.length) return nil;
     NSRange whole;
     id link=[self.textStorage attribute:NSLinkAttributeName atIndex:selected.location
         longestEffectiveRange:&whole inRange:NSMakeRange(0,self.textStorage.length)];
-    if (!link || !NSEqualRanges(whole,selected)) return NO;
-    return [self textView:self clickedOnLink:link atIndex:selected.location];
+    return NSEqualRanges(whole,selected)?link:nil;
+}
+- (BOOL)activate {
+    id link=self.selectedLink;
+    return link && [self textView:self clickedOnLink:link atIndex:self.selectedRange.location];
+}
+- (void)leaveLink {
+    if (self.selectedLink) self.selectedRange=NSMakeRange(self.selectedRange.location,0);
 }
 @end
 
@@ -683,6 +689,9 @@ void axio_transcript_enter(void *view,bool forward) {
 }
 bool axio_transcript_activate(void *view) {
     return [transcript(view) activate];
+}
+void axio_transcript_leave_link(void *view) {
+    [transcript(view) leaveLink];
 }
 void axio_announce(const char *text) {
     id target=NSApp.mainWindow?:NSApp.windows.firstObject;

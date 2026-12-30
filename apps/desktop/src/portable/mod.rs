@@ -326,6 +326,14 @@ impl Editor {
         // The scratchpad takes words as well as a prompt does.
         (matches!(d.mode, 0 | 3) && d.marked.is_none()).then(|| d.range())
     }
+    /// Whether an input method still holds letters that can change.
+    pub fn composing(&self) -> bool {
+        self.raw.borrow().marked.is_some()
+    }
+    /// Whether the key that comes next may be the one that ended a word.
+    pub fn ended_word(&self) -> bool {
+        self.raw.borrow_mut().ends_word()
+    }
     pub fn complete_path(&self, revision: u64, before: &str, value: &str) -> bool {
         let changed = self.raw.borrow_mut().complete_path(revision, before, value);
         if changed {
@@ -651,6 +659,20 @@ impl Transcript {
         };
         self.raw.borrow_mut().select(i, i);
         self.step(forward);
+    }
+    /// Unselects a link, which Return would follow. Tab finds it again.
+    pub fn leave_link(&self) {
+        let mut d = self.raw.borrow_mut();
+        let selected = d.range();
+        let spans = self.state.spans.borrow();
+        if spans
+            .iter()
+            .any(|s| s.link.is_some() && s.range == selected)
+        {
+            let reveal = d.reveal;
+            d.select(selected.start, selected.start);
+            d.reveal = reveal;
+        }
     }
     pub fn activate(&self) -> bool {
         let range = self.raw.borrow().range();

@@ -1,10 +1,10 @@
 //! A question from an agent, short enough to show whole above its buttons.
 use crate::agent::{Asks, Review};
-use gpui::{
-    App, Bounds, ClickEvent, ElementId, Global, InteractiveElement, KeyDownEvent, KeyUpEvent,
-    MouseButton, MouseDownEvent, Pixels,
-};
+use gpui::{Bounds, Pixels};
 use std::time::{Duration, Instant};
+
+mod press;
+pub use press::*;
 
 const COMMAND_ROWS: usize = 6;
 const CHANGE_ROWS: usize = 12;
@@ -14,14 +14,6 @@ const TAB: usize = 4;
 /// How long the whole request must be on screen before a click approves it.
 /// A second click meant for the button before it comes sooner.
 pub const READ: Duration = Duration::from_millis(700);
-
-/// The longest press of a key that is not a hold.
-const TAP: Duration = Duration::from_millis(400);
-
-/// macOS and Windows never wait this long before a key repeats, so a press that
-/// comes later is a new one, and the release went to a dialog of the system.
-/// Linux can wait longer, and shows Axio's own dialogs.
-const LOST: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
 pub struct Card {
@@ -263,6 +255,8 @@ pub struct Shown {
     since: Instant,
     /// The button that approves it was drawn as one that takes a press.
     pub ready: bool,
+    /// Whether a Tab moved nothing since the keyboard moved last.
+    pub skipped: bool,
 }
 
 impl Shown {
@@ -280,6 +274,7 @@ impl Shown {
                 place: Place::default(),
                 since: at,
                 ready: false,
+                skipped: false,
             });
         }
     }
@@ -292,6 +287,12 @@ impl Shown {
             self.since = at;
         }
         moved && std::mem::take(&mut self.ready)
+    }
+
+    /// Starts the time again, because the keyboard may not be where somebody who
+    /// counts the presses of Tab expects it.
+    pub fn count_again(&mut self, skipped: bool, at: Instant) {
+        (self.since, self.ready, self.skipped) = (at, false, skipped);
     }
 
     /// Whether the button has to be drawn again, now that it counts.
@@ -307,186 +308,10 @@ impl Shown {
     }
 }
 
-/// Follows Space, Return and the mouse through the app, so that only a tap or a
-/// single click answers a request. A key that is held down arrives as repeated
-/// presses. X11 does not mark them, and quick releases can come in between.
-#[derive(Default)]
-struct Press {
-    // When Space and Return last went down, until they come up.
-    held: [Option<Instant>; 2],
-    began: Option<(usize, Instant)>,
-    last: Option<Instant>,
-    // When the key went down that was tapped last.
-    tap: Option<Instant>,
-    // When a question began to wait for a new press, until some key went down
-    // or came up. What repeats until then was down before.
-    waits: Option<Instant>,
-    // When Tab last went down, until it comes up, and whether it only repeats.
-    tab: Option<Instant>,
-    tab_repeats: bool,
-    // When the mouse went down last, if that press can be an answer, and the
-    // control it went down on.
-    click: Option<Instant>,
-    on: Option<ElementId>,
-}
-
-impl Global for Press {}
-
-impl Press {
-    fn key(name: &str) -> Option<usize> {
-        ["space", "enter"].iter().position(|key| *key == name)
-    }
-
-    // Whether a key that went down `before` is down still.
-    fn still_down(before: Option<Instant>, at: Instant) -> bool {
-        before.is_some_and(|before| cfg!(target_os = "linux") || at - before < LOST)
-    }
-
-    fn down(&mut self, key: &str, at: Instant) {
-        let waits = self.waits.take().is_some_and(|since| at - since < LOST);
-        if key == "tab" {
-            self.tab_repeats = Self::still_down(self.tab.replace(at), at);
-        }
-        let Some(key) = Self::key(key) else {
-            // A key that is held repeats no more once another goes down.
-            self.last = None;
-            return;
-        };
-        let follows = self.last.is_some_and(|last| at - last < TAP / 4);
-        let again = Self::still_down(self.held[key].replace(at), at);
-        self.began = (!again && !follows && !waits).then_some((key, at));
-        self.last = Some(at);
-    }
-
-    // The press that came down last is marked as a repeat.
-    fn repeated(&mut self) {
-        self.began = None;
-    }
-
-    fn up(&mut self, key: &str, at: Instant) {
-        self.waits = None;
-        if key == "tab" {
-            self.tab = None;
-        }
-        let Some(key) = Self::key(key) else { return };
-        self.last = Some(at);
-        self.held[key] = None;
-        let began = self.began.take().filter(|(began, _)| *began == key);
-        self.tap = began.map(|(_, at)| at).filter(|began| at - *began < TAP);
-    }
-
-    // The second press of two was meant for what was there before, and the one
-    // that brings the window to the front was meant for the window. Windows
-    // sends that one before it says so.
-    fn press(&mut self, event: &MouseDownEvent, front: bool, at: Instant) {
-        let first = event.first_mouse || !front;
-        let single = event.button == MouseButton::Left && event.click_count == 1;
-        self.click = (single && !first).then_some(at);
-        self.on = None;
-    }
-
-    // The press that is down now went down on this control.
-    fn press_on(&mut self, control: &ElementId) -> Option<Instant> {
-        self.on = Some(control.clone());
-        self.click
-    }
-
-    // When the press behind a click on this control began, if that can be an
-    // answer. It is one only once.
-    fn start(&mut self, event: &ClickEvent, control: &ElementId) -> Option<Instant> {
-        match event {
-            ClickEvent::Keyboard(_) => self.tap.take(),
-            // A release that got lost leaves an old press on the control, and
-            // the click comes when a newer one ends there. Letting go of any
-            // button ends in a click if the left one is down.
-            ClickEvent::Mouse(_) => {
-                let here = self.on.take().is_some_and(|on| on == *control);
-                let single = event.standard_click() && event.click_count() == 1;
-                self.click.take().filter(|_| here && single)
-            }
-            // Nothing says when a finger came down. GPUI sends this only on
-            // iOS and the web.
-            ClickEvent::Touch(_) => None,
-        }
-    }
-}
-
-/// Sees each press before a shortcut can take it. One that opens a question
-/// may still be down when the question has the keyboard.
-pub fn follow_keys(cx: &mut App) {
-    cx.intercept_keystrokes(|event, _, cx| {
-        // AppKit keeps the release to itself while Command is down.
-        if cfg!(target_os = "macos") && event.keystroke.modifiers.platform {
-            return;
-        }
-        cx.default_global::<Press>()
-            .down(&event.keystroke.key, Instant::now());
-    })
-    .detach();
-}
-
-/// Goes on everything that fills the window, for what `follow_keys` cannot
-/// see: the mouse, releases, and which presses are marked as repeats.
-pub fn followed<E: InteractiveElement>(view: E) -> E {
-    view.capture_key_down(|event: &KeyDownEvent, _, cx| {
-        let press = cx.default_global::<Press>();
-        // A key that comes into a click ends it.
-        press.click = None;
-        if event.is_held {
-            press.repeated();
-        }
-    })
-    .capture_key_up(|event: &KeyUpEvent, _, cx| {
-        cx.default_global::<Press>()
-            .up(&event.keystroke.key, Instant::now());
-    })
-    .capture_any_mouse_down(|event, window, cx| {
-        let front = crate::ui::in_front(window);
-        cx.default_global::<Press>()
-            .press(event, front, Instant::now());
-    })
-}
-
-/// Whether the Tab that goes down now has been down since before.
-pub fn tab_repeats(cx: &App) -> bool {
-    cx.try_global::<Press>()
-        .is_some_and(|press| press.tab_repeats)
-}
-
-/// When the press behind a click on `control` began, if it can be an answer: a
-/// tap of Space or Return that nothing held, or a single click that went down
-/// there and that nothing came into. Asking uses the press up.
-pub fn began(event: &ClickEvent, control: &ElementId, cx: &mut App) -> Option<Instant> {
-    cx.default_global::<Press>().start(event, control)
-}
-
-/// The mouse went down on `control`. Says when, if that can be an answer.
-pub fn pressed(control: &ElementId, cx: &mut App) -> Option<Instant> {
-    cx.default_global::<Press>().press_on(control)
-}
-
-/// The window came to the front or went behind another one, where it may not
-/// draw. Only X11 does not mark a key that was down before, so there the first
-/// press answers nothing.
-pub fn leave(asked: &mut Option<Shown>, cx: &mut App) {
-    *asked = None;
-    if cx.compositor_name() == "X11" {
-        wait_for_press(cx);
-    }
-}
-
-/// The window came to the front, maybe with a key down that repeats from now
-/// on. X11 does not say so, neither then nor with the repeats.
-pub fn wait_for_press(cx: &mut App) {
-    cx.default_global::<Press>().waits = Some(Instant::now());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{
-        KeyboardClickEvent, MouseClickEvent, MouseUpEvent, TouchClickEvent, point, px, size,
-    };
+    use gpui::{point, px, size};
 
     fn shown(review: &Review, columns: usize) -> Option<Card> {
         Card::new(review, "shore", columns)
@@ -677,6 +502,16 @@ mod tests {
         assert!(!drawn.ripens(start + READ / 2) && !drawn.ready);
         assert!(drawn.ripens(start + READ) && drawn.ready);
         assert!(!drawn.ripens(start + READ), "it was drawn already");
+        // A Tab that moved nothing, and the next one that moves.
+        let mut from = start + READ * 2;
+        for skipped in [true, false] {
+            drawn.count_again(skipped, from);
+            assert!(!drawn.ready && drawn.skipped == skipped);
+            let soon = from + READ - Duration::from_millis(1);
+            assert!(!drawn.ripens(soon), "approved too early");
+            from += READ;
+            assert!(drawn.ripens(from), "the time did not end");
+        }
 
         // Another question, text, folder or turn starts again.
         for next in [
@@ -743,201 +578,10 @@ mod tests {
         assert!(!again, "it was drawn as not ready already");
         assert!(!shown.read(1, 1, at(4700)) && !shown.read(1, 1, at(5199)));
         assert!(shown.read(1, 1, at(5200)));
-    }
-
-    #[test]
-    fn a_press_answers_only_what_could_be_answered_when_it_began() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        assert!(!counts(at(699), start) && counts(at(700), start));
-        // What starts the time again ends a press that is down.
-        assert!(!counts(at(800), at(810)) && !counts(at(800), at(100_000)));
-
-        let down = |click_count| MouseDownEvent {
-            click_count,
-            ..Default::default()
-        };
-        let click = |click_count, button| {
-            let up = MouseUpEvent {
-                click_count,
-                button,
-                ..Default::default()
-            };
-            ClickEvent::Mouse(MouseClickEvent {
-                down: down(click_count),
-                up,
-            })
-        };
-        let left = MouseButton::Left;
-        let single = click(1, left);
-        let (run, discard) = (ElementId::from("run"), ElementId::from("discard"));
-        let mut press = Press::default();
-        assert_eq!(press.start(&single, &run), None, "no press at all");
-        press.press(&down(1), true, at(5));
-        assert_eq!(press.press_on(&run), Some(at(5)));
-        let began = press.start(&single, &run);
-        assert_eq!(began, Some(at(5)), "when it came up");
-        let again = press.start(&single, &run);
-        assert_eq!(again, None, "one press answered twice");
-        let mut ends = |event: MouseDownEvent, front, click: &ClickEvent| {
-            press.press(&event, front, at(1000));
-            press.press_on(&run);
-            press.start(click, &run)
-        };
-        assert_eq!(ends(down(1), true, &single), Some(at(1000)));
-        let other = click(1, MouseButton::Right);
-        assert_eq!(ends(down(1), true, &other), None, "another button came up");
-        // The second press of a double click, one of another button, one that
-        // was first in this window and one while another window was in front.
-        assert_eq!(ends(down(2), true, &click(2, left)), None);
-        assert_eq!(ends(down(2), true, &single), None);
-        let mut event = down(1);
-        event.button = MouseButton::Right;
-        assert_eq!(ends(event, true, &single), None);
-        let mut event = down(1);
-        event.first_mouse = true;
-        assert_eq!(ends(event, true, &single), None);
-        assert_eq!(ends(down(1), false, &single), None);
-
-        // The release of the first press got lost. The next one began beside
-        // the button or on another one, and ends on the first.
-        for elsewhere in [None, Some(&discard)] {
-            press.press(&down(1), true, at(1100));
-            press.press_on(&run);
-            press.press(&down(1), true, at(2000));
-            if let Some(other) = elsewhere {
-                press.press_on(other);
-            }
-            let began = press.start(&single, &run);
-            assert_eq!(began, None, "it began elsewhere: {elsewhere:?}");
-        }
-
-        // A key counts from when it went down too.
-        let key = ClickEvent::Keyboard(KeyboardClickEvent::default());
-        assert_eq!(press.start(&key, &run), None);
-        press.down("enter", at(2000));
-        press.up("enter", at(2090));
-        assert_eq!(press.start(&key, &run), Some(at(2000)));
-
-        // Nothing says when a finger came down. It can be before the question
-        // was there long enough.
-        let touch = ClickEvent::Touch(TouchClickEvent::default());
-        assert_eq!(Press::default().start(&touch, &run), None);
-    }
-
-    #[test]
-    fn a_key_that_is_held_down_is_no_answer() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let mut keys = Press::default();
-        let down = |keys: &mut Press, key: &str, repeated: bool, ms: u64| {
-            keys.down(key, at(ms));
-            if repeated {
-                keys.repeated();
-            }
-        };
-        let up = |keys: &mut Press, key: &str, ms: u64| {
-            keys.up(key, at(ms));
-            keys.tap.is_some()
-        };
-        down(&mut keys, "space", false, 0);
-        assert!(up(&mut keys, "space", 90), "a tap was lost");
-        assert!(!up(&mut keys, "space", 95), "a release alone counted");
-
-        // Most systems mark the presses that repeat.
-        down(&mut keys, "space", false, 1000);
-        for ms in (1250..1400).step_by(30) {
-            down(&mut keys, "space", true, ms);
-        }
-        assert!(!up(&mut keys, "space", 1390));
-        // A press that began before the button had the keyboard.
-        down(&mut keys, "enter", true, 2000);
-        assert!(!up(&mut keys, "enter", 2010));
-
-        // X11 does not, and the first repeat takes half a second to come.
-        for (start, repeats) in [(3000, 1), (4000, 10)] {
-            down(&mut keys, "space", false, start);
-            for n in 0..repeats {
-                down(&mut keys, "space", false, start + 500 + n * 30);
-            }
-            let end = start + 500 + repeats * 30;
-            assert!(!up(&mut keys, "space", end), "{repeats} repeats counted");
-        }
-        // Another key is a press of its own.
-        down(&mut keys, "space", false, 4900);
-        down(&mut keys, "enter", false, 4950 + 100);
-        assert!(up(&mut keys, "enter", 5100));
-        assert!(!up(&mut keys, "space", 5110));
-        down(&mut keys, "space", false, 5300);
-        assert!(up(&mut keys, "space", 5380), "the next tap was lost");
-        // Some send a release and a press for each repeat.
-        down(&mut keys, "space", false, 6000);
-        for ms in (6500..6800).step_by(30) {
-            assert!(!up(&mut keys, "space", ms), "a repeat counted at {ms}");
-            down(&mut keys, "space", false, ms);
-        }
-        assert!(!up(&mut keys, "space", 6810));
-        down(&mut keys, "space", false, 7000);
-        assert!(up(&mut keys, "space", 7100), "the next tap was lost");
-        // Another key ends the repeats of one that is held, so what follows it is
-        // a new press, however soon.
-        down(&mut keys, "enter", false, 7300);
-        assert!(up(&mut keys, "enter", 7320));
-        down(&mut keys, "tab", false, 7340);
-        down(&mut keys, "enter", false, 7360);
-        assert!(up(&mut keys, "enter", 7380), "a quick tap was lost");
-        // A dialog of the system can take the release. X11 has none, can wait
-        // longer before a key repeats and does not mark that.
-        down(&mut keys, "enter", false, 8000);
-        down(&mut keys, "enter", false, 8000 + LOST.as_millis() as u64);
-        let taken = up(&mut keys, "enter", 8080 + LOST.as_millis() as u64);
-        assert_eq!(taken, !cfg!(target_os = "linux"));
-    }
-
-    #[test]
-    fn a_key_that_was_down_before_the_window_came_back_is_no_tap() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let back = || Press {
-            waits: Some(at(0)),
-            ..Press::default()
-        };
-        let tap = |keys: &mut Press, ms: u64| {
-            keys.down("enter", at(ms));
-            keys.up("enter", at(ms + 80));
-            keys.tap
-        };
-        // How long a system waits before a key repeats is the user's choice.
-        for first in [30, 660, 2000] {
-            let mut keys = back();
-            assert_eq!(tap(&mut keys, first), None, "a repeat after {first}");
-            assert_eq!(tap(&mut keys, first + 900), Some(at(first + 900)));
-        }
-        // It came up, or another key ended its repeats.
-        let mut keys = back();
-        keys.up("enter", at(200));
-        assert_eq!(tap(&mut keys, 900), Some(at(900)));
-        let mut keys = back();
-        keys.down("tab", at(200));
-        assert_eq!(tap(&mut keys, 900), Some(at(900)));
-    }
-
-    #[test]
-    fn a_tab_repeats_until_it_comes_up() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let mut keys = Press::default();
-        keys.down("tab", at(0));
-        assert!(!keys.tab_repeats);
-        for ms in [500, 530, 560] {
-            keys.down("tab", at(ms));
-            assert!(keys.tab_repeats, "at {ms}");
-        }
-        keys.up("tab", at(570));
-        for ms in [600, 640] {
-            keys.down("tab", at(ms));
-            assert!(!keys.tab_repeats, "a new press at {ms}");
-            keys.up("tab", at(ms + 20));
-        }
+        // It says nothing about a Tab that moved nothing.
+        shown.count_again(true, at(6000));
+        shown.placed(Part::Text, &text, at(6500));
+        assert!(shown.skipped && !shown.read(1, 1, at(7199)));
+        assert!(shown.read(1, 1, at(7200)));
     }
 }

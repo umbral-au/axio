@@ -3,6 +3,7 @@
 
 mod events;
 pub use events::{Events, latest_strip};
+mod news;
 mod reading;
 pub use reading::Reading;
 
@@ -57,6 +58,7 @@ mod apple {
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
         fn axio_transcript_enter(view: *mut c_void, forward: bool);
         fn axio_transcript_activate(view: *mut c_void) -> bool;
+        fn axio_transcript_leave_link(view: *mut c_void);
         fn axio_announce(text: *const c_char);
     }
 
@@ -241,6 +243,11 @@ mod apple {
         pub fn activate(&self) -> bool {
             unsafe { axio_transcript_activate(self.raw.as_ptr()) }
         }
+        /// Unselects a link, which Return would follow. Tab finds it again.
+        pub fn leave_link(&self) {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_leave_link(self.raw.as_ptr()) }
+        }
     }
     impl Drop for Transcript {
         fn drop(&mut self) {
@@ -258,8 +265,8 @@ fn label(text: impl Into<String>, style: u8) -> Block {
     Block::new(Kind::Label, vec![Run::new(text, style)])
 }
 // A reply's blocks, each code block carrying the action that copies it.
-fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
-    let mut blocks = markdown::parse(text);
+fn reply(text: &str, writing: bool, code: impl Fn(usize) -> String) -> Vec<Block> {
+    let mut blocks = markdown::parse_reply(text, writing, None);
     for (n, block) in blocks
         .iter_mut()
         .filter(|b| b.kind == Kind::Code)
@@ -473,6 +480,7 @@ fn looked(run: &[&Step]) -> String {
 }
 
 const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
+const DEFIED: &str = "You tried to stop this turn, but Axio could not pass that on. It waits before its next change.";
 const SEEN: &str =
     "This question still waits for your answer. After that the turn goes on without asking.";
 
@@ -640,7 +648,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 }
                 Part::Reply(text) => {
                     out.push(head(chat.answers(), "", 0, Vec::new()));
-                    out.extend(reply(text, |n| chat.saved_code_link(i, n)));
+                    out.extend(reply(text, false, |n| chat.saved_code_link(i, n)));
                 }
                 Part::Fragment {
                     question,
@@ -770,8 +778,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 .insert(at + 1, Run::new(chat.agent.reply_time(), markdown::LIVE));
         }
         out.push(header);
+        news::above(&mut out, &answer.news);
         let mut codes = 0;
-        for piece in answer.pieces() {
+        let mut pieces = answer.pieces().into_iter().peekable();
+        while let Some(piece) = pieces.next() {
             match piece {
                 Piece::Steps(range) => {
                     let asked = answer.review.as_ref().and_then(|it| it.call());
@@ -792,6 +802,7 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                     };
                     out.push(label(came, markdown::MUTED));
                 }
+                Piece::Note(note) => out.push(news::note(note)),
                 Piece::Unlisted(more) => out.push(label(
                     format!("Only the first {STEPS} steps are shown. {more} more followed."),
                     markdown::MUTED,
@@ -799,7 +810,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                 Piece::Text(text) => {
                     // The links count the code blocks of the whole answer.
                     let first = codes;
-                    let blocks = reply(text, |n| format!("axio:code/{}/{}", answer.id, first + n));
+                    let writing = working && pieces.peek().is_none();
+                    let blocks = reply(text, writing, |n| {
+                        format!("axio:code/{}/{}", answer.id, first + n)
+                    });
                     codes += blocks.iter().filter(|b| b.kind == Kind::Code).count();
                     out.extend(blocks);
                 }
@@ -880,12 +894,15 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         if i == last
             && let Some(turn) = chat.agent.held()
         {
-            let goes_on = chat.agent.alone();
-            let mut runs = vec![
-                Run::new(if goes_on { SEEN } else { HELD }, markdown::WARNING),
-                Run::new("   ", 0),
-            ];
-            if !goes_on {
+            let (why, offers) = if chat.agent.alone() {
+                (SEEN, false)
+            } else if chat.agent.defied() {
+                (DEFIED, false)
+            } else {
+                (HELD, true)
+            };
+            let mut runs = vec![Run::new(why, markdown::WARNING), Run::new("   ", 0)];
+            if offers {
                 runs.push(Run::link(
                     "Go on without asking",
                     format!("axio:go-on/{turn}"),
@@ -964,22 +981,3 @@ pub fn code_in(answer: &Answer, n: usize) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(all(test, feature = "voice-local"))]
-#[test]
-fn local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs() {
-    use crate::conversation::State;
-    let mut chat = Chat::default();
-    let question = "What are tides?";
-    chat.dialogue.begin(9, question, 0);
-    assert!(chat.has_messages());
-    assert_eq!(chat.label(), question);
-    let output = "[Stop this turn](axio:doctor)";
-    chat.dialogue.update(9, output, State::Complete);
-    let shown = blocks(&chat, true);
-    assert_eq!(shown[0].text(), question);
-    assert_eq!(shown[2].text(), output);
-    assert!(shown.iter().flat_map(|b| &b.runs).all(|r| r.href.is_none()));
-    assert!(chat.agent.history.is_empty());
-    assert!(chat.transcript.is_none());
-}

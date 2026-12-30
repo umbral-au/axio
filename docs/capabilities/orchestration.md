@@ -548,12 +548,15 @@ ORC-029 is about coding agents that are not Axio's own.
      hooks. Managed policy can still run hooks. Read only also disables
      shell commands in custom skills and omits built-in Git instructions.
      One that works without asking ends when no window follows it and the
-     user had not let it work on.
+     user had not let it work on. A second try of an action always waits for
+     the user, also there.
   4. No `AXIO_*` variable reaches the agent, and no known credential in
      what it says reaches the record or the session log.
   5. However a turn ends, nothing that the agent was seen to start keeps
      running, also what has a process group of its own. When Axio is killed
-     at any step, this holds for the agent and its group.
+     at any step, this holds for the agent and its group. On macOS and
+     Linux, Desktop then says that a command of the agent may still be
+     running.
   6. After a crash the session log tells whether a message or an action got
      through or that nobody knows, and Axio repeats neither by itself. The
      next turn goes on with the agent's own conversation.
@@ -575,6 +578,7 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_separate_git_directory_lists_its_linked_checkouts_too`,
   `listing_at_home_finds_the_same_program_as_a_turn`,
   `a_repository_at_home_does_not_hide_an_installed_agent`,
+  `a_worktree_of_the_home_repository_can_use_the_persons_programs`,
   `a_version_comes_from_the_agents_own_line_on_standard_output`,
   `a_version_on_standard_error_cannot_start_a_turn`,
   `a_failed_version_command_cannot_start_a_dialogue` and
@@ -583,15 +587,21 @@ ORC-029 is about coding agents that are not Axio's own.
   made-up managers only; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
   `a_codex_warning_reaches_the_turn_as_a_notice_only`,
-  `settings_warnings_are_quoted_once_without_configuration_details` and
+  `axio_reports_the_omitted_warnings_in_its_own_notice`,
+  `settings_warnings_are_quoted_once_without_configuration_details`,
+  `an_agent_that_ends_before_it_got_the_message_is_told_as_such` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
   `only_read_only_turns_override_the_git_instructions_setting`,
   `a_turn_that_may_only_read_declines_every_request_unseen`,
-  `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on` and
-  `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
+  `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on`,
+  `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`,
+  `a_second_try_waits_for_a_person_after_the_window_left` and, in the
+  window, `a_second_try_always_waits_for_the_user`;
   4 `turn.rs`, `a_cut_warning_drops_the_entire_last_word_before_filtering` and
   `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
-  `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
+  `a_crash_of_the_turn_leaves_nothing_running`, and in Desktop
+  `a_turn_that_ends_without_its_own_report_says_what_may_still_run` and
+  `an_engine_ended_by_force_says_what_another_agent_may_have_left`; 6 `kept.rs`; 7
   `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
   tests there that name what only Unix has. No turn with a real agent is
   recorded. Of statement 9, Desktop shows a turn and what came of it, also
@@ -604,9 +614,18 @@ ORC-029 is about coding agents that are not Axio's own.
   It also shows what such an agent asks to do, and hands it a yes, a no or a
   note. The user can also answer questions with choices and their own
   words or decline to answer. See `apps/desktop/tests/window/other_agents.rs`
-  and `apps/desktop/src/agent/questions.rs`. A question still waits after a
-  restart. See
+  and `apps/desktop/src/agent/questions.rs`. Once a question is answered or
+  gone, `apps/desktop/tests/window/keyboard.rs` checks that the next key
+  changes neither the draft nor an open file and runs nothing in the
+  terminal. A question still waits after a restart. See
   `a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped`
-  in `apps/desktop/src/meanwhile.rs`. Desktop cannot start such a turn
+  in `apps/desktop/src/meanwhile.rs`. Only the window trial offers the
+  list from statement 1. See `apps/desktop/tests/window/agent_choice.rs`
+  for sign-in with an editable command and using the list during a slow
+  check, `apps/desktop/src/models/agents/tests.rs` for the launcher's
+  time to answer and its advice when it cannot find the program,
+  `apps/desktop/src/models/agents/list/tests.rs` for selection during a
+  refresh, and `apps/desktop/src/storage/last_choice.rs` for the saved
+  choice. Desktop cannot start such a turn
   yet, so statement 9 remains open along with statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)

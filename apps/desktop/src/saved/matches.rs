@@ -210,11 +210,11 @@ fn rendered(source: &str, range: Range<usize>, query: &str) -> Option<usize> {
     marked.push(mark);
     marked.push_str(&source[at + letter.len_utf8()..]);
 
-    let texts = |source: &str| -> Vec<String> {
-        let blocks = crate::markdown::parse(source);
+    let texts = |source: &str, marker| -> Vec<String> {
+        let blocks = crate::markdown::parse_reply(source, false, marker);
         blocks.iter().map(|block| block.text()).collect()
     };
-    let (shown, marked) = (texts(source), texts(&marked));
+    let (shown, marked) = (texts(source, None), texts(&marked, Some((mark, letter))));
     let restored = marked
         .iter()
         .map(|text| text.replace(mark, &letter.to_string()));
@@ -368,6 +368,9 @@ mod tests {
             ("# Low tide\n\n1. tide\n2. *tide*", "tide", 2, Some(3)),
             ("```sh\nrg tide\n```\n\ntide", "tide", 1, Some(2)),
             ("| a | b |\n|---|---|\n| tide | tide |", "tide", 1, Some(2)),
+            ("| a | b |\n|---|---|\n| 山 | 1 |", "山", 0, Some(1)),
+            ("| a | b |\n|---|---|\n| 🌊 | 1 |", "🌊", 0, Some(1)),
+            ("| a | b |\n|---|---|\n| 👩‍💻 | 1 |", "👩‍💻", 0, Some(1)),
             ("[tide](https://example.invalid/tide)", "tide", 0, Some(1)),
             ("[tide](https://example.invalid/tide)", "tide", 1, None),
             ("![x](tide.png \"tide\") tide", "tide", 0, None),

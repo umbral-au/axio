@@ -142,9 +142,11 @@ allowed because time ran out, a window closed or an
 answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
-step asks for the same under a new number or for another reason. The turn
-goes on after a no, and only a stop ends it. In a read-only turn the process
-declines every request itself. Codex gets none, as a command that a rule
+step asks for the same under a new number or for another reason. If the
+agent has begun with an action and asks to try it again, `tried` stands in
+the question and only a person can say yes, in the window and without one.
+The turn goes on after a no, and only a stop ends it. In a read-only turn
+the process declines every request itself. Codex gets none, as a command that a rule
 allows runs outside its sandbox. In Read only, Claude Code gets no commands,
 edits, helpers or external tool servers. It also loses web search and fetch
 because a web address could carry away what it read. Claude Code enforces
@@ -160,7 +162,8 @@ The driver quotes the first visible line of the message or settings
 summary once, even if a helper repeats it. The `agent.notice` has at
 most 200 characters including the label. It drops incomplete words so
 the filter never gets part of a credential. After five distinct
-warnings in a turn, one more line says if Codex sent others. Desktop shows
+warnings in a turn, Axio adds a notice of its own if Codex sent others.
+Desktop recognises this summary by its text in older records. It shows
 each notice as plain text beside the reply. It never becomes a request,
 part of the answer or a message in the chat log. Axio marks its own
 notices with `axio: true` so a flood of retries cannot hide what it
@@ -183,7 +186,10 @@ second and before each end, and ends them with the turn. That can also be a
 helper that a command leaves running on purpose, such as a key agent or a
 build server. A process whose parent ended between two looks is not found. If
 this process is killed, the [watcher](tools.md#process-door-and-shell-tool) ends the
-agent and its group. A command in a group of its own can go on then.
+agent and its group. A command in a group of its own can go on then, so
+Desktop says that one may still be running if the record has no result.
+It does so once the record has `agent.starting`, and not on Windows, where
+the job ends them all.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not
@@ -211,6 +217,19 @@ install it. A launcher whose program Axio cannot find has the state
 launchers, in the
 home folder and for at most 10 seconds each. It reads a launcher or a script
 to see what that starts, but no file with an agent's account or settings.
+
+In the [Desktop trial](../../apps/desktop/tests/window/agent_choice.rs),
+opening the model list or choosing Check again asks the CLI for these lines
+in the background. Desktop allows 45 seconds for launchers, the version
+and sign-in checks, and startup. If a launcher cannot find the program
+or a link cannot be followed, the list shows what the CLI suggests.
+A refresh keeps the search and follows the selected
+agent only while its action stays the same. Sign in opens a new terminal and
+types a fixed command without pressing Return. The user can edit the command
+before running it. The shell looks up the program in its own search path.
+Desktop keeps the last agent beside the last Axio model. It leaves a newer
+file or one it could not read in full alone. The regular window still uses
+only the Axio model and offers no other agents.
 
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a

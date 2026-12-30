@@ -122,6 +122,11 @@ waits for it. So a stop that was there by then wins, also over the yes of
 a turn that decides alone, which takes its own answer file back. The
 action's result is then `not_run` with the reason `stopped`.
 
+A window that stops a turn can miss what another one answered just before.
+So it puts the open question aside and looks for an answer once the engine
+is gone. After a yes, or an answer it cannot read, the action's outcome is
+unknown. What the engine reported about the action counts more.
+
 The reply contains the
 current integer `request` and boolean `allow`. A refusal can also carry
 a `note`, one visible line of at most 1,024 UTF-8 bytes.
@@ -149,14 +154,16 @@ mouse or a key counts from when it went down, and only if the time had
 passed by then and has not started again since. A press of the mouse
 belongs to the control it went down on, and answers only once. The
 buttons are dimmed until the time has passed, but the time decides, not
-how they were drawn last. `Press` in the same file is the one place that
-knows when and where it went down, also for questions with choices and
-for Axio's own. X11 does not mark a key that was held since
-another window, so there the first Space or Return after coming back
-answers nothing. Each request has a
-button of its own that takes no press before then, so a
-press that began earlier ends nowhere, and a held key does not count. The
-CLI checks the rules before asking and rechecks the path and file snapshot
+how they were drawn last. `Press` in
+[press.rs](../../../apps/desktop/src/question/press.rs) is the one place
+that knows when and where it went down, also for questions with choices
+and for Axio's own. The first Space or Return after coming back answers
+nothing, unless that key came up in the window first or another one shows
+that it is new, such as a letter or Tab. X11 does not mark a key that was
+held since another window. The other systems do, so there that ends after
+three seconds. Each request has a button of its own that takes no press
+before then, so a press that began earlier ends nowhere, and a held key
+does not count. The CLI checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
@@ -183,6 +190,16 @@ keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
 opens or closes a line. Only scrolling or a selection ends following. A
 change in the view's size does not, and otherwise keeps the top row.
+
+In every turn the engine says again which files changed since its last
+edit and which instruction files it follows. Desktop
+[compares both](../../../apps/desktop/src/agent/news.rs) with what the turn before
+said and shows only the difference, so a chat that was opened again says
+it once more. It compares instruction files by name and by what is missing
+of them, not by their text. A file that the turn wrote counts as unchanged
+again. Only the newest turn holds what the next one compares with. These
+lines come before the turn's first words, and what a summary did stands
+after the last item before it, so none of them moves text.
 
 Every question that Axio asks goes through `ask` in
 [decision.rs](../../../apps/desktop/src/decision.rs), and a test there finds one
@@ -249,3 +266,25 @@ Stop. If the other agent has exited or was never started, or if its group
 has been told to stop, the engine has up to 6.5 seconds from the same
 Stop to finish cleanup and write the result. On macOS and Linux a
 log-out interrupts the turn too.
+
+A chat says **Stopping** or **Stopped** only if `stop` is in the folder or
+Desktop has ended the engine itself. If the file cannot be written, Desktop
+ends an engine that it started. It can do nothing to one from an earlier
+window. The question and Stop then stay as they were, a line says that the
+turn still runs, and the queue sends nothing after it. The same line comes
+back if the file is gone and cannot be written again when the turn takes too
+long to stop. A folder that cannot be read does not count as a stop there.
+Each turn keeps [its own failure](../../../apps/desktop/src/work/unheard.rs)
+until a stop or an answer gets through to it, also one from another window, or
+it ends. The line is made from all of them. An answer that cannot be written
+stops the turn, and that can fail too. After a stop that failed, only the user
+answers, also in a turn that works without asking and for a command they
+allowed in this chat. If nobody can tell whether the engine still runs, the
+chat says that it may still be working. Closing the window stays open the
+first time a stop cannot be passed on, also in that case. After that it
+[offers to close anyway](../../../apps/desktop/src/closing.rs) and leaves the
+turns that this question named at work. If another one cannot be stopped by
+then, or its stop is gone and cannot be written again, Desktop asks again.
+Whoever chose to stop a turn there holds back its queue, even if the turn
+ended by itself before the answer, or ends later because Axio stayed open
+before it told anybody. A log-out never waits for this.

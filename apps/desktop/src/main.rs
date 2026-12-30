@@ -68,7 +68,7 @@ use gpui::{
     App, Bounds, Context, Focusable, KeyBinding, Menu, MenuItem, OsAction, PathPromptOptions,
     QuitMode, Window, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
-use models::choice;
+use models::{agents, choice};
 use project::{Dock, Project};
 use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
@@ -251,8 +251,8 @@ struct Axio {
     place: Option<drafts::Place>,
     // Another window holds the list of open projects, or it can't be read.
     place_unavailable: bool,
-    /// What the user chose last, for the first chat of the next project.
-    last_choice: choice::Choice,
+    /// Who can work in a chat, and what the user chose last.
+    agents: agents::Agents,
     projects: Vec<Project>,
     // Turns that an earlier window started in projects not open here.
     returned: Vec<meanwhile::Returned>,
@@ -275,6 +275,7 @@ struct Axio {
     space: dictation_key::Space,
     modifiers: gpui::Modifiers,
     editor: Editor,
+    send_key: prompt::send_key::SendKey,
     document: Editor,
     find: find::Find,
     pulls: changes::pull_request::Pulls,
@@ -282,7 +283,7 @@ struct Axio {
     // The answer field belongs to one turn, request and question at a time.
     answer: Editor,
     answer_for: Option<(u64, u64, usize)>,
-    choices_focus: gpui::FocusHandle,
+    card: ui::Card,
     picker: Option<picker::Picker>,
     transcript: transcript::Transcript,
     // The question an agent asks, once its whole text is on screen.
@@ -423,23 +424,20 @@ impl Axio {
             editor.view.reserve_action::<HoldDictate>();
             editor.view.reserve_action::<HeldSpace>();
         }
-        {
-            cx.observe_window_activation(window, |app, window, cx| {
-                if !window.is_window_active() {
-                    app.drop_voice();
-                    // The other window receives these keys coming up.
-                    app.space.reset();
-                    app.modifiers = Default::default();
-                    #[cfg(feature = "voice-local")]
-                    app.interrupt_reply();
-                    cx.notify();
-                }
-            })
-            .detach();
-        }
+        cx.observe_window_activation(window, |app, window, cx| {
+            if !window.is_window_active() {
+                app.drop_voice();
+                // The other window receives these keys coming up.
+                app.leave_keys();
+                #[cfg(feature = "voice-local")]
+                app.interrupt_reply();
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, Self::switched_window)
             .detach();
-        Self::end_with_other_keys(cx);
+        Self::end_with_other_keys(&editor, window, cx);
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {
@@ -517,10 +515,7 @@ impl Axio {
                                 );
                             }
                             if is_composer {
-                                let pasted = app.editor.take_pictures(cx);
-                                if !pasted.is_empty() {
-                                    app.add_pictures(pasted, cx);
-                                }
+                                app.take_pasted(cx);
                             }
                             cx.notify();
                         })
@@ -607,7 +602,7 @@ impl Axio {
                 .unwrap_or_default(),
             place: None,
             place_unavailable: false,
-            last_choice: Default::default(),
+            agents: Default::default(),
             projects: vec![Project::default()],
             returned: Vec::new(),
             arrivals: None,
@@ -630,6 +625,7 @@ impl Axio {
             space_key: false,
             space: Default::default(),
             modifiers: Default::default(),
+            send_key: Default::default(),
             editor,
             document,
             find,
@@ -671,7 +667,7 @@ impl Axio {
             dock_focus: cx.focus_handle(),
             answer,
             answer_for: None,
-            choices_focus: cx.focus_handle().tab_stop(true),
+            card: ui::Card::new(cx),
             confirming: false,
             restoring_files: false,
             creating_worktree: false,
@@ -735,7 +731,9 @@ impl Axio {
 
     // This window came to the front or went behind another one.
     fn switched_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        question::leave(&mut self.asked, cx);
+        // One behind another may not draw, so start again here.
+        self.asked = None;
+        self.settings_start_again();
         if window.is_window_active() {
             self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);
@@ -814,12 +812,10 @@ impl Axio {
     }
 
     fn act(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if self.restoring_files {
-            self.tell("Wait for the file restore to finish.");
-            cx.notify();
+        let cmd = areas::turn(cmd, self, window, cx);
+        if self.restores(cx) || self.still_arriving(&cmd, window, cx) {
             return;
         }
-        let cmd = areas::turn(cmd, self, window, cx);
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         self.file_offer.take();
@@ -927,7 +923,6 @@ impl Axio {
                     self.text_size.step(matches!(cmd, Command::LargerText))
                 };
                 self.set_text_size(size);
-                self.refresh_settings();
                 self.capture_layout();
                 #[cfg(axio_appkit)]
                 transcript::announce(&format!("Text size {} percent", size.percent()));
@@ -973,9 +968,6 @@ impl Axio {
                     return;
                 }
             }
-        }
-        if keep_settings {
-            self.refresh_settings();
         }
         if previous_files != Some(self.index) && self.project().dock == Some(Dock::Files) {
             self.file_browser.clear_hover();

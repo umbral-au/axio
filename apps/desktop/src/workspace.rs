@@ -9,6 +9,7 @@ pub(crate) fn hash_answers(agent: &agent::Agent, state: &mut impl std::hash::Has
         (answer.prompt.len(), answer.text.len(), answer.status).hash(state);
         (&answer.cause, answer.details, answer.joined).hash(state);
         (&answer.notice, &answer.usage, &answer.other).hash(state);
+        answer.news.hash(state);
         (&answer.tools, answer.unlisted()).hash(state);
         (&answer.review, answer.questions.is_some()).hash(state);
     }

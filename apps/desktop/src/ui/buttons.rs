@@ -59,15 +59,38 @@ pub(crate) fn button_in(
     cmd: Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    face(id, label, glyph, fill.into()).on_click(cx.listener(
-        move |app, event: &gpui::ClickEvent, window, cx| {
+    // Stop is not one of them. It never waits for a second click.
+    let sends = prompt::send_key::sends(&cmd);
+    let control = face(id, label, glyph, fill.into())
+        .when(sends, |s| s.capture_any_mouse_down(only_to_front));
+    control.on_click(
+        cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+            if sends && event.is_keyboard() && !question::pressed(cx) {
+                return;
+            }
             // Review and Apply occupy the same space after a repaint.
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
             }
-            app.act(cmd.clone(), window, cx)
-        },
-    ))
+            app.use_button(event, cmd.clone(), window, cx)
+        }),
+    )
+}
+
+impl Axio {
+    /// Does what a button says. That can open something which takes the
+    /// keyboard before the next draw, so the card notes its button first.
+    pub(super) fn use_button(
+        &mut self,
+        event: &gpui::ClickEvent,
+        cmd: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        question::used(event, cx);
+        self.note_card(window, cx);
+        self.act(cmd, window, cx);
+    }
 }
 
 /// What answers a request: its buttons and choices. Only a press that began once
@@ -84,12 +107,12 @@ pub(super) fn answers(
     let id = control.interactivity().element_id.clone();
     let id = id.expect("a control has an id");
     let on = id.clone();
-    control
+    let control = control
         .when(!ready, |control| control.opacity(0.6))
         .on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(move |app, _, window, cx| {
-                let began = question::pressed(&on, cx);
+                let began = question::mouse_went_down(&on, cx);
                 if !app.takes(run, request, began) {
                     window.prevent_default();
                 }
@@ -101,10 +124,11 @@ pub(super) fn answers(
             cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
                 let began = question::began(event, &id, cx);
                 if app.takes(run, request, began) {
-                    app.act(Command::Turns(answer.clone()), window, cx);
+                    app.use_button(event, Command::Turns(answer.clone()), window, cx);
                 }
             }),
-        )
+        );
+    question::for_readers(control)
 }
 
 /// Goes on the parts of a question. Its time starts again when one of them is

@@ -175,6 +175,39 @@ fn megabytes(bytes: u64) -> u64 {
     bytes / 1_000_000
 }
 
+/// What Settings says about things outside the app. The answers take the
+/// system or the disk a moment, so the page keeps them instead of asking on
+/// each draw.
+#[derive(Clone, Copy)]
+pub struct Outside {
+    /// The system acts on Ctrl+Space before Axio can see it.
+    pub space_taken: bool,
+    pub model: Status,
+    #[cfg(feature = "voice-local")]
+    pub can_interrupt: bool,
+}
+
+impl Axio {
+    pub fn read_outside(&self) -> Outside {
+        Outside {
+            space_taken: self.space_taken(),
+            model: self.speech.model.status(),
+            #[cfg(feature = "voice-local")]
+            can_interrupt: speech::interruption_available(),
+        }
+    }
+}
+
+/// What Settings says about the model.
+pub fn model_hint(status: Status) -> String {
+    match status {
+        Status::Missing(_) if SYSTEM => "Uses macOS".into(),
+        Status::Missing(_) => "Not downloaded".into(),
+        Status::Arriving(seen) => format!("{} %", seen * 100 / MODEL.bytes),
+        Status::Ready => "On this device".into(),
+    }
+}
+
 fn model_message(status: Status, key: &str) -> String {
     let size = megabytes(MODEL.bytes);
     match status {
@@ -202,15 +235,6 @@ impl Axio {
             Status::Missing(Some(_)) => (Some("Try again"), true),
             Status::Arriving(_) => (Some("Stop"), false),
             Status::Ready => (None, false),
-        }
-    }
-
-    pub fn model_hint(&self) -> String {
-        match self.speech.model.status() {
-            Status::Missing(_) if SYSTEM => "Uses macOS".into(),
-            Status::Missing(_) => "Not downloaded".into(),
-            Status::Arriving(seen) => format!("{} %", seen * 100 / MODEL.bytes),
-            Status::Ready => "On this device".into(),
         }
     }
 
@@ -382,6 +406,7 @@ impl Axio {
             Failure::Denied => self.offer(VoiceMessage::Microphone(Access::Denied)),
             Failure::Model => {
                 self.speech.model.refused();
+                self.look_outside();
                 self.offer(VoiceMessage::Model);
             }
             _ => self.voice_message(reason(why).into()),
@@ -476,6 +501,9 @@ impl Axio {
                     .await;
                 let more = this.update_in(cx, |app, _, cx| {
                     let arrived = app.speech.model.arrived();
+                    if arrived {
+                        app.look_outside();
+                    }
                     if arrived && app.voice.active.is_none() {
                         app.offer(VoiceMessage::Model);
                     }
@@ -504,6 +532,7 @@ impl Axio {
             let _ = this.update_in(cx, |app, _, cx| {
                 if result.is_ok() {
                     app.speech.model.removed();
+                    app.look_outside();
                     app.tell("Speech model removed.");
                 } else {
                     app.fail("Could not remove the speech model. Close other Axio windows first.");
