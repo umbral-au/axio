@@ -852,6 +852,14 @@ impl EntityInputHandler for Pane {
                 d.select(start + sel.start, start + sel.end);
             }
         }
+        // A Compose key marks nothing. Its press comes before anything else runs.
+        d.begins = text.is_empty() && !was;
+        if d.begins {
+            cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |this, _| this.raw.borrow_mut().begins = false);
+            })
+            .detach();
+        }
         drop(d);
         self.composed(was, cx);
     }

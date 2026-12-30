@@ -212,6 +212,10 @@ pub struct Document {
     /// A word that was being composed has just ended. The key that ended it can
     /// still be on its way.
     pub ended: bool,
+    /// The system marked no text at all. The key that made it do so follows.
+    pub begins: bool,
+    /// Keys that make one letter have begun, and nothing shows it yet.
+    unseen: bool,
     // The key that went down last writes its own text.
     types: bool,
     pub prompts: Vec<String>,
@@ -234,6 +238,13 @@ impl Document {
         // An input method can commit a single byte as if a key had written it.
         self.types = text.is_some_and(|text| self.marked.is_none() || text.len() > 1);
         self.ended = false;
+        self.unseen = std::mem::take(&mut self.begins) && text.is_none();
+    }
+
+    /// Whether the key that comes next may be the one that ended a word. The
+    /// one that breaks off a letter nobody saw counts too, once.
+    pub fn ends_word(&mut self) -> bool {
+        std::mem::take(&mut self.unseen) || self.ended
     }
 
     /// The system has changed the text or the mark on it. True if that ended a

@@ -568,6 +568,31 @@ fn canonical_search_replace_navigation_and_recall() {
     assert!(!d.recall(true));
 }
 
+/// A Compose key shows nothing until the letter is there, and X11 and Wayland
+/// hand over the key that breaks it off like any other.
+#[test]
+fn the_key_that_breaks_off_an_unseen_letter_ends_a_word() {
+    let mut d = Document::default();
+    d.load("a", (3, "Agent prompt"), "", 0);
+    assert!(!d.ends_word());
+    // Each key that goes on with it marks nothing once more.
+    for _ in 0..2 {
+        d.begins = true;
+        d.key_down(None);
+    }
+    assert!(d.ends_word(), "Return broke it off");
+    assert!(!d.ends_word(), "the next Return is one of its own");
+
+    d.begins = true;
+    d.key_down(None);
+    d.key_down(Some("é"));
+    assert!(!d.ends_word(), "the letter is there");
+    // An input method can take away its mark long before a key.
+    d.begins = true;
+    d.key_down(Some("a"));
+    assert!(!d.ends_word());
+}
+
 /// X11 and Wayland can commit an accent before they hand over the Return that
 /// ended it, and then nothing is marked any more.
 #[test]
