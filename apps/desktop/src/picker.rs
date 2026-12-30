@@ -15,7 +15,6 @@ mod paths;
 mod quick;
 #[path = "worktrees/removal.rs"]
 mod removal;
-pub mod search;
 mod setting_rows;
 #[path = "worktrees/setup.rs"]
 pub mod setup;
