@@ -322,8 +322,10 @@ async fn control_from_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             alone(handle, cx, "ctrl-space", true);
             handle
                 .read_with(cx, |app, _| {
-                    let idle = app.voice.active.is_none() && !app.space.down();
+                    let idle = app.voice.active.is_none();
                     assert!(idle, "a hold began {when}, repeat {repeat}");
+                    // Its repeats would land in the draft once Ctrl is up.
+                    assert!(app.space.down(), "Space can type {when}");
                     assert_eq!(app.notice.text, "Let go and press Ctrl+Space again.");
                 })
                 .unwrap();

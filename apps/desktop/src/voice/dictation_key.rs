@@ -200,6 +200,16 @@ impl Space {
         Press::First
     }
 
+    // It began no hold, but it is down and repeats once Control is up. X11 may
+    // tell neither when that is nor when both came up, so only the silence can.
+    fn refuse(&mut self, now: Instant) {
+        let repeats = self.down();
+        self.reset();
+        self.repeats = repeats;
+        self.control_up = true;
+        self.pressed = Some(now);
+    }
+
     fn release(&mut self) -> u64 {
         self.releases += 1;
         self.rising = true;
@@ -399,6 +409,7 @@ impl Axio {
                 if loses_releases(cx) && !app.space.control_seen {
                     // A repeat can still arrive after the window went back.
                     if app.can_dictate(window) {
+                        app.space.refuse(Instant::now());
                         app.tell("Let go and press Ctrl+Space again.");
                         cx.notify();
                     }
@@ -527,6 +538,39 @@ mod tests {
         assert_eq!(space.press(true, at(700)), Press::Repeat);
         assert_eq!(space.press(true, at(740)), Press::Repeat);
         assert_eq!(space.press(true, at(3000)), Press::Repeat);
+    }
+
+    #[test]
+    fn the_space_of_a_refused_hold_writes_nothing_and_ends_no_later_one() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        // Control comes up first, before Space repeats or after.
+        for refused in [&[0][..], &[0, 500, 530]] {
+            let mut space = Space::default();
+            for ms in refused {
+                space.refuse(at(*ms));
+            }
+            let last = refused.last().unwrap();
+            for ms in [last + 30, last + 60] {
+                assert_eq!(space.press(false, at(ms)), Press::Repeat, "{ms}");
+            }
+            let release = space.release();
+            assert!(space.came_up(release) && !space.down());
+            assert_eq!(space.press(false, at(last + 200)), Press::Typed);
+        }
+        // X11 lost the release of Space.
+        let mut space = Space::default();
+        space.refuse(at(0));
+        assert_eq!(space.press(true, at(90)), Press::First, "a hold was lost");
+        for repeats in [false, true] {
+            let mut space = Space::default();
+            space.refuse(at(0));
+            if repeats {
+                space.refuse(at(30));
+            }
+            let later = if repeats { 300 } else { 1100 };
+            assert_eq!(space.press(false, at(later)), Press::Typed);
+        }
     }
 
     #[test]
