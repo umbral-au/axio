@@ -85,9 +85,14 @@ moment.
 If Axio cannot pass on your stop, for example because the disk is full, it
 says so and stays open. The agent may still be running then, and its question
 still waits for you. From then on Axio answers nothing for you, not even in a
-turn that works without asking. Make room and stop it again. If that fails
-once more when you close Axio, you can choose **Close anyway**. The agent may
-then keep working.
+turn that works without asking. Make room and stop it again. If this happens
+to several turns, one line names them all. Each leaves the line as soon as a
+stop or an answer gets through to it, or when it ends.
+
+If it fails once more when you close Axio, you can choose **Close anyway**.
+The agents that this question names may then keep working. After **Stop
+them** no queued message follows one of these turns by itself, also if Axio
+stays open.
 
 While Axio is closed:
 
