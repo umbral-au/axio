@@ -242,7 +242,7 @@ edits, whose last button saves or reviews them.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
-known tokens and private keys in [token.rs](../apps/cli/src/redact/token.rs).
+known tokens and private keys in [token.rs](../crates/axio-protocol/src/token.rs).
 [Desktop's rules](../apps/desktop/src/agent/redact.rs) also hide every other
 long value and then except paths, commits and test names. They first
 remove whole terminal sequences, which could split a name, and run on the

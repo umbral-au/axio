@@ -2,3 +2,4 @@
 //! decisions, file access and handling of unknown or malformed input.
 
 pub mod review_text;
+pub mod token;
