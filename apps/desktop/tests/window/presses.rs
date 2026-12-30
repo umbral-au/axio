@@ -291,10 +291,16 @@ impl Presses {
         let before = self.bounds(cx, &id);
         let steps = json!([{"text":"Look at the tide","state":"active"}]);
         self.turn.says(json!({"type":"agent.plan","steps":steps}));
+        // A thread reads the record. Sleeping here keeps a draw from coming
+        // before the press.
+        let end = Instant::now() + Duration::from_secs(8);
         self.handle
             .update(cx, |app, _, cx| {
-                app.project_mut().chat_mut().agent.pump();
-                assert!(app.plan().is_some(), "no plan");
+                while app.plan().is_none() {
+                    assert!(Instant::now() < end, "no plan");
+                    std::thread::sleep(Duration::from_millis(5));
+                    app.project_mut().chat_mut().agent.pump();
+                }
                 cx.notify();
             })
             .unwrap();
