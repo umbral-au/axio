@@ -846,7 +846,6 @@ fn a_long_plan_folds_what_is_done_and_names_where_the_agent_is() {
     assert_eq!(plan(1, 10).plan_rows()[0].text, "Part 0");
 }
 
-// An action the agent wants to take, under the next number.
 // The project's folder as the turn's process names it.
 fn folder(turn: &Turn) -> PathBuf {
     let root = turn.answer().root.canonicalize().unwrap();
@@ -865,6 +864,7 @@ fn link(to: &std::path::Path, at: &std::path::Path) {
     }
 }
 
+// An action the agent wants to take, under the next number.
 fn asks(request: u64, more: Value) -> Value {
     let mut event = json!({"type":"desktop.review","request":request,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","outside":false,"repeat":false,"note":false});
     for (key, value) in more.as_object().unwrap() {
@@ -1869,6 +1869,37 @@ fn a_no_takes_back_that_the_command_is_allowed_in_the_chat() {
         None,
         "the next turn would run it"
     );
+
+    // So does a no to a second try, which nobody can allow in the chat.
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    let ask = |n, tried: bool| asks(n, json!({"folder":root,"repeat":true,"tried":tried}));
+    turn.says(ask(1, false));
+    assert!(allow(&mut turn, true));
+    turn.says(ask(2, true));
+    let (_, review) = turn.chat.agent.pending_review().unwrap();
+    assert!(!review.repeats() && !turn.chat.agent.approve_unasked(|_| false));
+    assert!(decline(&mut turn));
+    assert_eq!(turn.chat.agent.allowed(), None);
+    turn.says(ask(3, false));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert_eq!(replied(&turn, 3), None);
+
+    // And so does one that another window gave.
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    let ask = |n, tried: bool| asks(n, json!({"folder":root,"repeat":true,"tried":tried}));
+    turn.says(ask(1, false));
+    assert!(allow(&mut turn, true));
+    turn.says(ask(2, true));
+    std::fs::write(
+        turn.dir.join("answer-2"),
+        "{\"request\":2,\"allow\":false}\n",
+    )
+    .unwrap();
+    turn.chat.agent.pump();
+    assert!(turn.chat.agent.pending_review().is_none());
+    assert_eq!(turn.chat.agent.allowed(), None);
 }
 
 #[test]
