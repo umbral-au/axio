@@ -183,9 +183,13 @@ fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
 fn a_stop_ends_an_agent_that_does_not_answer_yet() {
     // Whether Claude Code has the message by then nobody knows. For Codex
     // it still waits here.
-    for (program, state) in [("claude", "unknown"), ("codex", "not_arrived")] {
+    for (program, last, state) in [
+        ("claude", claude::prompt(), "unknown"),
+        ("codex", codex::call("initialize"), "not_arrived"),
+    ] {
         let w = Workspace::new();
-        let script = [json!({"mark": "up"}), json!({"await": "never"})];
+        // Before it has heard that, it may not have been told anything.
+        let script = [last, json!({"mark": "up"}), json!({"await": "never"})];
         let mut turn = launch(&w, program, "review", &script);
         marked(&w, "up");
         let events = stop(&w, &mut turn);
@@ -710,23 +714,37 @@ fn a_crash_of_the_turn_leaves_nothing_running() {
     };
     let mut background = claude::open("default");
     background.extend([claude::background(&["make watch"]), claude::done()]);
-    for script in [
-        up(Vec::new()),
-        up(claude::greet()),
-        up(working()),
-        up(asking()),
-        up(background),
+    for (greeted, script) in [
+        (false, up(Vec::new())),
+        (true, up(claude::greet()[..1].to_vec())),
+        (true, up(claude::greet())),
+        (true, up(working())),
+        (true, up(asking())),
+        (true, up(background)),
     ] {
         let w = Workspace::new();
-        let mut turn = launch(&w, "claude", "review", &script);
+        install(&w, "claude", &script);
+        if !greeted {
+            // The agent is told nothing before its version is known.
+            keep_the_version(&w);
+        }
+        let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
         marked(&w, "up");
+        if !greeted {
+            marked(&w, "asked");
+        }
         turn.child.kill().unwrap();
         let events = turn.end();
         assert!(of(&events, "result").is_empty());
         gone(&w);
         // The folder is free again, and the chat goes on from what is
-        // known of it.
-        let mut again = claude::reopen("default");
+        // known of it. An agent that was told nothing has no conversation.
+        let mut again = if greeted {
+            claude::reopen("default")
+        } else {
+            fs::remove_file(w.0.join("agent/silent")).unwrap();
+            claude::open("default")
+        };
         again.extend([claude::text("m1", "Here again."), claude::done()]);
         install(&w, "claude", &again);
         let mut about = about(&w, "claude", "review");

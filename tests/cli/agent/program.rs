@@ -60,7 +60,7 @@ export {PLACE}='{place}'
 case "$1" in
 --version)
   if [ -e '{place}/silent' ]; then
-    export {CHILD}=plain
+    export {CHILD}=silent
     exec '{exe}' agent::program::a_child {options}
   fi
   /bin/cat '{place}/version' 2>/dev/null || echo '{program} 9.8.7';;
@@ -86,7 +86,7 @@ exit /b 0
 type "{place}\version"
 exit /b 0
 :silent
-set "{CHILD}=plain"
+set "{CHILD}=silent"
 "{exe}" agent::program::a_child {options}
 exit /b 0
 :account
@@ -111,9 +111,11 @@ pub fn heard(w: &Workspace) -> Vec<Value> {
 
 /// Waits until nothing of the agent runs any more.
 pub fn gone(w: &Workspace) {
-    let pids = fs::read_to_string(w.0.join("agent/processes")).unwrap_or_default();
-    for pid in pids.lines().map(|pid| pid.parse().unwrap()) {
-        wait_for("a process to end", || (!alive(pid)).then_some(()));
+    for name in ["processes", "asked"] {
+        let pids = fs::read_to_string(w.0.join("agent").join(name)).unwrap_or_default();
+        for pid in pids.lines().map(|pid| pid.parse().unwrap()) {
+            wait_for("a process to end", || (!alive(pid)).then_some(()));
+        }
     }
 }
 
@@ -228,6 +230,11 @@ fn a_child() {
             libc::signal(libc::SIGTERM, libc::SIG_IGN);
         },
         "writing" => write(Path::new("by-command")),
+        // It was asked for the version.
+        "silent" => {
+            let place = PathBuf::from(std::env::var_os(PLACE).unwrap());
+            note(&place, "asked", &std::process::id().to_string());
+        }
         // Its own child goes on when it has ended.
         "leaving" => {
             leave(&PathBuf::from(std::env::var_os(PLACE).unwrap()), "plain");
