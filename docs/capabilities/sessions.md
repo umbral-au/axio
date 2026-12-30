@@ -667,7 +667,7 @@ Compaction content and the model's view of history are shared with
 - **Verification.** Unit test; scripted provider fixture.
 - **Stage.** 06 · **Status.** Partially implemented. Desktop shows a
   local first-prompt title and optionally remembers a custom name for
-  seven days in this project. The [restart trial](../../desktop/tests/window/history.rs)
+  seven days in this project. The [restart trial](../../apps/desktop/tests/window/history.rs)
   checks the name after reopening and reverting to the original.
   CLI renaming, shared session titles and model-written titles remain
   open. · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface)
@@ -1200,8 +1200,8 @@ Compaction content and the model's view of history are shared with
   (`a_question_waits_for_its_answer_and_silence_approves_nothing` in
   `apps/cli/tests/cli/runs.rs`,
   `every_turn_that_went_on_is_counted_by_what_it_needs` in
-  `desktop/src/meanwhile.rs` and the restart trial in
-  `desktop/tests/window/agents.rs`). A file that changed meanwhile is not
+  `apps/desktop/src/meanwhile.rs` and the restart trial in
+  `apps/desktop/tests/window/agents.rs`). A file that changed meanwhile is not
   written (`stopped_malformed_declined_or_stale_review_cannot_write` in
   `apps/cli/tests/cli/desktop.rs`). A question ends with its engine, as at a
   log-out, and the terminal client does not keep one. Not tested on

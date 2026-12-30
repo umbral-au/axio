@@ -170,7 +170,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `--locked`. The rehearsal build in `scripts/rehearse.py` also uses
   the lockfile. Statement 3 holds for the dependencies that ship:
   `scripts/test_notices.py` checks those of `axio` on all three systems,
-  and `desktop/check.sh` those of the Mac app. Dependabot proposes weekly
+  and `apps/desktop/check.sh` those of the Mac app. Dependabot proposes weekly
   updates for the engine and for Desktop as configured in
   `.github/dependabot.yml`. No advisory check runs. ·
   **Docs.** [Foundation dependencies](../decisions.md#1--foundation-dependencies-and-size-budget)

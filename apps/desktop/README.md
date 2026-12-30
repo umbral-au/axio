@@ -3,7 +3,7 @@
 Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
 It leaves installed commands alone. There is also a
-[Mac app to download](../README.md#axio-desktop-on-a-mac). Its version,
+[Mac app to download](../../README.md#axio-desktop-on-a-mac). Its version,
 `0.1.0-alpha.3`, has no [spoken replies, voice
 conversations](#local-voice-in-the-regular-app) or sample project, and it
 can't [remove a worktree](#remove-a-worktree) or [set up new
@@ -19,7 +19,7 @@ which can have more.
 ## Build and open
 
 Use Git, Bash, Python 3, rustup and the toolchains in
-[the CLI](../rust-toolchain.toml) and [desktop](rust-toolchain.toml).
+[the CLI](../../rust-toolchain.toml) and [desktop](rust-toolchain.toml).
 Install the desktop prerequisites for the platform you are building on.
 All of them need CMake 3.16 or later and a C++ compiler for the speech
 engine.
@@ -28,7 +28,7 @@ engine.
   controls and a little Swift for speech. It runs on macOS 14.2 or later.
 - **Linux** needs Bash, a C/C++ compiler, pkg-config, the X11, Wayland,
   xkbcommon, XCB, fontconfig and ALSA development packages, and a Vulkan
-  driver for the window. [This script](../.github/ci/linux_packages.sh)
+  driver for the window. [This script](../../.github/ci/linux_packages.sh)
   lists the Ubuntu packages. Both X11 and Wayland backends are enabled.
   The finished app needs `libasound.so.2`.
 - **Windows** needs the MSVC C++ build tools and Windows SDK, a Windows
@@ -61,19 +61,19 @@ this on a fresh machine or after a lockfile change. The script also
 resolves the separate lockfile GPUI reads when building its Apple shaders.
 
 ```sh
-./desktop/fetch.sh
+./apps/desktop/fetch.sh
 ```
 
 Build offline. On macOS open the locally signed development bundle.
 
 ```sh
-./desktop/build.sh
-open desktop/target/debug/Axio.app
+./apps/desktop/build.sh
+open apps/desktop/target/debug/Axio.app
 ```
 
 On Linux and Windows, run the same build script in Bash. Launch
-`desktop/target/debug/axio-desktop` on Linux or
-`desktop/target/debug/axio-desktop.exe` on Windows. Keep the matching
+`apps/desktop/target/debug/axio-desktop` on Linux or
+`apps/desktop/target/debug/axio-desktop.exe` on Windows. Keep the matching
 `axio` or `axio.exe` helper beside the executable. No installed engine is
 selected from PATH.
 
@@ -117,9 +117,9 @@ cat > "$review/script.json" <<'EOF'
 ]}
 EOF
 case "$(uname -s)" in
-  Darwin) app=desktop/target/debug/Axio.app/Contents/MacOS/Axio ;;
-  Linux) app=desktop/target/debug/axio-desktop ;;
-  MINGW*|MSYS*) app=desktop/target/debug/axio-desktop.exe ;;
+  Darwin) app=apps/desktop/target/debug/Axio.app/Contents/MacOS/Axio ;;
+  Linux) app=apps/desktop/target/debug/axio-desktop ;;
+  MINGW*|MSYS*) app=apps/desktop/target/debug/axio-desktop.exe ;;
 esac
 AXIO_DIR="$review" AXIO_DEV_SCRIPT="$review/script.json" "$app" path/to/project
 ```
@@ -149,7 +149,7 @@ terminal** names the review's folder in the command.
 
 ## Local development packages
 
-Run `./desktop/package.sh` after fetching dependencies. Add `--with-voice`
+Run `./apps/desktop/package.sh` after fetching dependencies. Add `--with-voice`
 to include local voice controls. The script builds for this machine, packs
 the app, matching CLI and Nocturne sample, then unpacks the archive and
 checks its contents and helper. Add `--check-launch` in a graphical
@@ -172,7 +172,7 @@ graphics driver refuses, and the check does not see that. macOS and X11 get
 no frames for a window that is fully covered, so the check fails there, as
 it does on a locked Mac.
 
-Find the archive in `desktop/target/packages` or the selected Cargo target
+Find the archive in `apps/desktop/target/packages` or the selected Cargo target
 folder's `packages` directory. Extract the entire folder. Open **Axio.app**
 on macOS, **Axio.cmd** on Windows or **Axio** on Linux. On Linux keep
 the executable bits and use a system with compatible libraries. To remove
@@ -181,9 +181,9 @@ These are development builds. The Mac signature is local, Windows binaries
 are unsigned and the script publishes nothing. `Speech licences.txt`
 holds the notices of the components that dictation uses.
 
-`./desktop/build.sh --release` builds **Axio Alpha.app** for the
-[release workflows](../docs/alpha.md) around the `axio` that `AXIO_ENGINE`
-names, with the [licences](../docs/alpha.md#licences) of the software
+`./apps/desktop/build.sh --release` builds **Axio Alpha.app** for the
+[release workflows](../../docs/alpha.md) around the `axio` that `AXIO_ENGINE`
+names, with the [licences](../../docs/alpha.md#licences) of the software
 inside. Its signature is local too, so it is not a release.
 
 ## Dictate into a prompt
@@ -294,7 +294,7 @@ anywhere. Words in your draft are kept like text you type.
 
 ## Local voice in the regular app
 
-Use `./desktop/build.sh --with-voice` to also talk to a local model. The
+Use `./apps/desktop/build.sh --with-voice` to also talk to a local model. The
 app opens in agent mode, where you can [hold a key to dictate](#hold-a-key-to-dictate).
 On a Mac this build needs macOS 26.
 
@@ -317,7 +317,7 @@ The separate `--voice-local` trial below defaults to generated input.
 
 ### Windows and Linux local voice trial
 
-Build with `./desktop/build.sh --voice-local` and launch the resulting
+Build with `./apps/desktop/build.sh --voice-local` and launch the resulting
 desktop executable from the same shell. Configure absolute paths to
 trusted, locally installed components in the launch environment. Libraries
 run inside the app. Executables run with your user permissions. Never use
@@ -378,14 +378,14 @@ short. If the audio streams lose sync, Axio ends the turn. Start a new
 conversation to try again. Headphones can reduce speaker feedback.
 
 For the Linux audio checks, set the eSpeak NG, SDL2 and SpeexDSP paths
-above and run `AXIO_TEST_PORTABLE_AUDIO=1 ./desktop/check.sh --voice-local`.
+above and run `AXIO_TEST_PORTABLE_AUDIO=1 ./apps/desktop/check.sh --voice-local`.
 The extra tests use generated voices, delayed echo and the SDL dummy
 output driver. They do not open a microphone or require a model. Test
 real device timing and recognition separately before relying on them.
 
 To test installed models on any desktop host, set the two Whisper paths,
 the eSpeak NG executable and both conversation paths. Run
-`./desktop/check.sh --models` from the repository root. This opt-in test
+`./apps/desktop/check.sh --models` from the repository root. This opt-in test
 generates speech, checks dictation, status and stop confirmation, asks a
 follow-up question and renders answers in memory. Set `AXIO_SPEEXDSP`
 to also transcribe a generated interruption over delayed echo. These
@@ -400,16 +400,16 @@ SpeechAnalyzer and an installed English speech model. The separate
 installed compact US English voice. From the repository root, run
 
 ```sh
-./desktop/build.sh --voice-local
+./apps/desktop/build.sh --voice-local
 (
   set -eu
   demo=$(mktemp -d)
   trap 'rm -rf "$demo"' EXIT
   mkdir "$demo/project"
-  cp desktop/Nocturne/README.md "$demo/project/"
+  cp apps/desktop/Nocturne/README.md "$demo/project/"
   echo '{"replies":[[{"text":"Reading. "},{"pause_ms":20000},{"text":"Done."}]]}' > "$demo/script.json"
   AXIO_DIR="$demo" AXIO_DEV_SCRIPT="$demo/script.json" \
-    "desktop/target/debug/Axio Trial.app/Contents/MacOS/Axio" "$demo/project"
+    "apps/desktop/target/debug/Axio Trial.app/Contents/MacOS/Axio" "$demo/project"
 )
 ```
 
@@ -1050,7 +1050,7 @@ start, its unsent question and a newer draft can both be recovered as
 separate drafts within the same storage limits.
 
 Copies include relative file paths and live under `desktop/drafts` in the
-[Axio data folder](../crates/axio-runtime/src/places.rs). On macOS and Linux,
+[Axio data folder](../../crates/axio-runtime/src/places.rs). On macOS and Linux,
 Axio stores **unencrypted text** in owner-only folders and files. On Windows,
 Axio uses DPAPI for the current user and refuses a plaintext fallback. Other programs running as
 you and system backups may read them. Axio skips likely credentials
@@ -1732,7 +1732,7 @@ The dialog says whether you are signed in and offers **Sign in again**,
 **Use another account** and **Sign out**. It also says how Axio keeps the
 sign-in. On macOS, a new data folder uses private files, which programs
 running as you could read. To use Keychain, [choose it in a
-terminal](../README.md#sign-in-with-chatgpt) before you sign in. Desktop and
+terminal](../../README.md#sign-in-with-chatgpt) before you sign in. Desktop and
 the `axio` command share the sign-in if they use the same data folder.
 
 ### Save a provider's key
@@ -2239,7 +2239,7 @@ is still there can have lost its name, pin, draft and queue copies. Axio
 removes what is left of one that is gone the next time it starts.
 
 A damaged chat can't be opened here. Delete it with
-[`axio sessions delete ID`](../README.md#sessions). A name, draft or
+[`axio sessions delete ID`](../../README.md#sessions). A name, draft or
 queued follow-ups that Axio Desktop keeps for a chat stay when you delete
 it that way. If the chat is still open here, **Delete…** clears them.
 
@@ -2799,7 +2799,7 @@ jobs that ignore hangup may survive closing the window.
 
 ## Check the build
 
-Run `./desktop/check.sh` from the repository root after fetching dependencies.
+Run `./apps/desktop/check.sh` from the repository root after fetching dependencies.
 It runs formatting, Clippy, builds
 and tests, also with the voice controls. macOS also verifies the
 development signature and the licences of the app's dependencies, and
@@ -2809,14 +2809,14 @@ out. The tests use real local shells
 and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
-Every form of the command builds in `desktop/target`, like `build.sh`, and
+Every form of the command builds in `apps/desktop/target`, like `build.sh`, and
 keeps it. The next run compiles only what changed, not the dependencies and
 the speech engine again. This also replaces the app there, and the window
-trials leave a variant for tests in its place, so run `./desktop/build.sh`
+trials leave a variant for tests in its place, so run `./apps/desktop/build.sh`
 before you open it. Run one check at a time in a checkout. A build folder
 outside the checkout is refused, for the reason that the
-[local checks](../CONTRIBUTING.md#local-checks) give. Only GitHub's jobs use
-one. The folder takes gigabytes: run `cargo clean` in `desktop` when the
+[local checks](../../CONTRIBUTING.md#local-checks) give. Only GitHub's jobs use
+one. The folder takes gigabytes: run `cargo clean` in `apps/desktop` when the
 work is handed off.
 
 This command also lints the code of the window trials, since `--window`
@@ -2825,10 +2825,10 @@ voice trial is linted with `--voice-local`. Every call that covers the
 [dictation crate](dictation/src/lib.rs) selects the whole workspace,
 because Cargo would otherwise build the speech engine twice.
 
-Run `./desktop/check.sh --window` in a graphical session for editor
+Run `./apps/desktop/check.sh --window` in a graphical session for editor
 interaction tests. [One script](tests/window/trials.py) starts the app
 for each and fails unless it says that the trial passed. Name one or more
-to run only those, as in `./desktop/check.sh --window agents history`. A
+to run only those, as in `./apps/desktop/check.sh --window agents history`. A
 wrong name lists the right ones. They dispatch
 keyboard and pointer events to hidden GPUI windows with disposable
 projects. The navigation test runs with
@@ -2957,7 +2957,7 @@ On macOS the trial requests its own accessibility tree to check Send,
 list positions, folder depth and expansion, and terminal text. It leaves
 the system clipboard alone and uses in-memory paste text. On Linux
 without a desktop,
-use `xvfb-run -a ./desktop/check.sh --window` with Xvfb, xauth, fonts and
+use `xvfb-run -a ./apps/desktop/check.sh --window` with Xvfb, xauth, fonts and
 a Vulkan driver such as Mesa's software renderer. On macOS this command
 exercises the Rust views separately from the regular AppKit checks.
 
@@ -2965,7 +2965,7 @@ Another trial dictates. It asks for the speech model, receives a made-up
 one of four bytes, holds the key with made-up sound and scripted words
 and removes the model again. It uses no microphone and no network.
 
-Run `./desktop/check.sh --voice-window` in a graphical session to run
+Run `./apps/desktop/check.sh --voice-window` in a graphical session to run
 [the voice trials](tests/window/voice_trials.py). They test switching
 between the agent and local voice controls and saving voice preferences
 in a hidden window. The trial uses synthetic component
@@ -2973,14 +2973,14 @@ paths, checks that an ordinary sample conversation offers no interruption
 switch, closes the setup dialog and changes playback settings without
 starting audio.
 
-Use `./desktop/check.sh --voice-local` to also build and check the trial,
+Use `./apps/desktop/check.sh --voice-local` to also build and check the trial,
 including portable input, cancellation and audio format checks. On macOS
 this also tests recognition of generated audio, a local follow-up, rejection
 of synthesized reply fragments, an interruption at speaking speed and
 synthesis into memory when installed assets allow it.
 
 For just the Swift speech and conversation checks, run
-`./desktop/check.sh --speech`. The overlap test plays a zero-volume
+`./apps/desktop/check.sh --speech`. The overlap test plays a zero-volume
 reply, feeds generated speech at its original speed and checks when
 the synthesizer pauses and when recognition confirms the interruption.
 It repeats with 100 ms input batches and a 24 ms polling interval.

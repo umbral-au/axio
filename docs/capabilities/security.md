@@ -86,11 +86,11 @@ in the target architecture. The user-facing behaviour is in
   works without asking has to wait with it, opens in part and asks a second
   time. A click counts once the text has been on screen in
   the front window for 700 ms, and a held key never does (tests in
-  `desktop/src/question.rs`, and `decide` and `commands` in
-  `desktop/tests/window/agents.rs`). A question that gives a chat rights,
+  `apps/desktop/src/question.rs`, and `decide` and `commands` in
+  `apps/desktop/tests/window/agents.rs`). A question that gives a chat rights,
   or deletes a chat, a file, edits or saved copies, starts on the button
   that does nothing on every system, so a stray key does neither
-  (`desktop/tests/window/rights.rs`).
+  (`apps/desktop/tests/window/rights.rs`).
   The approval is bound to the change it shows,
   which is worked out again before the call runs, but not yet to a hash
   of the policy. A command's prompt offers `Yes, once`, `Yes for this
@@ -486,10 +486,10 @@ in the target architecture. The user-facing behaviour is in
   `apps/cli/tests/cli/delete.rs`
   `delete_shows_what_goes_and_then_takes_only_that` and
   `delete_leaves_a_session_that_changed_or_is_in_use_or_elsewhere`;
-  `desktop/src/drafts/forget.rs`
+  `apps/desktop/src/drafts/forget.rs`
   `a_deleted_chat_leaves_no_trace_and_the_others_stay_as_they_were` and
-  `a_copy_that_cannot_go_keeps_the_chat`; `desktop/src/saved/delete.rs`;
-  the window test `desktop/tests/window/deletion.rs`. · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface)
+  `a_copy_that_cannot_go_keeps_the_chat`; `apps/desktop/src/saved/delete.rs`;
+  the window test `apps/desktop/tests/window/deletion.rs`. · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface)
 
 ## SEC-016 · Workspace trust for repository-supplied configuration
 
@@ -997,7 +997,7 @@ in the target architecture. The user-facing behaviour is in
   `a_choice_covers_the_questions_the_app_had_not_shown` in
   `apps/cli/tests/cli/runs.rs`, and
   `a_question_the_user_had_seen_waits_for_them_in_a_project_that_is_not_open`
-  in `desktop/src/meanwhile.rs`). Not tried by hand on Windows. The rest is as in
+  in `apps/desktop/src/meanwhile.rs`). Not tried by hand on Windows. The rest is as in
   [SES-049](sessions.md#ses-049--pending-requests-survive-a-restart). ·
   **Docs.** [Desktop](../architecture.md#desktop)
 

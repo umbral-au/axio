@@ -729,21 +729,21 @@ permission modes keep working names until the first terminal release.
   has dictation. It uses a speech model on the device, which Axio
   downloads only after a click, checks against a fixed size and checksum
   and removes on request. macOS can dictate without it. The
-  [text rules](../../desktop/dictation/src/text.rs) drop fillers and
+  [text rules](../../apps/desktop/dictation/src/text.rs) drop fillers and
   spoken corrections, write marks by name, use the user's own words and
   Australian, British or American spelling, and fit the result to the
   text around the cursor. Their
-  [tests](../../desktop/dictation/tests/text.rs) use typed transcripts,
+  [tests](../../apps/desktop/dictation/tests/text.rs) use typed transcripts,
   not real speech.
-  [Key tests](../../desktop/src/dictation_key.rs) tell the key from a
-  shortcut, [session tests](../../desktop/src/voice.rs) cover taps, late
+  [Key tests](../../apps/desktop/src/dictation_key.rs) tell the key from a
+  shortcut, [session tests](../../apps/desktop/src/voice.rs) cover taps, late
   words and a changed draft, and the
-  [key trial](../../desktop/tests/window/dictation.rs) holds it in a
+  [key trial](../../apps/desktop/tests/window/dictation.rs) holds it in a
   hidden window without a microphone.
-  [Recording tests](../../desktop/dictation/src/listen.rs) feed made-up
+  [Recording tests](../../apps/desktop/dictation/src/listen.rs) feed made-up
   sound through release, cancellation, time limit and a microphone that
-  goes away. [Model tests](../../desktop/dictation/tests/model.rs) refuse
-  short and changed files, [download tests](../../desktop/src/speech_model.rs)
+  goes away. [Model tests](../../apps/desktop/dictation/tests/model.rs) refuse
+  short and changed files, [download tests](../../apps/desktop/src/speech_model.rs)
   stop, fail, retry and remove, and [helper tests](../../apps/cli/src/speech_model.rs)
   follow redirects from a local server. A question can read status, show the
   selected or sole running turn in a project, or ask to stop the selected
@@ -751,25 +751,25 @@ permission modes keep working names until the first terminal release.
   questions can start a local conversation with optional spoken replies.
   Speech cannot start a provider turn or confirm an action. An explicit
   launch opt-in allows manual submission of an idle draft through the
-  same confirmation as the regular app. [Shortcut tests](../../desktop/src/keys.rs)
+  same confirmation as the regular app. [Shortcut tests](../../apps/desktop/src/keys.rs)
   separate this action from holding a voice control. Voice setup reports
   local prerequisites without opening the microphone. The spoken rendering
   abbreviates long answers and directs the listener to the chat for code
   and tables. It leaves the transcript and follow-up context intact.
-  [Playback tests](../../desktop/src/conversation.rs) exercise short and
-  standard output. [Session tests](../../desktop/src/voice.rs) check that
+  [Playback tests](../../apps/desktop/src/conversation.rs) exercise short and
+  standard output. [Session tests](../../apps/desktop/src/voice.rs) check that
   waiting for playback persists across turns without disabling later
   sessions when the preference changes. The
-  [voice window trial](../../desktop/tests/window/trial.rs) checks mute,
+  [voice window trial](../../apps/desktop/tests/window/trial.rs) checks mute,
   reply length, cancellation feedback and hiding unsupported interruption controls with generated
   input and no active audio device.
-  [Session tests](../../desktop/src/voice.rs) cover keyboard interruption
+  [Session tests](../../apps/desktop/src/voice.rs) cover keyboard interruption
   and a time limit that finalizes dictation once without acting on a
-  partial question. The [speech trial](../../desktop/tests/SpeechTrial.swift)
+  partial question. The [speech trial](../../apps/desktop/tests/SpeechTrial.swift)
   exercises the interval between a physical release and the window event.
-- **Scope.** [Dictation](../../desktop/README.md#dictate-into-a-prompt) is in
+- **Scope.** [Dictation](../../apps/desktop/README.md#dictate-into-a-prompt) is in
   every desktop build. Questions, conversations and spoken replies need the
-  optional [integrated build](../../desktop/README.md#local-voice-in-the-regular-app),
+  optional [integrated build](../../apps/desktop/README.md#local-voice-in-the-regular-app),
   which starts in agent mode. Showing the voice controls never starts capture.
   Separate trials use generated speech by default. Using a
   microphone requires an explicit opt-in and a visible hold or an explicitly
@@ -794,23 +794,23 @@ permission modes keep working names until the first terminal release.
      Accept a spoken stop, Escape or a click. Never initiate agent controls.
   5. Verify opt-in capture, interruption, consent for the destination
      and the absence of silent fallbacks on a physical microphone.
-- **Verification.** Run `./desktop/check.sh --voice-local` for the
-  [event tests](../../desktop/src/voice.rs), [scripted turns](../../desktop/src/agent/tests.rs),
-  [native edits](../../desktop/tests/TextViewUndo.m),
-  [generated speech](../../desktop/tests/SpeechTrial.swift),
-  [conversation state](../../desktop/src/conversation.rs) and
-  [on-device round trip](../../desktop/tests/ConversationTrial.swift).
-  [Portable trial tests](../../desktop/src/local/tests.rs) check PCM,
+- **Verification.** Run `./apps/desktop/check.sh --voice-local` for the
+  [event tests](../../apps/desktop/src/voice.rs), [scripted turns](../../apps/desktop/src/agent/tests.rs),
+  [native edits](../../apps/desktop/tests/TextViewUndo.m),
+  [generated speech](../../apps/desktop/tests/SpeechTrial.swift),
+  [conversation state](../../apps/desktop/src/conversation.rs) and
+  [on-device round trip](../../apps/desktop/tests/ConversationTrial.swift).
+  [Portable trial tests](../../apps/desktop/src/local/tests.rs) check PCM,
   cancellation and release, source selection, refusal of components
   resolved inside opened projects and context transport on Windows and
-  Linux. [Local generation](../../desktop/src/local/output.rs)
+  Linux. [Local generation](../../apps/desktop/src/local/output.rs)
   checks partial text, process exit and invalid or oversized replies.
-  [Interruption tests](../../desktop/src/local/duplex.rs) cover first-word
+  [Interruption tests](../../apps/desktop/src/local/duplex.rs) cover first-word
   retention, false starts, audio drift and replayed text. Run the
-  [Linux audio checks](../../desktop/README.md#windows-and-linux-local-voice-trial)
+  [Linux audio checks](../../apps/desktop/README.md#windows-and-linux-local-voice-trial)
   for generated voices with delayed echo and dummy playback. Without a
   paired echo filter the portable adapter waits through playback.
-  [Batch recognition](../../desktop/src/local/batch.rs) bounds speech in
+  [Batch recognition](../../apps/desktop/src/local/batch.rs) bounds speech in
   memory and pipes audio to an explicitly configured local process.
   Hands-free decoding can start after 300 ms of quiet. Continuing speech
   invalidates the partial attempt, including when a single batch contains
@@ -818,20 +818,20 @@ permission modes keep working names until the first terminal release.
   about 720 ms of quiet on the Mac and Whisper paths. The Vosk adapter
   retains the loaded model for about five idle minutes. Tests exercise
   cancellation, model expiry and late input without microphone access.
-  Run `./desktop/check.sh --models` for [offline recognition, conversation
-  and synthesis](../../desktop/src/local/model_trial.rs) using installed
+  Run `./apps/desktop/check.sh --models` for [offline recognition, conversation
+  and synthesis](../../apps/desktop/src/local/model_trial.rs) using installed
   models. The optional echo check also tests first-word preservation
   through transcription. Verify speech quality, timing and hardware
   separately per platform.
-  On macOS run `./desktop/check.sh --speech` to measure the response to generated
+  On macOS run `./apps/desktop/check.sh --speech` to measure the response to generated
   speech on silent playback, including batched input and false starts.
-  [Setup tests](../../desktop/src/speech.rs) check launch modes and polling
-  cadence. [Speaker tests](../../desktop/src/conversation.rs) cover link
+  [Setup tests](../../apps/desktop/src/speech.rs) check launch modes and polling
+  cadence. [Speaker tests](../../apps/desktop/src/conversation.rs) cover link
   labels, fenced code, Unicode and truncation.
   These cover 1–4 where installed assets allow. Check 5 separately with
   an authorised microphone before release. The speech model has recognised
   generated speech on a Mac. It has not been run on Windows or Linux yet.
-- **Stage.** 14 · **Status.** In progress · **Docs.** [Dictate into a prompt](../../desktop/README.md#dictate-into-a-prompt)
+- **Stage.** 14 · **Status.** In progress · **Docs.** [Dictate into a prompt](../../apps/desktop/README.md#dictate-into-a-prompt)
 
 ## AUT-035 · Scoped worker command
 
@@ -872,9 +872,9 @@ permission modes keep working names until the first terminal release.
   step acted on and why a turn failed.
 - **Scope.** Local macOS, Windows and Linux source builds and development
   archives. Packaging for distribution is separate. Windows and Linux share the
-  [Rust text surfaces](../../desktop/src/portable/mod.rs) and
-  [editing tests](../../desktop/src/portable/model.rs). Native gates exercise
-  [terminal integration](../../desktop/src/terminal/tests.rs), recovery and
+  [Rust text surfaces](../../apps/desktop/src/portable/mod.rs) and
+  [editing tests](../../apps/desktop/src/portable/model.rs). Native gates exercise
+  [terminal integration](../../apps/desktop/src/terminal/tests.rs), recovery and
   the matching engine. Windows uses a per-tab pseudoconsole and DPAPI.
   Native platform checks and interactive accessibility testing remain
   necessary before release.
@@ -1182,29 +1182,29 @@ permission modes keep working names until the first terminal release.
       until it was seen, then keep only the word of one that did not
       finish. Say that Axio can't tell about a turn it cannot read, never
       that it runs or is done. Never show the text of a draft.
-- **Verification for 73.** [State tests](../../desktop/src/state.rs) go
+- **Verification for 73.** [State tests](../../apps/desktop/src/state.rs) go
   through every kind of turn with and without a draft, a queue and a busy
   folder. They cover seen and unseen failures, a turn from another version
   while it works and after it ended, and chats that the last window left.
   They fix the place, mark and colour of each state and count each chat
-  once. [Agent tests](../../desktop/src/agent/tests.rs) check that a
+  once. [Agent tests](../../apps/desktop/src/agent/tests.rs) check that a
   question ends with its turn and that a failure shows before the engine is
   gone.
-  A [row test](../../desktop/src/ui/picker.rs) compares Activity with the
-  sidebar, and [theme tests](../../desktop/src/theme.rs) hold the marks to
+  A [row test](../../apps/desktop/src/ui/picker.rs) compares Activity with the
+  sidebar, and [theme tests](../../apps/desktop/src/theme.rs) hold the marks to
   a contrast floor. No automated test looks at the drawn marks.
-- **Verification for 72.** [Group tests](../../desktop/src/group.rs) read
+- **Verification for 72.** [Group tests](../../apps/desktop/src/group.rs) read
   records that Git wrote, for named, detached and nested worktrees and a
   submodule, and refuse copied, moved and altered ones and links to a
   name with hidden characters. They cover the order of the list, unused
   chats and what they may do, saved chats and writers in two folders.
-  [Agent tests](../../desktop/src/agent/tests.rs) let the engine write in
-  both at once. [Recovery tests](../../desktop/src/drafts/tests.rs)
+  [Agent tests](../../apps/desktop/src/agent/tests.rs) let the engine write in
+  both at once. [Recovery tests](../../apps/desktop/src/drafts/tests.rs)
   close a group whole or not at all, without stopping the worker that
-  saves drafts, and [place tests](../../desktop/src/drafts/place/tests.rs)
+  saves drafts, and [place tests](../../apps/desktop/src/drafts/place/tests.rs)
   restore one from a list that says nothing about it and know when the
-  next window is full. [Picker tests](../../desktop/src/picker.rs) cover
-  the names. The [window trial](../../desktop/tests/window/worktrees.rs)
+  next window is full. [Picker tests](../../apps/desktop/src/picker.rs) cover
+  the names. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   walks and folds the list, starts chats in both folders, checks that no
   permission comes back with an unused one and closes them.
   74. Push the branch of a project and open its pull request through the
@@ -1221,17 +1221,17 @@ permission modes keep working names until the first terminal release.
       nothing before the first click in a project, and unasked at most
       once a minute after it. End open questions with their project. Never
       read the token.
-- **Verification for 74.** [Pull request tests](../../desktop/src/changes/pull_request/tests.rs)
+- **Verification for 74.** [Pull request tests](../../apps/desktop/src/changes/pull_request/tests.rs)
   use a made-up `gh` and a bare repository. They cover signing out half
   way, strange and endless answers, different addresses for reading and
   pushing, a remote that moved, an account or repository that is another
   one after the review, a stop before and after a push arrived,
   and a pull request that was opened although `gh` failed. They run on
-  macOS and Linux. The tests of [addresses](../../desktop/src/changes/pull_request/remote.rs),
-  [hooks](../../desktop/src/changes/pull_request/hook.rs) and
-  [late answers](../../desktop/src/changes/pull_request/control.rs) run on
-  Windows as well. [Pace tests](../../desktop/src/changes/pull_request/pace.rs)
-  use a made-up clock. The [window trial](../../desktop/tests/window/pull_requests.rs)
+  macOS and Linux. The tests of [addresses](../../apps/desktop/src/changes/pull_request/remote.rs),
+  [hooks](../../apps/desktop/src/changes/pull_request/hook.rs) and
+  [late answers](../../apps/desktop/src/changes/pull_request/control.rs) run on
+  Windows as well. [Pace tests](../../apps/desktop/src/changes/pull_request/pace.rs)
+  use a made-up clock. The [window trial](../../apps/desktop/tests/window/pull_requests.rs)
   opens one, pushes another commit, reads a failed check and closes the
   project during a look. Nothing has been tried against GitHub itself yet,
   and no push has been tried on Windows.
@@ -1269,32 +1269,32 @@ permission modes keep working names until the first terminal release.
       system says that no program of the user works in it. After a restart,
       name a worktree whose set-up did not finish, and never run its
       command again unasked.
-- **Verification for 76.** [Set-up tests](../../desktop/src/changes/worktrees/setup/tests.rs)
+- **Verification for 76.** [Set-up tests](../../apps/desktop/src/changes/worktrees/setup/tests.rs)
   copy between real worktrees and refuse links, tracked, large and existing
   files, and files that changed after the review. They run commands that
   fail, flood their output, ignore being stopped, leave children behind
   and ask on the terminal, one that was cancelled before or during its
   start and one whose app is killed. A command starts in the folder that
   was checked, also if another one has its name by then.
-  [Task tests](../../desktop/src/changes/worktrees/task.rs) keep a folder
+  [Task tests](../../apps/desktop/src/changes/worktrees/task.rs) keep a folder
   that somebody else made a moment earlier.
-  [Record tests](../../desktop/src/changes/worktrees/made.rs) cover a
+  [Record tests](../../apps/desktop/src/changes/worktrees/made.rs) cover a
   folder that was moved, replaced, switched, committed to or given other
   settings, there or in the main folder, and accept only what Axio copied.
-  [Store tests](../../desktop/src/drafts/setup.rs) cover private storage,
+  [Store tests](../../apps/desktop/src/drafts/setup.rs) cover private storage,
   two windows and secrets in a command. [Note
-  tests](../../desktop/src/drafts/unfinished.rs) tell a folder whose set-up
+  tests](../../apps/desktop/src/drafts/unfinished.rs) tell a folder whose set-up
   did not finish from a later one at its place.
-  [Picker tests](../../desktop/src/picker/setup.rs) cover the choices, the
+  [Picker tests](../../apps/desktop/src/picker/setup.rs) cover the choices, the
   steps and what each state offers. The
-  [window trial](../../desktop/tests/window/worktree_setup.rs) sends a
+  [window trial](../../apps/desktop/tests/window/worktree_setup.rs) sends a
   prompt after a set-up, after one that failed and from another chat, but
   not into a folder on another branch or one that took its place, which it
   doesn't open either. It keeps the prompt when the engine cannot start,
   and cancels one set-up before and after it wrote a file. It finds the
   mark of an unfinished one in the list.
-- **Verification for 75.** Tests for [folders](../../desktop/src/changes/worktrees/remove/tests/folder.rs)
-  and [records](../../desktop/src/changes/worktrees/remove/tests.rs) use
+- **Verification for 75.** Tests for [folders](../../apps/desktop/src/changes/worktrees/remove/tests/folder.rs)
+  and [records](../../apps/desktop/src/changes/worktrees/remove/tests.rs) use
   real repositories. They cover each kind of work that either can hold
   alone, folders that must stay, links that lead out, and a file,
   staged change, commit or other folder that appears at each step of the
@@ -1302,17 +1302,17 @@ permission modes keep working names until the first terminal release.
   aside after a crash, and one whose commits, unfinished operation or
   settings change between two looks. Two tests kill a second process of
   Axio at each step and find every file and record whole. [Tests for a
-  folder that comes back](../../desktop/src/changes/worktrees/lost/tests.rs) run the shown
+  folder that comes back](../../apps/desktop/src/changes/worktrees/lost/tests.rs) run the shown
   command with real Git, also when the branch is in use elsewhere, has
-  moved on or is gone, and compare every file. [Trash tests](../../desktop/src/changes/worktrees/trash.rs)
+  moved on or is gone, and compare every file. [Trash tests](../../apps/desktop/src/changes/worktrees/trash.rs)
   move folders into one that stands in for the Trash. One test calls the
   real system and runs only in CI.
-  [Picker tests](../../desktop/src/picker/removal.rs) cover the questions
+  [Picker tests](../../apps/desktop/src/picker/removal.rs) cover the questions
   and what this window still does in a folder. One
-  [window trial](../../desktop/tests/window/worktree_trash.rs) removes a
+  [window trial](../../apps/desktop/tests/window/worktree_trash.rs) removes a
   worktree and the record of another, and keeps them after Return, an
   unsent message, a late file and a project that cannot close. It also puts
-  a removed folder back. The [other](../../desktop/tests/window/worktree_removal.rs)
+  a removed folder back. The [other](../../apps/desktop/tests/window/worktree_removal.rs)
   removes the records of two worktrees whose folders are gone. Both check
   the refusal where Axio removes nothing.
   77. Show Activity as a page in place of the chat, as one list grouped by
@@ -1321,15 +1321,15 @@ permission modes keep working names until the first terminal release.
       and the keyboard as they were. Never answer a question from it, never
       open it by itself over a question, and never send a draft that it
       hides. Keep search and filters one step away.
-- **Verification for 77.** [Page tests](../../desktop/src/ui/activity.rs)
+- **Verification for 77.** [Page tests](../../apps/desktop/src/ui/activity.rs)
   put every kind of turn in one group, include turns whose project is not
   open and keep the text of drafts and queues out of what is shown and
-  spoken. [Key tests](../../desktop/src/keys.rs) cover Escape with and
+  spoken. [Key tests](../../apps/desktop/src/keys.rs) cover Escape with and
   without a list above the page. The
-  [window trial](../../desktop/tests/window/trial.rs) opens the page over a
+  [window trial](../../apps/desktop/tests/window/trial.rs) opens the page over a
   draft, closes it in each way, moves through the list, searches, tries to
   send and opens the chat that waits. The
-  [agents trial](../../desktop/tests/window/agents.rs) checks that a page
+  [agents trial](../../apps/desktop/tests/window/agents.rs) checks that a page
   restarts the time to read a question and does not cover one at launch.
   78. Tell the user through the system when an agent needs them, failed or
       is done, each only once they switched it on. Ask for the system's
@@ -1344,7 +1344,7 @@ permission modes keep working names until the first terminal release.
       for it, nor change a chat. Take a notification away once something it
       says is over, where the system can.
 - **Verification for 78.** [Notification
-  tests](../../desktop/src/notify/tests.rs) go through each rule with
+  tests](../../apps/desktop/src/notify/tests.rs) go through each rule with
   made-up chats and a made-up clock: once for each question and turn,
   silence for the chat on screen and for a turn that was stopped here or
   elsewhere, several in one, outdated clicks and text without a word from a
@@ -1355,348 +1355,348 @@ permission modes keep working names until the first terminal release.
   runs with every switch off, a click that has to wait, and the offer. On a
   Mac they also check that a program that is not an app never calls the
   system's notifications, and that the newest look counts. [File
-  tests](../../desktop/src/drafts/notifications.rs) cover the saved choice
+  tests](../../apps/desktop/src/drafts/notifications.rs) cover the saved choice
   and files that are damaged or from a newer version. The [window
-  trial](../../desktop/tests/window/notify.rs) goes from the offer to the
+  trial](../../apps/desktop/tests/window/notify.rs) goes from the offer to the
   rows, a late refusal, a notification and a click that waits for typed
   text, a search and a recording, also with a made-up system. No automated
   test shows a real notification or the question from macOS. Windows shows
   none yet.
-- **Verification for 71.** [Key tests](../../desktop/src/api_key.rs) cover
+- **Verification for 71.** [Key tests](../../apps/desktop/src/api_key.rs) cover
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and
-  the [window trial](../../desktop/tests/window/agents.rs) does so in the
-  dialog. [Model tests](../../desktop/src/choice/tests.rs) and
-  [agent tests](../../desktop/src/agent/tests.rs) cover when Axio offers
+  the [window trial](../../apps/desktop/tests/window/agents.rs) does so in the
+  dialog. [Model tests](../../apps/desktop/src/choice/tests.rs) and
+  [agent tests](../../apps/desktop/src/agent/tests.rs) cover when Axio offers
   it.
-- **Verification for 70.** The [reading trial](../../desktop/tests/window/reading.rs)
+- **Verification for 70.** The [reading trial](../../apps/desktop/tests/window/reading.rs)
   opens a pane and lengthens the prompt with both text renderers. The
-  [interaction trial](../../desktop/tests/window/interaction.rs) measures
+  [interaction trial](../../apps/desktop/tests/window/interaction.rs) measures
   the buttons with and without messages and presses the empty part of the
-  prompt box. The [window trial](../../desktop/tests/window/changes.rs)
-  opens one long file after another. [Agent tests](../../desktop/src/agent/tests.rs)
-  cover blocked steps and [picker tests](../../desktop/src/picker.rs) what
+  prompt box. The [window trial](../../apps/desktop/tests/window/changes.rs)
+  opens one long file after another. [Agent tests](../../apps/desktop/src/agent/tests.rs)
+  cover blocked steps and [picker tests](../../apps/desktop/src/picker.rs) what
   Commands finds.
-- **Verification for 69.** [Snapshot tests](../../desktop/src/changes.rs)
+- **Verification for 69.** [Snapshot tests](../../apps/desktop/src/changes.rs)
   cover new, deleted and unindexed files, hidden and withheld ones, a
   repository inside the project, full lists and the same screening as in
-  the untracked view. [Page tests](../../desktop/src/changes/pages.rs)
-  cover a refresh under an open patch. [Agent tests](../../desktop/src/agent/tests.rs)
+  the untracked view. [Page tests](../../apps/desktop/src/changes/pages.rs)
+  cover a refresh under an open patch. [Agent tests](../../apps/desktop/src/agent/tests.rs)
   cover which steps count as writes. The
-  [window trial](../../desktop/tests/window/changes.rs) runs scripted
+  [window trial](../../apps/desktop/tests/window/changes.rs) runs scripted
   turns with Changes open and checks the list during a turn, the row on
   screen, keyboard focus, a file that changes again and a view chosen
   during a refresh.
-- **Verification for 68.** The [window trial](../../desktop/tests/window/clicks.rs)
+- **Verification for 68.** The [window trial](../../apps/desktop/tests/window/clicks.rs)
   clicks through Changes, the editor, the sidebar and a narrow window with
   both text renderers, then saves and opens Commands by shortcut. It
   checks that a refresh leaves the keyboard in the prompt, the terminal, a
-  picker and a button that stays. The [agent trial](../../desktop/tests/window/agents.rs)
-  does the same after Stop. A [project test](../../desktop/src/project.rs)
+  picker and a button that stays. The [agent trial](../../apps/desktop/tests/window/agents.rs)
+  does the same after Stop. A [project test](../../apps/desktop/src/project.rs)
   covers which file Save writes. What VoiceOver says when the keyboard
   moves has no automated test.
-- **Verification for 67.** [Output tests](../../desktop/src/agent/redact/tests.rs)
+- **Verification for 67.** [Output tests](../../apps/desktop/src/agent/redact/tests.rs)
   hold a table of lines that must show and one of secret shapes that must
   not, also behind slashes, file endings and exempt names. Random keys
   with slashes are never taken for a path there. They also cover private
   keys across the cut, long lines and the limits. The
-  [reading trial](../../desktop/tests/window/reading.rs) opens and closes
+  [reading trial](../../apps/desktop/tests/window/reading.rs) opens and closes
   the middle of a long output in both renderers.
-- **Verification for 66.** [Agent tests](../../desktop/src/agent/tests.rs)
+- **Verification for 66.** [Agent tests](../../apps/desktop/src/agent/tests.rs)
   cover the order during and after a turn, a reply sent again, code
-  block links, folding, output and steps past the limit. [Project tests](../../desktop/src/project.rs)
-  count Find matches in that order. The [reading trial](../../desktop/tests/window/reading.rs)
+  block links, folding, output and steps past the limit. [Project tests](../../apps/desktop/src/project.rs)
+  count Find matches in that order. The [reading trial](../../apps/desktop/tests/window/reading.rs)
   ends a read under a reader and opens long output in both renderers. The
-  [native conversation test](../../desktop/tests/TranscriptView.m) checks
+  [native conversation test](../../apps/desktop/tests/TranscriptView.m) checks
   that opening output keeps the page and the chosen link.
-- **Verification for 65.** [Place tests](../../desktop/src/drafts/place/tests.rs)
+- **Verification for 65.** [Place tests](../../apps/desktop/src/drafts/place/tests.rs)
   cover consent, the lease, expiry, altered lists, order, skipped folders,
   a clock that moves back, the link between a draft and its chat, and
   deletion. The
-  [window trial](../../desktop/tests/window/place.rs) starts the app
+  [window trial](../../apps/desktop/tests/window/place.rs) starts the app
   six times across a quit, a crash, an interrupted launch, a missing
   folder, a second copy and an explicit folder. It sends before a chat
   has loaded, quits with a draft that is not copied and turns the choice
   off both ways, also for closed projects.
   Folders that hang rather than fail have no automated test.
-- **Verification for 64.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
+- **Verification for 64.** [Task tests](../../apps/desktop/src/changes/worktrees/task.rs)
   cover suggested names, names in use, uncommitted changes and settings
-  that stay behind, also when Git is told to pass over them. [Review tests](../../desktop/src/picker/launch.rs)
+  that stay behind, also when Git is told to pass over them. [Review tests](../../apps/desktop/src/picker/launch.rs)
   check the text and when a remembered permission is dropped. The
-  [window trial](../../desktop/tests/window/launch.rs) runs a scripted
+  [window trial](../../apps/desktop/tests/window/launch.rs) runs a scripted
   engine through sending, cancelling, renaming, a name taken late, a
   missing engine, moving to another chat and a remembered permission
-  whose rules stay behind. The [history trial](../../desktop/tests/window/history.rs)
+  whose rules stay behind. The [history trial](../../apps/desktop/tests/window/history.rs)
   covers a failed model check.
-- **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
+- **Verification for 63.** [Queue tests](../../apps/desktop/src/work/queue/tests.rs)
   cover each kind of ending, edited and dropped messages, recovered
   queues, a busy folder and a chat without a permission. They also check
   that a message is in its turn's folder before it leaves the queue, and
   that this folder stays until the message is back in the queue's copy.
-  [Agent tests](../../desktop/src/agent/tests.rs) cover a stop that comes
+  [Agent tests](../../apps/desktop/src/agent/tests.rs) cover a stop that comes
   too late and a refusal hidden by a tool error. The
-  [window trial](../../desktop/tests/window/access.rs) sends off screen
+  [window trial](../../apps/desktop/tests/window/access.rs) sends off screen
   beside two drafts and from another project. It also covers Stop, an open
   dialog, a changed provider, a refused action and an engine that cannot
   start. The
-  [history trial](../../desktop/tests/window/history.rs) keeps a message
+  [history trial](../../apps/desktop/tests/window/history.rs) keeps a message
   that is taken back or fails the model check.
-- **Verification for 62.** [Shell tests](../../desktop/src/shell/tests.rs)
+- **Verification for 62.** [Shell tests](../../apps/desktop/src/shell/tests.rs)
   cover startup noise, hangs, failures, unusable entries and withheld
-  variables with fake and installed shells. [Terminal tests](../../desktop/src/terminal/tests.rs)
+  variables with fake and installed shells. [Terminal tests](../../apps/desktop/src/terminal/tests.rs)
   check startup files, the clean shell and the bundled setup check. The
-  [window trial](../../desktop/tests/window/access.rs) runs a turn that
-  needs a tool from a startup file. The [package check](../../desktop/package.py)
+  [window trial](../../apps/desktop/tests/window/access.rs) runs a turn that
+  needs a tool from a startup file. The [package check](../../apps/desktop/package.py)
   starts the Mac app with Finder's PATH.
-- **Verification for 61.** [Comparison tests](../../desktop/src/changes/lines.rs)
+- **Verification for 61.** [Comparison tests](../../apps/desktop/src/changes/lines.rs)
   apply the shown change of thousands of made-up pairs to the old text,
   compare the counts of files of up to 20,000 lines with Git's and bound
   the steps for texts of 100,000 lines that are hard to compare.
-  [Page tests](../../desktop/src/changes/pages.rs)
+  [Page tests](../../apps/desktop/src/changes/pages.rs)
   cover line numbers, page limits, late choices, refreshed and moved
   files, credentials in either version and the same counts in every view
-  of a long file. The [changes trial](../../desktop/tests/window/changes.rs)
-  opens three small edits in a file of 3,000 lines. The [window trial](../../desktop/tests/window/worktrees.rs)
+  of a long file. The [changes trial](../../apps/desktop/tests/window/changes.rs)
+  opens three small edits in a file of 3,000 lines. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   pages from the keyboard, refreshes and checks the rows drawn, scroll
   position and controls at 100% and 150% text size.
-- **Verification for 60.** [History tests](../../desktop/src/changes/history.rs)
+- **Verification for 60.** [History tests](../../apps/desktop/src/changes/history.rs)
   cover merges, initial commits, missing parents, scoped history,
-  executable bits, empty files and sensitive text. The [window trial](../../desktop/tests/window/worktrees.rs)
+  executable bits, empty files and sensitive text. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   checks stale choices, focus, patch context and unavailable Git writes.
-- **Verification for 59.** [Path tests](../../desktop/src/picker/paths.rs)
-  cover links, exclusions, ordering and size limits. [Native tests](../../desktop/tests/TextViewUndo.m)
-  check drag types, marked input and stale selections. The [window trial](../../desktop/tests/window/paths.rs)
+- **Verification for 59.** [Path tests](../../apps/desktop/src/picker/paths.rs)
+  cover links, exclusions, ordering and size limits. [Native tests](../../apps/desktop/tests/TextViewUndo.m)
+  check drag types, marked input and stale selections. The [window trial](../../apps/desktop/tests/window/paths.rs)
   exercises both editors with synthetic drops, Undo and a newer draft.
 - **Verification for 58.** [Engine tests](../../apps/cli/tests/cli/desktop.rs)
   cover stale versions, later edits, a replaced folder, line endings
-  and torn logs. [Agent tests](../../desktop/src/agent/tests.rs) check
-  that a new turn expires the link. The [window trial](../../desktop/tests/window/editor.rs)
+  and torn logs. [Agent tests](../../apps/desktop/src/agent/tests.rs) check
+  that a new turn expires the link. The [window trial](../../apps/desktop/tests/window/editor.rs)
   checks preview, cancellation, a concurrent edit and confirmed removal.
-- **Verification for 57.** [Tab tests](../../desktop/src/work/terminals.rs)
+- **Verification for 57.** [Tab tests](../../apps/desktop/src/work/terminals.rs)
   check name validation, shell identity, restart, focus order and close.
-  The [terminal trial](../../desktop/tests/window/output.rs) checks
+  The [terminal trial](../../apps/desktop/tests/window/output.rs) checks
   naming, pointer focus, marked text, scrolling and narrow layouts.
-- **Verification for 55 and 56.** [Staging tests](../../desktop/src/changes/stage.rs)
-  check path scope, partial staging, filters and stale plans. [Commit tests](../../desktop/src/changes/commit.rs)
+- **Verification for 55 and 56.** [Staging tests](../../apps/desktop/src/changes/stage.rs)
+  check path scope, partial staging, filters and stale plans. [Commit tests](../../apps/desktop/src/changes/commit.rs)
   check copied worktree records, hidden changes, hooks, diverging results
-  and the file that a refusal names. [Review tests](../../desktop/src/changes/review.rs)
+  and the file that a refusal names. [Review tests](../../apps/desktop/src/changes/review.rs)
   stage and commit a patch of several pages, refuse it after a later edit
   on its last page and check the reason for each file that is refused.
-  The [changes trial](../../desktop/tests/window/changes.rs) stages such a
+  The [changes trial](../../apps/desktop/tests/window/changes.rs) stages such a
   patch with its button and commits it.
-  The [portable window trial](../../desktop/tests/window/worktrees.rs)
+  The [portable window trial](../../apps/desktop/tests/window/worktrees.rs)
   cancels and confirms each action in a disposable checkout.
-- **Verification for 53 and 54.** [Task tests](../../desktop/src/changes/worktrees/task.rs)
+- **Verification for 53 and 54.** [Task tests](../../apps/desktop/src/changes/worktrees/task.rs)
   cover collisions, changed plans, filters and dirty projects.
-  [Branch tests](../../desktop/src/changes/branches.rs) cover divergent
-  histories and stale branches. The [window trial](../../desktop/tests/window/worktrees.rs)
+  [Branch tests](../../apps/desktop/src/changes/branches.rs) cover divergent
+  histories and stale branches. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   checks branch selection, cancellation and opening the confirmed folder.
 - **Verification for 51 and 52.** [Review tests](../../apps/cli/tests/cli/desktop.rs)
-  cover decisions and tool results. The [workspace trial](../../desktop/tests/window/trial.rs)
-  exercises cancellation and stale confirmations. [Search tests](../../desktop/src/saved/matches.rs)
-  and the [history trial](../../desktop/tests/window/history.rs) check
+  cover decisions and tool results. The [workspace trial](../../apps/desktop/tests/window/trial.rs)
+  exercises cancellation and stale confirmations. [Search tests](../../apps/desktop/src/saved/matches.rs)
+  and the [history trial](../../apps/desktop/tests/window/history.rs) check
   excerpts, scope and opening the matching reply.
-- **Verification for 50.** The [terminal trial](../../desktop/tests/window/output.rs)
+- **Verification for 50.** The [terminal trial](../../apps/desktop/tests/window/output.rs)
   exercises selection, background exit, restart, stale controls, marked
   input, closing and the four-tab limit.
-- **Verification for 49.** [Attention tests](../../desktop/src/attention.rs)
-  cover transitions and title counts. [Preference tests](../../desktop/src/drafts/preferences.rs)
-  and the [window trial](../../desktop/tests/window/trial.rs) exercise
+- **Verification for 49.** [Attention tests](../../apps/desktop/src/attention.rs)
+  cover transitions and title counts. [Preference tests](../../apps/desktop/src/drafts/preferences.rs)
+  and the [window trial](../../apps/desktop/tests/window/trial.rs) exercise
   the setting. The desktop controls how a signal appears.
-- **Verification for 48.** [Change tests](../../desktop/src/changes.rs)
+- **Verification for 48.** [Change tests](../../apps/desktop/src/changes.rs)
   check the line and chat identity and screen the text.
-  The [window trial](../../desktop/tests/window/trial.rs) quotes both
+  The [window trial](../../apps/desktop/tests/window/trial.rs) quotes both
   sides, rejects a hidden line and undoes the insertions without sending.
-- **Verification for 47.** [Repository tests](../../desktop/src/changes/worktrees.rs)
+- **Verification for 47.** [Repository tests](../../apps/desktop/src/changes/worktrees.rs)
   exercise Git records and changed destinations. The
-  [window trial](../../desktop/tests/window/worktrees.rs) covers branch
+  [window trial](../../apps/desktop/tests/window/worktrees.rs) covers branch
   search, confirmation, cancellation and switching with unsaved edits.
-- **Verification for 46.** [Replacement tests](../../desktop/src/picker/search/replace.rs)
+- **Verification for 46.** [Replacement tests](../../apps/desktop/src/picker/search/replace.rs)
   exercise stale and linked files, filters, Unicode, line endings and
-  size limits. The [window trial](../../desktop/tests/window/project_replace.rs)
+  size limits. The [window trial](../../apps/desktop/tests/window/project_replace.rs)
   checks keyboard and pointer input, changed previews, previous edits,
   undo and unchanged disk contents in both editors.
-- **Verification for 45.** [Line edit tests](../../desktop/src/project/lines.rs)
+- **Verification for 45.** [Line edit tests](../../apps/desktop/src/project/lines.rs)
   cover mixed endings, comment styles, selection direction and size.
-  The [window trial](../../desktop/tests/window/lines.rs) checks shortcuts,
+  The [window trial](../../apps/desktop/tests/window/lines.rs) checks shortcuts,
   Commands, Find, review and unsaved edits in both editors.
-  [Native](../../desktop/tests/TextViewUndo.m) and
-  [portable](../../desktop/src/portable/model.rs) tests cover composition,
+  [Native](../../apps/desktop/tests/TextViewUndo.m) and
+  [portable](../../apps/desktop/src/portable/model.rs) tests cover composition,
   indentation and undo history.
-- **Verification for 44.** The [window trial](../../desktop/tests/window/precision.rs)
+- **Verification for 44.** The [window trial](../../apps/desktop/tests/window/precision.rs)
   checks pointer and keyboard input, replacement focus, narrow layout,
   review, undo, stale clicks and pending project searches in both editors.
-  [Project tests](../../desktop/src/picker/search.rs) cover unsaved edits
-  and disk. [AppKit](../../desktop/tests/TextViewReview.m) and
-  [portable](../../desktop/src/portable/model.rs) tests check Unicode,
+  [Project tests](../../apps/desktop/src/picker/search.rs) cover unsaved edits
+  and disk. [AppKit](../../apps/desktop/tests/TextViewReview.m) and
+  [portable](../../apps/desktop/src/portable/model.rs) tests check Unicode,
   identifier boundaries, overlapping candidates and replacement size.
-- **Verification for 43.** [Picker tests](../../desktop/src/picker/transfer.rs)
+- **Verification for 43.** [Picker tests](../../apps/desktop/src/picker/transfer.rs)
   cover duplicate names, eligibility and deliberate selection.
-  [Project tests](../../desktop/src/project.rs) check whitespace, titles
-  and queued messages. [Recovery tests](../../desktop/src/drafts/tests.rs)
-  check the storage limit, expiry and reopening. The [window trial](../../desktop/tests/window/transfer.rs)
+  [Project tests](../../apps/desktop/src/project.rs) check whitespace, titles
+  and queued messages. [Recovery tests](../../apps/desktop/src/drafts/tests.rs)
+  check the storage limit, expiry and reopening. The [window trial](../../apps/desktop/tests/window/transfer.rs)
   exercises keyboard and mouse moves, cancellation, stale input, cursor
   position, Undo and Redo in both editors.
-- **Verification for 42.** [Path tests](../../desktop/src/picker/paths.rs)
+- **Verification for 42.** [Path tests](../../apps/desktop/src/picker/paths.rs)
   cover token boundaries, Unicode, visible names and the 64 KiB limit.
-  The [window trial](../../desktop/tests/window/paths.rs) checks the
+  The [window trial](../../apps/desktop/tests/window/paths.rs) checks the
   shortcut and pointer, Escape, focus, Undo and Redo, and an edit made
   while a file scan is pending in both text renderers.
-- **Verification for 41.** [Project tests](../../desktop/src/project/diagnostic.rs)
+- **Verification for 41.** [Project tests](../../apps/desktop/src/project/diagnostic.rs)
   cover diagnostic formats, Unicode columns, unsaved content, unavailable
-  positions, linked files and project boundaries. [Terminal tests](../../desktop/src/terminal/tests.rs)
+  positions, linked files and project boundaries. [Terminal tests](../../apps/desktop/src/terminal/tests.rs)
   exercise wrapped and evicted selections, resizing, erased history and
-  Unicode positions. The [window trial](../../desktop/tests/window/output.rs)
+  Unicode positions. The [window trial](../../apps/desktop/tests/window/output.rs)
   checks direct clicks, pointer movement and changed terminal output.
   It opens a location from an expanded shell, checks the visible row, uses
   Back and Forward and opens a snapshot match while the live selection
   points elsewhere. It checks Undo and clicks both controls at 150%
   text size in a 730 × 470 window. It checks that the buttons fit
   and leave room for the longer Windows shell name.
-- **Verification for 40.** [Terminal tests](../../desktop/src/terminal/tests.rs)
+- **Verification for 40.** [Terminal tests](../../apps/desktop/src/terminal/tests.rs)
   cover wrapped and wide text, scrollback, evicted rows, partial credential
   selections, blank cells, hidden characters and byte limits.
-  The [output trial](../../desktop/tests/window/output.rs) exercises
+  The [output trial](../../apps/desktop/tests/window/output.rs) exercises
   keyboard and pointer input in both renderers with a disposable shell.
   It checks the exact draft, focus, Undo, a changed live screen, a
   refreshed snapshot, a changed Find query, a chat switch and a pending
   confirmation. The tests use synthetic output.
-- **Verification for 39.** The [reading trial](../../desktop/tests/window/reading.rs)
+- **Verification for 39.** The [reading trial](../../apps/desktop/tests/window/reading.rs)
   checks a 120-paragraph conversation in both renderers. It switches
   chats and projects, changes status, inserts a tool step, replaces
   selected words and tests Find and Jump to latest during updates.
   The portable trial also injects a wheel event before repaint.
-  [Position tests](../../desktop/src/transcript/reading.rs) cover long
-  selections, duplicate lines and combining marks. The [history trial](../../desktop/tests/window/history.rs)
+  [Position tests](../../apps/desktop/src/transcript/reading.rs) cover long
+  selections, duplicate lines and combining marks. The [history trial](../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.
-- **Verification for 38.** The [history trial](../../desktop/tests/window/history.rs)
-  resumes two projects while typing in one. The [queue tests](../../desktop/src/drafts/queues/tests.rs)
+- **Verification for 38.** The [history trial](../../apps/desktop/tests/window/history.rs)
+  resumes two projects while typing in one. The [queue tests](../../apps/desktop/src/drafts/queues/tests.rs)
   check counts before consent and after opening the matching chat.
-  The [navigation trial](../../desktop/tests/window/navigation.rs)
+  The [navigation trial](../../apps/desktop/tests/window/navigation.rs)
   checks tab order, selection, Back and Forward, then inserts 20 lines
   above the visible row of a 400-line file and checks the row and cursor
-  independently. [Project tests](../../desktop/src/project/navigation.rs)
+  independently. [Project tests](../../apps/desktop/src/project/navigation.rs)
   cover missing files, history limits, Unicode, unchanged lines after
   edits, line ends, repeated braces and duplicate destinations.
   They also verify that search still
   rejects stale results.
-- **Verification for 37.** The [navigation trial](../../desktop/tests/window/navigation.rs)
+- **Verification for 37.** The [navigation trial](../../apps/desktop/tests/window/navigation.rs)
   runs with both the portable editor and native macOS text views.
   It checks Return during a scan, cancelling by editing or moving focus,
   mouse clicks on old rows, replacement across files, Undo and page keys.
-  [Picker tests](../../desktop/src/picker.rs) check positions and ranking.
-  [Project search tests](../../desktop/src/picker/search.rs) check the
+  [Picker tests](../../apps/desktop/src/picker.rs) check positions and ranking.
+  [Project search tests](../../apps/desktop/src/picker/search.rs) check the
   retained buffer after Undo and the next match after an edit.
-- **Verification for 36.** The [editor trial](../../desktop/tests/window/editor.rs)
+- **Verification for 36.** The [editor trial](../../apps/desktop/tests/window/editor.rs)
   checks scrolling, double-click selection, word deletion, Undo, Save All
-  and draft recovery. The [native undo test](../../desktop/tests/TextViewUndo.m)
+  and draft recovery. The [native undo test](../../apps/desktop/tests/TextViewUndo.m)
   checks the disk version after switching files, typing, Undo and Redo.
-  The [interaction trial](../../desktop/tests/window/interaction.rs)
+  The [interaction trial](../../apps/desktop/tests/window/interaction.rs)
   deletes files during three kinds of confirmation and checks the
   workspace keeps the last copy.
-- **Verification for 35.** [Terminal tests](../../desktop/src/terminal/tests.rs)
+- **Verification for 35.** [Terminal tests](../../apps/desktop/src/terminal/tests.rs)
   cover output during a drag, wide characters, fixed rows, full history
-  and replaced text. The [interaction trial](../../desktop/tests/window/interaction.rs)
+  and replaced text. The [interaction trial](../../apps/desktop/tests/window/interaction.rs)
   exercises small scrolls and the Linux dialog in a hidden window, tests
   cancelled file decisions and checks the drawn layout at minimum height.
-- **Verification for 34.** The [editor trial](../../desktop/tests/window/editor.rs)
+- **Verification for 34.** The [editor trial](../../apps/desktop/tests/window/editor.rs)
   switches focus, undoes a bulk replacement, changes a file during a
-  close decision and repeats save and discard. [Draft tests](../../desktop/src/drafts/tests.rs)
+  close decision and repeats save and discard. [Draft tests](../../apps/desktop/src/drafts/tests.rs)
   recover a failed question and a newer draft separately. The
-  [macOS Quit test](../../desktop/tests/Quit.m) routes system quit
+  [macOS Quit test](../../apps/desktop/tests/Quit.m) routes system quit
   requests through a window that can refuse to close.
-- **Verification for 33.** [Window trials](../../desktop/tests/window/trial.rs)
+- **Verification for 33.** [Window trials](../../apps/desktop/tests/window/trial.rs)
   check stale queue removal and retry while keeping a draft. The
-  [history trial](../../desktop/tests/window/history.rs) checks refresh,
+  [history trial](../../apps/desktop/tests/window/history.rs) checks refresh,
   switching chats and declining an action during a local model check.
-  [Agent tests](../../desktop/src/agent/tests.rs) cover lost results after
-  the visible step limit. [Recovery tests](../../desktop/src/drafts/tests.rs),
-  [filename tests](../../desktop/src/picker/quick.rs) and
-  [terminal tests](../../desktop/src/terminal/tests.rs) cover the file,
+  [Agent tests](../../apps/desktop/src/agent/tests.rs) cover lost results after
+  the visible step limit. [Recovery tests](../../apps/desktop/src/drafts/tests.rs),
+  [filename tests](../../apps/desktop/src/picker/quick.rs) and
+  [terminal tests](../../apps/desktop/src/terminal/tests.rs) cover the file,
   ranking and paste cases.
-- **Verification.** For 29–32, [queue recovery tests](../../desktop/src/drafts/queues/tests.rs)
-  check restart, conflicts, expiry and deletion. [Preference tests](../../desktop/src/drafts/preferences.rs)
-  cover the separate settings file. [File tests](../../desktop/src/project/manage.rs)
-  check moves, links and changed destinations. [Model tests](../../desktop/src/choice/tests.rs)
-  and [agent tests](../../desktop/src/agent/tests.rs) exercise the offline
-  catalogue and result stream. [Terminal tests](../../desktop/src/terminal/tests.rs)
+- **Verification.** For 29–32, [queue recovery tests](../../apps/desktop/src/drafts/queues/tests.rs)
+  check restart, conflicts, expiry and deletion. [Preference tests](../../apps/desktop/src/drafts/preferences.rs)
+  cover the separate settings file. [File tests](../../apps/desktop/src/project/manage.rs)
+  check moves, links and changed destinations. [Model tests](../../apps/desktop/src/choice/tests.rs)
+  and [agent tests](../../apps/desktop/src/agent/tests.rs) exercise the offline
+  catalogue and result stream. [Terminal tests](../../apps/desktop/src/terminal/tests.rs)
   cover keys and shutdown. The window trial checks quit before a recovery
-  tick, composed input on Unix and focus changes. [Archive tests](../../desktop/tests/test_package.py)
+  tick, composed input on Unix and focus changes. [Archive tests](../../apps/desktop/tests/test_package.py)
   check contents and launchers, and the launch check against made-up apps
   that hang, end early, crash, say something else or leave a child behind.
-  [Report tests](../../desktop/src/first_window.rs) cover when the app
+  [Report tests](../../apps/desktop/src/first_window.rs) cover when the app
   reports its first window and in which words. The [Desktop workflow](../../.github/workflows/desktop.yml) runs
   the window and development package checks on desktop changes, after
   each merge and before a release.
-  For 24–28, [window trials](../../desktop/tests/window/trial.rs)
+  For 24–28, [window trials](../../apps/desktop/tests/window/trial.rs)
   start without a project, resume both kinds of shortcut, keep file focus
   during delayed history loading, reject forgotten entries and hold a
   follow-up through a scripted review. They also exercise shortcut lookup,
-  Settings focus and queue selection. [Picker tests](../../desktop/src/picker.rs)
+  Settings focus and queue selection. [Picker tests](../../apps/desktop/src/picker.rs)
   check coverage of the active keymap and exclusion of unsent words from
-  Activity. [Transcript tests](../../desktop/src/transcript.rs) gate the
+  Activity. [Transcript tests](../../apps/desktop/src/transcript.rs) gate the
   comparison link on a successful write and the editor trial
-  checks the resulting Git view. [Recovery tests](../../desktop/src/drafts/tests.rs)
+  checks the resulting Git view. [Recovery tests](../../apps/desktop/src/drafts/tests.rs)
   cover process loss, retention, queue exclusion and delayed writes after
   a newer save or a change of recovery mode.
-  [Editor trials](../../desktop/tests/window/editor.rs) exercise wrapping,
-  bulk save, reopening and undoing combined edits. [Project tests](../../desktop/src/project.rs)
+  [Editor trials](../../apps/desktop/tests/window/editor.rs) exercise wrapping,
+  bulk save, reopening and undoing combined edits. [Project tests](../../apps/desktop/src/project.rs)
   cover preflight failure, identical external saves and queue bounds.
-  [Combination tests](../../desktop/src/project/merge.rs) cover moved
+  [Combination tests](../../apps/desktop/src/project/merge.rs) cover moved
   blocks, repeated lines, conflicting insertions and mixed line endings.
-  The [navigation trial](../../desktop/tests/window/navigation.rs) checks
+  The [navigation trial](../../apps/desktop/tests/window/navigation.rs) checks
   selection, Undo and Redo and a second disk change in both editors.
-  [Syntax tests](../../desktop/src/syntax.rs)
-  check offsets in Unicode source. [AppKit tests](../../desktop/tests/TextViewUndo.m)
+  [Syntax tests](../../apps/desktop/src/syntax.rs)
+  check offsets in Unicode source. [AppKit tests](../../apps/desktop/tests/TextViewUndo.m)
   check that temporary styling and wrapping preserve selection and undo.
-  For 23, the [restart trial](../../desktop/tests/window/history.rs)
+  For 23, the [restart trial](../../apps/desktop/tests/window/history.rs)
   checks a pinned name beyond page one, resetting the name, leaving
   the archive during a restore, reopening a chat and deleting the
-  settings. [Storage tests](../../desktop/src/drafts/tests.rs) cover
+  settings. [Storage tests](../../apps/desktop/src/drafts/tests.rs) cover
   isolation, a full list, an incomplete answer from the engine, a clock that
   moves back, conflicts, deletion and sensitive names.
-  For 22, [line comparison tests](../../desktop/src/changes/lines.rs)
+  For 22, [line comparison tests](../../apps/desktop/src/changes/lines.rs)
   reconstruct both versions after distant edits. The
-  [native review test](../../desktop/tests/TextViewReview.m) checks
+  [native review test](../../apps/desktop/tests/TextViewReview.m) checks
   source text, margin marks, line endings, search and private pasteboard
-  output. The [window trial](../../desktop/tests/window/trial.rs)
+  output. The [window trial](../../apps/desktop/tests/window/trial.rs)
   checks selection, the read-only review and undo after switching back.
-  For 21, the [history trial](../../desktop/tests/window/history.rs)
+  For 21, the [history trial](../../apps/desktop/tests/window/history.rs)
   browses 53 sessions by keyboard and checks stale queries, draft
   preservation, a 410-part conversation, paging through a split reply,
   finding an older question and recalling recent prompts. It also
   checks Find across styled replies, keyboard focus, cancellation and
-  a new reply. [Navigation tests](../../desktop/src/find/pages.rs)
+  a new reply. [Navigation tests](../../apps/desktop/src/find/pages.rs)
   check wraparound across empty pages and new turns. The
-  [history reader tests](../../desktop/src/saved.rs) check a bundled
+  [history reader tests](../../apps/desktop/src/saved.rs) check a bundled
   engine export above 4 MiB, page boundaries, identity, roles and format
-  changes. [Rendering tests](../../desktop/src/transcript.rs) keep
+  changes. [Rendering tests](../../apps/desktop/src/transcript.rs) keep
   fragments inert and reject stale links.
-  For 19–20, the [window trial](../../desktop/tests/window/trial.rs)
+  For 19–20, the [window trial](../../apps/desktop/tests/window/trial.rs)
   exercises zoom, selection, undo, picker focus, layout recovery,
   long lists, nested folders, pointer activation and folder-aware file
-  creation. [File tree tests](../../desktop/src/project/tree.rs) check
+  creation. [File tree tests](../../apps/desktop/src/project/tree.rs) check
   listing limits, folder removal, links and collapsed edits. Unix window
   runs check the actual shell grid and a delayed file creation.
   macOS runs inspect the fixture’s accessibility tree for Send, row
-  position and terminal contents. [Editor tests](../../desktop/tests/TextViewUndo.m)
-  and [reply tests](../../desktop/tests/TranscriptView.m) cover native text sizing.
-  For 17, [adapter tests](../../desktop/src/agent/tests.rs)
+  position and terminal contents. [Editor tests](../../apps/desktop/tests/TextViewUndo.m)
+  and [reply tests](../../apps/desktop/tests/TranscriptView.m) cover native text sizing.
+  For 17, [adapter tests](../../apps/desktop/src/agent/tests.rs)
   run two scripted engine processes, check separate sessions, reject
   overlap with reviews and interrupt only one child.
-  [Activity tests](../../desktop/src/picker.rs) keep the selection and
-  query when the list changes. For 18, [navigation tests](../../desktop/src/changes.rs)
+  [Activity tests](../../apps/desktop/src/picker.rs) keep the selection and
+  query when the list changes. For 18, [navigation tests](../../apps/desktop/src/changes.rs)
   cover stale and dirty files, Unicode line breaks and incomplete previews.
-  For 15–18, the [window trial](../../desktop/tests/window/trial.rs)
+  For 15–18, the [window trial](../../apps/desktop/tests/window/trial.rs)
   exercises Settings, simultaneous reviews, stale decisions and file
   creation, filters Activity, undoes an inserted patch, jumps to a
   changed line and checks recovery in a second process.
-  [Layout tests](../../desktop/src/drafts/tests.rs) cover opt-in, stale
+  [Layout tests](../../apps/desktop/src/drafts/tests.rs) cover opt-in, stale
   updates, malformed records, expiry, disk changes and linked files.
-  [Git tests](../../desktop/src/changes.rs) separate staging from later
+  [Git tests](../../apps/desktop/src/changes.rs) separate staging from later
   edits, check ignore rules and verify the index stays unchanged.
   For 13, the [engine tests](../../apps/cli/tests/cli/desktop.rs)
-  and [adapter tests](../../desktop/src/agent/tests.rs) cover decisions,
+  and [adapter tests](../../apps/desktop/src/agent/tests.rs) cover decisions,
   stale files, interrupted reviews, failed commands and default denials.
   Both sides reject invisible controls in commands, diffs and paths.
   The engine tests also check a hunk of exactly 1 MiB, a longer one and
@@ -1705,108 +1705,108 @@ permission modes keep working names until the first terminal release.
   waits, and that a stop wins over a yes
   (`a_stop_wins_over_a_yes_that_comes_with_it` and
   `a_turn_that_decides_alone_allows_nothing_once_it_is_stopped`).
-  [Record tests](../../desktop/src/agent/run/tests.rs) read the
+  [Record tests](../../apps/desktop/src/agent/run/tests.rs) read the
   longest hunk with every byte escaped, refuse part of one in a reviewed
   turn and end a turn whose event is too long. The
-  [window trial](../../desktop/tests/window/agents.rs) reads a shortened
+  [window trial](../../apps/desktop/tests/window/agents.rs) reads a shortened
   review, cancels it and approves it with the second question. It also
   allows a command, which runs again without a question until that is taken
   back. The adapter tests repeat it with one more space, inside a longer
   command, as text of a file and against a deny rule.
-  For 14, the [window trial](../../desktop/tests/window/trial.rs) checks
-  selection and undo. [Saved history tests](../../desktop/src/saved.rs)
+  For 14, the [window trial](../../apps/desktop/tests/window/trial.rs) checks
+  selection and undo. [Saved history tests](../../apps/desktop/src/saved.rs)
   check prompt search, export and folder scope.
-  Run `./desktop/check.sh` on each desktop platform.
+  Run `./apps/desktop/check.sh` on each desktop platform.
   Use `--voice-local` for the optional offline adapter. The
-  [scripted agent tests](../../desktop/src/agent/tests.rs),
-  [editor tests](../../desktop/src/project.rs) and
-  [PTY tests](../../desktop/src/terminal/tests.rs) cover 1–3.
-  [Windows console startup tests](../../desktop/src/terminal/conpty.rs)
+  [scripted agent tests](../../apps/desktop/src/agent/tests.rs),
+  [editor tests](../../apps/desktop/src/project.rs) and
+  [PTY tests](../../apps/desktop/src/terminal/tests.rs) cover 1–3.
+  [Windows console startup tests](../../apps/desktop/src/terminal/conpty.rs)
   check that the terminal answers a split device query before delivering
   queued input and drops that input if the shell never reaches a prompt.
   On Windows the PTY tests also launch a host with redirected streams
   and check that shell input, output and errors stay in the project console.
-  The [native undo test](../../desktop/tests/TextViewUndo.m) checks that
+  The [native undo test](../../apps/desktop/tests/TextViewUndo.m) checks that
   each file and draft keeps its own undo and redo across review and
   chat and file switches, and that only the focused editor changes.
   It also checks undo after prompt reuse, recall and growth as text wraps.
   For 7, the editor and native tests check tab order, dirty buffers,
   missing files, recovery limits, stale edits, Unicode replacement
-  and undo. For 5 and 7, the [editor trial](../../desktop/tests/window/editor.rs)
+  and undo. For 5 and 7, the [editor trial](../../apps/desktop/tests/window/editor.rs)
   checks selection search, concurrent typing, conflict review, a tab
   closed over a changed file and a delayed shell write on Unix.
   For 8, PTY, layout and native tests check selection,
   wrapped rows, scrollback and read-only output. For 9, picker and
   agent tests check ordering, exact chat targeting and elapsed time.
-  For 10, [project search tests](../../desktop/src/picker/search.rs)
+  For 10, [project search tests](../../apps/desktop/src/picker/search.rs)
   and the native undo test cover edited text, Unicode, file boundaries,
-  indentation, rendering and undo. The [window trial](../../desktop/tests/window/trial.rs)
+  indentation, rendering and undo. The [window trial](../../apps/desktop/tests/window/trial.rs)
   steps through results across tabs, checks stale clicks and deleted
   files, switches projects and exercises Quick Open during a scan.
-  [Picker tests](../../desktop/src/picker.rs) check late matches beyond
-  the display limit. For 11, [recovery tests](../../desktop/src/drafts/tests.rs)
+  [Picker tests](../../apps/desktop/src/picker.rs) check late matches beyond
+  the display limit. For 11, [recovery tests](../../apps/desktop/src/drafts/tests.rs)
   cover reopening after process exit, conflicting edits, expiry, unsafe
   stores, late writes and project removal. For 12, run
-  `./desktop/check.sh --window` in a graphical session. The
-  [window test](../../desktop/tests/window/editor.rs) drives the Rust
+  `./apps/desktop/check.sh --window` in a graphical session. The
+  [window test](../../apps/desktop/tests/window/editor.rs) drives the Rust
   editor with a disposable project, including Back, Forward and the
   line and column control at 150% text size.
-  The [symbol trial](../../desktop/tests/window/symbols.rs) checks
+  The [symbol trial](../../apps/desktop/tests/window/symbols.rs) checks
   keyboard and mouse choices, unsaved text, Unicode selections,
   duplicate names, stale rows, Back and Undo in both editors.
-  The [scanner tests](../../desktop/src/symbols.rs) cover declarations,
+  The [scanner tests](../../apps/desktop/src/symbols.rs) cover declarations,
   literals, incomplete input, Markdown headings and size limits.
-  [Location tests](../../desktop/src/project/navigation.rs) check the
+  [Location tests](../../apps/desktop/src/project/navigation.rs) check the
   history limit, closed tabs and changed or missing files. The
-  [native undo test](../../desktop/tests/TextViewUndo.m) checks selection
+  [native undo test](../../apps/desktop/tests/TextViewUndo.m) checks selection
   restoration and rejects invalid text boundaries. The
-  [native editor test](../../desktop/tests/TextViewReview.m) and
-  [Rust model tests](../../desktop/src/portable/model.rs) verify Unicode
+  [native editor test](../../apps/desktop/tests/TextViewReview.m) and
+  [Rust model tests](../../apps/desktop/src/portable/model.rs) verify Unicode
   positions and out-of-range jumps. The scripted agent tests
   exercise repeated simultaneous turns and cancellation in two folders.
-  [Navigation tests](../../desktop/src/picker.rs) cover path matching,
+  [Navigation tests](../../apps/desktop/src/picker.rs) cover path matching,
   exclusions and keyboard selection for 6. The editor tests cover prompt
   matching. The native tests cover line offsets and jumping to the end.
-  The [native review test](../../desktop/tests/TextViewReview.m) checks
-  review colours and, with the [native conversation test](../../desktop/tests/TranscriptView.m),
+  The [native review test](../../apps/desktop/tests/TextViewReview.m) checks
+  review colours and, with the [native conversation test](../../apps/desktop/tests/TranscriptView.m),
   Unicode matching, wraparound and stable streaming selections for 5. A
-  [layout test](../../desktop/src/ui.rs) keeps room for the composer
+  [layout test](../../apps/desktop/src/ui.rs) keeps room for the composer
   beside an open terminal as the prompt grows to eight lines.
-  [Shortcut tests](../../desktop/src/keys.rs) cover the key table, where
+  [Shortcut tests](../../apps/desktop/src/keys.rs) cover the key table, where
   Tab moves focus instead of being typed, region order and what ⌘W
-  closes. [Colour tests](../../desktop/src/theme.rs) hold each text and
+  closes. [Colour tests](../../apps/desktop/src/theme.rs) hold each text and
   focus ring pairing to a contrast minimum.
-  [Saved chat tests](../../desktop/src/saved.rs) cover listing, exact
+  [Saved chat tests](../../apps/desktop/src/saved.rs) cover listing, exact
   identity, stopped turns and folder boundaries for 4. Check restart by
   reopening the same folder, loading saved chats and continuing a ready
-  one. [Snapshot tests](../../desktop/src/changes.rs) cover tracked
+  one. [Snapshot tests](../../apps/desktop/src/changes.rs) cover tracked
   changes separately from unsaved drafts.
-  [Markdown tests](../../desktop/src/markdown.rs) cover rendering,
+  [Markdown tests](../../apps/desktop/src/markdown.rs) cover rendering,
   replies that are still arriving, hostile input, markup shown as text
   and which links may lead where, and
-  [conversation tests](../../desktop/src/transcript.rs) cover the blocks
-  each chat shows. The [native conversation test](../../desktop/tests/TranscriptView.m)
+  [conversation tests](../../apps/desktop/src/transcript.rs) cover the blocks
+  each chat shows. The [native conversation test](../../apps/desktop/tests/TranscriptView.m)
   checks that the conversation is selectable and read-only, that a
   growing reply leaves earlier text, a selection and the reading
   position alone, that the view follows new text only from the end,
   and that Tab walks links in order and Return follows one. A
-  [sidebar test](../../desktop/src/ui/sidebar.rs) gives chats with the
+  [sidebar test](../../apps/desktop/src/ui/sidebar.rs) gives chats with the
   same title distinct names for assistive technology. The agent tests
   also cover the target each tool step names and which targets link to
   project files, the cause a failed turn gives, removal of synthetic
   credentials and home folder paths from engine output, and an engine
   that can still be interrupted when the app ignores interrupts.
-  [Workspace tests](../../desktop/src/work.rs) cover what marks the
+  [Workspace tests](../../apps/desktop/src/work.rs) cover what marks the
   changes snapshot out of date and that the setup check is typed
   without a line ending, and a PTY test that it waits for an idle
-  prompt. A [window test](../../desktop/src/main.rs) keeps errors until
+  prompt. A [window test](../../apps/desktop/src/main.rs) keeps errors until
   dismissed while confirmations clear.
 - **Stage.** 14 · **Status.** Partially implemented. The in-window
   history and workspace changes are tracked in
   [#205](https://github.com/umbral-au/axio/issues/205).
   Statement 78 works on macOS and Linux. On Windows, Axio can't show
   notifications yet.
-  **Docs.** [Desktop guide](../../desktop/README.md)
+  **Docs.** [Desktop guide](../../apps/desktop/README.md)
 
 ## AUT-038 · Declared client capabilities
 
