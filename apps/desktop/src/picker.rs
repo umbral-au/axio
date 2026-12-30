@@ -5,7 +5,6 @@ pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
 pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
-mod decline;
 #[path = "worktrees/launch.rs"]
 pub(crate) mod launch;
 pub mod list;
@@ -21,10 +20,8 @@ pub use outline::folded;
 #[path = "worktrees/task.rs"]
 mod task;
 use shortcuts::Shortcuts;
-mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
-pub use transfer::DraftTarget;
 
 pub(crate) const ROW_LIMIT: usize = 80;
 
@@ -77,16 +74,12 @@ pub struct Picker {
     pub task: Option<Arc<branches::Choice>>,
     // The prompt that waits for this task's name.
     launch: Option<Arc<launch::Launch>>,
-    pub commit: bool,
-    pub commit_error: Option<(u64, String)>,
     pub task_error: Option<(String, &'static str)>,
-    pub decline: Option<(u64, u64)>,
     pub position: Option<(usize, usize)>,
     file_query: Option<String>,
     active_file: Option<String>,
     pub files: bool,
     destination: Option<paths::Destination>,
-    pub moving_draft: bool,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -112,13 +105,7 @@ impl Picker {
 
     /// The field, if its text is something a person writes.
     fn written(&self) -> Option<(i32, &'static str)> {
-        if self.commit {
-            Some((28, "Commit message"))
-        } else if self.decline.is_some() {
-            Some((25, "Note for the agent"))
-        } else {
-            self.list().filter(|list| list.writes()).map(List::field)
-        }
+        self.list().filter(|list| list.writes()).map(List::field)
     }
 }
 
@@ -469,21 +456,6 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        if self.commit {
-            self.entries.clear();
-            self.matches.clear();
-            self.selected = 0;
-            if !query.trim().is_empty() && !query.chars().any(char::is_control) {
-                self.entries.push(Entry::new(
-                    "Review staged changes…".into(),
-                    "Confirm first",
-                    Command::Changes(changes::Command::ReviewCommit(query.to_owned())),
-                ));
-                self.matches.push(0);
-            }
-            self.total = self.matches.len();
-            return;
-        }
         if let Some(base) = &self.task {
             self.rows.entries.clear();
             if !query.is_empty() && self.loading.is_none() && !query.chars().any(char::is_control) {
@@ -499,9 +471,6 @@ impl Picker {
             self.selected = 0;
             self.total = self.entries.len();
             self.matches = (0..self.total).collect();
-            return;
-        }
-        if self.decline.is_some() {
             return;
         }
         let query = if self.worktrees {
@@ -578,7 +547,7 @@ impl Picker {
         self.show(query, matches, total);
     }
 
-    fn step(&mut self, forward: bool) {
+    pub(crate) fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
         self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
     }
@@ -608,10 +577,6 @@ impl Picker {
     pub(crate) fn choice(&self) -> Option<Command> {
         if let Some(list) = self.list() {
             return list.choice(self);
-        }
-        // Held Return from Commands must not move a draft.
-        if self.moving_draft && self.untouched() {
-            return None;
         }
         self.command()
     }
@@ -644,25 +609,7 @@ impl Axio {
         let Back { row, mut restore } = back;
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
-        let mut picker = if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
-            if !self.project().can_commit() {
-                let reason = self.project().commit_refusal();
-                self.tell(reason.unwrap_or_else(|| {
-                    "Open Staged in Changes and review the files first.".into()
-                }));
-                self.focus_surface(window, cx);
-                return;
-            }
-            Picker {
-                commit: true,
-                ..Default::default()
-            }
-        } else if let Command::Turns(turns::Command::DeclineNote(run, request)) = kind {
-            Picker {
-                decline: Some((run, request)),
-                ..Default::default()
-            }
-        } else if matches!(
+        let mut picker = if matches!(
             kind,
             Command::Worktrees(crate::worktrees::Command::Switch)
                 | Command::Worktrees(crate::worktrees::Command::Remove)
@@ -672,9 +619,6 @@ impl Axio {
                 window,
                 cx,
             )
-        } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-            restore = Some(self.editor.view.focus_handle(cx));
-            Picker::draft_targets(self.index, self.project(), self.editor.revision())
         } else if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
@@ -833,13 +777,7 @@ impl Axio {
                 ));
             }
             picker.entries.extend(self.terminal_rows());
-            if let Some(batch) = &self.project().undo_replace {
-                picker.entries.push(Entry::new(
-                    "Undo project replacement".into(),
-                    "Unsaved edits",
-                    Command::ProjectEdit(search::replace::Action::Undo(batch.clone())),
-                ));
-            }
+            picker.entries.extend(self.undo_replace_row());
             if let Some(target) = self.line_target() {
                 if symbols::supported(&target.path) {
                     picker.entries.push(Entry::new(
@@ -969,13 +907,7 @@ impl Axio {
         self.picker = Some(picker);
         self.field.set(
             &initial,
-            if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-                (4, "Search chats")
-            } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
-                (25, "Note for the agent")
-            } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
-                (28, "Commit message")
-            } else if matches!(
+            if matches!(
                 kind,
                 Command::Worktrees(crate::worktrees::Command::Switch)
                     | Command::Worktrees(crate::worktrees::Command::Remove)
@@ -990,12 +922,6 @@ impl Axio {
             "",
             cx,
         );
-        // Before a message is typed, not only after it is sent.
-        if matches!(kind, Command::Changes(changes::Command::CommitStaged))
-            && let Some(reason) = self.project().commit_refusal()
-        {
-            self.git_error(reason);
-        }
         if inserting {
             self.update_picker(0, window, cx);
         }
@@ -1049,14 +975,6 @@ impl Axio {
     }
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((run, request)) = self.picker.as_ref().and_then(|p| p.decline) {
-            self.act(
-                Command::Turns(turns::Command::SendDecline(run, request)),
-                window,
-                cx,
-            );
-            return;
-        }
         self.update_picker(0, window, cx);
         if let Some(cmd) = self
             .picker
@@ -1897,22 +1815,6 @@ mod tests {
         assert!(p.choice().is_some());
         branches::sift(&mut p.rows, "main");
         assert!(p.choice().is_some());
-    }
-
-    #[test]
-    fn a_commit_subject_only_opens_review() {
-        let mut p = Picker {
-            commit: true,
-            ..Picker::default()
-        };
-        p.search("fix: spare the next draft");
-        assert_eq!(p.matches.len(), 1);
-        assert!(matches!(
-            p.choice(),
-            Some(Command::Changes(changes::Command::ReviewCommit(_)))
-        ));
-        p.search("");
-        assert!(p.choice().is_none());
     }
 
     #[test]

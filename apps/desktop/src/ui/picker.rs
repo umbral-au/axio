@@ -7,7 +7,7 @@ impl Axio {
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.keys()
-        } else if picker.inserting_path() || picker.moving_draft {
+        } else if picker.inserting_path() {
             "Picker DraftPicker"
         } else {
             "Picker"
@@ -18,16 +18,12 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let title = if picker.commit {
-            "Commit staged changes"
-        } else if picker.task.is_some() {
+        let title = if picker.task.is_some() {
             "New branch name"
         } else if picker.removal {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
-        } else if picker.moving_draft {
-            "Move draft to another chat"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -56,14 +52,6 @@ impl Axio {
                 own.unwrap_or("Opening when ready…").to_owned()
             }
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.commit => if self.project().git_writing {
-                "Committing…"
-            } else if self.git_check.is_some() {
-                "Checking staged changes…"
-            } else {
-                "Local only"
-            }
-            .into(),
             _ if picker.task.is_some() => if picker.loading.is_some() {
                 if self.creating_worktree {
                     "Creating worktree…"
@@ -85,16 +73,12 @@ impl Axio {
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.nothing(picker, self)
-        } else if picker.commit {
-            "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
             "Name the new branch. Git will use the same name for a folder beside this project."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
             "No available worktrees for this repository."
-        } else if picker.moving_draft && picker.entries.is_empty() {
-            "Open another idle chat with an empty prompt in this project."
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -113,8 +97,6 @@ impl Axio {
             list.returns()
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
-        } else if picker.moving_draft {
-            Some("↵  Move draft")
         } else {
             Some("↵  Open")
         }
@@ -125,71 +107,8 @@ impl Axio {
         picker: &crate::picker::Picker,
         cx: &mut Context<Self>,
     ) -> Div {
-        if let Some((run, request)) = picker.decline {
-            let input = self.field.text();
-            let error = self.decline_error(run, request, input.trim());
-            let action = self
-                .decline_target(run, request)
-                .unwrap_or("Request closed");
-            return column().flex_1().items_center().p(px(18.)).child(
-                column()
-                    .w_full()
-                    .max_w(px(600.))
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Decline with note"),
-                    )
-                    .child(muted(action.to_owned()).truncate())
-                    .child(
-                        row()
-                            .h(px(42.))
-                            .px(px(10.))
-                            .rounded(px(9.))
-                            .border_2()
-                            .border_color(FOCUS_RING)
-                            .bg(SURFACE_INPUT)
-                            .child(
-                                div()
-                                    .key_context("Picker")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h(px(32.))
-                                    .child(self.field.view.clone()),
-                            ),
-                    )
-                    .child(
-                        muted(error.unwrap_or(
-                            "Your provider receives this note. It stays in the session history.",
-                        ))
-                        .when(error.is_some() && !input.is_empty(), |s| {
-                            s.text_color(STATUS_WARNING_FG)
-                        }),
-                    )
-                    .child(
-                        row()
-                            .gap(px(6.))
-                            .child(div().flex_1())
-                            .child(button(
-                                "cancel-note",
-                                "Cancel",
-                                None,
-                                Command::CancelField,
-                                cx,
-                            ))
-                            .when(error.is_none(), |s| {
-                                s.child(button_in(
-                                    PRIMARY,
-                                    "confirm-note",
-                                    "Review note…",
-                                    None,
-                                    Command::Turns(turns::Command::SendDecline(run, request)),
-                                    cx,
-                                ))
-                            }),
-                    ),
-            );
+        if let Some((note, _)) = picker.shown::<turns::Decline>() {
+            return self.decline_panel(note, cx);
         }
         if let Some(panel) = &picker.preview {
             return self.project_replace_panel(picker, panel, cx);
@@ -349,9 +268,7 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
-                                    && !picker.commit
                                     && picker.task.is_none()
-                                    && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
                                 |s| {
                                     s.child(
@@ -385,19 +302,6 @@ impl Axio {
                                     .child(self.field.view.clone()),
                             )
                             .map(|r| add(Place::Field, r, cx)),
-                    )
-                    .when(picker.moving_draft && !picker.entries.is_empty(), |s| {
-                        s.child(
-                            muted("Empty prompts in this project · Type or select a chat")
-                                .truncate(),
-                        )
-                    })
-                    .when_some(
-                        picker
-                            .commit_error
-                            .as_ref()
-                            .filter(|(rev, _)| *rev == self.field.revision()),
-                        |s, (_, error)| s.child(muted(error.clone()).text_color(STATUS_WARNING_FG)),
                     )
                     .when_some(picker.task.as_ref(), |s, base| {
                         let error = picker
