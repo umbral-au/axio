@@ -132,7 +132,7 @@ impl Axio {
 
     /// A key that is down when the window comes to the front was not pressed
     /// on a setting, but X11 doesn't mark its repeats.
-    pub(crate) fn back_to_settings(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn settings_start_again(&mut self, cx: &mut Context<Self>) {
         if let Some(Open {
             page: Page::Settings(state),
             ..
