@@ -2452,6 +2452,12 @@ runs the portable text and voice tests. The tests use real local shells
 and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
+This command also lints the code of the window trials, since `--window`
+and `--voice-window` only build and run it. On Linux and Windows the
+voice trial is linted with `--voice-local`. Every call that covers the
+[dictation crate](dictation/src/lib.rs) selects the whole workspace,
+because Cargo would otherwise build the speech engine twice.
+
 Run `./desktop/check.sh --window` in a graphical session for editor
 interaction tests. They dispatch keyboard and pointer events to hidden
 GPUI windows with disposable projects. The navigation test runs with

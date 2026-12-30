@@ -34,15 +34,12 @@ if [[ ${1:-} == --window || ${1:-} == --voice-window ]]; then
         export CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
     fi
     if [[ $1 == --voice-window ]]; then
-        check cargo clippy --locked --offline --all-targets --features window-trial,voice-integrated --no-deps -- -D warnings
         cargo build --locked --offline --features window-trial,voice-integrated
     else
         if [[ $(uname -s) == Darwin ]]; then
-            check cargo clippy --locked --offline --all-targets --features navigation-trial --no-deps -- -D warnings
             cargo build --locked --offline --features navigation-trial
             cp "$CARGO_TARGET_DIR/debug/axio-desktop" "$scratch/appkit-trial"
         fi
-        check cargo clippy --locked --offline --all-targets --features window-trial --no-deps -- -D warnings
         cargo build --locked --offline --features window-trial
         (
             export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
@@ -695,9 +692,23 @@ if [[ ${1:-} == --speech ]]; then
     exit 0
 fi
 check cargo fmt --all -- --check
-check cargo clippy --locked --offline --all-targets -p dictation -- -D warnings
-check cargo test --no-fail-fast --locked --offline -p dictation
+lint() {
+    check cargo clippy --locked --offline --all-targets --no-deps "$@" -- -D warnings
+}
+# Always choose the whole workspace, never dictation alone. By itself it gets
+# other features in what it depends on, and Cargo builds the speech engine again.
+check cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+test_workspace() {
+    # The skipped test needs a speech model, which no check downloads.
+    check cargo test --no-fail-fast --locked --offline --workspace -- --include-ignored \
+        --exact --skip a_short_hold_without_speech_gives_no_words
+}
+# The window trials are linted here, where the dependencies are checked anyway.
+lint --features window-trial
 if [[ $(uname -s) != Darwin ]]; then
+    if [[ ${1:-} == --voice-local ]]; then
+        lint --features window-trial,voice-integrated
+    fi
     # Git Bash launches native Rust tools with Windows paths.
     suffix=""
     if [[ $(uname -s) != Linux ]]; then
@@ -708,18 +719,10 @@ if [[ $(uname -s) != Darwin ]]; then
     ./build.sh
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/axio$suffix"
     "$AXIO_TEST_ENGINE" --version
-    modes=(default)
+    test_workspace
     if [[ ${1:-} == --voice-local ]]; then
-        modes+=(voice-local)
-    fi
-    for mode in "${modes[@]}"; do
-        # Bash 3.2 on macOS, where a test runs this, calls an empty list unset.
-        features=()
-        if [[ $mode != default ]]; then features=(--features "$mode"); fi
-        check cargo clippy --locked --offline --all-targets --no-deps ${features[@]+"${features[@]}"} -- -D warnings
-        check cargo test --no-fail-fast --locked --offline ${features[@]+"${features[@]}"} -- --include-ignored
-    done
-    if [[ ${1:-} == --voice-local ]]; then
+        lint --features voice-local
+        check cargo test --no-fail-fast --locked --offline --features voice-local -- --include-ignored
         ./build.sh --voice-local
         if [[ ${AXIO_TEST_PORTABLE_AUDIO:-} == 1 ]]; then
             : "${AXIO_SPEEXDSP:?Set an absolute SpeexDSP library path}"
@@ -730,6 +733,8 @@ if [[ $(uname -s) != Darwin ]]; then
     fi
     finish
 fi
+lint --features navigation-trial
+lint --features window-trial,voice-integrated
 appkit() {
     xcrun clang -fobjc-arc -Wall -Werror -framework AppKit "tests/$1.m" -o "$scratch/$1" &&
         "$scratch/$1"
@@ -743,22 +748,21 @@ check appkit TextViewReview
 check appkit TranscriptView
 # Only the Mac app is released, so only its dependencies need licences.
 check python3 -B ../scripts/notices.py axio-desktop axio >/dev/null
-check cargo clippy --locked --offline --all-targets --no-deps -- -D warnings
 ./build.sh
 export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"
 "$AXIO_TEST_ENGINE" --version
-check cargo test --no-fail-fast --locked --offline -- --include-ignored
+test_workspace
 
 # Exercise the same text services and local adapter used by the other hosts.
-check cargo clippy --locked --offline --all-targets --no-deps --features portable-ui,voice-local -- -D warnings
+lint --features portable-ui,voice-local
 check cargo test --no-fail-fast --locked --offline --features portable-ui,voice-local -- --include-ignored
 
 # Explicit because this gate needs the macOS 26 SDK and installed English
 # voices. It never opens the input device or downloads an asset.
 if [[ ${1:-} == --voice-local ]]; then
     check_speech
-    check cargo clippy --locked --offline --all-targets --features voice-local --no-deps -- -D warnings
+    lint --features voice-local
     ./build.sh --voice-local
     export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio Trial.app/Contents/Helpers/axio"
     check cargo test --no-fail-fast --locked --offline --features voice-local -- --include-ignored
