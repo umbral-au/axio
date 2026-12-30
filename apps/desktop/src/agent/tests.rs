@@ -3429,3 +3429,14 @@ fn a_new_event_name_is_allowed_during_a_turn_but_not_after_the_result() {
     assert!(answer.event(future).is_err());
     assert!(Answer::default().event(br#"{"type":1}"#).is_err());
 }
+
+#[test]
+fn known_stop_causes_keep_their_meaning() {
+    use axio_protocol::cause::*;
+    for cause in [PROVIDER, TOOL, STEP_LIMIT, OUTPUT, INPUT] {
+        assert_eq!(stop(&Value::from(cause)), Some(cause));
+    }
+    for cause in [CANCELLED, "future"] {
+        assert_eq!(stop(&Value::from(cause)), None);
+    }
+}

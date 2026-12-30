@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use axio_core::{Event, Item, Kind, Reason, Status, Stop};
+use axio_protocol::cause;
 use axio_protocol::event::EventName;
 use axio_protocol::item;
 use axio_protocol::status;
@@ -24,12 +25,12 @@ pub(crate) use axio_protocol::VERSION;
 
 pub(super) fn stop_name(stop: Stop) -> &'static str {
     match stop {
-        Stop::Cancelled => "cancelled",
-        Stop::Input => "input",
-        Stop::Provider => "provider",
-        Stop::Output => "output",
-        Stop::StepLimit => "step_limit",
-        Stop::Tool => "tool",
+        Stop::Cancelled => cause::CANCELLED,
+        Stop::Input => cause::INPUT,
+        Stop::Provider => cause::PROVIDER,
+        Stop::Output => cause::OUTPUT,
+        Stop::StepLimit => cause::STEP_LIMIT,
+        Stop::Tool => cause::TOOL,
     }
 }
 
@@ -159,12 +160,12 @@ pub(super) fn step_retrying(step: u32, purpose: &str, retry: &Retry, discarded: 
         "attempts": retry.attempts,
         "delay_ms": u64::try_from(retry.delay.as_millis()).unwrap_or(u64::MAX),
         "reason": match retry.reason {
-            provider::Reason::RateLimit => "rate_limit",
-            provider::Reason::Overloaded => "overloaded",
-            provider::Reason::Server => "server_error",
-            provider::Reason::Network => "network",
-            provider::Reason::Truncated => "ended_early",
-            provider::Reason::ContextLength => "context_length",
+            provider::Reason::RateLimit => cause::RATE_LIMIT,
+            provider::Reason::Overloaded => cause::OVERLOADED,
+            provider::Reason::Server => cause::SERVER_ERROR,
+            provider::Reason::Network => cause::NETWORK,
+            provider::Reason::Truncated => cause::ENDED_EARLY,
+            provider::Reason::ContextLength => cause::CONTEXT_LENGTH,
         },
         "status": retry.status,
         "sent": retry.sent,
@@ -184,8 +185,8 @@ pub(super) fn compaction(report: &Report) -> Value {
             Some(format!("Could not record the session: {problem}.")),
         ),
         (Ok(_), None) => (status::COMPACTED, None, None),
-        (Err(Uncompacted::Nothing), None) => (status::UNCHANGED, Some("nothing"), None),
-        (Err(Uncompacted::Larger), None) => (status::UNCHANGED, Some("larger"), None),
+        (Err(Uncompacted::Nothing), None) => (status::UNCHANGED, Some(cause::NOTHING), None),
+        (Err(Uncompacted::Larger), None) => (status::UNCHANGED, Some(cause::LARGER), None),
         (Err(Uncompacted::Failed(error)), None) => (status::FAILED, None, Some(error.clone())),
         (Err(Uncompacted::Stopped), None) => (status::INTERRUPTED, None, None),
     };
@@ -215,12 +216,12 @@ pub(super) fn status_names(status: Status) -> (&'static str, Option<&'static str
         Status::NotRun(reason) => (
             status::NOT_RUN,
             Some(match reason {
-                Reason::Truncated => "truncated",
-                Reason::Unknown => "unknown",
-                Reason::Invalid => "invalid",
-                Reason::Refused => "refused",
-                Reason::Stopped(_) => "stopped",
-                _ => "other",
+                Reason::Truncated => cause::TRUNCATED,
+                Reason::Unknown => cause::UNKNOWN,
+                Reason::Invalid => cause::INVALID,
+                Reason::Refused => cause::REFUSED,
+                Reason::Stopped(_) => cause::STOPPED,
+                _ => cause::OTHER,
             }),
         ),
         _ => (status::UNKNOWN, None),

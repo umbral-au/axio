@@ -2,6 +2,7 @@
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
 use crate::pictures::{Message, Picture};
+use axio_protocol::cause;
 use axio_protocol::event::EventName;
 use axio_protocol::item;
 use axio_protocol::status;
@@ -726,7 +727,7 @@ impl Answer {
                         Some(status::DONE) => "Done",
                         Some(status::FAILED) => "Failed",
                         Some(status::NOT_RUN) if step.declined => "Declined",
-                        Some(status::NOT_RUN) if item["reason"] == "refused" => "Blocked",
+                        Some(status::NOT_RUN) if item["reason"] == cause::REFUSED => "Blocked",
                         Some(status::NOT_RUN) => "Skipped",
                         Some(status::INTERRUPTED) => "Stopped",
                         _ => return Err(()),
@@ -942,12 +943,12 @@ fn wait(v: &Value, discarded: bool) -> String {
         out.push_str("Summarizing earlier messages. ");
     }
     out.push_str(match v["reason"].as_str() {
-        Some("rate_limit") => "The provider limited the request rate",
-        Some("overloaded") => "The provider is overloaded",
-        Some("server_error") => "The provider had a server error",
-        Some("network") => "The connection to the provider failed",
-        Some("ended_early") => "The reply ended early",
-        Some("context_length") => "The request was too long for the model",
+        Some(cause::RATE_LIMIT) => "The provider limited the request rate",
+        Some(cause::OVERLOADED) => "The provider is overloaded",
+        Some(cause::SERVER_ERROR) => "The provider had a server error",
+        Some(cause::NETWORK) => "The connection to the provider failed",
+        Some(cause::ENDED_EARLY) => "The reply ended early",
+        Some(cause::CONTEXT_LENGTH) => "The request was too long for the model",
         _ => "The request failed",
     });
     // A failure inside a reply comes with status 200, which explains nothing.
@@ -1064,13 +1065,15 @@ fn cause(status: &str, stop: Option<&str>, hint: Option<&'static str>) -> &'stat
         (UNCHECKED, _) => {
             "Axio could not check whether this turn has ended, so it may still be at work. Check the project before you send another message."
         }
-        (_, Some("provider")) => "The model provider returned an error or could not be reached.",
-        (_, Some("step_limit")) => {
+        (_, Some(cause::PROVIDER)) => {
+            "The model provider returned an error or could not be reached."
+        }
+        (_, Some(cause::STEP_LIMIT)) => {
             "The turn reached its step limit while the model was still using tools."
         }
-        (_, Some("tool")) => "A tool stopped before it answered.",
-        (_, Some("output")) => "The engine could not write its reply.",
-        (_, Some("input")) => "The engine could not read the answer to its question.",
+        (_, Some(cause::TOOL)) => "A tool stopped before it answered.",
+        (_, Some(cause::OUTPUT)) => "The engine could not write its reply.",
+        (_, Some(cause::INPUT)) => "The engine could not read the answer to its question.",
         ("Could not start", _) => "The engine stopped before the turn began.",
         ("Engine failed", _) => "The engine reported a result but exited with an error.",
         _ => "The engine ended without a complete reply.",

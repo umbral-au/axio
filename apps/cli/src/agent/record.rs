@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 
 use axio_agents::{Abilities, Cause, Kind, Limit, Model, State, Usage};
+use axio_protocol::cause;
 use axio_protocol::event::EventName;
 use axio_protocol::item;
 use axio_protocol::status;
@@ -172,7 +173,7 @@ pub(super) fn item_delta(id: u64, kind: &str, delta: &str) -> Value {
 }
 
 pub(super) fn item_completed(id: u64, item: &Value, stopped: bool) -> Value {
-    let stop = stopped.then_some("cancelled");
+    let stop = stopped.then_some(cause::CANCELLED);
     json!({"type": EventName::ItemCompleted.name(), "id": id, "item": item, "stop": stop})
 }
 
@@ -391,31 +392,33 @@ pub(super) fn delivery(parcel: &Parcel, state: &str) -> Value {
 pub(super) fn outcome(cause: Cause) -> (&'static str, Option<&'static str>, u8) {
     match cause {
         Cause::Completed => (status::COMPLETED, None, exit::SUCCESS),
-        Cause::Interrupted | Cause::Unattended => {
-            (status::INTERRUPTED, Some("cancelled"), exit::INTERRUPTED)
-        }
-        _ => (status::FAILED, Some("provider"), exit::FAILURE),
+        Cause::Interrupted | Cause::Unattended => (
+            status::INTERRUPTED,
+            Some(cause::CANCELLED),
+            exit::INTERRUPTED,
+        ),
+        _ => (status::FAILED, Some(cause::PROVIDER), exit::FAILURE),
     }
 }
 
 pub(super) fn cause(cause: Cause) -> Option<&'static str> {
     Some(match cause {
         Cause::Completed | Cause::Interrupted => return None,
-        Cause::NotInstalled => "not_installed",
-        Cause::TooOld => "too_old",
-        Cause::NotSignedIn => "not_signed_in",
-        Cause::StartTimeout => "start_timeout",
-        Cause::Silent => "silent",
-        Cause::Crashed => "crashed",
-        Cause::Protocol => "protocol",
-        Cause::Limit => "limit",
-        Cause::ConversationLost => "conversation_lost",
-        Cause::CannotReadOnly => "cannot_read_only",
-        Cause::FolderBusy => "folder_busy",
-        Cause::TooLarge => "too_large",
-        Cause::ProgramChanged => "program_changed",
-        Cause::Failed => "agent_error",
-        Cause::Unattended => "unattended",
+        Cause::NotInstalled => cause::NOT_INSTALLED,
+        Cause::TooOld => cause::TOO_OLD,
+        Cause::NotSignedIn => cause::NOT_SIGNED_IN,
+        Cause::StartTimeout => cause::START_TIMEOUT,
+        Cause::Silent => cause::SILENT,
+        Cause::Crashed => cause::CRASHED,
+        Cause::Protocol => cause::PROTOCOL,
+        Cause::Limit => cause::LIMIT,
+        Cause::ConversationLost => cause::CONVERSATION_LOST,
+        Cause::CannotReadOnly => cause::CANNOT_READ_ONLY,
+        Cause::FolderBusy => cause::FOLDER_BUSY,
+        Cause::TooLarge => cause::TOO_LARGE,
+        Cause::ProgramChanged => cause::PROGRAM_CHANGED,
+        Cause::Failed => cause::AGENT_ERROR,
+        Cause::Unattended => cause::UNATTENDED,
     })
 }
 
