@@ -23,6 +23,7 @@ SAME_ON_A_MAC = {
     "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/session/mod.rs",
     "crates/axio-runtime/src/settings/save.rs", "crates/axio-runtime/src/settings/trust.rs",
     "apps/desktop/dictation/src/model.rs", "apps/desktop/src/agent.rs", "apps/desktop/src/agent/run.rs",
+    "apps/desktop/src/agent/run/folder.rs", "apps/desktop/src/agent/run/left.rs",
     "apps/desktop/src/changes/pull_request/run.rs",
     "apps/desktop/src/changes/worktrees/aside.rs", "apps/desktop/src/changes/worktrees/setup.rs",
     "apps/desktop/src/changes/worktrees/task.rs", "apps/desktop/src/changes/write.rs",
