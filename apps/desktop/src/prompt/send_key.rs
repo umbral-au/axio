@@ -44,6 +44,12 @@ impl SendKey {
         self.since.set(Some(Instant::now()));
     }
 
+    /// Whether this press is the one that sends. The mark is for the next
+    /// press only, whichever key that is.
+    fn takes(&self, press: &KeyDownEvent) -> bool {
+        self.pressed.take() && press.keystroke.key == "enter"
+    }
+
     /// The draft of a chat goes into the box. One that wasn't there before has
     /// to be on screen for a moment before Return may send it.
     pub fn fill(&self, chat: &Arc<()>, same: bool, empty: bool) {
@@ -138,8 +144,8 @@ impl Axio {
         .capture_key_down(cx.listener(Self::press_return))
     }
 
-    fn press_return(&mut self, _: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.send_key.pressed.take() {
+    fn press_return(&mut self, press: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.send_key.takes(press) {
             return;
         }
         self.capture();
@@ -148,7 +154,7 @@ impl Axio {
         let pressed = Pressed {
             composing: self.editor.prompt_range().is_none(),
             ended: self.editor.ended_word(),
-            fresh: question::pressed_anew(cx),
+            fresh: fresh(press, question::pressed_anew(cx)),
             here: since.map_or(Duration::MAX, |since| since.elapsed()),
             empty: nothing_in(chat) && self.on_its_way().is_none(),
             covered: self.covered() || self.decision_pending(window),
@@ -241,6 +247,12 @@ impl Axio {
             format!("{send} sends. {line} makes a new line.")
         });
     }
+}
+
+/// Some systems mark a repeat, and on the others only the time between the
+/// presses tells.
+fn fresh(press: &KeyDownEvent, anew: bool) -> bool {
+    anew && !press.is_held
 }
 
 fn on_its_way(adding: bool, recording: bool, writing: bool) -> Option<&'static str> {
@@ -426,6 +438,33 @@ mod tests {
             ..USUAL
         };
         assert_eq!(pressed.does(), Does::Nothing);
+    }
+
+    fn press(key: &'static str, is_held: bool) -> KeyDownEvent {
+        KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        }
+    }
+
+    #[test]
+    fn a_press_marked_as_a_repeat_is_held() {
+        assert!(fresh(&press("enter", false), true));
+        assert!(!fresh(&press("enter", true), true));
+        assert!(!fresh(&press("enter", false), false));
+    }
+
+    #[test]
+    fn only_the_press_of_return_itself_sends() {
+        let key = SendKey::default();
+        let enter = press("enter", false);
+        assert!(!key.takes(&enter), "no shortcut was seen");
+        key.pressed.set(true);
+        assert!(key.takes(&enter) && !key.takes(&enter));
+        key.pressed.set(true);
+        assert!(!key.takes(&press("a", false)), "another key sent");
+        assert!(!key.takes(&enter), "the mark outlived a press");
     }
 
     #[test]
