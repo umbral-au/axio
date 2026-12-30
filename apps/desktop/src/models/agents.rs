@@ -1,7 +1,7 @@
 //! The other coding agents that can work in a chat: programs that the user
 //! installed and signed in to. The bundled CLI looks for them and asks each
-//! for its version and its sign-in. Axio does that only when the list opens,
-//! never as it starts, and no conversation begins with it.
+//! for its version and sign-in when the user opens the list, chooses
+//! Check again or tries to send without a model. The check starts no chat.
 use super::*;
 use axio_protocol::review_text::hidden;
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ mod list;
 
 const ARGS: [&str; 2] = ["agents", "--json"];
 // Two launcher questions may take ten seconds each. Version and
-// sign-in then run together for up to ten more. Allow for startup too.
+// sign-in then run together for up to ten more. Allow for startup and cleanup.
 const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
 const LIST_BYTES: usize = 256 * 1024;
 const MOST: usize = 32;
@@ -93,6 +93,21 @@ pub struct Found {
     pub can_sign_in: bool,
 }
 
+// The agent list and turn notices show plain text.
+pub(crate) fn quoted_commands(text: &str) -> String {
+    let mut opening = true;
+    text.chars()
+        .map(|c| {
+            if c != '`' {
+                return c;
+            }
+            let quote = if opening { '“' } else { '”' };
+            opening = !opening;
+            quote
+        })
+        .collect()
+}
+
 impl Found {
     fn read(line: &str) -> Option<Self> {
         let doc: Value = serde_json::from_str(line).ok()?;
@@ -114,8 +129,8 @@ impl Found {
             next: doc["next"]
                 .as_str()
                 .filter(|s| s.len() <= 512 && !s.contains(hidden))
-                .map(|s| s.replace('`', ""))
-                .filter(|s| !s.trim().is_empty()),
+                .filter(|s| s.chars().any(|c| c != '`' && !c.is_whitespace()))
+                .map(quoted_commands),
         })
     }
 
