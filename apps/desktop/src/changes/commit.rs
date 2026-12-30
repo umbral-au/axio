@@ -6,6 +6,7 @@
 //! compares the new commit with the plan and reports a difference. It never
 //! undoes a commit.
 use super::storage::same;
+use super::write::Own;
 use super::{BUDGET, FILES, LIMIT, LISTING, PATCHES, Side, TIME, git};
 use axio_protocol::review_text;
 use std::path::{Path, PathBuf};
@@ -61,7 +62,7 @@ pub struct Plan {
     staged: String,
 }
 
-pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
+pub fn prepare(root: &Path, message: &str, own: &Own) -> Result<Plan, String> {
     let deadline = Instant::now() + TIME;
     if message.chars().count() > SUBJECT
         || !review_text::note(message)
@@ -102,7 +103,7 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
     let base = base(&root, &head, deadline)?;
     let staged = raw(&root, &["diff-index", "--cached"], &[&base], deadline)?;
     let paths = screen(&root, &staged, deadline)?;
-    let author = super::write::identity(&root)?;
+    let author = super::write::identity(&root, own)?;
     if !review_text::visible(&author, false) {
         return Err("Set a visible Git name and email before you commit.".into());
     }
@@ -119,12 +120,12 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
 
 /// Creates the commit. An error can also mean that Git made a commit which
 /// needs a look, and then says so.
-pub fn apply(plan: &Plan) -> Result<(), String> {
-    if prepare(&plan.root, &plan.message)? != *plan {
+pub fn apply(plan: &Plan, own: &Own) -> Result<(), String> {
+    if prepare(&plan.root, &plan.message, own)? != *plan {
         return Err(CHANGED.into());
     }
     let input = format!("{}\n", plan.message);
-    let run = super::write::run(&plan.root, &COMMIT, Some(input.as_bytes()));
+    let run = super::write::run(&plan.root, &COMMIT, Some(input.as_bytes()), own);
     if committed(plan)? {
         run.map_err(|_| "The commit was created, but Git reported a problem after it.".into())
     } else {
@@ -373,6 +374,14 @@ mod tests {
     use super::*;
     use crate::changes::{Scope, git_command, inspect_scope};
     use std::fs;
+
+    // Nothing of the person who runs the tests.
+    fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
+        super::prepare(root, message, &Own::default())
+    }
+    fn apply(plan: &Plan) -> Result<(), String> {
+        super::apply(plan, &Own::default())
+    }
 
     struct Repo(PathBuf);
     impl Drop for Repo {

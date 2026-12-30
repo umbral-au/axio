@@ -1,6 +1,7 @@
 // Writes are never issued by the comparison reader. The user has chosen
 // a trusted checkout and confirmed a specific operation. Git still runs
 // normal hooks, clean filters and configured signing.
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -12,9 +13,19 @@ const IDENTITY: &str = "Set a Git author and email for this repository before co
 const FAILED: &str = "Git declined the change. Check hooks, signing and the index before retrying.";
 const UNCERTAIN: &str = "Git did not finish normally. Check the branch and index before retrying.";
 
+/// What Git may use of the person's own. By default that is nothing.
+#[derive(Default)]
+pub struct Own {
+    /// Read their settings and those of the computer, as Git in a terminal does.
+    pub settings: bool,
+    /// Variables that name their folders, such as `HOME`.
+    pub folders: Vec<(&'static str, OsString)>,
+    /// Where hooks look for programs. Folders in the project are left out.
+    pub path: Option<OsString>,
+}
+
 // Hooks may run any program outside the project, never one it contains.
-#[cfg(any(all(test, unix), not(any(test, feature = "navigation-trial"))))]
-fn search(cmd: &mut Command, root: &Path, path: &std::ffi::OsStr) {
+fn search(cmd: &mut Command, root: &Path, path: &OsStr) {
     let folders = std::env::split_paths(path).filter(|p| external(root, p));
     if let Ok(safe) = std::env::join_paths(folders) {
         cmd.env("PATH", safe);
@@ -31,41 +42,20 @@ pub(super) fn external(root: &Path, p: &Path) -> bool {
         })
 }
 
-fn command(root: &Path) -> Command {
+fn command(root: &Path, own: &Own) -> Command {
     let mut cmd = super::git_command();
     // Start with the same absolute Git binary and cleared environment as
     // the reader. In particular, never inherit GIT_DIR or GIT_INDEX_FILE.
-    #[cfg(not(any(test, feature = "navigation-trial")))]
-    {
+    if own.settings {
         cmd.env_remove("GIT_CONFIG_GLOBAL");
-        for key in [
-            "HOME",
-            "USERPROFILE",
-            "XDG_CONFIG_HOME",
-            "APPDATA",
-            "LOCALAPPDATA",
-            "TMPDIR",
-            "TMP",
-            "TEMP",
-        ] {
-            if let Some(value) = std::env::var_os(key).filter(|v| Path::new(v).is_absolute()) {
-                cmd.env(key, value);
-            }
-        }
-        #[cfg(unix)]
-        let path = crate::shell::path();
-        #[cfg(windows)]
-        let path = std::env::var_os("PATH");
-        if let Some(path) = path {
-            search(&mut cmd, root, &path);
-        }
+    } else {
+        cmd.env("GIT_CONFIG_NOSYSTEM", "1");
     }
-    #[cfg(any(test, feature = "navigation-trial"))]
-    cmd.env("GIT_CONFIG_NOSYSTEM", "1");
-    #[cfg(test)]
-    if std::env::var_os("AXIO_TEST_STAGE_ROOT").as_deref() == Some(root.as_os_str()) {
-        cmd.env("HOME", root.join("home"))
-            .env("XDG_CONFIG_HOME", root.join("home/.config"));
+    for (key, value) in &own.folders {
+        cmd.env(key, value);
+    }
+    if let Some(path) = &own.path {
+        search(&mut cmd, root, path);
     }
     #[cfg(unix)]
     {
@@ -131,9 +121,9 @@ pub(super) fn head(root: &Path, deadline: Instant) -> Result<(String, String), &
     Ok((branch, String::new()))
 }
 
-pub(super) fn identity(root: &Path) -> Result<String, &'static str> {
+pub(super) fn identity(root: &Path, own: &Own) -> Result<String, &'static str> {
     let read = |key: &str| {
-        let raw = execute(root, &["var", key], None, true, Duration::from_secs(5)).ok()?;
+        let raw = execute(root, &["var", key], None, true, Duration::from_secs(5), own).ok()?;
         let line = std::str::from_utf8(&raw)
             .ok()?
             .trim_end_matches(['\r', '\n']);
@@ -151,8 +141,13 @@ pub(super) fn identity(root: &Path) -> Result<String, &'static str> {
     }
 }
 
-pub(super) fn run(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<(), &'static str> {
-    execute(root, args, input, false, Duration::from_secs(60)).map(|_| ())
+pub(super) fn run(
+    root: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    own: &Own,
+) -> Result<(), &'static str> {
+    execute(root, args, input, false, Duration::from_secs(60), own).map(|_| ())
 }
 
 fn execute(
@@ -161,11 +156,12 @@ fn execute(
     input: Option<&[u8]>,
     capture: bool,
     limit: Duration,
+    own: &Own,
 ) -> Result<Vec<u8>, &'static str> {
     let deadline = Instant::now() + limit;
     // stderr and hook output may contain credentials. Never echo them to a
     // chat or diagnostic log. Only the local identity query needs stdout.
-    let mut child = command(root)
+    let mut child = command(root, own)
         .args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -264,6 +260,27 @@ pub(super) mod job {
 mod tests {
     use super::*;
     use crate::changes::tests::Repo;
+
+    // Nothing of the person who runs the tests.
+    #[cfg(unix)]
+    fn command(root: &Path) -> Command {
+        super::command(root, &Own::default())
+    }
+    fn identity(root: &Path) -> Result<String, &'static str> {
+        super::identity(root, &Own::default())
+    }
+    fn run(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<(), &'static str> {
+        super::run(root, args, input, &Own::default())
+    }
+    fn execute(
+        root: &Path,
+        args: &[&str],
+        input: Option<&[u8]>,
+        capture: bool,
+        limit: Duration,
+    ) -> Result<Vec<u8>, &'static str> {
+        super::execute(root, args, input, capture, limit, &Own::default())
+    }
 
     fn fixture() -> Repo {
         let repo = Repo::new();

@@ -19,6 +19,7 @@ pub use gh::sample;
 pub use gh::{Pull, State, Words};
 pub use run::{Stop, Tools};
 
+use super::own::own;
 use super::{TIME, git, line, write};
 use crate::agent::review_text;
 use gh::Gh;
@@ -1029,7 +1030,9 @@ fn follow(plan: &Plan) {
     };
     if now.is_empty() || now == "." || now == plan.place.remote {
         let name = format!("refs/heads/{}", plan.branch);
-        let set = |key: &str, value: &str| write::run(&plan.root, &["config", key, value], None);
+        let own = own();
+        let set =
+            |key: &str, value: &str| write::run(&plan.root, &["config", key, value], None, &own);
         // The push is done, and Git says itself when a branch has no upstream.
         let _ = set(&key("remote"), &plan.place.remote).and_then(|()| set(&key("merge"), &name));
     }

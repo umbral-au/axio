@@ -1,6 +1,7 @@
 // A confirmation is for one project and one view of its changes. Compare
 // that view with a fresh read before asking, then recheck the Git plan on
 // the worker immediately before writing.
+use super::own::own;
 use super::{Change, Kind, Scope, Snapshot, commit, stage};
 use crate::{Axio, Dock, Project, project};
 use gpui::{Context, PromptButton, PromptLevel, Window};
@@ -263,7 +264,7 @@ impl Request {
                 Ok(Plan::File(plan))
             }
             Self::Commit(_, message) => {
-                let plan = commit::prepare(root, message)?;
+                let plan = commit::prepare(root, message, &own())?;
                 if !plan.paths.iter().eq(target.files.iter().map(|f| &f.path))
                     || !target.matches(&super::inspect_scope(root, Scope::Staged)?)
                 {
@@ -322,7 +323,7 @@ impl Plan {
         match self {
             Self::File(plan) => {
                 let data = crate::drafts::data_root();
-                stage::apply(&plan, data.as_deref())
+                stage::apply(&plan, data.as_deref(), &own())
                     .map_err(|error| format!("{}: {error}", plan.path))?;
                 Ok(match plan.action {
                     stage::Action::Stage => "File staged. Review it in Staged.",
@@ -330,7 +331,7 @@ impl Plan {
                 })
             }
             Self::Commit(plan) => {
-                commit::apply(&plan)?;
+                commit::apply(&plan, &own())?;
                 Ok("Committed locally.")
             }
         }

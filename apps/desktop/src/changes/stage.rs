@@ -1,7 +1,8 @@
 //! Stage or unstage one reviewed file, only after the user confirms it.
 //! Preparing uses the read-only Git commands, so no filter or hook can run.
 //! Applying repeats every check, then writes one exact index entry.
-use super::{Entry, LISTING, Side, TIME, git, write};
+use super::write::{self, Own};
+use super::{Entry, LISTING, Side, TIME, git};
 use axio_files::names::{relative_name, visible};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -93,7 +94,7 @@ pub fn prepare(
     })
 }
 
-pub fn apply(plan: &Plan, data: Option<&Path>) -> Result<(), String> {
+pub fn apply(plan: &Plan, data: Option<&Path>, own: &Own) -> Result<(), String> {
     let Plan {
         path,
         action,
@@ -103,7 +104,7 @@ pub fn apply(plan: &Plan, data: Option<&Path>) -> Result<(), String> {
     if prepare(&state.root, path, *action, data)? != *plan {
         return Err(STALE.into());
     }
-    let run = |args: &[&str]| write::run(&state.root, args, None);
+    let run = |args: &[&str]| write::run(&state.root, args, None, own);
     // update-index takes exact names. Unlike add and reset it never enters a
     // folder, and without --replace it never drops an entry that conflicts.
     match (action, &state.saved, &state.working) {
@@ -404,7 +405,8 @@ mod tests {
         super::prepare(root, path, action, crate::drafts::data_root().as_deref())
     }
     fn apply(plan: &Plan) -> Result<(), String> {
-        super::apply(plan, crate::drafts::data_root().as_deref())
+        let own = crate::changes::own::own();
+        super::apply(plan, crate::drafts::data_root().as_deref(), &own)
     }
 
     struct Repo(PathBuf);
