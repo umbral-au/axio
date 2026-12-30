@@ -533,11 +533,14 @@ ORC-029 is about coding agents that are not Axio's own.
      next step.
   3. Nothing is allowed because nobody answered, and an approval counts
      once, for exactly the text that was shown. A read-only turn declines
-     every request.
+     every request, and an agent that could still run a command gets none.
+     One that works without asking ends when no window follows it and the
+     user had not let it work on.
   4. No `AXIO_*` variable reaches the agent, and no known credential in
      what it says reaches the record or the session log.
-  5. However a turn ends, also when Axio is killed at any step, nothing
-     that the agent started in its process group keeps running.
+  5. However a turn ends, nothing that the agent was seen to start keeps
+     running, also what has a process group of its own. When Axio is killed
+     at any step, this holds for the agent and its group.
   6. After a crash the session log tells whether a message or an action got
      through or that nobody knows, and Axio repeats neither by itself. The
      next turn goes on with the agent's own conversation.
@@ -548,7 +551,14 @@ ORC-029 is about coding agents that are not Axio's own.
   9. Desktop starts these turns, shows them and answers their questions.
 - **Verification.** Command test with a made-up agent; unit test; fault
   injection
-- **Stage.** 14 · **Status.** Partially implemented: statement 7. Evidence:
-  `tests/cli/agent.rs`. Nothing in Axio runs another agent or writes such a
-  chat yet. The other statements are open.
+- **Stage.** 14 · **Status.** Partially implemented: statements 1 to 7.
+  Evidence, in `tests/cli/agent/`: 1 `list.rs`; 2 `turn.rs` with the record
+  of a whole turn in `tests/fixtures/agent-record.jsonl`, and
+  `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs` and `alone.rs`;
+  4 `turn.rs` and
+  `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
+  `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
+  `tests/cli/agent.rs`. These tests need a Unix shell, so nothing covers a
+  whole turn on Windows. No turn with a real agent is recorded. Statements 8
+  and 9 are open.
   **Docs.** [Turns of other agents](../architecture.md#turns-of-other-agents)

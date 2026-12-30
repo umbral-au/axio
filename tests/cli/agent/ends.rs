@@ -1,0 +1,730 @@
+//! How a turn ends when it does not simply end: stops, crashes, limits and
+//! what is left running.
+
+use std::io::{Seek, SeekFrom};
+use std::time::{Duration, Instant};
+
+use super::*;
+
+/// All that a stop may take, with the time to notice it.
+const STOP: Duration = Duration::from_millis(5200);
+
+/// Stops the turn and checks that all of it is over in time.
+fn stop(w: &Workspace, turn: &mut Turn) -> Vec<Value> {
+    stop_and_say(w, turn, "complete")
+}
+
+fn stop_and_say(w: &Workspace, turn: &mut Turn, cleanup: &str) -> Vec<Value> {
+    let asked = Instant::now();
+    turn.stop();
+    let events = turn.end();
+    assert!(asked.elapsed() < STOP, "{:?}", asked.elapsed());
+    assert_eq!(turn.child.wait().unwrap().code(), Some(130));
+    let result = result(&events);
+    assert_eq!(result["outcome"], "interrupted", "{result}");
+    assert_eq!(
+        (&result["stop"], &result["cause"]),
+        (&json!("cancelled"), &Value::Null)
+    );
+    assert_eq!(result["cleanup"], cleanup);
+    gone(w);
+    events
+}
+
+/// The result of a turn that failed for this reason.
+fn failed<'a>(events: &'a [Value], cause: &str) -> &'a Value {
+    let result = result(events);
+    assert_eq!(result["cause"], cause, "{result}");
+    assert_eq!(result["outcome"], "failed");
+    assert_eq!(result["exit_code"], 1);
+    assert!(!result["error"].as_str().unwrap().is_empty());
+    result
+}
+
+fn delivered(events: &[Value]) -> Vec<&str> {
+    let states = of(events, "agent.delivery").into_iter();
+    states.map(|it| it["state"].as_str().unwrap()).collect()
+}
+
+fn working() -> Vec<Value> {
+    let run = json!({"command": "make tidy"});
+    let mut script = claude::open("default");
+    script.extend([
+        claude::begin("m1"),
+        claude::piece("I tidy up, "),
+        claude::tool("t", "Bash", run),
+    ]);
+    script
+}
+
+fn asking() -> Vec<Value> {
+    let mut script = working();
+    let run = json!({"command": "make tidy"});
+    script.push(claude::ask("q", "t", "Bash", run));
+    script
+}
+
+fn last_step(events: &[Value]) -> &Value {
+    let mut steps = events.iter().rev();
+    let step = steps.find(|it| it["item"]["type"] == "agent_step");
+    &step.expect("a step")["item"]
+}
+
+#[test]
+fn a_stop_while_a_question_is_open_allows_nothing() {
+    let w = Workspace::new();
+    let mut script = asking();
+    script.extend([
+        claude::interrupt(),
+        claude::cancel("q"),
+        claude::broke("interrupted"),
+    ]);
+    let mut turn = launch(&w, "claude", "review", &script);
+    turn.asked(1);
+    let events = stop(&w, &mut turn);
+    assert_eq!(told(&w, "q"), [] as [Value; 0]);
+    assert_eq!(of(&events, "request.withdrawn")[0]["request"], 1);
+    assert_eq!(last_step(&events)["status"], "not_run");
+    assert_eq!(notices(&events), [] as [&str; 0]);
+    let text = events
+        .iter()
+        .rev()
+        .find(|it| it["item"]["type"] == "message");
+    let text = text.unwrap();
+    assert_eq!(
+        (&text["type"], &text["stop"]),
+        (&json!("item.completed"), &json!("cancelled"))
+    );
+    assert_eq!(text["item"]["text"], "I tidy up, ");
+}
+
+/// Codex asks again about a step when its first try did not get through.
+#[test]
+fn a_step_that_had_a_yes_is_never_told_as_one_that_did_not_run() {
+    let line = "make tidy";
+    // What the agent does after its second question, and what is decided.
+    let stopped = json!({"await": "never"});
+    let ended = codex::command("c", line, "declined");
+    for (then, declined) in [(&stopped, false), (&stopped, true), (&ended, true)] {
+        let w = Workspace::new();
+        let folder = w.work().canonicalize().unwrap();
+        let ask = |request| codex::ask(request, "c", line, folder.to_str().unwrap());
+        let mut script = codex::open();
+        script.extend([
+            codex::command("c", line, "inProgress"),
+            ask(7),
+            codex::answer(7),
+            ask(8),
+        ]);
+        if declined {
+            script.extend([codex::answer(8), json!({"mark": "told"})]);
+        }
+        script.push(then.clone());
+        script.push(json!({"await": "never"}));
+        let mut turn = launch(&w, "codex", "review", &script);
+        turn.asked(1);
+        yes(&turn.dir, 1);
+        turn.asked(2);
+        if declined {
+            reply(&turn.dir, 2, &json!({"request": 2, "allow": false}));
+            marked(&w, "told");
+        }
+        if *then == ended {
+            event(&turn, &json!({"type": "item.completed"}));
+        }
+        let events = stop(&w, &mut turn);
+        let case = format!("{declined} {then}");
+        assert_eq!(last_step(&events)["status"], "interrupted", "{case}");
+        let results = records(&w).into_iter().filter(|it| it["kind"] == "item");
+        let results = results.map(|it| it["body"].clone());
+        let results: Vec<_> = results.filter(|it| it["type"] == "tool_result").collect();
+        assert!(!results.is_empty(), "{case}");
+        let unsure = |it: &Value| it["status"] == "interrupted";
+        assert!(results.iter().all(unsure), "{case}: {results:?}");
+    }
+}
+
+/// The first question can come after a try that the sandbox stopped.
+#[test]
+fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
+    for (tried, told) in [(true, "interrupted"), (false, "not_run")] {
+        let w = Workspace::new();
+        let folder = w.work().canonicalize().unwrap();
+        let mut ask = codex::ask(7, "c", "make tidy", folder.to_str().unwrap());
+        if tried {
+            ask["say"]["params"]["approvalId"] = "sandbox-retry:1".into();
+        }
+        let mut script = codex::open();
+        script.extend([
+            codex::command("c", "make tidy", "inProgress"),
+            ask,
+            json!({"await": "never"}),
+        ]);
+        let mut turn = launch(&w, "codex", "review", &script);
+        turn.asked(1);
+        let events = stop(&w, &mut turn);
+        assert_eq!(last_step(&events)["status"], told);
+    }
+}
+
+#[test]
+fn a_yes_that_comes_with_the_stop_is_not_passed_on() {
+    let w = Workspace::new();
+    let mut script = asking();
+    script.push(json!({"await": "never"}));
+    let mut turn = launch(&w, "claude", "review", &script);
+    turn.asked(1);
+    turn.stop();
+    std::thread::sleep(Duration::from_millis(300));
+    yes(&turn.dir, 1);
+    stop(&w, &mut turn);
+    let heard = heard(&w);
+    assert!(heard.iter().all(|it| it["type"] != "control_response"));
+}
+
+#[test]
+fn a_stop_ends_an_agent_that_does_not_answer_yet() {
+    // Whether Claude Code has the message by then nobody knows. For Codex
+    // it still waits here.
+    for (program, state) in [("claude", "unknown"), ("codex", "not_arrived")] {
+        let w = Workspace::new();
+        let script = [json!({"mark": "up"}), json!({"await": "never"})];
+        let mut turn = launch(&w, program, "review", &script);
+        marked(&w, "up");
+        let events = stop(&w, &mut turn);
+        assert_eq!(delivered(&events), [state], "{program}");
+        assert_eq!(of(&events, "agent.ready"), [] as [&Value; 0]);
+    }
+}
+
+#[test]
+fn a_stop_ends_an_agent_that_reads_nothing_while_the_pipe_is_full() {
+    let w = Workspace::new();
+    let file = png(640, &[7; 1_400_000]);
+    let mut script = claude::greet();
+    script.extend([json!({"mark": "deaf"}), json!({"await": "never"})]);
+    install(&w, "claude", &script);
+    let mut about = about(&w, "claude", "review");
+    about["pictures"] = json!([{"sha256": sum(&file), "width": 640, "height": 9}]);
+    let dir = prepare(&w, "turn-1", &about);
+    put(&dir, 1, &file);
+    let mut turn = follow(&w, "turn-1", dir, &[]);
+    marked(&w, "deaf");
+    let events = stop(&w, &mut turn);
+    assert_eq!(delivered(&events), ["unknown"]);
+}
+
+#[test]
+fn an_agent_that_never_stops_talking_can_be_stopped() {
+    let w = Workspace::new();
+    let mut script = claude::open("default");
+    let piece = claude::piece("and on and on ")["say"].clone();
+    script.extend([claude::begin("m1"), json!({ "endless": piece })]);
+    let mut turn = launch(&w, "claude", "review", &script);
+    event(&turn, &json!({"type": "item.delta"}));
+    let events = stop(&w, &mut turn);
+    assert!(
+        result(&events)["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("and on and on ")
+    );
+}
+
+#[test]
+fn an_agent_that_ignores_everything_is_ended_by_force_with_all_it_started() {
+    let w = Workspace::new();
+    let mut script = working();
+    script.extend([
+        json!({"stubborn": true}),
+        json!({"child": "stubborn"}),
+        json!({"mark": "up"}),
+        json!({"await": "never"}),
+    ]);
+    let mut turn = launch(&w, "claude", "review", &script);
+    marked(&w, "up");
+    let events = stop(&w, &mut turn);
+    assert_eq!(
+        notices(&events),
+        ["Claude Code did not leave by itself and was ended by force."]
+    );
+    // It ran, and nobody knows how far it got.
+    assert_eq!(last_step(&events)["status"], "interrupted");
+}
+
+#[test]
+fn work_in_the_background_belongs_to_the_turn() {
+    let w = Workspace::new();
+    let mut script = claude::open("default");
+    script.extend([
+        claude::background(&["make watch", "Check the tests"]),
+        claude::text("m1", "They still run."),
+        claude::done(),
+        json!({"await": "one"}),
+        claude::background(&["make watch"]),
+        json!({"await": "two"}),
+        claude::background(&[]),
+        json!({"mark": "over"}),
+    ]);
+    let mut turn = launch(&w, "claude", "review", &script);
+    let both = json!([{"title": "make watch"}, {"title": "Check the tests"}]);
+    event(&turn, &json!({"type": "agent.waiting", "for": both}));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(of(&turn.events(), "turn.ended").is_empty());
+    go(&w, "one");
+    event(
+        &turn,
+        &json!({"type": "agent.waiting", "for": [{"title": "make watch"}]}),
+    );
+    go(&w, "two");
+    let events = turn.end();
+    assert_eq!(result(&events)["outcome"], "completed");
+    assert_eq!(result(&events)["text"], "They still run.");
+    assert_eq!(notices(&events), [] as [&str; 0]);
+    gone(&w);
+}
+
+#[test]
+fn a_stop_after_the_answer_ends_what_still_runs_and_names_it() {
+    let w = Workspace::new();
+    let mut script = claude::open("default");
+    script.extend([
+        json!({"child": "plain"}),
+        claude::background(&["make watch"]),
+        claude::text("m1", "It still runs."),
+        claude::done(),
+    ]);
+    let mut turn = launch(&w, "claude", "review", &script);
+    event(&turn, &json!({"type": "agent.waiting"}));
+    turn.stop();
+    let events = turn.end();
+    // The agent was done, which a later stop does not change.
+    assert_eq!(result(&events)["outcome"], "completed");
+    assert_eq!(notices(&events), ["Still running, and ended: make watch."]);
+    gone(&w);
+}
+
+#[test]
+fn what_nobody_announced_is_ended_and_told() {
+    // One in the agent's own group and one that has a group of its own.
+    for child in ["plain", "writing"] {
+        let w = Workspace::new();
+        let mut script = vec![json!({ "child": child })];
+        script.extend(claude::whole("Done."));
+        let mut turn = launch(&w, "claude", "review", &script);
+        let events = turn.end();
+        assert_eq!(result(&events)["outcome"], "completed", "{}", turn.errors());
+        assert_eq!(result(&events)["cleanup"], "complete");
+        assert_eq!(
+            notices(&events),
+            ["Claude Code left something running, which was ended."],
+            "{child}"
+        );
+        gone(&w);
+    }
+}
+
+/// An agent has two seconds after a stop, in which it can still start
+/// something.
+#[test]
+fn what_an_agent_starts_after_a_stop_is_ended_too() {
+    let w = Workspace::new();
+    let mut script = codex::open();
+    script.extend([
+        json!({"mark": "up"}),
+        codex::call("turn/interrupt"),
+        json!({"child": "leaving"}),
+        json!({"await": "never"}),
+    ]);
+    let mut turn = launch(&w, "codex", "review", &script);
+    marked(&w, "up");
+    turn.stop();
+    let events = turn.end();
+    assert_eq!(result(&events)["outcome"], "interrupted");
+    assert_eq!(result(&events)["cleanup"], "complete");
+    gone(&w);
+}
+
+#[test]
+fn a_crash_of_the_agent_is_told_and_its_secrets_are_not() {
+    let w = Workspace::new();
+    let mut script = asking();
+    script.extend([
+        claude::answer("q"),
+        json!({"errors": "Panic with ghp_0123456789abcdefghijABCDEFGHIJ\n\u{1b}[31mat line 7\n"}),
+        json!({"child": "plain"}),
+        json!({"die": true}),
+    ]);
+    let mut turn = launch(&w, "claude", "review", &script);
+    turn.asked(1);
+    yes(&turn.dir, 1);
+    let events = turn.end();
+    let result = failed(&events, "crashed");
+    assert_eq!(
+        result["error"],
+        "Claude Code ended in the middle of the turn."
+    );
+    assert!(result["next"].as_str().unwrap().contains("`claude`"));
+    assert_eq!(last_step(&events)["status"], "interrupted");
+    let errors = turn.errors();
+    assert!(errors.contains("Panic with [redacted]\n"), "{errors}");
+    assert!(errors.contains("at line 7") && !errors.contains('\u{1b}'));
+    gone(&w);
+}
+
+#[test]
+fn an_agent_that_closes_its_output_is_ended_at_once() {
+    let w = Workspace::new();
+    let mut script = working();
+    script.extend([json!({"close": true}), json!({"await": "never"})]);
+    let begun = Instant::now();
+    let events = run(&w, "claude", "review", &script);
+    failed(&events, "crashed");
+    assert!(begun.elapsed() < Duration::from_secs(5));
+    gone(&w);
+}
+
+#[test]
+fn what_cannot_be_understood_ends_the_turn_and_a_long_output_does_not() {
+    let long = |line: &str| json!({ "long": line });
+    let reply =
+        r#"{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"LONG"}]}}"#;
+    let output = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"LONG"}]}}"#;
+    for broken in [json!({"raw": "{\"type\": \"assist\n"}), long(reply)] {
+        let w = Workspace::new();
+        let mut script = working();
+        script.push(broken);
+        let events = run(&w, "claude", "review", &script);
+        let result = failed(&events, "protocol");
+        assert!(result["next"].as_str().unwrap().contains("claude update"));
+        gone(&w);
+    }
+    let w = Workspace::new();
+    let mut script = working();
+    script.extend([
+        // Notes among the messages mean nothing.
+        json!({"raw": "a note\n\n"}),
+        long(output),
+        claude::text("m2", "Done."),
+        claude::done(),
+    ]);
+    let events = run(&w, "claude", "review", &script);
+    assert_eq!(result(&events)["outcome"], "completed");
+    assert_eq!(notices(&events).len(), 1);
+}
+
+#[test]
+fn an_agent_that_begins_too_much_at_once_is_ended() {
+    let w = Workspace::new();
+    let mut script = claude::open("default");
+    let steps = (0..4200).map(|at| {
+        let step = claude::tool(&format!("t{at}"), "Bash", json!({"command": "make"}));
+        format!("{}\n", step["say"]).replace("$prompt/uuid", MESSAGE)
+    });
+    script.extend([json!({"raw": steps.collect::<String>()}), claude::done()]);
+    let events = run(&w, "claude", "review", &script);
+    let result = failed(&events, "agent_error");
+    let much = "It has more open at once than Axio can keep track of.";
+    assert_eq!(result["error"], much);
+    gone(&w);
+}
+
+#[test]
+fn an_agent_that_never_answers_runs_out_of_time() {
+    let w = Workspace::new();
+    let script = [json!({"await": "never"})];
+    install(&w, "codex", &script);
+    let quick = [("AXIO_DEV_AGENT_START_MS", "700")];
+    let mut turn = begin(&w, "turn-1", &about(&w, "codex", "review"), &quick);
+    let events = turn.end();
+    let result = failed(&events, "start_timeout");
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Codex did not answer in time")
+    );
+    assert_eq!(delivered(&events), ["not_arrived"]);
+    gone(&w);
+}
+
+#[test]
+fn a_result_that_cannot_be_written_shows_in_the_exit_code() {
+    use std::io::{BufRead, BufReader};
+    let w = Workspace::new();
+    let mut script = claude::open("default");
+    // It stays for a moment after its turn.
+    script.extend([claude::done(), json!({"await": "leave"})]);
+    install(&w, "claude", &script);
+    prepare(&w, "turn-1", &about(&w, "claude", "review"));
+    let mut command = quiet(&w, &["agent", "--desktop-run", "turn-1"]);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = start(&mut command);
+    let mut record = BufReader::new(child.stdout.take().unwrap()).lines();
+    // Nobody can take the last line any more.
+    let ended = record.find(|line| line.as_ref().unwrap().contains("turn.ended"));
+    assert!(ended.is_some());
+    drop(record);
+    go(&w, "leave");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(errors, "Axio could not write the turn's record.\n");
+}
+
+/// The most bytes that a file of a cramped turn may have.
+const TINY: usize = 16 * 1024;
+
+/// Starts a turn on a disk that is as good as full: its file `name` has
+/// room for just `room` more bytes.
+fn cramped(w: &Workspace, name: &str, room: usize) -> Turn {
+    let dir = prepare(w, "turn-1", &about(w, "claude", "review"));
+    let mut fill = json!({"type": "fill", "text": ""}).to_string();
+    let text = "x".repeat(TINY - room - fill.len() - 1);
+    fill.insert_str(fill.len() - 2, &text);
+    fs::write(dir.join(name), format!("{fill}\n")).unwrap();
+    // macOS has no limit for a file that is only added to.
+    let mut full = OpenOptions::new().write(true).open(dir.join(name)).unwrap();
+    full.seek(SeekFrom::End(0)).unwrap();
+    let mut command = desktop(w, "turn-1", &dir);
+    match name {
+        "record" => command.stdout(full),
+        _ => command.stderr(full),
+    };
+    limit_files(&mut command, TINY as u64);
+    let child = start(&mut command);
+    Turn { dir, child }
+}
+
+#[test]
+fn a_turn_that_cannot_be_recorded_starts_no_agent() {
+    // There is room for nothing, or only for the first of its lines.
+    for room in [0, 120] {
+        let w = Workspace::new();
+        install(&w, "claude", &claude::whole("Never."));
+        let mut turn = cramped(&w, "record", room);
+        let code = wait_for("the turn to end", || turn.child.try_wait().unwrap());
+        assert_eq!(code.code(), Some(1), "{room}: {}", turn.errors());
+        assert!(!w.0.join("agent/processes").exists(), "{room}: it started");
+        let record = fs::read_to_string(turn.dir.join("record")).unwrap();
+        assert_eq!(record.contains("turn.started"), room != 0, "{record}");
+    }
+}
+
+#[test]
+fn error_output_that_cannot_be_kept_changes_nothing() {
+    let w = Workspace::new();
+    let mut script = vec![json!({"errors": "A word of warning.\n"})];
+    script.extend(claude::whole("Done."));
+    install(&w, "claude", &script);
+    let mut turn = cramped(&w, "errors", 0);
+    let events = turn.end();
+    assert_eq!(result(&events)["outcome"], "completed");
+    assert_eq!(turn.child.wait().unwrap().code(), Some(0));
+}
+
+#[test]
+fn a_stop_while_the_agent_tells_its_version_leaves_its_end_open() {
+    let w = Workspace::new();
+    install(&w, "claude", &claude::whole("Never."));
+    keep_the_version(&w);
+    let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
+    marked(&w, "processes");
+    // Nothing waits for that program once it is told to end.
+    let events = stop_and_say(&w, &mut turn, "unknown");
+    assert_eq!(delivered(&events), ["not_arrived"]);
+}
+
+#[test]
+fn a_reason_of_the_agent_is_passed_on() {
+    let limit = json!({"type": "rate_limit_event", "rate_limit_info": {
+        "status": "rejected", "rateLimitType": "five_hour", "utilization": 1.0,
+        "resetsAt": 1_798_600_000}});
+    let error = json!({"type": "assistant", "error": "rate_limit",
+        "message": {"id": "m", "content": []}});
+    let mut limited = claude::open("default");
+    limited.extend([
+        super::super::scripts::say(limit),
+        super::super::scripts::say(error),
+        claude::broke("You have reached your limit."),
+    ]);
+    let mut out = claude::open("default");
+    out.push(claude::broke("Invalid API key. Please run /login"));
+    let mut other = claude::open("default");
+    other.push(claude::broke("The model is not there."));
+    for (script, cause, error) in [
+        (
+            limited,
+            "limit",
+            "Claude Code has reached a usage limit. You have reached your limit.",
+        ),
+        (
+            out,
+            "not_signed_in",
+            "Claude Code is not signed in. Invalid API key. Please run /login",
+        ),
+        (other, "agent_error", "The model is not there."),
+    ] {
+        let w = Workspace::new();
+        let events = run(&w, "claude", "review", &script);
+        assert_eq!(failed(&events, cause)["error"], error);
+        let limits = of(&events, "agent.limit");
+        assert_eq!(limits.len(), usize::from(cause == "limit"));
+        assert!(limits.iter().all(|it| it["resets_at"] == 1_798_600_000));
+    }
+}
+
+#[test]
+fn nothing_is_started_when_it_must_not_be() {
+    let w = Workspace::new();
+    let whole = claude::whole("Never.");
+    let refused = |about: &Value, cause: &str| {
+        let mut turn = begin(&w, &format!("turn-{cause}"), about, &[]);
+        let events = turn.end();
+        let error = failed(&events, cause)["error"].clone();
+        assert_eq!(types(&events)[0], "turn.started");
+        assert!(of(&events, "agent.starting").is_empty());
+        assert_eq!(delivered(&events), ["not_arrived"]);
+        assert!(heard(&w).is_empty());
+        error
+    };
+    refused(&about(&w, "claude", "review"), "not_installed");
+
+    install(&w, "claude", &whole);
+    let mut other = about(&w, "claude", "review");
+    other["agent"]["program"] = json!("/opt/other/claude");
+    refused(&other, "program_changed");
+
+    let mut entered = about(&w, "claude", "read");
+    entered["agent"] = json!({"id": "example-1", "kind": "acp", "name": "Example agent",
+        "program": w.0.join("bin/claude"), "command": ["claude"]});
+    refused(&entered, "cannot_read_only");
+    entered["mode"] = "review".into();
+    refused(&entered, "agent_error");
+}
+
+#[test]
+fn a_program_that_the_project_brings_along_is_none_to_run() {
+    let w = Workspace::new();
+    install(&w, "claude", &claude::whole("Done."));
+    // The project's own stands first on the search path.
+    w.put("work/bin/claude", "#!/bin/sh\necho > ran\n");
+    let own = w.work().join("bin");
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    fs::set_permissions(own.join("claude"), mode).unwrap();
+    let path = |second: &Path| format!("{}:{}", own.display(), second.display());
+    let both = path(&w.0.join("bin"));
+    let mut turn = begin(
+        &w,
+        "turn-1",
+        &about(&w, "claude", "review"),
+        &[("PATH", &both)],
+    );
+    assert_eq!(result(&turn.end())["outcome"], "completed");
+    assert!(!w.work().join("ran").exists());
+
+    // A home folder holds the person's own programs, also as a project.
+    let mut at_home = about(&w, "claude", "review");
+    fs::remove_file(own.join("claude")).unwrap();
+    fs::rename(w.0.join("bin/claude"), own.join("claude")).unwrap();
+    at_home["agent"]["program"] = json!(own.join("claude"));
+    let home = w.work().display().to_string();
+    let more = [("PATH", both.as_str()), ("HOME", &home)];
+    let mut turn = begin(&w, "turn-2", &at_home, &more);
+    assert_eq!(
+        result(&turn.end())["outcome"],
+        "completed",
+        "{}",
+        turn.errors()
+    );
+}
+
+#[test]
+fn an_agent_that_is_too_old_gets_no_message() {
+    for (program, version) in [
+        ("claude", "2.1.9 (Claude Code)"),
+        ("codex", "codex-cli 0.1.0"),
+    ] {
+        let w = Workspace::new();
+        w.put("agent/version", version);
+        let events = run(&w, program, "review", &[]);
+        let end = failed(&events, "too_old");
+        assert!(
+            end["error"].as_str().unwrap().contains(" or later."),
+            "{end}"
+        );
+        assert!(
+            end["next"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("`{program} update`"))
+        );
+        assert_eq!(delivered(&events), ["not_arrived"]);
+        assert!(heard(&w).is_empty());
+        gone(&w);
+    }
+}
+
+#[test]
+fn a_turn_of_another_agent_has_the_folder_alone_even_to_read() {
+    let w = Workspace::new();
+    let mut script = claude::open("plan");
+    script.extend([
+        json!({"mark": "up"}),
+        json!({"await": "on"}),
+        claude::done(),
+    ]);
+    let mut first = launch(&w, "claude", "read", &script);
+    marked(&w, "up");
+    let mut second = begin(&w, "turn-2", &about(&w, "claude", "read"), &[]);
+    let events = second.end();
+    let busy = failed(&events, "folder_busy");
+    assert_eq!(
+        busy["error"],
+        "Another turn is working in this folder. Wait until it is done or stop it, then try again."
+    );
+    assert_eq!(delivered(&events), ["not_arrived"]);
+    go(&w, "on");
+    assert_eq!(result(&first.end())["outcome"], "completed");
+}
+
+/// Wherever the process is when it dies, all that it started ends, the
+/// folder is not taken for one at work, and nobody is told a result.
+#[test]
+fn a_crash_of_the_turn_leaves_nothing_running() {
+    let up = |mut script: Vec<Value>| {
+        script.extend([
+            json!({"child": "stubborn"}),
+            json!({"mark": "up"}),
+            json!({"await": "never"}),
+        ]);
+        script
+    };
+    let mut background = claude::open("default");
+    background.extend([claude::background(&["make watch"]), claude::done()]);
+    for script in [
+        up(Vec::new()),
+        up(claude::greet()),
+        up(working()),
+        up(asking()),
+        up(background),
+    ] {
+        let w = Workspace::new();
+        let mut turn = launch(&w, "claude", "review", &script);
+        marked(&w, "up");
+        turn.child.kill().unwrap();
+        let events = turn.end();
+        assert!(of(&events, "result").is_empty());
+        gone(&w);
+        // The folder is free again, and the chat goes on from what is
+        // known of it.
+        let mut again = claude::reopen("default");
+        again.extend([claude::text("m1", "Here again."), claude::done()]);
+        install(&w, "claude", &again);
+        let mut about = about(&w, "claude", "review");
+        about["session"] = events[0]["session"].clone();
+        let mut next = begin(&w, "turn-2", &about, &[]);
+        let events = next.end();
+        assert_eq!(result(&events)["outcome"], "completed", "{}", next.errors());
+    }
+}

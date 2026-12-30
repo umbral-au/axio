@@ -240,8 +240,10 @@ see [target architecture](../target-architecture.md#distribution).
   `.github/workflows/ci.yml` runs on `ubuntu-latest` (x86-64) for code
   PRs, on `macos-latest` (arm64) for risky and Mac changes, and on both
   after each merge and daily. Both run
-  in [rehearsal](../alpha.md). Linux arm64, Intel macOS and older Linux
-  compatibility still need verification. · **Docs.** [Baseline](../performance.md#baseline--12-december-2026-utc)
+  in [rehearsal](../alpha.md). Statement 3 does not hold: the Linux file
+  of the second alpha needs glibc 2.39, so it does not start on Ubuntu
+  22.04 or Debian 12. Linux arm64 and Intel macOS still need
+  verification. · **Docs.** [Baseline](../performance.md#baseline--12-december-2026-utc)
 
 ## DST-012 · Native Windows
 
