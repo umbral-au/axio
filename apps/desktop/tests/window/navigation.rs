@@ -28,7 +28,13 @@ async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 }
 
+pub(super) fn step(name: &str) {
+    static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    eprintln!("[{:.3}s] Starting {name}", START.elapsed().as_secs_f64());
+}
+
 pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
+    step("Command picker");
     let original = handle.read_with(cx, |app, _| app.index).unwrap();
     handle
         .update(cx, |app, w, cx| {
@@ -58,7 +64,9 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
             app.act(Command::CancelField, w, cx);
         })
         .unwrap();
+    step("Insert path");
     paths::run(handle, cx).await;
+    step("Early Return");
     handle
         .update(cx, |app, w, cx| {
             app.act(
@@ -163,21 +171,37 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
         }
     }
     eprintln!("Early Return passed. Waited for the best file and cancelled stale choices.");
+    step("Mouse selection");
     stale_click(handle, cx).await;
+    step("Reopen tab");
     reopen(handle, cx);
+    step("Replace");
     replace(handle, cx).await;
+    step("Picker pages");
     page(handle, cx);
+    step("Disk refresh");
     refresh(handle, cx).await;
+    step("Separate edits");
     combine(handle, cx);
+    step("Conversation reading");
     reading::run(handle, cx);
+    step("Terminal excerpt");
     output::run(handle, cx).await;
+    step("Move draft");
     transfer::run(handle, cx);
+    step("Precise Find");
     precision::run(handle, cx).await;
+    step("Symbol navigation");
     symbols::run(handle, cx);
+    step("Line commands");
     lines::run(handle, cx).await;
+    step("Project replacement");
     project_replace::run(handle, cx).await;
+    step("Keys after clicks");
     clicks::run(handle, original, available, cx).await;
+    step("Worktree switching");
     worktrees::run(handle, original, cx).await;
+    step("Rights");
     rights::run(handle, cx).await;
 }
 

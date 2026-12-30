@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from trials import original
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 16
 UNIX_ONLY = True
@@ -68,10 +68,10 @@ esac
                  ["checkout", "-qb", "tide-fix"],
                  ["commit", "-q", "--allow-empty", "-m", "feat: follow the tide"]]:
         subprocess.run(["git", *args], cwd=bay, env=alone, check=True, timeout=10)
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", bay, "--test-pull-requests"], cwd=ctx.root,
-                         env=dict(ctx.env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_GH=str(programs),
-                                  AXIO_TRIAL_PROGRAMS=os.pathsep.join([str(programs), "/usr/bin", "/bin"])),
-                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", bay, "--test-pull-requests"], cwd=ctx.root,
+                    env=dict(ctx.env, HOME=str(state), AXIO_DIR=str(state), AXIO_TRIAL_GH=str(programs),
+                             AXIO_TRIAL_PROGRAMS=os.pathsep.join([str(programs), "/usr/bin", "/bin"])),
+                    timeout=90)
     verify(run)
     if b"Pull requests passed." not in run.stdout:
         sys.exit("The pull request trial did not finish.")

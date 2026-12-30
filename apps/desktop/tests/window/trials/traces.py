@@ -219,7 +219,9 @@ class Effects:
                     yield ("remove " if mask & 0x200 else "save ") + name
 
 
-def observe(folder, app, env, verify, area, case):
+def observe(folder, app, env, area, case):
+    from voice_trials import run_trial, verify
+
     data = folder / "data"
     shore = folder / "shore"
     for path in (data, shore, folder / "inlet"):
@@ -234,9 +236,8 @@ def observe(folder, app, env, verify, area, case):
                  USERPROFILE=str(data), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     effects = Effects(data)
     try:
-        result = subprocess.run([folder / app.name, "--window-trial", shore, "--test-traces"],
-                                env=clean, cwd=folder, timeout=55, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = run_trial([folder / app.name, "--window-trial", shore, "--test-traces"],
+                           env=clean, cwd=folder, timeout=55, stdin=subprocess.DEVNULL)
         verify(result)
         lines = list(effects.lines())
     finally:
@@ -285,7 +286,7 @@ def compare(area, lines):
 
 
 def run(ctx):
-    from voice_trials import app, verify
+    from voice_trials import app
     root, env = ctx.root, ctx.env
     passed = True
     for area, cases in CASES.items():
@@ -296,7 +297,7 @@ def run(ctx):
             with tempfile.TemporaryDirectory(dir=root) as folder:
                 lines.append(f"[{case}]")
                 try:
-                    lines.extend(observe(Path(folder), app, env, verify, area, case))
+                    lines.extend(observe(Path(folder), app, env, area, case))
                 except (subprocess.SubprocessError, SystemExit) as error:
                     print(f"{case} failed: {error}", flush=True)
                     failed.append(case)

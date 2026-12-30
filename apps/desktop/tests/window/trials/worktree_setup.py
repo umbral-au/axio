@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from trials import original
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 12
 UNIX_ONLY = True
@@ -29,10 +29,10 @@ def run(ctx):
     turn.write_text(json.dumps({"replies":[
         [{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":"tide\n"}}}],
         [{"text":"Finished."}]]}))
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", harbour, "--test-worktree-setup"], cwd=ctx.root,
-                         env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
-                                  AXIO_DEV_SCRIPT=str(turn), AXIO_TRIAL_TRASH=str(trash)),
-                         timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", harbour, "--test-worktree-setup"], cwd=ctx.root,
+                    env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                             AXIO_DEV_SCRIPT=str(turn), AXIO_TRIAL_TRASH=str(trash)),
+                    timeout=90)
     verify(run)
     left = sorted(p.name for p in cove.iterdir())
     if b"Worktree set-up passed." not in run.stdout or left != [
