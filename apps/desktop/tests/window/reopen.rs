@@ -1,9 +1,9 @@
+#[cfg(target_os = "macos")]
 use super::accessible;
 use super::{
     AnyWindowHandle, AsyncApp, Axio, Command, EntityInputHandler, WindowHandle, editor,
     interaction, list_key, pump_until, px, scripted_review,
 };
-#[cfg(target_os = "macos")]
 use crate::find;
 use gpui::{Bounds, ClipboardItem, Keystroke, MouseDownEvent, MouseUpEvent, PlatformInput};
 
