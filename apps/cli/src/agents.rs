@@ -10,7 +10,7 @@
 //! | `id`, `kind`, `name` | As a turn's `about` wants them |
 //! | `program` | The absolute path of the program that would run |
 //! | `version`, `lowest` | Its version, and the lowest one Axio can use |
-//! | `state` | `ready`, `not_installed`, `too_old`, `not_signed_in`, or `unknown` when the program did not say |
+//! | `state` | `ready`, `not_installed`, `inside_project` when Axio found it only there and did not ask it, `too_old`, `not_signed_in`, or `unknown` when the program did not say |
 //! | `account` | `subscription`, `api_key` or `other`, never whose it is |
 //! | `plan` | The name of the plan, if the agent tells it |
 //! | `sign_in` | What a person types in a terminal to sign in |
@@ -57,7 +57,9 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
 fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let command = agent.version_command().program;
     // Desktop names the program by its path in text.
-    let program = program::find(command, Some(project)).filter(|it| it.to_str().is_some());
+    let found = program::find(command, Some(project));
+    let inside = found.is_none() && program::find(command, None).is_some();
+    let program = found.filter(|it| it.to_str().is_some());
     let (version, sign_in) = match &program {
         None => (None, SignIn::Unknown),
         Some(program) => ask(runtime, agent, program),
@@ -67,6 +69,12 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let lowest = agent.lowest_version();
     let old = version.as_deref().map(|it| agent.is_too_old(it));
     let (state, next) = match (&program, old, &sign_in) {
+        (None, ..) if inside => (
+            "inside_project",
+            Some(format!(
+                "Axio does not ask programs inside this project. Open a folder that does not hold `{command}`."
+            )),
+        ),
         (None, ..) => (
             "not_installed",
             Some(format!(
