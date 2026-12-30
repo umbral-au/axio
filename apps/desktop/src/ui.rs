@@ -1,3 +1,4 @@
+#[path = "activity/page.rs"]
 pub(crate) mod activity;
 mod browse;
 pub(crate) use browse::Browser;

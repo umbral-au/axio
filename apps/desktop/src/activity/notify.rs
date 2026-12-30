@@ -1,7 +1,7 @@
 //! Tells someone who looks elsewhere that an agent needs them, failed or is
 //! done. Each of the three is off until the user switches it on, and only
 //! that lets the system ask for its permission.
-use super::*;
+use crate::*;
 use drafts::notifications::Unsaved;
 use gpui::{AnyWindowHandle, Task, WeakEntity};
 use std::time::{Duration, Instant};
