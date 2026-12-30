@@ -415,18 +415,25 @@ mod tests {
 
     #[test]
     fn a_turn_that_cannot_stop_still_ends_soon_after_its_stop_file() {
-        stuck(
-            "a_turn_that_cannot_stop_still_ends_soon_after_its_stop_file",
-            false,
-        );
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "ask::desktop::tests::a_turn_that_cannot_stop_still_ends_soon_after_its_stop_file",
+        ]);
+        stuck(child, false);
     }
 
     #[test]
     fn a_turn_stuck_writing_its_result_still_ends() {
-        stuck("a_turn_stuck_writing_its_result_still_ends", true);
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "ask::desktop::tests::a_turn_stuck_writing_its_result_still_ends",
+        ]);
+        stuck(child, true);
     }
 
-    fn stuck(test: &str, finishing: bool) {
+    fn stuck(mut child: Command, finishing: bool) {
         if let Some(data) = std::env::var_os(CHILD) {
             let folder = Arc::new(Folder::open(Path::new(&data), "one").unwrap());
             let (_turn, cancel) = axio_core::turn();
@@ -451,10 +458,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("stop"), "").unwrap();
-        let ended = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &format!("ask::desktop::tests::{test}")])
-            .env(CHILD, &data)
-            .output();
+        let ended = child.env(CHILD, &data).output();
         fs::remove_dir_all(&data).unwrap();
         assert_eq!(ended.unwrap().status.code(), Some(130));
     }
