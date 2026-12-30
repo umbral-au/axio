@@ -8,7 +8,8 @@ use axio_protocol::{LINE_LIMIT as LINE, exit};
 use serde_json::{Value, json};
 
 use super::filter::Filter;
-use crate::ask::json::{VERSION, line};
+use crate::ask::json::VERSION;
+use crate::json::line;
 
 /// The most a turn may write. An agent that never stops talking would
 /// fill the disk.

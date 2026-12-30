@@ -810,7 +810,7 @@ impl Run {
             result["cleanup"] = if lingering { "lingering" } else { "complete" }.into();
             result["context"] = context.as_ref().map_or(Value::Null, json::context);
             let mut bytes = std::mem::take(&mut host.out.held);
-            bytes.extend_from_slice(&json::line(&result));
+            bytes.extend_from_slice(&crate::json::line(&result));
             match stdio::finish(&bytes, FINISH_LIMIT) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
@@ -1438,7 +1438,7 @@ struct Out<'t> {
 
 impl Out<'_> {
     fn line(&mut self, value: &Value) -> io::Result<()> {
-        self.write(&json::line(value))
+        self.write(&crate::json::line(value))
     }
 
     /// Writes answer text, made safe first for a terminal even when a

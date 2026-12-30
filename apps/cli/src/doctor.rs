@@ -136,7 +136,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     let mut out = Vec::new();
     for finding in &found {
         if options.json {
-            out.extend(crate::ask::json::line(&json!({
+            out.extend(crate::json::line(&json!({
                 "check": finding.check,
                 "status": finding.status.name(),
                 "message": finding.message,
