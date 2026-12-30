@@ -155,6 +155,14 @@ Axio can run another coding agent on your computer, such as Claude Code or
 Codex. Desktop cannot start such a turn yet. It shows one that runs in a
 chat, also after you quit and open Axio again.
 
+In **Read only**, Claude Code gets no commands, edits, helpers, external
+tool servers, web search or web fetch. Claude Code keeps to these limits
+itself. Axio turns off your hooks and skips project settings. Your
+organisation’s managed hooks can still run.
+
+Codex warnings, including warnings about settings, appear in quotes beside
+the reply. Axio shows up to five different warnings and says if more came.
+
 The agent's own name stands above its reply. Its steps have the same words
 as Axio's own, so **Read file**, **File change** and **Command** mean the
 same for every agent. Beside that, you see:

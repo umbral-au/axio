@@ -85,7 +85,7 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
-pub use capture::{Keep, Kept, Limits, Output};
+pub use capture::{Keep, Kept, Limits, Output, Progress};
 pub use dialogue::{Dialogue, ERRORS_KEPT, Said, UNREAD};
 pub use strays::Strays;
 
@@ -152,6 +152,7 @@ pub struct Spec {
     grace: Duration,
     /// A background child reads a pipe its handle writes to.
     piped: bool,
+    stdout_only: bool,
 }
 
 impl Spec {
@@ -168,6 +169,7 @@ impl Spec {
             timeout: TIMEOUT,
             grace: GRACE,
             piped: false,
+            stdout_only: false,
         }
     }
 
@@ -221,6 +223,12 @@ impl Spec {
         self
     }
 
+    /// Discard standard error when the caller needs an exact reply.
+    pub fn stdout_only(mut self) -> Spec {
+        self.stdout_only = true;
+        self
+    }
+
     fn command(&self) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(&self.program);
         for arg in &self.args {
@@ -240,7 +248,11 @@ impl Spec {
             .envs(self.env.iter().map(|(name, value)| (name, value)))
             .stdin(stdin)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(if self.stdout_only {
+                Stdio::null()
+            } else {
+                Stdio::piped()
+            });
         command
     }
 }
@@ -283,20 +295,6 @@ pub struct Outcome {
     /// Where the whole output went, for a cut output of a child run with
     /// a keeper. `None` when nothing was cut or no keeper was given.
     pub kept: Option<Kept>,
-}
-
-/// What a running child has written so far, as
-/// [`Runtime::watch_process`] reports it.
-#[derive(Debug)]
-#[non_exhaustive]
-pub struct Progress<'a> {
-    /// Since the call started the child.
-    pub elapsed: Duration,
-    /// Every byte the child has written so far, kept or not.
-    pub written: u64,
-    /// The latest output kept, at most [`RECENT`] bytes. It may begin
-    /// inside a line or a character.
-    pub recent: &'a [u8],
 }
 
 /// What [`Runtime::watch_process`] calls with each report.

@@ -468,6 +468,27 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         draw(handle, cx);
     };
+    // The button keeps the keyboard while another window is in front.
+    let pause = Duration::from_millis(150);
+    for key in ["enter", "space"] {
+        for behind in ["drawn", "not drawn"] {
+            ready(handle, cx).await;
+            focus(cx);
+            if behind == "drawn" {
+                FRONT.set(false);
+                draw(handle, cx);
+                FRONT.set(true);
+            }
+            handle
+                .update(cx, |app, w, cx| app.switched_window(w, cx))
+                .unwrap();
+            cx.background_executor().timer(pause).await;
+            hold(handle, cx, key, 0);
+            let why = format!("{key} right after coming back approved it, {behind}");
+            assert_eq!(question(handle, cx), first, "{why}");
+        }
+    }
+    ready(handle, cx).await;
     focus(cx);
     for key in ["enter", "space"] {
         hold(handle, cx, key, 5);
