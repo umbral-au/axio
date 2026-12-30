@@ -179,7 +179,7 @@ adds its entry under Unreleased.
   goes, also in a low window with the terminal open. With an error and a
   notice at once it moved down a little, and back when one of them went. In
   a very low window the terminal still gives way
-  ([#NNN](https://github.com/umbral-au/axio/pull/NNN)).
+  ([#276](https://github.com/umbral-au/axio/pull/276)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 
