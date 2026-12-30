@@ -115,7 +115,9 @@ impl crate::Axio {
             if reset {
                 save(&data, None)?;
                 self.last_choice = Default::default();
-                return last_choice::save(&data, &self.last_choice);
+                self.forget_notifications();
+                last_choice::save(&data, &self.last_choice)?;
+                return notifications::save(None, true).map_err(|_| reject());
             }
             // A build without conversations preserves their saved choices.
             #[cfg(not(feature = "voice-local"))]

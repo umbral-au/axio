@@ -208,7 +208,7 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let looked = looked.await;
             let asked = this.update_in(cx, |app, window, cx| {
-                if !shown(app, &id) || app.decision_pending(window) || app.picker.is_some() {
+                if !shown(app, &id) || app.decision_pending(window) || app.covered() {
                     return None;
                 }
                 cx.notify();

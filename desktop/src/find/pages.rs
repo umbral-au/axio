@@ -218,7 +218,7 @@ impl Axio {
                     || p.selected != selected
                     || app.confirming
                     || app.input.is_some()
-                    || app.picker.is_some()
+                    || app.covered()
                     || p.loading
                     || p.chat().agent.running()
                     || p.chat().agent.session.as_ref() != Some(&id)

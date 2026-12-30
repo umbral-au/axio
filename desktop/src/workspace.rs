@@ -811,6 +811,7 @@ impl Axio {
                 }
                 app.capture();
                 let pending = app.decision_pending(window);
+                let covered = app.covered();
                 let listed = app.folders_here();
                 let on_screen = listed.contains(&index);
                 let p = &mut app.projects[index];
@@ -886,7 +887,7 @@ impl Axio {
                             && app.archived == archived
                             && p.selected == selected
                             && app.input.is_none()
-                            && app.picker.is_none()
+                            && !covered
                             && app.find.is_none()
                             && !pending;
                         // Restoring an archived row also changes a saved preference.
@@ -951,7 +952,7 @@ impl Axio {
         else {
             return;
         };
-        if p.loading || self.confirming || self.input.is_some() || self.picker.is_some() {
+        if p.loading || self.confirming || self.input.is_some() || self.covered() {
             return;
         }
         if chat.agent.running() {
@@ -989,6 +990,7 @@ impl Axio {
             let result = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 let pending = app.decision_pending(window);
+                let covered = app.covered();
                 let p = &mut app.projects[index];
                 p.loading = false;
                 cx.notify();
@@ -999,7 +1001,7 @@ impl Axio {
                     || p.selected != selected
                     || pending
                     || app.input.is_some()
-                    || app.picker.is_some()
+                    || covered
                     || app.find.is_some()
                     || p.chat().agent.running()
                     || (refresh && !p.chat().can_refresh())

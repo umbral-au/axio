@@ -199,6 +199,12 @@ impl Axio {
                     cx,
                 )
                 .aria_label(format!("Activity{}", counted(&states)))
+                .aria_toggled(if self.page.is_some() {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .when(self.page.is_some(), |s| s.bg(SURFACE_SELECTED))
                 .child(div().flex_1())
                 .child(match states.into_iter().next() {
                     Some((label, state)) => parts::marked(state, label),
@@ -625,7 +631,7 @@ impl Axio {
 }
 
 // A row with a second line grows with the text.
-fn row_height(two_lines: bool, scale: f32) -> gpui::Pixels {
+pub(super) fn row_height(two_lines: bool, scale: f32) -> gpui::Pixels {
     px(if two_lines { 51. * scale.max(1.) } else { 32. })
 }
 
@@ -671,7 +677,7 @@ fn project_states<'a>(
     states
 }
 
-fn counted(states: &[(String, State)]) -> String {
+pub(super) fn counted(states: &[(String, State)]) -> String {
     states
         .iter()
         .map(|(label, _)| format!(" · {label}"))

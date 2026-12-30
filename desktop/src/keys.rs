@@ -201,6 +201,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("escape", CancelField, Some("PullRequest")),
         #[cfg(feature = "voice-local")]
         bind(shortcut!("enter"), AskAgent, Some("PullRequest")),
+        bind("escape", Close, Some("Page")),
         bind(shortcut!("j"), ShowTerminal, None),
         bind(shortcut!("alt-up"), TallerTerminal, None),
         bind(shortcut!("alt-down"), ShorterTerminal, None),
@@ -787,6 +788,23 @@ mod tests {
         assert_eq!(bound("cmd-w", &["Axio"]), action("Close"));
         assert_eq!(bound("cmd-shift-w", &["Axio"]), action("CloseWindow"));
         assert_eq!(bound("cmd-shift-n", &["Axio"]), None);
+    }
+
+    #[test]
+    fn escape_closes_a_page_and_leaves_the_rest_to_its_list() {
+        let page = &["Axio", "Page"];
+        assert_eq!(bound("escape", page), action("Close"));
+        assert_eq!(bound("escape", &["Axio"]), None);
+        // A list above the page goes first.
+        assert_eq!(
+            bound("escape", &["Axio", "Page", "Picker"]),
+            action("CancelField")
+        );
+        assert_eq!(bound("cmd-shift-a", page), action("ActivityList"));
+        assert_eq!(bound("tab", page), action("FocusNext"));
+        for key in ["up", "down", "home", "end", "enter"] {
+            assert_eq!(bound(key, page), None, "{key}");
+        }
     }
 
     #[test]
