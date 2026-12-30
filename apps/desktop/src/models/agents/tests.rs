@@ -232,3 +232,35 @@ mod programs {
         );
     }
 }
+
+#[test]
+fn a_late_answer_and_an_old_sign_in_row_cannot_follow_a_project_switch() {
+    let (a, b) = (crate::project::fixture(), crate::project::fixture());
+    let old = found("codex", "Codex", "not_signed_in");
+    let local = found("codex", "Codex", "inside_project");
+    let mut agents = Agents::default();
+    let first = agents.begin(&a).unwrap();
+    agents.finish(&first, &a, Ok(vec![old.clone()]));
+    let slow = agents.begin(&a).unwrap();
+    assert!(agents.begin(&a).is_none());
+    assert_eq!(agents.found, [old.clone()]);
+    let next = agents
+        .begin(&b)
+        .expect("look in B while A is still checking");
+    assert!(agents.found.is_empty());
+    agents.finish(&slow, &b, Ok(vec![old.clone()]));
+    assert!(agents.checking && agents.found.is_empty());
+    agents.finish(&next, &b, Ok(vec![local.clone()]));
+    assert_eq!(agents.found, [local]);
+    let stale = agents.begin(&a).unwrap();
+    agents.begin(&b).unwrap();
+    let latest = agents.begin(&a).unwrap();
+    agents.finish(&stale, &a, Ok(vec![old]));
+    assert!(agents.checking && agents.found.is_empty());
+    agents.finish(&latest, &a, Err(BAD));
+    assert_eq!(agents.problem, Some(BAD));
+    let again = agents.begin(&a).unwrap();
+    agents.finish(&again, &b, Ok(vec![found("codex", "Codex", "ready")]));
+    assert!(!agents.checking && agents.found.is_empty());
+    assert!(agents.begin(&b).is_some());
+}

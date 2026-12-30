@@ -5,7 +5,7 @@
 use super::*;
 use axio_protocol::review_text::hidden;
 use serde_json::{Value, json};
-use std::ffi::OsString;
+use std::{ffi::OsString, sync::Arc};
 mod list;
 
 const ARGS: [&str; 2] = ["agents", "--json"];
@@ -229,9 +229,53 @@ pub struct Agents {
     /// Why the last look at them failed.
     pub problem: Option<&'static str>,
     pub checking: bool,
+    // The search path excludes this project. An old answer cannot describe
+    // another folder, or even a later search in the same folder.
+    root: Option<Arc<PathBuf>>,
 }
 
 impl Agents {
+    pub(super) fn here(&self, root: &Path) -> bool {
+        self.root.as_deref().is_some_and(|path| path == root)
+    }
+
+    fn begin(&mut self, root: &Path) -> Option<Arc<PathBuf>> {
+        if !self.here(root) {
+            self.found.clear();
+            self.problem = None;
+        } else if self.checking {
+            return None;
+        }
+        let request = Arc::new(root.to_owned());
+        self.root = Some(request.clone());
+        self.checking = true;
+        Some(request)
+    }
+
+    fn finish(
+        &mut self,
+        request: &Arc<PathBuf>,
+        here: &Path,
+        answer: Result<Vec<Found>, &'static str>,
+    ) -> bool {
+        if !self
+            .root
+            .as_ref()
+            .is_some_and(|root| Arc::ptr_eq(root, request))
+        {
+            return false;
+        }
+        if !self.here(here) {
+            self.root = None;
+            self.checking = false;
+            self.found.clear();
+            self.problem = None;
+            return false;
+        }
+        self.learn(answer);
+        true
+    }
+
     // An agent seen before stays in the list while nothing newer is known.
     fn learn(&mut self, found: Result<Vec<Found>, &'static str>) {
         self.checking = false;
@@ -245,11 +289,13 @@ impl Agents {
 impl Axio {
     /// Asks which agents are here and in what state. One look at a time.
     pub(super) fn check_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.agents.checking || !offered() {
+        if !offered() {
             return;
         }
-        self.agents.checking = true;
         let root = self.project().root.clone();
+        let Some(request) = self.agents.begin(&root) else {
+            return;
+        };
         let task = cx.background_executor().spawn(async move {
             let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
             look(&exe, &root, search_path())
@@ -257,9 +303,11 @@ impl Axio {
         cx.spawn_in(window, async move |this, cx| {
             let found = task.await;
             let _ = this.update(cx, |app, cx| {
-                app.agents.learn(found);
-                app.renew_agents();
-                cx.notify();
+                let here = &app.projects[app.index].root;
+                if app.agents.finish(&request, here, found) {
+                    app.renew_agents();
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -275,15 +323,21 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.decision_pending(window) || !offered() {
+        if self.decision_pending(window)
+            || !offered()
+            || !self.agents.here(&self.project().root)
+            || !self.agents.found.iter().any(|row| {
+                row.agent == *agent && row.can_sign_in && row.state == State::NotSignedIn
+            })
+        {
             return;
         }
         let Some(typed) = agent.sign_in() else {
             return;
         };
         let name = &agent.name;
-        // Always a new tab, where no other program can take the words for an
-        // answer.
+        // A new tab avoids typing into an existing program. Shell startup
+        // files can still read input before the prompt appears.
         let sent = self.launch_shell(false)
             && self
                 .work_mut()
