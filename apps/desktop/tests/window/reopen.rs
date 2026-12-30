@@ -149,6 +149,18 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.editor.insert(app.editor.draft_stamp(), "\r\nx\r\nwave"));
         })
         .unwrap();
+    // Draw the taller prompt in the same event, before the listener runs.
+    window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    handle
+        .read_with(cx, |app, _| {
+            use std::task::{Context, Poll, Waker};
+
+            let mut task = Context::from_waker(Waker::noop());
+            let mut next = || std::pin::pin!(app.editor.changes.next()).poll(&mut task);
+            assert_eq!(next(), Poll::Ready(true), "resize swallowed the edit");
+            assert_eq!(next(), Poll::Pending, "resize queued a second change");
+        })
+        .unwrap();
     key(cx, "up");
     handle
         .read_with(cx, |app, _| {
@@ -295,6 +307,17 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     key(cx, "x");
     assert_eq!(file(cx), "sea!x\nx\nlagoon\n");
+    key(cx, undo);
+    assert_eq!(file(cx), "sea!\nx\nlagoon\n");
+    assert_eq!(draft(cx), "wave", "file undo changed the draft");
+    // The draft can still redo Add Selection while the file can redo x.
+    key(cx, redo);
+    assert_eq!(
+        file(cx),
+        "sea!x\nx\nlagoon\n",
+        "file redo missed its editor"
+    );
+    assert_eq!(draft(cx), "wave", "file redo changed the draft");
     key(cx, undo);
     assert_eq!(file(cx), "sea!\nx\nlagoon\n");
     key(cx, undo);

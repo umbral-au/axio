@@ -353,7 +353,10 @@ int main(void) {
         expect(shows(file, @"source edited"), "chat undo changed the file");
         undo(file);
         expect(shows(file, @"source"), "a file lost its undo while another file was shown");
+        expect(shows(chat, @"second draft"), "file undo changed the draft");
         redo(file);
+        expect(shows(file, @"source edited"), "file redo missed its editor");
+        expect(shows(chat, @"second draft"), "file redo changed the draft");
         load(file, "another file!", 1, "file b");
         undo(file);
         expect(shows(file, @"another file"), "the second file lost its own undo");

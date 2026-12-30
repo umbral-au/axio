@@ -111,8 +111,8 @@ pub fn offers() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drafts::tests::{store, stored};
     use crate::project::fixture;
+    use crate::storage::tests::{store, stored};
 
     #[test]
     fn the_choice_stays_until_it_is_cleared() {

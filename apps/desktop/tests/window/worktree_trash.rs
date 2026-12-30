@@ -78,6 +78,7 @@ fn root_of(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> PathBuf {
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    crate::changes::worktrees::trash::check_trash_guard();
     let root = root_of(handle, cx);
     let (saved, work) = (
         root.with_file_name("lagoon-saved"),
