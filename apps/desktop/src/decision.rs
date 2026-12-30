@@ -121,7 +121,7 @@ fn prompt(
         cancel,
         pressed: None,
         astray: None,
-        skipped: false,
+        miscount: Miscount::default(),
         scroll: ScrollHandle::new(),
     });
     #[cfg(feature = "navigation-trial")]
@@ -188,6 +188,28 @@ fn tab(repeats: bool, shown: Duration) -> Tab {
     }
 }
 
+/// Somebody who counts the presses of Tab expects the keyboard elsewhere after
+/// one that moved nothing, and still does after the next one.
+#[derive(Default)]
+struct Miscount {
+    skipped: bool,
+    since: Option<Instant>,
+}
+
+impl Miscount {
+    fn tab(&mut self, does: &Tab, at: Instant) {
+        let skips = *does == Tab::Nothing;
+        if std::mem::replace(&mut self.skipped, skips) || skips {
+            self.since = Some(at);
+        }
+    }
+
+    /// Whether only the button that does nothing takes a key.
+    fn waits(&self, at: Instant) -> bool {
+        self.since.is_some_and(|since| at - since < question::READ)
+    }
+}
+
 struct Decision {
     since: Instant,
     title: String,
@@ -200,9 +222,7 @@ struct Decision {
     pressed: Option<Duration>,
     /// When a key or a press last came in that was not meant for the question.
     astray: Option<Instant>,
-    /// Whether a Tab moved nothing since the keyboard moved last. Somebody who
-    /// counts the presses expects it further on.
-    skipped: bool,
+    miscount: Miscount,
     scroll: ScrollHandle,
 }
 
@@ -382,7 +402,8 @@ impl Render for Decision {
                         // The space between two words is no answer either.
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
-                        if !astray && (index == view.cancel || meant) {
+                        let sure = !keyboard || !view.miscount.waits(Instant::now());
+                        if !astray && (index == view.cancel || meant && sure) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -464,18 +485,15 @@ impl Render for Decision {
                     return;
                 }
                 if key.key == "tab" {
-                    match tab(
+                    let does = tab(
                         e.is_held || question::tab_repeats(cx),
                         view.shown(Instant::now()),
-                    ) {
-                        Tab::Moves => {
-                            view.cycle(key.modifiers.shift, window, cx);
-                            if std::mem::take(&mut view.skipped) {
-                                view.astray = Some(Instant::now());
-                            }
-                        }
+                    );
+                    view.miscount.tab(&does, Instant::now());
+                    match does {
+                        Tab::Moves => view.cycle(key.modifiers.shift, window, cx),
                         Tab::Astray => view.go_astray(window, cx),
-                        Tab::Nothing => view.skipped = true,
+                        Tab::Nothing => {}
                     }
                     cx.stop_propagation();
                     return;
@@ -573,6 +591,22 @@ mod tests {
         ] {
             assert_eq!(tab(repeats, shown), does, "{repeats} {shown:?}");
         }
+    }
+
+    #[test]
+    fn no_answer_comes_right_after_a_tab_that_moved_nothing() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut miscount = Miscount::default();
+        miscount.tab(&Tab::Moves, at(0));
+        assert!(!miscount.waits(at(50)), "a Tab alone made it wait");
+        miscount.tab(&Tab::Nothing, at(120));
+        assert!(miscount.waits(at(350)) && !miscount.waits(at(820)));
+        // The next one, however late, doesn't end where it was counted to.
+        miscount.tab(&Tab::Moves, at(1000));
+        assert!(miscount.waits(at(1699)) && !miscount.waits(at(1700)));
+        miscount.tab(&Tab::Moves, at(2000));
+        assert!(!miscount.waits(at(2000)), "it never ends");
     }
 
     #[test]

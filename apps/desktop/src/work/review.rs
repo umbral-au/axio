@@ -109,7 +109,7 @@ impl Axio {
     }
 
     /// Moves the keyboard with Tab. While a request waits in the chat, one that
-    /// repeats moves nothing, and the step after it starts the time again.
+    /// repeats moves nothing. That and the step after it start the time again.
     pub(crate) fn step_with_tab(
         &mut self,
         forward: bool,
@@ -118,16 +118,16 @@ impl Axio {
     ) {
         let agent = &self.project().chat().agent;
         let waits = agent.pending_review().is_some() || agent.questions().is_some();
-        if waits && question::tab_repeats(cx) {
-            if let Some(asked) = &mut self.asked {
-                asked.skipped = true;
-            }
-            return;
-        }
-        if self.asked.take_if(|asked| asked.skipped).is_some() {
+        let nothing = waits && question::tab_repeats(cx);
+        if let Some(asked) = &mut self.asked
+            && (nothing || asked.skipped)
+        {
+            asked.count_again(nothing, std::time::Instant::now());
             cx.notify();
         }
-        self.act(Command::Step(forward), window, cx);
+        if !nothing {
+            self.act(Command::Step(forward), window, cx);
+        }
     }
 
     /// Asks whether the command that waits may run, now and whenever the agent

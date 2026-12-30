@@ -246,6 +246,12 @@ impl Shown {
         }
     }
 
+    /// Starts the time again, because the keyboard may not be where somebody who
+    /// counts the presses of Tab expects it.
+    pub fn count_again(&mut self, skipped: bool, at: Instant) {
+        (self.since, self.ready, self.skipped) = (at, false, skipped);
+    }
+
     /// Whether the button has to be drawn again, now that it counts.
     pub fn ripens(&mut self, at: Instant) -> bool {
         let before = self.ready;
@@ -452,6 +458,16 @@ mod tests {
         assert!(!drawn.ripens(start + READ / 2) && !drawn.ready);
         assert!(drawn.ripens(start + READ) && drawn.ready);
         assert!(!drawn.ripens(start + READ), "it was drawn already");
+        // A Tab that moved nothing, and the next one that moves.
+        let mut from = start + READ * 2;
+        for skipped in [true, false] {
+            drawn.count_again(skipped, from);
+            assert!(!drawn.ready && drawn.skipped == skipped);
+            let soon = from + READ - Duration::from_millis(1);
+            assert!(!drawn.ripens(soon), "approved too early");
+            from += READ;
+            assert!(drawn.ripens(from), "the time did not end");
+        }
 
         // Another question, text, folder or turn starts again.
         for next in [

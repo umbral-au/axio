@@ -138,6 +138,21 @@ fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, "enter");
         assert_eq!(answered(&mut answer), Some(Some(1)), "a fresh {key}");
 
+        // Two quick presses can look like one that is held.
+        let answers = vec![("Discard and close", 1)];
+        let mut answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+        draw(handle, cx);
+        for _ in 0..2 {
+            down(cx, key, false);
+            crate::runner::up(handle, cx, key);
+        }
+        list_key(handle, cx, "enter");
+        if cx.update(|cx| cx.compositor_name()) == "X11" {
+            assert_eq!(answered(&mut answer), None, "after two quick {key}");
+            list_key(handle, cx, "escape");
+        }
+        assert_eq!(answered(&mut answer), Some(None), "after two quick {key}");
+
         // Held in another window since before this one came back, which X11
         // doesn't say. The first repeat can take longer than reading does.
         if cx.update(|cx| cx.compositor_name()) != "X11" {

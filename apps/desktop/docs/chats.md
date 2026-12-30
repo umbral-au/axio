@@ -189,8 +189,8 @@ Coming back to the window starts that moment again, with the keyboard
 back on the button that does nothing. A Tab that you hold down moves once.
 On Linux with X11, the first Tab after you come back can be one that you
 still hold, so it moves nothing, and neither does one within 0.1 seconds
-of the last. After a Tab that moved nothing, the next one starts the
-moment again, so you can see which answer has the keyboard. A double
+of the last. A Tab that moved nothing, and the next one after it, start
+the moment again, so you can see which answer has the keyboard. A double
 click chooses none, so it cannot answer two questions in a row. If a
 question opens while you type or paste, that doesn't answer it. Escape
 always cancels.
@@ -227,8 +227,8 @@ With **Review actions**:
   back to the window or answering another question over it starts that
   moment again. A double click, a key you hold down or a press that began
   on the question before approves nothing. While a request waits, Tab
-  moves once for each press, and after one that moved nothing the next
-  starts the moment again.
+  moves once for each press, and one that moved nothing starts the moment
+  again, as does the next.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.

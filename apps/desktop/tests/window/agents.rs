@@ -561,7 +561,8 @@ async fn held_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     assert_eq!(focused(cx), first, "a held Tab moved the keyboard");
     up(handle, cx, "tab");
-    assert!(counts(cx), "the time started again too early");
+    assert!(!counts(cx), "the time did not start with the held Tab");
+    ready(handle, cx).await;
     list_key(handle, cx, "tab");
     assert_ne!(focused(cx), first, "the next Tab was lost");
     assert!(!counts(cx), "the time did not start again");
