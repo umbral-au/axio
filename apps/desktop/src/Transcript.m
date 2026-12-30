@@ -342,9 +342,10 @@ static const CGFloat kPad=12;
 - (void)fit {
     NSLayoutManager *layout=self.layoutManager;
     [layout ensureLayoutForTextContainer:self.textContainer];
-    if (_question) {
-        NSUInteger start=_starts[[_turns indexOfObject:@(_question)]].unsignedIntegerValue;
-        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:start];
+    // AppKit can come here in the middle of a change, before a turn is in the text.
+    NSUInteger at=_question?[_turns indexOfObject:@(_question)]:NSNotFound;
+    if (at!=NSNotFound) {
+        NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:_starts[at].unsignedIntegerValue];
         NSRect row=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
         // The line before “You” is as tall as the fill's top padding.
         CGFloat top=NSMinY(row)+self.textContainerOrigin.y-round(12*_textScale);

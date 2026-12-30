@@ -630,6 +630,19 @@ int main(void) {
             [sending setArray:before];
         }
 
+        // A question whose turn is not in the text yet holds nothing, also when
+        // fixed scroll bars change the width during that change.
+        scroll.scrollerStyle = NSScrollerStyleLegacy;
+        for (int shorter = 0; shorter < 2; shorter++) {
+            show(view, "room", shorter ? sending : @[prompt, head]);
+            axio_transcript_follow(view, 99);
+            show(view, "room", shorter ? @[prompt, head] : sending);
+            [text scrollPoint:NSMakePoint(0, NSHeight(text.frame))];
+            CGFloat end = top(view);
+            axio_transcript_latest(view);
+            expect(fabs(top(view)-end) < 1, "space was kept for a turn that is not in the text");
+        }
+
         axio_transcript_release(view);
     }
     puts("TranscriptView passed");
