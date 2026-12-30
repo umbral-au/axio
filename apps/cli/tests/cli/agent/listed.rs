@@ -142,7 +142,7 @@ fn none_asked(w: &Workspace, path: &Path, home: &Path, inside: &[&str]) {
 fn none_asked_from(w: &Workspace, project: &Path, path: &Path, home: &Path, inside: &[&str]) {
     let output = quiet(w, &["agents", "--json"])
         .current_dir(project)
-        .env("PATH", path)
+        .env("PATH", std::env::join_paths([path]).unwrap())
         .env("HOME", home)
         .env("USERPROFILE", home)
         .output()
