@@ -6,6 +6,12 @@ adds its entry under Unreleased.
 
 ## Unreleased
 
+### Changed
+
+- Pull requests check only what they can break: the command, Axio Desktop
+  or both. The check `gate` sums up the result. Everything runs after the
+  merge ([#269](https://github.com/umbral-au/axio/pull/269)).
+
 ## 0.1.0-alpha.3 (unreleased candidate)
 
 ### Breaking
@@ -17,6 +23,11 @@ adds its entry under Unreleased.
 
 ### Added
 
+- [One heading for a project and its worktrees](desktop/README.md#one-project-with-several-worktrees)
+  in Desktop. Each chat that works in a worktree shows its branch, and
+  several can work at once in their own folders. Closing the project
+  closes its worktrees after one question. Folders and branches stay on
+  disk ([#251](https://github.com/umbral-au/axio/pull/251)).
 - [Hold a key to dictate](desktop/README.md#hold-a-key-to-dictate) into the
   prompt or the scratchpad in Desktop. Hold right Option on a Mac, right
   Ctrl on Windows or Ctrl+Space on Linux, speak and let go. Your device
@@ -111,7 +122,9 @@ adds its entry under Unreleased.
 - The questions in Desktop that delete a chat, a file or your edits, and
   the one that lets a chat search the web, open with the keyboard on the
   button that does nothing. In the Mac's own dialog, Space pressed the
-  other one ([#244](https://github.com/umbral-au/axio/pull/244)).
+  other one ([#244](https://github.com/umbral-au/axio/pull/244)). So do
+  those that remove a project, its recovery copies or a queued message
+  ([#251](https://github.com/umbral-au/axio/pull/251)).
 - Smaller things that got in the way in [Desktop](desktop/README.md)
   ([#244](https://github.com/umbral-au/axio/pull/244)):
   - ⌘Return or Ctrl+Enter queues your next prompt while the chat works.
@@ -156,6 +169,12 @@ adds its entry under Unreleased.
   Where a file still cannot be staged or committed, such as one with a
   line too long to show whole, Changes says why and names the file
   ([#244](https://github.com/umbral-au/axio/pull/244)).
+- [A queued follow-up](desktop/README.md#queue-follow-ups) stays in the queue
+  until its turn's own folder has it, so a crash in between no longer
+  loses it. If the engine doesn't start, the message goes back first. After
+  a crash at that moment it can show in Activity as a turn that could not
+  start. Axio never sends it again by itself
+  ([#249](https://github.com/umbral-au/axio/pull/249)).
 
 ## 0.1.0-alpha.2 (30 December 2026)
 

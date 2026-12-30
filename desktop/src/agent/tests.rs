@@ -204,6 +204,58 @@ fn a_turn_goes_on_only_once_it_is_clear_what_it_has_asked() {
 }
 
 #[test]
+fn a_question_asked_just_before_the_user_quits_is_read_before_the_choice() {
+    use serde_json::json;
+    let data = fixture();
+    let begun = json!({"type":"turn.started","session":"bay","version":1});
+    let (dir, _engine) = left_behind(&data, Some(Mode::Alone), None, &[begun]);
+    let mut a = Agent::default();
+    a.attach(&dir).unwrap();
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    let word = json!({"type":"item.delta","kind":"message","id":1,"delta":"tide "});
+    let mut events = vec![word; 400];
+    events.push(
+        json!({"type":"desktop.review","request":1,"call_id":"c","tool":"write_file",
+        "path":"chart.txt","preview":"+low"}),
+    );
+    let text: String = events.iter().map(|event| format!("{event}\n")).collect();
+    let mut record = std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.join("record"))
+        .unwrap();
+    std::io::Write::write_all(&mut record, text.as_bytes()).unwrap();
+    let seen = || std::fs::read_to_string(dir.join("keep")).ok();
+    a.catch_up(Instant::now());
+    let refused = a.keep().map_err(|e| e.kind());
+    assert_eq!(refused, Err(io::ErrorKind::WouldBlock));
+    assert_eq!(seen(), None);
+    a.catch_up(Instant::now() + Duration::from_secs(5));
+    a.keep().unwrap();
+    assert_eq!(seen().unwrap(), "{\"seen\":1}\n");
+    a.quit();
+}
+
+#[test]
+fn a_turn_whose_engine_does_not_start_keeps_its_message_until_it_is_discarded() {
+    let folder = fixture();
+    let mut cmd = Command::new(folder.join("no-such-engine"));
+    cmd.current_dir(&*folder)
+        .env("AXIO_DIR", folder.join("data"));
+    let mut a = Agent::default();
+    let turn = a
+        .prepare(cmd, Mode::Review, String::new(), "check the tide")
+        .unwrap();
+    let failed = a.launch(turn).unwrap_err();
+    assert!(!a.running() && a.history.is_empty());
+    let mut runs = std::fs::read_dir(folder.join("data/runs")).unwrap();
+    let dir = runs.next().unwrap().unwrap().path();
+    let about = std::fs::read_to_string(dir.join("about")).unwrap();
+    assert!(about.contains("check the tide"));
+    failed.1.discard();
+    assert!(!dir.exists());
+}
+
+#[test]
 fn an_unsent_first_turn_keeps_the_workspace_dirty_until_it_has_a_session() {
     let mut p = crate::project::Project::default();
     p.chat_mut().agent.history.push(Answer {
@@ -1017,6 +1069,47 @@ fn same_project_reads_have_independent_targets_and_do_not_allow_review_overlap()
     assert!(p.chat_mut().agent.stop_target(ids[1]));
     finish(&mut p.chat_mut().agent);
     assert!(p.allows_turn(Mode::Review));
+}
+
+#[test]
+#[ignore = "requires locally built engine"]
+fn a_project_and_its_worktree_are_written_at_the_same_time() {
+    let base = fixture();
+    let mut projects = Vec::new();
+    for name in ["reef", "one"] {
+        let folder = base.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        if name == "one" {
+            crate::group::tests::link(&base.join("reef"), &folder, "tide");
+        }
+        projects.push(crate::group::tests::opened(&folder));
+    }
+    assert_eq!(crate::group::branch(&projects, 1), Some("tide"));
+    let data = [fixture(), fixture()];
+    for (p, data) in projects.iter_mut().zip(&data) {
+        assert!(p.allows_turn(Mode::Alone));
+        let made = format!("in {}\n", p.root.file_name().unwrap().display());
+        p.chat_mut().agent = alone_turn(
+            &p.root,
+            data,
+            serde_json::json!([
+                {"tool_call":{"id":"w","name":"write_file","arguments":{"path":"made.txt","content":made}}}
+            ]),
+            &[],
+        );
+        p.new_chat();
+        assert!(!p.allows_turn(Mode::Alone), "one writer for each folder");
+    }
+    assert!(projects.iter().all(|p| p.work.running()));
+    for p in &mut projects {
+        finish_alone(&mut p.work.chats[0].agent, |_| false);
+        let made = std::fs::read_to_string(p.root.join("made.txt")).unwrap();
+        assert_eq!(
+            made,
+            format!("in {}\n", p.root.file_name().unwrap().display())
+        );
+        assert!(p.allows_turn(Mode::Alone));
+    }
 }
 
 #[test]

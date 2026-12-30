@@ -39,13 +39,15 @@ evidence behind them.
 | 24 | [Equivalent runs on main](#24--equivalent-runs-on-main) | See [decision 27](#27--pull-request-and-release-checks) | Faster pushes to `main` |
 | 25 | [Content search backend](#25--content-search-backend) | Decided | Content search (TOOL-012) |
 | 26 | [Re-runs after runner shortages](#26--re-runs-after-runner-shortages) | See [decision 27](#27--pull-request-and-release-checks) | macOS results without a re-run by hand |
-| 27 | [Pull request and release checks](#27--pull-request-and-release-checks) | Decided | CI and release rehearsal |
+| 27 | [Pull request and release checks](#27--pull-request-and-release-checks) | Decided. [Decision 35](#35--checks-that-match-the-change) sets what runs when | CI and release rehearsal |
 | 28 | [Stage 07 acceptance and the unsigned alpha](#28--stage-07-acceptance-and-the-unsigned-alpha) | Decided | Stage 07 acceptance, `v0.1.0-alpha.1` |
 | 29 | [Markdown in Axio Desktop](#29--markdown-in-axio-desktop) | Decided | Rendered replies in Axio Desktop |
 | 30 | [The second alpha](#30--the-second-alpha) | Decided | `v0.1.0-alpha.2` |
 | 31 | [Speech recognition in Axio Desktop](#31--speech-recognition-in-axio-desktop) | Decided | Dictation on every desktop system |
 | 32 | [Pictures in Axio Desktop](#32--pictures-in-axio-desktop) | Decided | Pictures in a message |
 | 33 | [Web search in Axio Desktop](#33--web-search-in-axio-desktop) | Decided | Web search for one chat |
+| 34 | [Worktrees under one heading](#34--worktrees-under-one-heading) | Decided | Showing a project and its worktrees |
+| 35 | [Checks that match the change](#35--checks-that-match-the-change) | Decided | Shorter waits on pull requests, Desktop checks on `main` and before a release |
 
 ## 1 · Foundation dependencies and size budget
 
@@ -635,3 +637,82 @@ What the model does next still follows the chat's rules.
 **Changes.** [TOOL-024](capabilities/tools.md#tool-024--search-the-web)
 lists what is built. A search tool of Axio's own, with blocked domains
 under the network policy, stays planned there.
+
+## 34 · Worktrees under one heading
+
+Recorded 30 December 2026.
+
+**Decision.** Axio Desktop lists a project and its open Git worktrees under
+one heading.
+
+- **A project of its own.** A linked worktree stays an open project with its
+  own files, terminals, drafts and rights. What the user agreed to in one
+  folder does not go along to another.
+- **Display only.** The grouping is read from Git's records each time and
+  never saved. No folder is opened because of it, and Git isn't started
+  for it.
+- **Closed together.** Closing the project closes its worktrees after one
+  question, or none of them. Folders and branches stay on disk.
+
+**Risk that stays.** Git's records are files that a program can change. Axio
+follows only those that point both ways and shows anything unusual as a
+project of its own.
+
+**Changes.** Item 72 in [automation](capabilities/automation.md) lists what
+is built.
+
+## 35 · Checks that match the change
+
+Recorded 30 December 2026.
+
+**Decision.** A pull request runs what its change can break, side by
+side. Everything else runs after the merge, while nobody waits. A release
+needs everything green on exactly its commit. This replaces what
+[decision 27](#27--pull-request-and-release-checks) says about when checks
+run and about macOS. Linux and Windows stay the required checks, and
+`gate` joins them once hosted runs have proven it.
+
+- **Why.** Pull requests waited up to 25 minutes, mostly for work that
+  their change could not affect or that ran one after the other. Meanwhile
+  Desktop's tests ran on pull requests only, so neither `main` nor a
+  release had them.
+- **One Desktop workflow.** Pull requests, `main`, the daily run, the
+  rehearsal and the release call the same file. It fails unless every
+  requested job ran and passed, because its caller sees one combined
+  result and would miss a job that was skipped inside.
+- **After a merge and daily.** The engine and Desktop run on all three
+  systems, on GitHub's own machines. The Mac waits in queues of its own. A
+  run that has started is never cancelled, and a newer commit replaces one
+  that still waits.
+- **The engine or Desktop.** An engine change runs the engine's checks and
+  a Desktop change runs Desktop's. A file that both read runs both. A test
+  compares the list of those files with the paths in the code. The two
+  required checks still report when they have nothing to build.
+- **One variant.** Ordinary pull requests test the Desktop variant that
+  ships. The second one, with local voice, and the voice trial run for
+  voice code, for what builds it, for any path on no list and after the
+  merge. A test finds voice code that is missing from the list.
+- **One gate.** The job `gate` reports on every pull request. GitHub counts
+  a skipped job as passed, so the gate compares each job with what
+  classification asked for. It is red if a job on Linux or Windows failed,
+  was cancelled, is missing or was wrongly skipped, and without a clear
+  classification. A Mac can be hard to get, so the gate names its checks
+  and does not wait for them. Whoever merges risky code or code for the Mac
+  reads its engine and app tests first, or the same checks run on another
+  Mac at the same commit. A release needs all of them.
+- **The Mac before a merge.** Only for approvals and questions, deleting
+  and overwriting, sign-in and keys, processes, workflows and release
+  scripts, for code that a Mac builds differently, and for any path on no
+  list. The label `full` adds everything. No label removes a check. Someone
+  can also run the same checks on a Mac at the same commit and say so in
+  the pull request. The window trials on the Mac may come after the merge.
+- **Risk that stays.** A fault that only a Mac shows can reach `main` with
+  an ordinary change. The run after the merge finds it, and repairing
+  `main` comes before other work. A release cannot be drafted with it.
+  The same holds for a fault that only the second variant shows, and for an
+  engine change that breaks Desktop's window trials, which run the engine
+  as a program.
+
+**Changes.** [Verification](../CONTRIBUTING.md#verification) lists what
+runs when, and [OPS-001](capabilities/operations.md#ops-001--cross-platform-ci)
+records it.

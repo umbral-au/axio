@@ -163,6 +163,27 @@ fn rows_keep_order_scope_and_folders_that_did_not_open() {
 }
 
 #[test]
+fn a_worktree_past_the_limit_is_known_before_it_is_made() {
+    let project = |n: usize| Project {
+        root: format!("/work/{n}").into(),
+        keep: Some(Keep::Layout),
+        ..Default::default()
+    };
+    let mut projects = vec![Project::default()];
+    projects.extend((1..LIMIT).map(project));
+    assert!(!full(&projects));
+    projects.push(project(LIMIT));
+    assert!(full(&projects));
+    // The one that comes last is the one the next window leaves out.
+    projects.push(project(LIMIT + 1));
+    let kept = rows(&projects, LIMIT + 1, 10);
+    assert_eq!(kept.len(), LIMIT);
+    assert!(!kept.iter().any(|row| row.shown));
+    projects[1] = Project::default();
+    assert!(rows(&projects, LIMIT + 1, 10).last().unwrap().shown);
+}
+
+#[test]
 fn the_shown_draft_names_its_chat_only_after_the_choice() {
     let (root, base) = (fixture(), fixture());
     let mut p = Project::open(&root).unwrap();
@@ -330,6 +351,42 @@ fn a_probe_refuses_a_missing_or_replaced_folder() {
         std::os::unix::fs::symlink(&path, &link).unwrap();
         assert!(probe(&base, &link).is_err());
     }
+}
+
+#[test]
+fn the_last_window_opens_its_worktrees_under_their_project_again() {
+    let base = fixture();
+    let folder = base.canonicalize().unwrap();
+    let names = ["one", "reef", "two"].map(|name| folder.join(name));
+    for name in &names {
+        fs::create_dir(name).unwrap();
+    }
+    crate::group::tests::link(&names[1], &names[0], "tide");
+    crate::group::tests::link(&names[1], &names[2], "shore");
+    let mut place = Place::create(&base).unwrap();
+    // What every version writes. It says nothing about worktrees.
+    let list = names
+        .each_ref()
+        .map(|path| json!({"path":path,"chat":null,"keep":"layout","shown":false,"time":10}));
+    let doc = json!({"version":1,"project":place.store.id(),"opening":false,"projects":list});
+    place.store.version = place.store.replace(&doc, CAP).unwrap();
+    drop(place);
+    let mut place = Place::load(&base, 11).unwrap().unwrap();
+    let mut projects = vec![Project::default()];
+    for row in place.rows.clone() {
+        let (files, linked) = probe(&base, &row.path).unwrap();
+        projects.push(Project {
+            keep: Some(row.keep),
+            linked,
+            ..Project::with_files(row.path, files)
+        });
+    }
+    assert_eq!(crate::group::members(&projects, 2), [2, 1, 3]);
+    assert_eq!(crate::group::branch(&projects, 3), Some("shore"));
+    // The relation stays out of the file, so another version still reads it.
+    place.save(rows(&projects, 2, 11), false).unwrap();
+    let saved = crate::drafts::tests::stored(&place.store.path);
+    assert!(saved.contains("reef") && !saved.contains("shore") && !saved.contains("linked"));
 }
 
 #[test]

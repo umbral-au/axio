@@ -324,6 +324,7 @@ impl Axio {
                     let mut refresh = false;
                     let mut signal = false;
                     let mut replies = Vec::new();
+                    let mut moved = Vec::new();
                     for (i, p) in app.projects.iter_mut().enumerate() {
                         let mut ended = false;
                         let mut assigned = Vec::new();
@@ -391,6 +392,12 @@ impl Axio {
                         if ended {
                             refresh |= i == app.index;
                         }
+                        if ended || update.refresh {
+                            moved.push(i);
+                        }
+                    }
+                    for i in moved {
+                        app.refresh_branch(i, cx);
                     }
                     for turn in &mut app.returned {
                         let before = turn.chat.waiting();
@@ -549,18 +556,8 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let here = (self.index, self.project().selected);
-        let target =
-            self.projects
-                .iter()
-                .enumerate()
-                .skip(1)
-                .flat_map(|(i, p)| {
-                    p.work.chats.iter().enumerate().filter_map(move |(n, c)| {
-                        (!c.archived && filter.includes(c)).then_some((i, n))
-                    })
-                })
-                .min_by_key(|&pos| (pos <= here, pos));
-        let Some((i, n)) = target else {
+        let waits = |&(i, n): &(usize, usize)| filter.includes(&self.projects[i].work.chats[n]);
+        let Some((i, n)) = group::after(&self.projects, here).into_iter().find(waits) else {
             let away = self.returned.iter().find(|r| filter.includes(&r.chat));
             if let Some(turn) = away.map(|r| r.chat.agent.latest_id) {
                 return self.open_returned(turn, window, cx);
@@ -592,19 +589,17 @@ impl Axio {
             self.project().root.display(),
             self.project().chat().label()
         );
-        let decision = window.prompt(
+        let decision = ask::choose(
             PromptLevel::Warning,
             "Stop this turn?",
-            Some(&detail),
-            &[
-                PromptButton::cancel("Cancel"),
-                PromptButton::new("Stop turn"),
-            ],
+            &detail,
+            vec![(None, "Cancel"), (Some(()), "Stop turn")],
+            window,
             cx,
         );
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let accepted = matches!(decision.await, Ok(1));
+            let accepted = decision.await.is_some();
             let _ = this.update_in(cx, move |app, _, cx| {
                 app.confirming = false;
                 if accepted
@@ -1037,8 +1032,21 @@ impl Axio {
         plan: Option<&choice::Plan>,
         message: Message,
     ) -> std::io::Result<()> {
+        let turn = self.prepare_turn(project, chat, mode, plan, message)?;
+        let chat = &mut self.projects[project].work.chats[chat];
+        chat.launch(turn).map_err(agent::Prepared::discarded)
+    }
+
+    fn prepare_turn(
+        &self,
+        project: usize,
+        chat: usize,
+        mode: agent::Mode,
+        plan: Option<&choice::Plan>,
+        message: Message,
+    ) -> std::io::Result<agent::Prepared> {
         let path = executable()?;
-        let project = &mut self.projects[project];
+        let project = &self.projects[project];
         let model = plan.map(choice::Plan::model);
         let mut cmd = agent::command(&path, &project.root, model, mode);
         if let Some(plan) = plan {
@@ -1049,18 +1057,10 @@ impl Axio {
         if let Some(path) = crate::shell::path() {
             cmd.env("PATH", path);
         }
-        let chat = &mut project.work.chats[chat];
-        let agent = &mut chat.agent;
-        #[cfg(feature = "voice-local")]
-        let full = agent.history.len() == agent::HISTORY_LIMIT;
         let used = plan.map(choice::Plan::label).unwrap_or_default();
-        agent.start(cmd, mode, used, message)?;
-        #[cfg(feature = "voice-local")]
-        if full {
-            chat.dialogue.retire_agent_turn();
-        }
-        chat.turn_started();
-        Ok(())
+        project.work.chats[chat]
+            .agent
+            .prepare(cmd, mode, used, message)
     }
 
     /// Changes what this chat's next turns may do. It sends nothing.

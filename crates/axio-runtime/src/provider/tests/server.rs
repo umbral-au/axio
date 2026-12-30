@@ -4,12 +4,16 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 pub(super) const BOUND: Duration = Duration::from_secs(5);
+/// How long the server waits for a connection it expects. A whole program can
+/// have to start before that one comes, on a computer that is busy.
+const PATIENCE: Duration = Duration::from_secs(30);
 /// How long the server waits for a connection it does not expect.
 const EXTRA: Duration = Duration::from_millis(300);
 
@@ -102,6 +106,8 @@ pub(super) enum Event {
 pub(super) struct Server {
     pub(super) addr: SocketAddr,
     events: Mutex<Receiver<Event>>,
+    /// Set once nobody will connect any more, so it stops waiting.
+    pub(super) over: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -111,20 +117,24 @@ impl Server {
         listener.set_nonblocking(true).unwrap();
         let addr = listener.local_addr().unwrap();
         let (sender, events) = mpsc::channel();
+        let over = Arc::new(AtomicBool::new(false));
+        let stop = over.clone();
         let thread = thread::spawn(move || {
             for reply in &replies {
-                if let Err(error) = serve(&listener, reply, &sender) {
+                let tcp = accept(&listener, PATIENCE, &stop);
+                if let Err(error) = tcp.and_then(|tcp| serve(tcp, reply, &sender)) {
                     let _ = sender.send(Event::Failed(error.to_string()));
                     return;
                 }
             }
-            if accept(&listener, EXTRA).is_ok() {
+            if accept(&listener, EXTRA, &stop).is_ok() {
                 let _ = sender.send(Event::Extra);
             }
         });
         Server {
             addr,
             events: Mutex::new(events),
+            over,
             thread: Some(thread),
         }
     }
@@ -182,13 +192,14 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        self.over.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
 }
 
-fn accept(listener: &TcpListener, bound: Duration) -> io::Result<TcpStream> {
+fn accept(listener: &TcpListener, bound: Duration, over: &AtomicBool) -> io::Result<TcpStream> {
     let started = Instant::now();
     loop {
         match listener.accept() {
@@ -197,7 +208,11 @@ fn accept(listener: &TcpListener, bound: Duration) -> io::Result<TcpStream> {
                 tcp.set_nonblocking(false)?;
                 return Ok(tcp);
             }
-            Err(error) if error.kind() == ErrorKind::WouldBlock && started.elapsed() < bound => {
+            Err(error)
+                if error.kind() == ErrorKind::WouldBlock
+                    && started.elapsed() < bound
+                    && !over.load(Ordering::Relaxed) =>
+            {
                 thread::sleep(Duration::from_millis(2));
             }
             Err(error) => return Err(error),
@@ -205,8 +220,7 @@ fn accept(listener: &TcpListener, bound: Duration) -> io::Result<TcpStream> {
     }
 }
 
-fn serve(listener: &TcpListener, reply: &Reply, events: &Sender<Event>) -> io::Result<()> {
-    let mut tcp = accept(listener, BOUND)?;
+fn serve(mut tcp: TcpStream, reply: &Reply, events: &Sender<Event>) -> io::Result<()> {
     tcp.set_read_timeout(Some(BOUND))?;
     tcp.set_write_timeout(Some(BOUND))?;
     let request = read_request(&mut tcp)?;
