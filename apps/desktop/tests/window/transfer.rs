@@ -41,7 +41,11 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 );
                 app.choose(w, cx);
                 app.choose(w, cx);
-                assert!(app.picker.as_ref().is_some_and(|p| p.moving_draft));
+                assert!(
+                    app.picker
+                        .as_ref()
+                        .is_some_and(|p| p.shown::<chats::move_draft::MoveDraft>().is_some())
+                );
                 assert_eq!(
                     app.project().selected,
                     source,

@@ -293,10 +293,11 @@ mod sample {
     pub(super) use crate::api_key::PROVIDERS;
     pub(super) use crate::changes::review::IndexTarget;
     pub(super) use crate::changes::{CommentTarget, PageTarget, PatchTarget, pull_request};
+    pub(super) use crate::chats::DraftTarget;
     pub(super) use crate::drafts::recent;
     pub(super) use crate::picker::branches::Choice;
     pub(super) use crate::picker::worktrees::Destination;
-    pub(super) use crate::picker::{DraftTarget, SymbolJump, setup};
+    pub(super) use crate::picker::{SymbolJump, setup};
     pub(super) use crate::search::Location;
     pub(super) use crate::search::replace::Batch;
     pub(super) use crate::terminal::OutputTarget;

@@ -7,7 +7,7 @@ impl Axio {
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.keys()
-        } else if picker.inserting_path() || picker.moving_draft {
+        } else if picker.inserting_path() {
             "Picker DraftPicker"
         } else {
             "Picker"
@@ -26,8 +26,6 @@ impl Axio {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
-        } else if picker.moving_draft {
-            "Move draft to another chat"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -86,8 +84,6 @@ impl Axio {
             "No available worktrees for this repository."
         } else if picker.creating.is_some() {
             "Enter a file name or a project path in an existing folder."
-        } else if picker.moving_draft && picker.entries.is_empty() {
-            "Open another idle chat with an empty prompt in this project."
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -106,8 +102,6 @@ impl Axio {
             list.returns()
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
-        } else if picker.moving_draft {
-            Some("↵  Move draft")
         } else {
             Some("↵  Open")
         }
@@ -280,7 +274,6 @@ impl Axio {
                             .when(
                                 self.index != 0
                                     && picker.task.is_none()
-                                    && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
                                 |s| {
                                     s.child(
@@ -315,12 +308,6 @@ impl Axio {
                             )
                             .map(|r| add(Place::Field, r, cx)),
                     )
-                    .when(picker.moving_draft && !picker.entries.is_empty(), |s| {
-                        s.child(
-                            muted("Empty prompts in this project · Type or select a chat")
-                                .truncate(),
-                        )
-                    })
                     .when_some(picker.task.as_ref(), |s, base| {
                         let error = picker
                             .task_error

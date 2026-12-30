@@ -20,10 +20,8 @@ pub use outline::folded;
 #[path = "worktrees/task.rs"]
 mod task;
 use shortcuts::Shortcuts;
-mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
-pub use transfer::DraftTarget;
 
 pub(crate) const ROW_LIMIT: usize = 80;
 
@@ -82,7 +80,6 @@ pub struct Picker {
     active_file: Option<String>,
     pub files: bool,
     destination: Option<paths::Destination>,
-    pub moving_draft: bool,
     pub creating: Option<usize>,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
@@ -569,7 +566,7 @@ impl Picker {
         self.show(query, matches, total);
     }
 
-    fn step(&mut self, forward: bool) {
+    pub(crate) fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
         self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
     }
@@ -599,10 +596,6 @@ impl Picker {
     pub(crate) fn choice(&self) -> Option<Command> {
         if let Some(list) = self.list() {
             return list.choice(self);
-        }
-        // Held Return from Commands must not move a draft.
-        if self.moving_draft && self.untouched() {
-            return None;
         }
         self.command()
     }
@@ -651,9 +644,6 @@ impl Axio {
                 window,
                 cx,
             )
-        } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-            restore = Some(self.editor.view.focus_handle(cx));
-            Picker::draft_targets(self.index, self.project(), self.editor.revision())
         } else if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
@@ -945,9 +935,7 @@ impl Axio {
         }
         self.field.set(
             &initial,
-            if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
-                (4, "Search chats")
-            } else if matches!(
+            if matches!(
                 kind,
                 Command::Worktrees(crate::worktrees::Command::Switch)
                     | Command::Worktrees(crate::worktrees::Command::Remove)
