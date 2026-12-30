@@ -27,6 +27,9 @@ APPS = {"macos": "Axio.app/Contents/MacOS/Axio", "linux": "app/axio-desktop",
 HELPERS = {"macos": "Axio.app/Contents/Helpers/axio", "linux": "app/axio",
            "windows": "app/axio.exe"}
 ASKED = "asked-for-path"
+# src/first_window.rs has the same two texts.
+ASK = "--report-first-window"
+REPORT = "Axio drew its first window."
 STARTS = {"macos": APPS["macos"], "linux": "Axio", "windows": "Axio.cmd"}
 
 LINUX_LAUNCHER = """#!/bin/sh
@@ -44,6 +47,9 @@ echo Axio stopped with code %code%. Any messages above explain why.
 pause
 exit /b %code%
 """
+# What the launcher itself says.
+LAUNCHER = [line.removeprefix("echo ") for line in WINDOWS_LAUNCHER.splitlines()
+            if line.startswith("echo ") and "%" not in line]
 
 OPEN = {
     "macos": "Move this folder where you want to keep it, then open Axio.app.\n"
@@ -247,25 +253,49 @@ def stop(process):
     process.wait(timeout=30)
 
 
-def check_launch(program, system, env, seconds=15):
-    """Start the package as a person would. The app exits if no window opens."""
-    log = Path(env["HOME"]) / "launch.log"
-    with log.open("wb") as output:
-        process = subprocess.Popen([str(program)], env=env, cwd=env["HOME"],
-                                   stdin=subprocess.DEVNULL, stdout=output,
-                                   stderr=subprocess.STDOUT,
+def first_window(process, output, asked, seconds):
+    """What went wrong before the app reported its first window, or None."""
+    end = time.monotonic() + seconds
+    while True:
+        code = process.poll()
+        # The app may be in the middle of the last line.
+        lines = output.read_text(encoding="utf-8", errors="replace").split("\n")[:-1]
+        lines = [line.strip() for line in lines]
+        other = [line for line in lines if line != REPORT and line not in LAUNCHER]
+        if code is not None:
+            return f"closed with code {code} instead of staying open."
+        if other:
+            return f"said {other[0]!r} instead of reporting its first window."
+        if REPORT in lines and asked():
+            return None
+        if time.monotonic() > end:
+            return ("did not ask the user's shell where to find developer tools."
+                    if REPORT in lines else f"did not draw a window within {seconds} seconds.")
+        time.sleep(0.05)
+
+
+def check_launch(program, system, env, seconds=60):
+    """Start the package as a person would and wait until it has drawn its first window."""
+    home = Path(env["HOME"])
+    output, log = home / "launch.out", home / "launch.log"
+    with output.open("wb") as out, log.open("wb") as err:
+        process = subprocess.Popen([str(program), ASK], env=env, cwd=home,
+                                   stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                    start_new_session=os.name == "posix")
         try:
-            code = process.wait(timeout=seconds)
-        except subprocess.TimeoutExpired:
-            if system == "macos" and not (Path(env["HOME"]) / ASKED).exists():
-                raise SystemExit("The packaged app did not ask the user's shell where to find "
-                                 "developer tools.") from None
-            return
+            # Only the Mac app has to ask. The window does not wait for the answer.
+            problem = first_window(process, output, lambda: system != "macos"
+                                   or (home / ASKED).exists(), seconds)
+            if problem is None:
+                # The first frame can still bring the app down.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    code = process.wait(timeout=1)
+                    problem = f"closed with code {code} right after it drew its first window."
         finally:
             stop(process)
-    raise SystemExit(f"The packaged app closed with code {code} instead of staying open.\n"
-                     + log.read_text(encoding="utf-8", errors="replace"))
+    if problem:
+        raise SystemExit(f"The packaged app {problem}\n"
+                         + log.read_text(encoding="utf-8", errors="replace"))
 
 
 def git(*args):
@@ -294,7 +324,7 @@ def main():
         version = helper_version(top / HELPERS[args.system], env)
         if args.check_launch:
             check_launch(top / STARTS[args.system], args.system, env)
-            print("The packaged app opened and kept running.")
+            print("The packaged app opened and drew its first window.")
     print(f"Packaged {archive}\nIncludes {version}")
 
 

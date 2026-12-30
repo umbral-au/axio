@@ -16,6 +16,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows:
+    name: full check (windows-latest)
+    if: github.event.label.name == 'full'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python -B .github/ci/verify.py
+
   macos:
     name: full check (macos-latest)
     if: github.event.label.name == 'full'
@@ -32,6 +43,7 @@ jobs:
     if: github.event.label.name == 'full'
     uses: ./.github/workflows/desktop.yml
     with:
-      portable: true
+      linux: true
+      windows: true
       mac: true
       variants: true

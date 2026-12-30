@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -22,24 +21,8 @@ LAYOUTS = {
     "linux": ("app/axio-desktop", "app/axio", 1),
     "windows": ("app/axio-desktop.exe", "app/axio.exe", 1),
 }
+DRAWN = f"echo '{package.REPORT}'"
 HELPER = "#!/bin/sh\necho 'axio 0.0.0 (synthetic)'\n"
-
-
-def once_written(file):
-    """Start the clock of a launch check once the app has written `file`.
-
-    macOS looks at a new program before its first start, which can take longer
-    than the check itself on a busy computer.
-    """
-    wait = subprocess.Popen.wait
-
-    def later(process, timeout=None):
-        end = time.monotonic() + 30
-        while not file.exists() and process.poll() is None and time.monotonic() < end:
-            time.sleep(0.01)
-        return wait(process, timeout)
-
-    return patch.object(subprocess.Popen, "wait", later)
 
 
 class PackageTests(unittest.TestCase):
@@ -233,43 +216,85 @@ class PackageTests(unittest.TestCase):
         with package.opened(self.make("linux"), "linux") as (top, env):
             self.assertEqual(env["PATH"], os.environ["PATH"])
 
+    def launch(self, app, system="linux", seconds=30):
+        """What the launch check says about a made-up app. Nothing of it may be left."""
+        self.built(system, app=f'#!/bin/sh\nkeep() {{ echo "$1" >> "$HOME/started"; }}\nkeep $$\n{app}\n')
+        with package.opened(self.make(system), system) as (top, env):
+            private = Path(env["HOME"])
+            try:
+                package.check_launch(top / package.STARTS[system], system, env, seconds=seconds)
+                problem = None
+            except SystemExit as error:
+                problem = str(error)
+            # A computer that is busy may not have started a program that hangs.
+            started = private / "started"
+            for process in map(int, started.read_text().split() if started.exists() else ()):
+                # A reaped or orphaned program disappears once its group is stopped.
+                with self.assertRaises(ProcessLookupError, msg=f"{app} was left running"):
+                    for _ in range(100):
+                        os.kill(process, 0)
+                        package.time.sleep(0.02)
+        self.assertFalse(private.exists())
+        return problem
+
     @POSIX
-    def test_the_launch_check_notices_a_mac_app_that_never_asks_for_the_users_path(self):
-        self.built("macos", app="#!/bin/sh\nsleep 60\n")
-        with package.opened(self.make("macos"), "macos") as (top, env):
-            with self.assertRaisesRegex(SystemExit, "developer tools"):
-                package.check_launch(top / package.STARTS["macos"], "macos", env, seconds=1)
-        # A stand-in for the shell the app starts, which reads this file.
-        self.built("macos", app='#!/bin/sh\n. "$HOME/.zshrc"\nsleep 60\n')
-        with package.opened(self.make("macos"), "macos") as (top, env):
-            self.assertEqual(env["SHELL"], "/bin/zsh")
-            with once_written(Path(env["HOME"]) / package.ASKED):
-                package.check_launch(top / package.STARTS["macos"], "macos", env, seconds=0.5)
+    def test_the_launch_check_ends_once_the_app_has_drawn_its_window(self):
+        start = package.time.monotonic()
+        self.assertIsNone(self.launch(f"{DRAWN}\nsleep 60", seconds=600))
+        self.assertLess(package.time.monotonic() - start, 30)
+        # It has to be asked, through the file that a person opens.
+        self.assertIsNone(self.launch(f'[ "$*" = "{package.ASK}" ] && {DRAWN}\nsleep 60'))
+
+    @POSIX
+    def test_the_launch_check_needs_the_report_of_the_first_window(self):
+        for app, seconds, reason in (
+            ("sleep 60", 1, "did not draw"),
+            # Half a line, and the line in the wrong place.
+            (f"printf '%s' '{package.REPORT}'; sleep 60", 1, "did not draw"),
+            (f"{DRAWN} >&2; sleep 60", 1, "did not draw"),
+            ("echo 'Axio drew its second window.'; sleep 60", 30, "second window"),
+            (f"echo shore/project; {DRAWN}; sleep 60", 30, "shore/project"),
+        ):
+            with self.subTest(app=app):
+                self.assertIn(reason, self.launch(app, seconds=seconds) or "")
 
     @POSIX
     def test_the_launch_check_requires_the_app_to_stay_open(self):
-        for app, reason in (("echo 'no graphics device'; exit 1", "no graphics device"),
-                            ("exit 0", "closed")):
-            with self.subTest(app=app):
-                self.built("linux", app=f"#!/bin/sh\n{app}\n")
-                with package.opened(self.make("linux")) as (top, env):
-                    with self.assertRaisesRegex(SystemExit, reason):
-                        package.check_launch(top / package.STARTS["linux"], "linux", env, seconds=5)
+        for app, reason in (("exit 0", "closed with code 0"), ("exit 1", "closed with code 1"),
+                            ("echo 'no graphics device' >&2; exit 1", "no graphics device")):
+            for before in ("", f"{DRAWN}; "):
+                with self.subTest(app=before + app):
+                    self.assertIn(reason, self.launch(before + app) or "")
+        self.assertIn("closed with code -", self.launch(f"{DRAWN}; kill -SEGV $$") or "")
+        # The check has seen the report by now.
+        self.assertIn("right after", self.launch(f"{DRAWN}; sleep 0.3; exit 1") or "")
 
     @POSIX
-    def test_the_launch_check_stops_the_app_and_its_children(self):
-        self.built("linux", app='#!/bin/sh\nsleep 60 &\necho $! > "$AXIO_DIR/child"\nwait\n')
-        with package.opened(self.make("linux")) as (top, env):
-            private = Path(env["AXIO_DIR"])
-            with once_written(private / "child"):
-                package.check_launch(top / package.STARTS["linux"], "linux", env, seconds=0.5)
-            child = int((private / "child").read_text())
-        with self.assertRaises(ProcessLookupError):
-            # A reaped or orphaned child disappears once its group is stopped.
-            for _ in range(100):
-                os.kill(child, 0)
-                package.time.sleep(0.02)
-        self.assertFalse(private.exists())
+    def test_the_launch_check_stops_what_the_app_started(self):
+        child = "sleep 60 &\nkeep $!"
+        self.assertIsNone(self.launch(f"{child}\n{DRAWN}\nwait"))
+        self.assertIn("closed", self.launch(f"{child}\nexit 1") or "")
+        self.assertIn("did not draw", self.launch(f"{child}\nwait", seconds=1) or "")
+
+    @POSIX
+    def test_the_launch_check_notices_a_mac_app_that_never_asks_for_the_users_path(self):
+        self.assertIn("developer tools", self.launch(f"{DRAWN}\nsleep 60", "macos", seconds=2) or "")
+        # A stand-in for the shell the app starts, which reads this file. The
+        # window does not wait for it, and neither may the check end before.
+        self.assertIsNone(self.launch(
+            f'[ "$SHELL" = /bin/zsh ] || exit 1\n{DRAWN}\nsleep 0.5\n. "$HOME/.zshrc"\nsleep 60', "macos"))
+
+    @POSIX
+    def test_the_launch_check_knows_the_words_of_the_windows_launcher(self):
+        running = "Axio is running. Closing this window also closes Axio."
+        self.assertIn(f"\necho {running}\n", package.WINDOWS_LAUNCHER)
+        self.assertIsNone(self.launch(f"echo '{running}'; {DRAWN}; sleep 60"))
+        self.assertIn("stopped with code 3", self.launch("echo 'Axio stopped with code 3.'; sleep 60") or "")
+
+    def test_the_app_and_the_launch_check_use_the_same_words(self):
+        source = (DESKTOP / "src/first_window.rs").read_text(encoding="utf-8")
+        self.assertIn(f'"{package.ASK}"', source)
+        self.assertIn(f'"{package.REPORT}"', source)
 
 
 @POSIX
@@ -339,7 +364,8 @@ class CommandTests(unittest.TestCase):
     def test_the_launch_check_can_fail_the_command(self):
         run = self.run_script("--check-launch")
         self.assertNotEqual(run.returncode, 0)
-        self.assertIn("instead of staying open", run.stderr)
+        # It says something and ends. Either is noticed first.
+        self.assertIn("The packaged app ", run.stderr)
 
     def test_a_failed_build_packages_nothing(self):
         run = self.run_script(FAIL="1")
