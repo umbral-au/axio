@@ -7,5 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
-axio-protocol = { path = "../axio-protocol" }
 serde_json = "1"
+
+[dev-dependencies]
+axio-protocol = { path = "../axio-protocol" }

@@ -1,7 +1,5 @@
 //! What a provider's own web search came to, and the pages it found.
 
-use axio_protocol::status;
-
 /// How far a web search came.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -20,10 +18,10 @@ impl Found {
     /// The name a session record and a turn's output use.
     pub fn name(self) -> &'static str {
         match self {
-            Found::Running => status::RUNNING,
-            Found::Done => status::DONE,
-            Found::Failed => status::FAILED,
-            Found::Later => status::LATER,
+            Found::Running => "running",
+            Found::Done => "done",
+            Found::Failed => "failed",
+            Found::Later => "later",
         }
     }
 
@@ -156,4 +154,19 @@ fn line(text: impl Iterator<Item = char>, limit: usize) -> String {
         line.push('…');
     }
     line
+}
+
+#[test]
+fn saved_search_names_match_the_turn_output() {
+    use axio_protocol::status;
+
+    for (found, name) in [
+        (Found::Running, status::RUNNING),
+        (Found::Done, status::DONE),
+        (Found::Failed, status::FAILED),
+        (Found::Later, status::LATER),
+    ] {
+        assert_eq!(found.name(), name);
+        assert_eq!(Found::named(name), Some(found));
+    }
 }
