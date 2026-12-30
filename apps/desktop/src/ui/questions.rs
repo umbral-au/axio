@@ -233,6 +233,20 @@ impl Axio {
         // the one before ends nowhere.
         let own = |name: &str| gpui::ElementId::Name(format!("{name}-{run}-{request}-{at}").into());
         let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
+        let answer = |button: Stateful<Div>, send: bool, cx: &mut Context<Self>| {
+            if !ready {
+                return button.opacity(0.6);
+            }
+            button.on_click(
+                cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                    let held = event.is_keyboard() && !question::tapped(cx);
+                    if event.click_count() == 1 && !held {
+                        let reply = turns::Command::AnswerQuestions(run, request, at, send);
+                        app.act(Command::Turns(reply), window, cx);
+                    }
+                }),
+            )
+        };
         let primary = if !shown {
             button_in(
                 PRIMARY,
@@ -251,24 +265,8 @@ impl Axio {
             let send = if compact { "Send" } else { "Send answers" };
             let face =
                 face(own("send-answers"), send, Icon::Up, Some(PRIMARY)).aria_label("Send answers");
-            if ready {
-                face.on_click(
-                    cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                        let held = event.is_keyboard() && !question::tapped(cx);
-                        if event.click_count() == 1 && !held {
-                            app.act(
-                                Command::Turns(turns::Command::AnswerQuestions(run, request, at, true)),
-                                window,
-                                cx,
-                            );
-                        }
-                    }),
-                )
-            } else {
-                face.opacity(0.6)
-            }
+            answer(face, true, cx)
         };
-        let refuse = Command::Turns(turns::Command::AnswerQuestions(run, request, at, false));
         Some(
             row()
                 .h(px(35.))
@@ -284,7 +282,10 @@ impl Axio {
                     )
                     .aria_label("Stop turn"),
                 )
-                .child(button(own("no-answer"), "Don’t answer", None, refuse, cx))
+                .when(shown, |s| {
+                    let refuse = face(own("no-answer"), "Don’t answer", None, None);
+                    s.child(answer(refuse, false, cx))
+                })
                 .child(div().flex_1())
                 .when(shown && at > 0, |s| {
                     let back =
@@ -375,7 +376,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.decision_pending(window) || !in_front(window) || send && !self.has_read(run, request) {
+        if self.decision_pending(window) || !in_front(window) || !self.has_read(run, request) {
             return;
         }
         let current = self.project().chat().agent.questions();

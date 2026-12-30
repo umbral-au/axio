@@ -320,6 +320,9 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
             .x
     };
     let left = refusal(cx, 0);
+    press(handle, cx, id("no-answer", run, 0));
+    assert_eq!(turn.answer(6), None, "refused before anybody read it");
+    ready(handle, cx).await;
     press_again(handle, cx, id("no-answer", run, 0));
     assert_eq!(turn.answer(6), None, "a double click refused to answer");
     // A number chooses only while the choices have the keyboard.
