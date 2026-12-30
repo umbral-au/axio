@@ -72,6 +72,17 @@ pub enum Command {
     Close,
 }
 
+pub const FIND: areas::Row = (
+    "Find in file or conversation",
+    keys::hint("⌘F", "Ctrl+F"),
+    crate::Command::Find(Command::Show),
+);
+pub const REPLACE: areas::Row = (
+    "Find and replace in file",
+    keys::hint("⌥⌘F", "Ctrl+Alt+F"),
+    crate::Command::Find(Command::ShowReplace),
+);
+
 impl areas::Act for Command {
     fn stands_for(&self, app: &Axio) -> Option<crate::Command> {
         // The text of a chat is not on screen, so Find looks through the page.
@@ -177,6 +188,19 @@ impl areas::Area for Here {
             native.reserve_action::<CloseFind>();
         }
     }
+
+    #[cfg(axio_appkit)]
+    fn texts<'a>(&self, app: &'a Axio) -> Vec<&'a Editor> {
+        let find = &app.find;
+        [
+            Some(&find.field),
+            find.replacement.as_ref(),
+            find.output.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
 }
 
 pub fn message_count(text: &str, query: &str) -> usize {
@@ -215,17 +239,43 @@ pub struct Find {
     pub field: Editor,
     pub count: String,
     /// The edit of the field that the count belongs to.
-    pub revision: u64,
+    revision: u64,
     pub pages: History,
     pub options: Options,
     /// The text of a terminal, as it was when Find opened over it.
     pub output: Option<Editor>,
-    pub output_matches: Option<u64>,
+    output_matches: Option<u64>,
     pub replacement: Option<Editor>,
 }
 
 impl Find {
-    pub fn new(field: Editor) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Axio>) -> Self {
+        let field = Editor::new(window, cx);
+        field.set("", 6, 0, "", cx);
+        #[cfg(axio_appkit)]
+        {
+            field.view.reserve_action::<CloseFind>();
+            Axio::reserve(areas::Text::Other, &field.view);
+        }
+        let changes = field.changes.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let edited = changes.next().await;
+                let alive = this.update_in(cx, |app, window, cx| {
+                    if edited && app.picker.is_some() {
+                        app.update_picker(0, window, cx);
+                    } else if edited && app.find.revision != app.find.field.revision() {
+                        // A shortcut may already have stepped through this edit.
+                        app.update_find(0);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         Self {
             surface: None,
             field,
@@ -237,6 +287,14 @@ impl Find {
             output_matches: None,
             replacement: None,
         }
+    }
+
+    /// Whether the text in the field was not found in the terminal's text, or
+    /// not looked for yet. The selection there belongs to an earlier search then.
+    pub fn waits_for_output(&self) -> bool {
+        self.output.is_some()
+            && !self.field.text().is_empty()
+            && self.output_matches != Some(self.field.revision())
     }
 }
 
@@ -325,6 +383,13 @@ impl Axio {
         }
         self.show_matches(count, current, step != 2);
     }
+
+    pub fn find_in_edited_file(&mut self) {
+        if self.find.surface == Some(Surface::Document) {
+            self.update_find(2);
+        }
+    }
+
     fn show_matches(&mut self, count: usize, current: usize, announce: bool) {
         self.find.count = if self.find.pages.busy() {
             "Searching…".into()

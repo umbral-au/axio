@@ -25,6 +25,10 @@ impl Command {
     }
 }
 
+/// A row of Commands: its words, its keys and what it does. The list there says
+/// where it stands, since the order decides between two equal matches.
+pub type Row = (&'static str, &'static str, Command);
+
 /// What a part adds to the window.
 pub trait Area {
     fn keys(&self) -> Vec<KeyBinding>;
@@ -38,6 +42,11 @@ pub trait Area {
     /// Keys the app answers itself while a native text has the keyboard.
     #[cfg(axio_appkit)]
     fn reserve(&self, _: Text, _: &gpui::NativeView) {}
+    /// Its texts on screen, which follow the text size.
+    #[cfg(axio_appkit)]
+    fn texts<'a>(&self, _: &'a Axio) -> Vec<&'a Editor> {
+        vec![]
+    }
 }
 
 /// The native texts in which other keys work.
@@ -56,6 +65,11 @@ pub fn keys() -> Vec<KeyBinding> {
 
 pub fn title(name: &str) -> Option<&'static str> {
     AREAS.iter().find_map(|area| area.title(name))
+}
+
+#[cfg(axio_appkit)]
+pub fn texts(app: &Axio) -> impl Iterator<Item = &Editor> {
+    AREAS.iter().flat_map(move |area| area.texts(app))
 }
 
 pub fn hear(root: Div, cx: &mut Context<Axio>) -> Div {

@@ -655,15 +655,11 @@ impl Axio {
             document.view.reserve_action::<ToggleLineComment>();
         }
         let field = Editor::new(window, cx);
-        let find_box = Editor::new(window, cx);
-        find_box.set("", 6, 0, "", cx);
-        #[cfg(axio_appkit)]
-        find_box.view.reserve_action::<find::CloseFind>();
-        for view in [&editor, &document, &field, &find_box] {
+        let find = find::Find::new(window, cx);
+        for view in [&editor, &document, &field] {
             #[cfg(axio_appkit)]
             let is_file = std::ptr::eq(view, &document);
             let is_composer = std::ptr::eq(view, &editor);
-            let is_find = std::ptr::eq(view, &find_box);
             #[cfg(axio_appkit)]
             let native = &view.view;
             #[cfg(axio_appkit)]
@@ -697,15 +693,8 @@ impl Axio {
                         .update_in(cx, |app, window, cx| {
                             if edited && app.picker.is_some() {
                                 app.update_picker(0, window, cx);
-                            } else if edited && is_find {
-                                // A shortcut may already have stepped through this edit.
-                                if app.find.revision != app.find.field.revision() {
-                                    app.update_find(0);
-                                }
                             } else if edited {
-                                if app.find.surface == Some(find::Surface::Document) {
-                                    app.update_find(2);
-                                }
+                                app.find_in_edited_file();
                                 app.capture();
                                 #[cfg(axio_appkit)]
                                 if is_file
@@ -838,7 +827,7 @@ impl Axio {
             modifiers: Default::default(),
             editor,
             document,
-            find: find::Find::new(find_box),
+            find,
             pulls: Default::default(),
             field,
             picker: None,
@@ -1628,10 +1617,9 @@ impl Axio {
         self.text_size = size;
         #[cfg(axio_appkit)]
         {
-            for editor in [&self.editor, &self.document, &self.find.field, &self.field]
+            for editor in [&self.editor, &self.document, &self.field]
                 .into_iter()
-                .chain(self.find.replacement.iter())
-                .chain(self.find.output.iter())
+                .chain(areas::texts(self))
                 .chain(self.pulls.editors())
             {
                 editor.set_scale(size.factor());
@@ -1886,10 +1874,7 @@ impl Axio {
             if self.recording || self.voice.hands_free.is_some() {
                 return;
             }
-            if self.find.output.is_some()
-                && !self.find.field.text().is_empty()
-                && self.find.output_matches != Some(self.find.field.revision())
-            {
+            if self.find.waits_for_output() {
                 self.tell("Find a match or clear the search before using the terminal selection.");
                 cx.notify();
                 return;

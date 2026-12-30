@@ -541,16 +541,8 @@ impl Picker {
                     ),
                     ("Add file selection to draft", "", AddSelection),
                     ("Focus file", keys::hint("⇧⌘E", "Ctrl+Shift+E"), FocusFile),
-                    (
-                        "Find in file or conversation",
-                        keys::hint("⌘F", "Ctrl+F"),
-                        Find(find::Command::Show),
-                    ),
-                    (
-                        "Find and replace in file",
-                        keys::hint("⌥⌘F", "Ctrl+Alt+F"),
-                        Find(find::Command::ShowReplace),
-                    ),
+                    find::FIND,
+                    find::REPLACE,
                     (
                         "Jump to latest reply",
                         keys::hint("⇧⌘L", "Ctrl+Shift+L"),
