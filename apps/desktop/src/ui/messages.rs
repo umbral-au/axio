@@ -1,12 +1,51 @@
 //! What Axio last did and what it could not do.
 use super::*;
 
+/// The link that was pressed to copy something, and what it stood for.
+pub(crate) struct Copied {
+    chat: (usize, usize),
+    link: String,
+    // The reply by its number, and how long it was.
+    reply: Option<(usize, usize)>,
+}
+
+impl Copied {
+    pub(crate) fn new(
+        chat: (usize, usize),
+        link: String,
+        reply: Option<usize>,
+        turns: &[agent::Answer],
+    ) -> Self {
+        let reply = reply.and_then(|i| Some((i, turns.get(i)?.text.len())));
+        Self { chat, link, reply }
+    }
+
+    /// The link, while its chat is on screen and the reply hasn't grown.
+    pub(crate) fn link(&self, chat: (usize, usize), turns: &[agent::Answer]) -> Option<&str> {
+        let grew =
+            |(i, length): (usize, usize)| turns.get(i).is_none_or(|it| it.text.len() != length);
+        (self.chat == chat && !self.reply.is_some_and(grew)).then_some(&self.link)
+    }
+}
+
 pub(super) struct Said {
     pub(super) problem: Option<Stateful<Div>>,
     pub(super) notice: Option<Stateful<Div>>,
 }
 
 impl Axio {
+    pub(crate) fn mark_copied(&mut self, link: String, reply: Option<usize>) {
+        let chat = (self.index, self.project().selected);
+        let turns = &self.project().chat().agent.history;
+        self.notice.copied = Some(Copied::new(chat, link, reply, turns));
+    }
+
+    pub(super) fn copied(&self) -> Option<&str> {
+        let chat = (self.index, self.project().selected);
+        let turns = &self.project().chat().agent.history;
+        self.notice.copied.as_ref()?.link(chat, turns)
+    }
+
     pub(super) fn status(&self) -> Stateful<Div> {
         let text = div();
         #[cfg(feature = "navigation-trial")]

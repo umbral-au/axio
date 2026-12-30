@@ -225,7 +225,7 @@ enum Field {
 struct Notice {
     text: String,
     problem: Option<String>,
-    copied: Option<String>,
+    copied: Option<ui::messages::Copied>,
     offers: bool,
 }
 impl Notice {

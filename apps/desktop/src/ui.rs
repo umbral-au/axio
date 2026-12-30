@@ -8,7 +8,7 @@ mod conversation;
 mod dock;
 mod head;
 mod icons;
-mod messages;
+pub(crate) mod messages;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
@@ -98,7 +98,7 @@ impl Render for Axio {
         // question. A question or a plan that shows leaves the header its height.
         let near = composer && self.picker.is_none();
         // The link that was pressed shows a copy, so its text takes no room.
-        let linked = self.notice.copied.is_some();
+        let linked = self.copied().is_some();
         let heading = if rows.notice && !linked {
             let rest = Rows {
                 notice: false,
@@ -197,7 +197,7 @@ impl Render for Axio {
             p.chat().label()
         };
         // Keep the spoken confirmation. Its visible label lives on the link.
-        let copied = self.notice.copied.as_deref().filter(|_| above);
+        let copied = self.copied().filter(|_| above);
         self.transcript.copied(copied);
         let heading = heading.filter(|_| above);
         let mut head = self.head(fit.head, cx).child(

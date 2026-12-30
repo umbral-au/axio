@@ -1,4 +1,6 @@
 use super::Notice;
+use crate::agent::Answer;
+use crate::ui::messages::Copied;
 
 #[test]
 fn a_later_status_can_be_read_without_losing_an_undismissed_error() {
@@ -27,14 +29,15 @@ fn errors_stay_until_dismissed_and_confirmations_clear_themselves() {
 }
 
 #[test]
-fn copied_belongs_to_one_link_and_clears_with_the_confirmation() {
+fn copied_clears_with_the_confirmation() {
+    let copied = |link: &str| Some(Copied::new((1, 0), link.into(), None, &[]));
     let mut notice = Notice::default();
     notice.failure("The chart could not be read.".into());
     notice.confirm("Reply copied".into());
-    notice.copied = Some("axio:copy/2".into());
+    notice.copied = copied("axio:copy/2");
     notice.confirm("Code copied".into());
     assert!(notice.copied.is_none());
-    notice.copied = Some("axio:saved-code/1/3".into());
+    notice.copied = copied("axio:saved-code/1/3");
     notice.settle();
     assert!(notice.copied.is_none());
     assert!(notice.text.is_empty());
@@ -42,4 +45,27 @@ fn copied_belongs_to_one_link_and_clears_with_the_confirmation() {
         notice.problem.as_deref(),
         Some("The chart could not be read.")
     );
+}
+
+#[test]
+fn copied_belongs_to_one_chat_and_to_the_reply_as_it_was() {
+    let reply = |text: &str| {
+        let mut answer = Answer::default();
+        answer.text = text.into();
+        answer
+    };
+    let mut turns = vec![reply("High at noon."), reply("Low at")];
+    let first = Copied::new((1, 2), "axio:copy/0".into(), Some(0), &turns);
+    let last = Copied::new((1, 2), "axio:code/1/0".into(), Some(1), &turns);
+    let saved = Copied::new((1, 2), "axio:saved-code/4/0".into(), None, &turns);
+    assert_eq!(first.link((1, 2), &turns), Some("axio:copy/0"));
+    assert_eq!(last.link((1, 2), &turns), Some("axio:code/1/0"));
+    for elsewhere in [(1, 3), (2, 2)] {
+        assert_eq!(first.link(elsewhere, &turns), None, "{elsewhere:?}");
+        assert_eq!(saved.link(elsewhere, &turns), None, "{elsewhere:?}");
+    }
+    turns[1].text.push_str(" six.");
+    assert_eq!(last.link((1, 2), &turns), None, "only a part was copied");
+    assert_eq!(first.link((1, 2), &turns), Some("axio:copy/0"));
+    assert_eq!(saved.link((1, 2), &turns), Some("axio:saved-code/4/0"));
 }

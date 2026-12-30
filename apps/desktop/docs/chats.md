@@ -303,7 +303,8 @@ the saved file. Use **Add selection** for an unsaved excerpt.
 Replies render Markdown, including headings, emphasis, lists, quotes,
 tables and code. Select any part of the conversation and copy it with
 **⌘C**. **Copy** beside a reply or a code block copies just that text.
-The link shows **Copied** until your next action. Long code lines wrap.
+The link shows **Copied** until your next action or until that reply
+grows. Long code lines wrap.
 Tables are simplified to plain rows of text, and
 HTML in a reply is shown as text.
 

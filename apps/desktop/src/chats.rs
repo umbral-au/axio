@@ -283,7 +283,7 @@ impl Axio {
                 if let Some(a) = self.project().chat().agent.history.get(i) {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(a.text.clone()));
                     self.tell("Reply copied");
-                    self.notice.copied = Some(format!("axio:copy/{i}"));
+                    self.mark_copied(format!("axio:copy/{i}"), Some(i));
                 }
             }
             Command::CopySession => {
