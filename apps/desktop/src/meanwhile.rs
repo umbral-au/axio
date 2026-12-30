@@ -213,7 +213,7 @@ impl Axio {
             && self.find.surface.is_none()
             && self.editor.text() == self.project().chat().note;
         // A page would hide a question that is on screen already.
-        let asks = self.project().chat().agent.pending_review().is_some();
+        let asks = self.project().chat().agent.asks().is_some();
         if idle && !asks {
             self.tell(said);
             self.toggle_page(page::Page::Activity, window, cx);

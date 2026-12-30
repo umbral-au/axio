@@ -1352,7 +1352,7 @@ impl Axio {
         if !self.voice.by_key()
             && (!self.voice_controls
                 || self.index == 0
-                || self.project().chat().agent.pending_review().is_some())
+                || self.project().chat().agent.asks().is_some())
         {
             return false;
         }
@@ -1498,7 +1498,7 @@ impl Axio {
             return;
         }
         // This announcement can cut off the one for the review that caused it.
-        let review = self.project().chat().agent.pending_review().is_some();
+        let review = self.project().chat().agent.asks().is_some();
         self.voice_message(if review {
             format!("An agent needs you. {lost}")
         } else {
@@ -2147,7 +2147,7 @@ impl Axio {
                 let agent = &mut self.project_mut().chat_mut().agent;
                 match free.then(|| agent.go_on(turn)) {
                     Some(Ok(true)) => {
-                        let waits = agent.pending_review().is_some();
+                        let waits = agent.asks().is_some();
                         self.tell(if waits {
                             "This question waits for you. After it, this turn works without asking."
                         } else {

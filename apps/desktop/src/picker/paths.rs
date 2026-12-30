@@ -13,9 +13,7 @@ pub(super) struct Destination {
 
 impl Axio {
     pub fn project_composer(&self) -> bool {
-        self.index != 0
-            && !self.local_composer()
-            && self.project().chat().agent.pending_review().is_none()
+        self.index != 0 && !self.local_composer() && self.project().chat().agent.asks().is_none()
     }
 
     pub(super) fn path_destination(&self) -> Option<Destination> {

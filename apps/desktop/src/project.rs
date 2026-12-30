@@ -213,7 +213,7 @@ impl Chat {
             && !self.deleted
             && !self.agent.running()
             && self.agent.pending_prompt().is_none()
-            && self.agent.pending_review().is_none()
+            && self.agent.asks().is_none()
     }
     pub fn has_draft(&self) -> bool {
         !self.note.is_empty() || !self.pictures.is_empty()

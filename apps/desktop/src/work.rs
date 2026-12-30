@@ -135,10 +135,7 @@ impl Chat {
             return attention::Waiting::default();
         }
         attention::Waiting {
-            review: self
-                .agent
-                .pending_review()
-                .map(|(run, review)| (run, review.request)),
+            review: self.agent.asks(),
             unread: self.unread,
         }
     }
@@ -292,7 +289,7 @@ impl Axio {
                             let running = chat.agent.running();
                             let before = chat.waiting();
                             #[cfg(axio_appkit)]
-                            let waiting = chat.agent.pending_review().is_some();
+                            let waiting = chat.agent.asks().is_some();
                             let writes = chat.agent.writes();
                             let changed = chat.agent.pump();
                             if chat.agent.writes() != writes {
@@ -309,7 +306,7 @@ impl Axio {
                                 }
                                 redraw = true;
                                 #[cfg(axio_appkit)]
-                                if !waiting && chat.agent.pending_review().is_some() {
+                                if !waiting && chat.agent.asks().is_some() {
                                     transcript::announce("An agent needs you.");
                                 }
                             }
