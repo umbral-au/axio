@@ -615,7 +615,7 @@ in the target architecture. The user-facing behaviour is in
   `a_sequence_left_open_on_a_terminal_ends_with_its_message`,
   `diagnostics_lose_escape_sequences_from_model_text`,
   `json_escapes_every_control_and_keeps_the_text` and
-  `a_redirected_answer_keeps_the_model_bytes`) and `apps/cli/src/ask/json.rs`
+  `a_redirected_answer_keeps_the_model_bytes`) and `apps/cli/src/json.rs`
   (`a_line_escapes_c1_and_bidirectional_controls_and_keeps_every_value`).
   · **Docs.** [Showing work](../interaction.md#showing-work),
   [Inline renderer](../architecture.md#inline-renderer),
@@ -722,7 +722,7 @@ in the target architecture. The user-facing behaviour is in
   `only_a_local_endpoint_may_use_plain_http` in
   `crates/axio-runtime/src/provider/tests/chat.rs`;
   `a_loopback_request_connects_only_to_loopback_addresses` in
-  `crates/axio-runtime/src/tests.rs`;
+  `crates/axio-io/src/tests.rs`;
   `an_endpoint_with_a_mistake_is_reported_and_still_claims_its_name` in
   `crates/axio-runtime/src/settings/tests.rs`; and
   `a_local_endpoint_never_takes_a_cloud_key`,

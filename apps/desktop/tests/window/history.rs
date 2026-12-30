@@ -147,14 +147,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert_eq!(app.project().catalog.as_ref().unwrap().offset, 0);
             app.act(Command::Search, w, cx);
-            app.field.set("island", 4, 6, "", cx);
+            app.field.set("island", (4, "Search chats"), 6, "", cx);
         })
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::SearchSaved, w, cx);
             assert!(app.project().loading);
-            app.field.set("different", 4, 9, "", cx);
+            app.field.set("different", (4, "Search chats"), 9, "", cx);
         })
         .unwrap();
     wait_loaded(handle, cx).await;
@@ -162,7 +162,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, cx| {
             assert!(app.project().saved_matches.is_none());
             assert_eq!(app.field.text(), "different");
-            app.field.set("island", 4, 6, "", cx);
+            app.field.set("island", (4, "Search chats"), 6, "", cx);
         })
         .unwrap();
     load(handle, cx, Command::SearchSaved).await;
@@ -234,7 +234,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.act(Command::Find(find::Command::Close), w, cx);
             app.act(Command::Rename, w, cx);
-            app.field.set("Lagoon 山", 5, 8, "", cx);
+            app.field.set("Lagoon 山", (5, "Chat name"), 8, "", cx);
             app.act(Command::ApplyTitle, w, cx);
             assert_eq!(app.project().chat().label(), "Lagoon 山");
             app.act(Command::Pin, w, cx);
@@ -265,7 +265,7 @@ async fn search_replies(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: us
         handle
             .update(cx, |app, w, cx| {
                 app.act(Command::Search, w, cx);
-                app.field.set(text, 4, text.len(), "", cx);
+                app.field.set(text, (4, "Search chats"), text.len(), "", cx);
                 assert!(!app.project().reply_search);
             })
             .unwrap();
@@ -608,7 +608,7 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(p.saved_label(rows[0]), "Lagoon 山");
             assert!(!rows.iter().any(|row| row.id == "day-52"));
             app.act(Command::Search, w, cx);
-            app.field.set("lagoon", 4, 6, "", cx);
+            app.field.set("lagoon", (4, "Search chats"), 6, "", cx);
         })
         .unwrap();
     load(handle, cx, Command::SearchSaved).await;
@@ -625,7 +625,7 @@ async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(chat.label(), "Lagoon 山");
             assert_eq!(chat.prompts(), ["island 00"]);
             app.act(Command::Rename, w, cx);
-            app.field.set("", 5, 0, "", cx);
+            app.field.set("", (5, "Chat name"), 0, "", cx);
             app.act(Command::ApplyTitle, w, cx);
             assert_eq!(app.project().chat().label(), "island 00");
             assert!(app.project().chat().pinned);
@@ -719,7 +719,13 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
                 crate::drafts::now(),
             ));
             app.act(Command::Commands, w, cx);
-            app.field.set("Refresh saved chat", 12, 18, "", cx);
+            app.field.set(
+                "Refresh saved chat",
+                (12, "Find text in project"),
+                18,
+                "",
+                cx,
+            );
             app.update_picker(0, w, cx);
             let picker = app.picker.as_ref().unwrap();
             assert!(
@@ -776,7 +782,8 @@ async fn browse_pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp, index: usiz
         .update(cx, |app, w, cx| {
             assert!(app.transcript.raw.borrow().text.contains("Last reply"));
             app.act(Command::Search, w, cx);
-            app.field.set("Old question 山", 4, 14, "", cx);
+            app.field
+                .set("Old question 山", (4, "Search chats"), 14, "", cx);
         })
         .unwrap();
     load(handle, cx, Command::SearchSaved).await;
@@ -858,7 +865,9 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .insert(app.editor.draft_stamp(), "my pending edits")
             );
             app.act(Command::Find(find::Command::Show), w, cx);
-            app.find.field.set("cafe\u{301} tide", 6, 0, "", cx);
+            app.find
+                .field
+                .set("cafe\u{301} tide", (6, "Find"), 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "Enter to search all");
             app.act(Command::Find(find::Command::Next), w, cx);
@@ -875,7 +884,7 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             );
             drop(view);
             assert_eq!(app.find.count, "1 of 1");
-            app.find.field.set("tide", 6, 4, "", cx);
+            app.find.field.set("tide", (6, "Find"), 4, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "1 of 2");
         })
@@ -908,7 +917,7 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The text field can change just before its asynchronous edit signal.
     handle
         .update(cx, |app, w, cx| {
-            app.find.field.set("Last reply", 6, 0, "", cx);
+            app.find.field.set("Last reply", (6, "Find"), 0, "", cx);
             app.act(Command::Find(find::Command::Next), w, cx);
         })
         .unwrap();
@@ -927,7 +936,7 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             turn.status = "Complete";
             app.project_mut().chat_mut().agent.history.push(turn);
             app.sync_transcript();
-            app.find.field.set("tide", 6, 4, "", cx);
+            app.find.field.set("tide", (6, "Find"), 4, "", cx);
             app.update_find(0);
             app.act(Command::Find(find::Command::Next), w, cx);
         })
@@ -951,11 +960,11 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.project_mut().chat_mut().agent.history.pop();
             app.sync_transcript();
-            app.find.field.set("Far tide", 6, 0, "", cx);
+            app.find.field.set("Far tide", (6, "Find"), 0, "", cx);
             app.update_find(0);
             app.act(Command::Find(find::Command::Next), w, cx);
             assert!(app.find.pages.busy());
-            app.find.field.set("invisible", 6, 0, "", cx);
+            app.find.field.set("invisible", (6, "Find"), 0, "", cx);
             app.update_find(0);
             assert!(!app.find.pages.busy());
             app.act(Command::Find(find::Command::Next), w, cx);
@@ -974,7 +983,7 @@ async fn find_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let d = app.transcript.raw.borrow();
             assert_eq!((d.scroll, d.range()), position);
             drop(d);
-            app.find.field.set("Far tide", 6, 0, "", cx);
+            app.find.field.set("Far tide", (6, "Find"), 0, "", cx);
             app.update_find(0);
             app.act(Command::Find(find::Command::Next), w, cx);
             assert!(app.find.pages.busy());

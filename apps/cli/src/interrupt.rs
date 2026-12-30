@@ -123,11 +123,11 @@ impl Headless {
         for variable in [
             "AXIO_MODEL",
             "AXIO_DEV_OPENAI_ENDPOINT",
-            "OPENAI_API_KEY",
+            axio_protocol::provider::OPENAI_KEY,
             "AXIO_DEV_ANTHROPIC_ENDPOINT",
-            "ANTHROPIC_API_KEY",
+            axio_protocol::provider::ANTHROPIC_KEY,
             "AXIO_DEV_OPENCODE_GO_ENDPOINT",
-            "OPENCODE_GO_API_KEY",
+            axio_protocol::provider::GO_KEY,
             "AXIO_DEV_KEY",
         ] {
             command.env_remove(variable);

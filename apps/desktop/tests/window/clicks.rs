@@ -265,7 +265,8 @@ async fn in_picker(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::ProjectSearch, w, cx);
-            app.field.set("low", 12, 3, "", cx);
+            app.field
+                .set("low", (12, "Find text in project"), 3, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();

@@ -30,7 +30,8 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .update(cx, |app, w, cx| {
                 app.act(Command::Commands, w, cx);
-                app.field.set("move draft", 8, 10, "", cx);
+                app.field
+                    .set("move draft", (8, "Search commands"), 10, "", cx);
                 app.update_picker(0, w, cx);
                 assert_eq!(
                     app.picker.as_ref().unwrap().total,
@@ -45,7 +46,8 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     source,
                     "held Return moved the draft"
                 );
-                app.field.set("lagoon notes", 4, 12, "", cx);
+                app.field
+                    .set("lagoon notes", (4, "Search chats"), 12, "", cx);
                 app.update_picker(0, w, cx);
                 let p = app.picker.as_ref().unwrap();
                 assert_eq!(p.matches.len(), 1);
@@ -127,7 +129,8 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().history(true);
             assert_eq!(app.editor.text(), draft);
             app.act(Command::MoveDraft, w, cx);
-            app.field.set("original chat", 4, 13, "", cx);
+            app.field
+                .set("original chat", (4, "Search chats"), 13, "", cx);
             app.update_picker(0, w, cx);
         })
         .unwrap();

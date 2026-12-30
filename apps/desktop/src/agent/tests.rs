@@ -134,6 +134,50 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
 }
 
 #[test]
+fn a_losing_follower_cannot_remember_its_answer() {
+    use serde_json::json;
+    let data = fixture();
+    let (dir, _engine) = left_behind(
+        &data,
+        Some(Mode::Review),
+        None,
+        &[
+            json!({"type":"turn.started","session":"bay","version":1}),
+            json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"echo bay"}),
+        ],
+    );
+    let follow = || {
+        let mut a = Agent::default();
+        a.attach(&dir).unwrap();
+        let (run, request) = wait_review(&mut a);
+        assert_eq!(request, 1);
+        a.show_review(run, 1, true);
+        (a, run)
+    };
+    let (mut first, run) = follow();
+    let (mut late, other) = follow();
+    assert!(first.decline_with_note(run, 1, "Wait for high tide."));
+    assert!(!late.allow_command(other, 1));
+    assert!(late.allowed.is_empty(), "a lost reply granted permission");
+    assert!(late.pending_review().is_none());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("answer-1")).unwrap(),
+        "{\"request\":1,\"allow\":false,\"note\":\"Wait for high tide.\"}\n"
+    );
+    assert!(!dir.join("stop").exists());
+    assert_eq!(
+        std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().starts_with("answer-"))
+            .count(),
+        1
+    );
+    first.leave();
+    late.leave();
+}
+
+#[test]
 fn a_question_an_earlier_window_showed_waits_even_before_this_one_has_read_it() {
     use serde_json::json;
     let mut events = vec![json!({"type":"turn.started","session":"bay","version":1})];
@@ -1911,15 +1955,28 @@ fn a_turn_without_a_sign_in_offers_one_and_names_no_command() {
         runs.any(|r| r.href.as_deref() == Some("axio:chatgpt"))
     };
     let engine = include_str!("../../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
-    for said in [
-        "Sign in with axio auth login chatgpt before using a chatgpt: model.",
-        "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
+    for (said, shared, producer, shown) in [
+        (
+            "Sign in with axio auth login chatgpt before using a chatgpt: model.",
+            axio_protocol::words::LOGIN,
+            "ok_or(LOGIN)",
+            "You are not signed in to ChatGPT. Sign in, then send your message again.",
+        ),
+        (
+            "Choose a model from axio models --provider chatgpt or sign in again to refresh the list.",
+            axio_protocol::words::UNLISTED,
+            "Err(UNLISTED)",
+            "This ChatGPT account does not list the chosen model. Choose another, or sign in again to refresh the list.",
+        ),
     ] {
-        assert!(engine.contains(said), "{said}");
+        assert_eq!(said, shared);
+        assert!(engine.contains(producer), "{said}");
+        assert_eq!(hint(said), Some(shown));
         assert!(offers("chatgpt", said));
         assert!(!offers("openai", said));
     }
     let refused = "ChatGPT authentication failed. Run axio auth login chatgpt.";
+    assert_eq!(refused, axio_protocol::words::REFUSED);
     assert!(offers("chatgpt", refused));
     assert!(!offers("chatgpt", "The provider is overloaded."));
     assert!(!offers("chatgpt", "ChatGPT usage limit reached."));
@@ -2062,23 +2119,34 @@ fn each_setup_problem_names_its_own_fix() {
     assert_eq!(hint("Provider failed."), None);
     // The engine's own words, whatever else the message says.
     let provider = include_str!("../../../cli/src/provider.rs");
-    for (said, shown) in [
+    for (said, shared, producer, shown) in [
         (
             "It had searched the web, so Axio did not send the request again.",
-            "searches cost money or use up your plan",
+            axio_protocol::words::SEARCHED.trim_start(),
+            "words::SEARCHED",
+            "The reply broke off after it searched the web. Axio did not send your message again, because searches cost money or use up your plan. Send it again if you want to.",
         ),
         (
             "The model began another web search",
-            "Axio stopped the reply",
+            axio_protocol::words::SEARCH_LIMIT,
+            "words::SEARCH_LIMIT",
+            "The model began more than the 5 web searches that one message may use, so Axio stopped the reply. Ask again with a narrower question, or switch web search off for this chat.",
         ),
         (
             "This account or model may not offer web search",
-            "Switch it off",
+            axio_protocol::words::SEARCH_UNAVAILABLE
+                .trim_start()
+                .split_once(':')
+                .unwrap()
+                .0,
+            "words::SEARCH_UNAVAILABLE",
+            "The provider refused the request. This account or model may not offer web search. Switch it off for this chat, or choose another model.",
         ),
     ] {
-        assert!(provider.contains(said), "{said}");
+        assert_eq!(said, shared);
+        assert!(provider.contains(producer), "{said}");
         let text = format!("The conversation is too long for the model (status 400). {said}");
-        assert!(says(&text).contains(shown), "{}", says(&text));
+        assert_eq!(says(&text), shown);
     }
 }
 
@@ -3391,4 +3459,31 @@ fn the_engine_takes_the_switch_from_the_turns_folder() {
     let (sent, a) = turn(Mode::Alone, true);
     assert_eq!(sent, false);
     assert_eq!(a.last().status, "Complete", "{}", a.last().diagnostic);
+}
+
+#[test]
+fn a_new_event_name_is_allowed_during_a_turn_but_not_after_the_result() {
+    let future = br#"{"type":"future.event","field":true}"#;
+    let mut answer = Answer::default();
+    let turn = whole_turn("bay", "Low.");
+    answer.event(turn[0].to_string().as_bytes()).unwrap();
+    answer.event(future).unwrap();
+    for event in &turn[1..] {
+        answer.event(event.to_string().as_bytes()).unwrap();
+    }
+    assert_eq!(answer.text, "Low.");
+    assert_eq!(answer.outcome, Some("Complete"));
+    assert!(answer.event(future).is_err());
+    assert!(Answer::default().event(br#"{"type":1}"#).is_err());
+}
+
+#[test]
+fn known_stop_causes_keep_their_meaning() {
+    use axio_protocol::cause::*;
+    for cause in [PROVIDER, TOOL, STEP_LIMIT, OUTPUT, INPUT] {
+        assert_eq!(stop(&Value::from(cause)), Some(cause));
+    }
+    for cause in [CANCELLED, "future"] {
+        assert_eq!(stop(&Value::from(cause)), None);
+    }
 }

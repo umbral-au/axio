@@ -569,15 +569,11 @@ fn cancels_during_name_lookup() {
     let (entered, started) = mpsc::channel();
     let (release, gate) = mpsc::channel::<()>();
     let gate = std::sync::Mutex::new(gate);
-    let resolve: crate::lookup::Resolve = Arc::new(move |_, _| {
+    let runtime = Runtime::start(Config::default().resolve(move |_, _| {
         let _ = entered.send(());
         let _ = gate.lock().unwrap().recv_timeout(BOUND);
         Err(std::io::Error::other("released"))
-    });
-    let runtime = Runtime::start(Config {
-        resolve,
-        ..Config::default()
-    })
+    }))
     .unwrap();
     let mut provider = Messages::new("fixture-model", Key::new(KEY).unwrap())
         .endpoint("http://localhost:9/v1/messages")

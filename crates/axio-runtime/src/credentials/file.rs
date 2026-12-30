@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::Error;
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 
 const FILE: &str = "keys.json";
 const LOCK: &str = "keys.lock";

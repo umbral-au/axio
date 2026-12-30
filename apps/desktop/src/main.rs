@@ -11,13 +11,13 @@ mod conversation;
 mod decision;
 mod dictate;
 mod dictation_key;
-mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
 mod editor;
 mod files;
 #[cfg(not(axio_appkit))]
 mod portable;
+mod process;
 #[cfg(feature = "navigation-trial")]
 #[path = "../tests/window/runner.rs"]
 mod runner;
@@ -36,6 +36,7 @@ mod notify;
 mod page;
 mod picker;
 mod pictures;
+mod places;
 mod project;
 mod question;
 mod recovery;
@@ -63,6 +64,7 @@ mod work;
 mod workspace;
 mod writing;
 
+use axio_files::disk;
 use dictation::Ended;
 use editor::Editor;
 use gpui::{
@@ -967,7 +969,11 @@ impl Axio {
         let chat = self.project().chat();
         self.editor.set(
             &chat.note,
-            if self.index == 0 { 0 } else { 3 },
+            if self.index == 0 {
+                (0, "Draft")
+            } else {
+                (3, "Agent prompt")
+            },
             chat.cursor,
             &format!("chat {} {}", self.index, self.project().selected),
             cx,
@@ -1004,7 +1010,7 @@ impl Axio {
                     .copied()
                     .unwrap_or(0);
                 self.document
-                    .set(&buf.text, 1, cursor, &self.file_key(), cx);
+                    .set(&buf.text, (1, "File editor"), cursor, &self.file_key(), cx);
                 // Save All may have written this file while another tab was active.
                 self.sync_saved_file();
                 self.document.wrap(!self.unwrapped);

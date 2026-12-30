@@ -3,7 +3,7 @@
 use axio_term::{Style, width};
 
 use super::{DIM, Session};
-use crate::compaction::Context;
+use crate::context::Context;
 
 const LABELS: [&str; 6] = [
     "Model",

@@ -10,19 +10,34 @@ compaction. The separate
 [axio-openai](../crates/axio-openai/src/lib.rs) and
 [axio-anthropic](../crates/axio-anthropic/src/lib.rs) packages own
 offline wire encoding and decoding: OpenAI Responses and Chat
+Completions, and Anthropic Messages. Both use
+[axio-wire](../crates/axio-wire/src/lib.rs) to read server-sent events,
+check fields and identifiers, and bound request and response sizes.
 Completions, and Anthropic Messages.
+[axio-models](../crates/axio-models/src/lib.rs) owns the model catalogue,
+reasoning levels and usage. The runtime re-exports all three modules.
 [axio-runtime](../crates/axio-runtime/src/lib.rs) owns the I/O thread,
 the HTTPS transport, the Responses, Messages and Chat Completions
 providers, the built-in
+Completions, and Anthropic Messages.
+[axio-io](../crates/axio-io/src/lib.rs) owns the I/O thread, the HTTPS
+transport, the process door, the lock on a folder, the data folders and
+the helpers for private files.
+[axio-runtime](../crates/axio-runtime/src/lib.rs) owns the Responses,
+Messages and Chat Completions providers, the built-in
 file tools, the session store, the instruction file loader, the
-settings files and trust record, the process door and the shell tool.
+settings files and trust record and the shell tool.
 
 The [interactive CLI](../apps/cli/src/interactive.rs) uses
 [axio-term](../crates/axio-term/src/lib.rs) for inline rendering and
 terminal input. The CLI depends on Core and the runtime, and reaches
 the codecs through the runtime's providers. Core depends only on
-`serde_json` to check tool arguments. All seven packages share one
+`serde_json` to check tool arguments. The workspace packages share one
+`serde_json` to check tool arguments. All eight packages share one
+`serde_json` to check tool arguments. All workspace packages share one
 lockfile and set `publish = false`.
+`serde_json` to check tool arguments. The packages of this workspace
+share one lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
 that a person has installed, which are Claude Code and Codex so far. It has
@@ -43,6 +58,22 @@ project they trust in Codex, runs without a question and outside the
 sandbox, in every mode, so Codex cannot promise to only read. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
+
+[axio-files](../crates/axio-files/src/lib.rs) opens files without following a
+link, and reads them within a limit. It knows which names and texts may
+hold a credential, and names a text by its exact bytes. It never starts a
+program and doesn't know where Axio keeps its data. Desktop uses it, and
+its tests run with the Rust versions of both workspaces.
+
+[axio-git](../crates/axio-git/src/lib.rs) reads what changed in a repository:
+files on disk, the index, branches and history. It compares two texts line
+by line and writes the patch that [Changes](#desktop) shows. The limits count
+steps and not time, so the same texts always give the same patch.
+[One file](../crates/axio-git/src/run.rs) starts Git, with an environment of
+its own and within a time and a size. Desktop tells the package where Axio
+keeps its data, so that no list shows it. Desktop also keeps what stages,
+commits or removes something, and every question to the person. The engine
+reads Git for a model in its own way, and the two don't know each other.
 
 ## Desktop
 
@@ -68,7 +99,7 @@ error output to `errors`. The
 format and one that was used before, and on macOS and Linux one that
 others can open. It then holds `lock` for as long as it lives. The system
 releases a lock however its process ends, so a turn that died never looks
-alive. Desktop [reads the record](../apps/desktop/src/agent/run.rs) from its
+alive. Desktop [reads the record](../apps/desktop/src/agent/run/record.rs) from its
 start, whether or not this app started the turn, and ignores a last line
 that was never finished. It deletes the folder once it has read the
 result and no other window is reading it.
@@ -148,7 +179,7 @@ Status counts individual turns. Voice navigation requires the current
 turn or a single unambiguous running chat in the selected project.
 
 The engine holds the same rule across windows. Before it sends anything it
-[locks the folder](../crates/axio-runtime/src/folders.rs) it works in, by
+[locks the folder](../crates/axio-io/src/folders.rs) it works in, by
 its real path, with a file in `folders` in the data folder. A turn that may
 change files holds the lock alone, and so does every turn of another agent.
 Axio's own turns that only read share it. If
@@ -188,7 +219,7 @@ for confirmation, then checks the same run, request and input again.
 The model receives the instruction in the refused tool result. Session
 history and full exports can include it. The diagnostic, refusal event
 and final refusal summary give only the decision. Both sides
-[check the text](../apps/cli/src/ask/review_text.rs) for invisible formatting
+[check the text](../crates/axio-protocol/src/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
 The adapter checks the active run, open review and editor state. An
 approval counts only for a request that has been on screen for at least
@@ -242,7 +273,7 @@ edits, whose last button saves or reviews them.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
-known tokens and private keys in [token.rs](../apps/cli/src/redact/token.rs).
+known tokens and private keys in [token.rs](../crates/axio-protocol/src/token.rs).
 [Desktop's rules](../apps/desktop/src/agent/redact.rs) also hide every other
 long value and then except paths, commits and test names. They first
 remove whole terminal sequences, which could split a name, and run on the
@@ -320,9 +351,9 @@ a folder toggle or removing the project cancels delivery of the old
 listing. The tree owns no editor text. A buffer stays accessible even
 if its path no longer appears in the listing.
 
-The read-only [change inspector](../apps/desktop/src/changes.rs) compares stored Git blobs
+The read-only [change inspector](../crates/axio-git/src/changes.rs) compares stored Git blobs
 from HEAD or the index with each other or with files on disk. A
-[branch comparison](../apps/desktop/src/changes/branches.rs) instead reads
+[branch comparison](../crates/axio-git/src/changes/branches.rs) instead reads
 the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
@@ -338,7 +369,7 @@ swaps the snapshot behind the list and moves the scroll offset with the
 file being read. If that file's patch changed, the old snapshot stays,
 marked out of date, and nothing in it can be staged or quoted.
 
-[Commit history](../apps/desktop/src/changes/history.rs) lists up to 100
+[Commit history](../crates/axio-git/src/changes/history.rs) lists up to 100
 commits reachable from HEAD and rechecks the selected full ID. For a
 subfolder, both the log and the diff are scoped to that folder. A raw
 commit header distinguishes an initial commit from a missing parent.
@@ -818,7 +849,7 @@ all of it: the agent is asked to stop, its process group ends 2 seconds
 later, and the log and the result follow. Whatever the agent left running
 ends with the turn and is named in a notice. Agents give each command a
 process group of its own, so on Unix this process also
-[looks for those](../crates/axio-runtime/src/process/strays.rs), ten times a
+[looks for those](../crates/axio-io/src/process/strays.rs), ten times a
 second and before each end, and ends them with the turn. That can also be a
 helper that a command leaves running on purpose, such as a key agent or a
 build server. A process whose parent ended between two looks is not found. If
@@ -930,7 +961,7 @@ during long chunks and before each event, and returns the reply at the
 terminal event without reading further. `decode` replays chunks that
 are already available the same way.
 
-- The [SSE framer](../crates/axio-openai/src/sse.rs) accepts a single
+- The [SSE framer](../crates/axio-wire/src/sse.rs) accepts a single
   initial BOM, LF, CR and CRLF, comments and joined data lines. It
   validates UTF-8 even on ignored lines. Limit each frame to 256 KiB
   including ignored input. A blank CR dispatches immediately. Its
@@ -987,11 +1018,10 @@ decode each one at many chunk sizes and reorder and corrupt them.
 The [axio-anthropic](../crates/axio-anthropic/src/lib.rs) package
 supports a subset of the Anthropic Messages
 [stream](https://platform.claude.com/docs/en/build-with-claude/streaming)
-the same way, without I/O, endpoint or credentials. It has the same
-dependencies as the Responses codec and its own copy of the SSE framer;
-the two packages are meant to merge into one wire package with a shared
-framer. Message and call identifiers are nonempty, at most 256 visible
-ASCII bytes, and tool names follow the API's rule.
+the same way, without I/O, endpoint or credentials. It shares the SSE
+framer with the Responses codec. Message and call identifiers are
+nonempty, at most 256 visible ASCII bytes, and tool names follow the
+API's rule.
 
 **Requests.** `encode` takes the model, an optional system prompt, an
 output token limit, optional thinking settings, the tool declarations
@@ -1069,7 +1099,7 @@ every refusal.
 The [chat module](../crates/axio-openai/src/chat/mod.rs) of axio-openai
 supports the streaming subset of the Chat Completions API that
 compatible servers share, without I/O, endpoint or credentials. It uses
-the package's SSE framer, limits, identifier rules and usage type.
+the same SSE framer, limits, identifier rules and usage type as Responses.
 
 **Requests.** `encode` takes the model, an optional output token limit,
 an optional `reasoning_effort`, one lowercase word that follows the
@@ -1166,7 +1196,7 @@ address mapped into IPv6 does not count. The providers limit every
 plain HTTP request this way, and every request to a local endpoint
 ([decision 19](decisions.md#19--local-model-servers)).
 
-The [tests](../crates/axio-runtime/src/tests.rs) run loopback servers
+The [tests](../crates/axio-io/src/tests.rs) run loopback servers
 with a synthetic certificate authority, cancel every phase, and point
 names at loopback, beyond it and at mixed and mapped addresses.
 
@@ -1518,12 +1548,12 @@ cancellation while waiting for the head.
 
 ## Model registry and usage
 
-The runtime's [model registry](../crates/axio-runtime/src/models/mod.rs)
+The [model registry](../crates/axio-models/src/models/mod.rs)
 answers what a known model accepts and what it costs, and
-[usage](../crates/axio-runtime/src/usage.rs) records what each reply
+[usage](../crates/axio-models/src/usage.rs) records what each reply
 spent.
 
-**Catalogue.** A [catalogue](../crates/axio-runtime/src/models/catalogue.json)
+**Catalogue.** A [catalogue](../crates/axio-models/src/models/catalogue.json)
 is bundled into the executable. It is parsed once, on the first lookup,
 and lookups never use the network. Its `format` is 1; a catalogue in a
 later format is refused as one this version cannot read. Each model
@@ -1612,7 +1642,7 @@ log, on every branch, since branching does not refund what was spent. A
 resumed session starts from that total. A reply cut off by an
 interruption or failure reports no usage and is not counted.
 
-The [registry tests](../crates/axio-runtime/src/models/tests.rs) price a
+The [registry tests](../crates/axio-models/src/models/tests.rs) price a
 reply from a synthetic catalogue against costs worked out by hand,
 including cache reads and writes and a reply over a tier, keep unknown
 prices and fields unknown, find models by id and alias, refuse a newer
@@ -1620,12 +1650,12 @@ format and each kind of malformed catalogue, work out thresholds with
 and without an input limit, and check that every bundled entry has its
 limits, a threshold, text input, prices and an official source and
 date, and that each Anthropic model with levels says how it thinks. The
-[usage tests](../crates/axio-runtime/src/usage/tests.rs)
+[usage tests](../crates/axio-models/src/usage/tests.rs)
 sum totals and keep unreported counts and costs unknown.
 
 ## Reasoning levels
 
-[Reasoning](../crates/axio-runtime/src/reasoning.rs) is one scale for
+[Reasoning](../crates/axio-models/src/reasoning.rs) is one scale for
 every provider: off, minimal, low, medium, high, xhigh and max. The
 `--reasoning` flag of `axio ask`, the interactive `/reasoning` command
 and the `reasoning` [setting](#settings-and-trust) choose a level, and
@@ -1682,7 +1712,7 @@ records a [`reasoning` record](#record-format) before the request that
 first uses it. A changed level changes the request's settings, so the
 provider's cache of the earlier prefix no longer applies.
 
-The [level tests](../crates/axio-runtime/src/reasoning/tests.rs) check
+The [level tests](../crates/axio-models/src/reasoning/tests.rs) check
 the names, the order and the nearest level. The codec tests check the
 exact bytes of each field, and the
 [command tests](../apps/cli/tests/cli/reasoning.rs) send every level of a
@@ -1978,7 +2008,7 @@ when that variable is unset or relative, on Linux and macOS, and in
 `%LOCALAPPDATA%\axio\sessions` on Windows. `AXIO_HOME` and `~/.axio` are
 never consulted
 ([decision 8](decisions.md#8--data-location-and-earlier-data)). Nothing
-is created until the first session is. [Places](../crates/axio-runtime/src/places.rs)
+is created until the first session is. [Places](../crates/axio-io/src/places.rs)
 resolves this data folder and the configuration folder once, for
 sessions, instruction files, settings and trust decisions.
 
@@ -2562,7 +2592,7 @@ accepts explicit ids.
 ## Process door and shell tool
 
 Every child process starts through the
-[process door](../crates/axio-runtime/src/process/mod.rs). Its caller
+[process door](../crates/axio-io/src/process/mod.rs). Its caller
 names the program, arguments, working directory and the complete
 environment; nothing is inherited from Axio. Standard input is empty,
 except for a [background command](#background-commands)'s.
@@ -2581,21 +2611,21 @@ child writes, and a slow caller delays only its next report. What it
 sees changes nothing about the outcome.
 
 `Runtime::start_dialogue` starts a [child to talk
-with](../crates/axio-runtime/src/process/dialogue.rs). Its standard output
+with](../crates/axio-io/src/process/dialogue.rs). Its standard output
 reaches the caller whole and apart from its standard error, of which the
 last 64 KiB are kept. Up to 256 KiB of output wait for the caller, and then
 the pipe is left alone, so a child that never stops writing waits too.
 Up to 16 MiB of input wait for the child, and writing it never holds up
 reading. Such a child has no timeout. It ends as every other does.
 
-- [Unix](../crates/axio-runtime/src/process/unix.rs): the child calls
+- [Unix](../crates/axio-io/src/process/unix.rs): the child calls
   `setsid` before it executes, so it and everything it starts share a
   new process group and have no controlling terminal. A command that
   prompts on the terminal fails instead of stopping, and cannot write
   over Axio's display. It also starts with the default action for SIGINT,
   which it would otherwise inherit as ignored when a script runs Axio in
   the background.
-- [Windows](../crates/axio-runtime/src/process/windows.rs): the child
+- [Windows](../crates/axio-io/src/process/windows.rs): the child
   starts suspended and without a window, joins a job object that kills
   every process in it when its handle closes, and only then runs. Its
   descendants are born in the job and cannot leave it. The tree has a
@@ -2629,7 +2659,7 @@ without shutting its runtime down, no command it started keeps running.
 On Windows the job objects already give this guarantee: when Axio
 exits, however it exits, the system closes its handle to each job, and
 a job kills its processes when its last handle closes. On Unix a
-[watcher](../crates/axio-runtime/src/process/unix/watcher.rs) does that
+[watcher](../crates/axio-io/src/process/unix/watcher.rs) does that
 work. The I/O thread forks it when it starts a command and none is
 running, through a short-lived child that exits at once, so the system
 reaps the watcher and Axio never leaves a zombie. Before it runs its
@@ -2783,7 +2813,7 @@ The [saved output tests](../crates/axio-runtime/src/outputs/tests.rs)
 save through a keeper and read back by range and search, check the
 bytes saved, handles after a reopen, partial files, both budgets, a
 folder that cannot be written, refused handles, privacy and links. The
-[capture tests](../crates/axio-runtime/src/process/tests.rs) check what
+[capture tests](../crates/axio-io/src/process/tests.rs) check what
 reaches a keeper and the memory bound, the
 [session tests](../crates/axio-runtime/src/session/tests.rs) read saved
 output after a resume and on a branch, and the
@@ -4088,7 +4118,7 @@ files), reporting files changed by shell commands as untracked without
 restoring them, keeping completed edits from interrupted turns undoable,
 and summarising intact, externally modified and command-changed files on
 resume. The
-[wording tests](../apps/cli/src/interactive/wording/tests.rs) cover each tool's
+[wording tests](../apps/cli/src/turn/wording/tests.rs) cover each tool's
 running, done and approval sentences and the numbered diff rows.
 
 ## Headless tasks

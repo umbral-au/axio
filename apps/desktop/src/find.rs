@@ -251,7 +251,7 @@ pub struct Find {
 impl Find {
     pub fn new(window: &mut Window, cx: &mut Context<Axio>) -> Self {
         let field = Editor::new(window, cx);
-        field.set("", 6, 0, "", cx);
+        field.set("", (6, "Find"), 0, "", cx);
         #[cfg(axio_appkit)]
         {
             field.view.reserve_action::<CloseFind>();
@@ -508,7 +508,7 @@ impl Axio {
             };
             self.find
                 .field
-                .set(query, 6, query.encode_utf16().count(), "", cx);
+                .set(query, (6, "Find"), query.encode_utf16().count(), "", cx);
         }
         let opening = replace || use_selection || matches!(cmd, Command::Show | Command::Output);
         let select = matches!(cmd, Command::SelectOutput);
@@ -539,7 +539,13 @@ impl Axio {
                     .as_ref()
                     .filter(|(last, _)| last == &query)
                     .map_or("", |(_, value)| value.as_str());
-                field.set(value, 11, value.encode_utf16().count(), "", cx);
+                field.set(
+                    value,
+                    (11, "Replace with"),
+                    value.encode_utf16().count(),
+                    "",
+                    cx,
+                );
                 self.find.surface = Some(Surface::Document);
                 self.find.replacement = Some(field);
             }
@@ -557,7 +563,7 @@ impl Axio {
             }
             #[cfg(axio_appkit)]
             reader.view.reserve_action::<CloseFind>();
-            reader.set(&text, 9, usize::MAX, "", cx);
+            reader.set(&text, (9, "Terminal output"), usize::MAX, "", cx);
             self.find.output = Some(reader);
             self.find.surface = Some(Surface::Terminal);
         } else if self.find.surface.is_none()

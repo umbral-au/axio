@@ -56,7 +56,7 @@ fn afresh(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
     app.voice_message = None;
     app.kept_words = None;
     app.find.options = Default::default();
-    app.find.field.set("", 6, 0, "", cx);
+    app.find.field.set("", (6, "Find"), 0, "", cx);
     app.set_text_size(theme::TextSize::default());
     let root = app.projects[1].root.clone();
     let shells = std::mem::take(&mut app.projects[1].work.terminals);
@@ -421,7 +421,7 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                     "title: {}\nkeys: {}\nfield: {}, {}\n",
                     app.picker_title(list),
                     Axio::picker_keys(list),
-                    crate::editor::name(field.mode),
+                    field.name,
                     if field.field() {
                         "one line"
                     } else {
@@ -649,7 +649,7 @@ const STATES: &[(&str, Prepare)] = &[
     }),
     ("The chat search has words in it", |app, w, cx| {
         app.act(Command::Search, w, cx);
-        app.field.set("tide", 4, 4, "", cx);
+        app.field.set("tide", (4, "Search chats"), 4, "", cx);
         // The next frame would do this.
         w.focus(&app.field.view.focus_handle(cx), cx);
         app.field.focus_text();

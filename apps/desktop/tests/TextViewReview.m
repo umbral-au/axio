@@ -5,7 +5,7 @@ void axio_text_changed(void *context, bool edited) {}
 bool axio_names_picture(const char *path) { return strstr(path,".png")!=NULL; }
 
 static void load(void *view, const char *value, int mode) {
-    axio_text_set(view, value, strlen(value), mode, 0, "");
+    axio_text_set(view, value, strlen(value), mode, "Review test", strlen("Review test"), 0, "");
 }
 
 static void expect(BOOL condition, const char *message) {

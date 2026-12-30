@@ -176,7 +176,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 .parser
                 .process("other\r\npassword=example\r\ncompiler 🪸\r\n".as_bytes());
             app.act(Command::Find(find::Command::Output), w, cx);
-            app.find.field.set("example", 6, 0, "", cx);
+            app.find.field.set("example", (6, "Find"), 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "1 of 1");
         })
@@ -187,7 +187,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.find.output.is_some() && app.find.field.focused(w, cx));
             assert_eq!(app.editor.text(), "Explain", "unsafe output was added");
-            app.find.field.set("compiler 🪸", 6, 0, "", cx);
+            app.find.field.set("compiler 🪸", (6, "Find"), 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "1 of 1");
             let stale = app.output_target(cx);
@@ -199,7 +199,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 "Explain",
                 "a stale snapshot added a new match"
             );
-            app.find.field.set("not present", 6, 0, "", cx);
+            app.find.field.set("not present", (6, "Find"), 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "No matches");
         })
@@ -214,16 +214,16 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 "a previous search hit was added after a miss"
             );
             assert!(app.find.output.is_some() && app.find.field.focused(w, cx));
-            app.find.field.set("compiler 🪸", 6, 0, "", cx);
+            app.find.field.set("compiler 🪸", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            app.find.field.set("something else", 6, 0, "", cx);
+            app.find.field.set("something else", (6, "Find"), 0, "", cx);
             app.act(Command::AddOutput(app.output_target(cx)), w, cx);
             assert_eq!(
                 app.editor.text(),
                 "Explain",
                 "a field edit arrived before the query"
             );
-            app.find.field.set("compiler 🪸", 6, 0, "", cx);
+            app.find.field.set("compiler 🪸", (6, "Find"), 0, "", cx);
             app.update_find(0);
             let shell = app.work_mut().shell_mut().unwrap();
             shell.parser.process(b"\x1b[2J\x1b[Hlatest");
@@ -399,7 +399,7 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
         .update(cx, |app, w, cx| {
             select(app, "other.txt:1:8");
             app.act(Command::Find(find::Command::Output), w, cx);
-            app.find.field.set("other.txt:1:8", 6, 0, "", cx);
+            app.find.field.set("other.txt:1:8", (6, "Find"), 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "1 of 1");
             let old = app.output_target(cx);
@@ -407,7 +407,7 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
             app.update_find(0);
             app.act(Command::OpenOutput(old), w, cx);
             assert!(app.find.output.is_some());
-            app.find.field.set("absent", 6, 0, "", cx);
+            app.find.field.set("absent", (6, "Find"), 0, "", cx);
             app.act(Command::OpenOutput(app.output_target(cx)), w, cx);
             assert!(app.find.output.is_some());
             app.update_find(0);
@@ -420,7 +420,7 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
         .update(cx, |app, w, cx| {
             assert!(app.find.output.is_some() && app.find.field.focused(w, cx));
             assert_eq!(app.project().active.as_deref(), Some("book.txt"));
-            app.find.field.set("other.txt:1:8", 6, 0, "", cx);
+            app.find.field.set("other.txt:1:8", (6, "Find"), 0, "", cx);
             app.update_find(0);
             select(app, "book.txt:42:1");
             cx.notify();
@@ -700,7 +700,7 @@ async fn terminal_sessions(
             let first = app.work().terminals.current().unwrap();
             let target = app.output_target(cx);
             app.act(Command::Commands, w, cx);
-            app.field.set("New terminal", 6, 12, "", cx);
+            app.field.set("New terminal", (6, "Find"), 12, "", cx);
             app.update_picker(0, w, cx);
             assert_eq!(
                 app.picker.as_ref().unwrap().total,
@@ -867,7 +867,7 @@ async fn terminal_sessions(
                 app.act(Command::Terminal, w, cx);
                 assert!(!app.work().panel);
                 app.act(Command::Commands, w, cx);
-                app.field.set("Close terminal", 6, 14, "", cx);
+                app.field.set("Close terminal", (6, "Find"), 14, "", cx);
                 app.update_picker(0, w, cx);
                 assert_eq!(app.picker.as_ref().unwrap().total, 1);
                 app.choose(w, cx);
@@ -915,21 +915,28 @@ async fn exercise_pair(
             app.sidebar = false;
             app.set_text_size(crate::theme::TextSize::read(85).unwrap());
             app.act(Command::Commands, w, cx);
-            app.field.set("Rename terminal", 8, 15, "", cx);
+            app.field
+                .set("Rename terminal", (8, "Search commands"), 15, "", cx);
             app.choose(w, cx);
             assert_eq!(app.picker.as_ref().unwrap().terminal_name, Some(second));
-            app.field
-                .set("overly long name for a terminal", 29, 0, "", cx);
+            app.field.set(
+                "overly long name for a terminal",
+                (29, "Terminal name"),
+                0,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert!(app.picker.is_some());
-            app.field.set("Server", 29, 6, "", cx);
+            app.field.set("Server", (29, "Terminal name"), 6, "", cx);
             app.act(Command::SetTerminalName(second, "Old".into()), w, cx);
             assert!(app.picker.is_some());
             app.choose(w, cx);
             assert_eq!(app.work().terminals.label(second), Some("Server"));
             assert!(app.terminal_focus.is_focused(w));
             app.act(Command::Commands, w, cx);
-            app.field.set("Show terminal 1 beside", 8, 0, "", cx);
+            app.field
+                .set("Show terminal 1 beside", (8, "Search commands"), 0, "", cx);
             app.choose(w, cx);
             assert_eq!(app.work().terminals.pair(), Some([second, first]));
             assert_eq!(app.work().terminals.current(), Some(first));
@@ -1030,12 +1037,19 @@ async fn exercise_pair(
             assert!(app.work().terminals.pair().is_none());
             assert_eq!(app.work().terminals.list().count(), 2);
             app.act(Command::Commands, w, cx);
-            app.field.set("Split terminal", 8, 0, "", cx);
+            app.field
+                .set("Split terminal", (8, "Search commands"), 0, "", cx);
             app.choose(w, cx);
             assert_eq!(app.work().terminals.list().count(), 3);
             assert_eq!(app.work().terminals.partner(), Some(second));
             app.act(Command::Commands, w, cx);
-            app.field.set("Focus other terminal pane", 8, 0, "", cx);
+            app.field.set(
+                "Focus other terminal pane",
+                (8, "Search commands"),
+                0,
+                "",
+                cx,
+            );
             app.choose(w, cx);
             assert_eq!(app.work().terminals.current(), Some(second));
             app.act(Command::Find(find::Command::Output), w, cx);

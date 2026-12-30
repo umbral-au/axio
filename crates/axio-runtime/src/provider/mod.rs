@@ -38,11 +38,11 @@ pub use retry::{Policy, Reason, Retry};
 
 /// The environment variable that holds the API key. Only this provider
 /// reads it, and child processes never inherit it.
-pub const KEY_VARIABLE: &str = "OPENAI_API_KEY";
+pub use axio_protocol::provider::OPENAI_KEY as KEY_VARIABLE;
 
 /// The variables that hold the cloud providers' keys. A local server never
 /// receives them, whatever its configuration.
-pub const CLOUD_KEYS: [&str; 3] = [KEY_VARIABLE, anthropic::KEY_VARIABLE, "OPENCODE_GO_API_KEY"];
+pub use axio_protocol::provider::CLOUD_KEYS;
 
 /// The official endpoint, used unless another is configured.
 pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";
@@ -51,7 +51,7 @@ pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";
 pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
 
 /// The most web searches one message from the user may lead to.
-pub const SEARCHES: u32 = 5;
+pub use axio_protocol::model::SEARCHES;
 
 /// The most bytes of an error response read to classify it.
 const ERROR_LIMIT: usize = 16 * 1024;
@@ -988,10 +988,10 @@ pub fn check_endpoint(url: &str) -> Result<(), Failure> {
 /// it connects to as well as the name.
 fn checked_endpoint(url: &str) -> Result<(String, bool), Failure> {
     let request = Request::new("POST", url).map_err(|_| Failure::Endpoint)?;
-    if !request.https && !loopback(&request.host) {
+    if !request.https() && !loopback(request.host()) {
         return Err(Failure::Endpoint);
     }
-    Ok((url.into(), !request.https))
+    Ok((url.into(), !request.https()))
 }
 
 /// A streaming JSON request to `url`, limited to loopback addresses when

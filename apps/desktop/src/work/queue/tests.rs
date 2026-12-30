@@ -184,6 +184,47 @@ fn busy(root: &Path) -> agent::Agent {
 
 #[cfg(unix)]
 #[test]
+fn a_folder_has_one_turn_that_writes_or_two_that_only_read() {
+    let reading = |root: &Path, session: Option<&str>| {
+        let cmd = agent::tests::stand_in(root, &agent::tests::awaiting("never"));
+        let mut agent = agent::Agent::default();
+        agent.session = session.map(str::to_owned);
+        agent
+            .start(cmd, agent::Mode::ReadOnly, String::new(), "look")
+            .unwrap();
+        agent
+    };
+    let (read, write) = (agent::Mode::ReadOnly, agent::Mode::Review);
+    assert!(!Project::default().allows_turn(read), "there is no folder");
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.new_chat();
+    p.new_chat();
+    assert!(p.allows_turn(read) && p.allows_turn(write));
+    p.chat_mut().archived = true;
+    assert!(!p.allows_turn(read));
+    p.chat_mut().archived = false;
+
+    p.work.chats[0].agent = reading(&root, Some("reef"));
+    assert!(p.allows_turn(read) && !p.allows_turn(write));
+    // Nobody can continue one saved chat twice at once.
+    p.chat_mut().agent.session = Some("reef".into());
+    assert!(!p.allows_turn(read));
+    p.chat_mut().agent.session = Some("lagoon".into());
+    assert!(p.allows_turn(read));
+    p.work.chats[1].agent = reading(&root, None);
+    assert!(!p.allows_turn(read), "a third one");
+    p.work.chats[1].agent = Default::default();
+    // Until it is gone, a turn that was told to stop may still do something.
+    let id = p.work.chats[0].agent.target().unwrap();
+    assert!(p.work.chats[0].agent.stop_target(id));
+    assert!(p.work.chats[0].agent.running() && !p.allows_turn(read));
+    p.work.chats[0].agent = busy(&root);
+    assert!(!p.allows_turn(read) && !p.allows_turn(write));
+}
+
+#[cfg(unix)]
+#[test]
 fn a_message_waits_for_the_folder_and_for_the_users_choice() {
     let root = fixture();
     let mut p = Project::open(&root).unwrap();

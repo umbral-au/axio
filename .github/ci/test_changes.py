@@ -2,9 +2,11 @@ import contextlib
 import io
 import json
 import os
+import posixpath
 import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -147,6 +149,61 @@ def repository():
     return files, set(listed)
 
 
+def hidden_dependencies(manifests):
+    """Local packages need a direct path for the search in changes.py."""
+    packages = {data["package"]["name"]: folder for folder, data in manifests.items()
+                if "package" in data}
+    missing = []
+    for folder, data in manifests.items():
+        workspace = data.get("workspace", {})
+        for table in (data, workspace, *data.get("target", {}).values()):
+            for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                for name, entry in table.get(kind, {}).items():
+                    spec = entry if isinstance(entry, dict) else {}
+                    package = spec.get("package", name)
+                    if package in packages:
+                        path = posixpath.relpath(packages[package] or ".", folder or ".")
+                        if table is workspace or spec.get("path") != path:
+                            missing.append((folder, package))
+    return missing
+
+
+class PackageTests(unittest.TestCase):
+    def test_protocol_has_no_dependencies(self):
+        manifest = ROOT / "crates/axio-protocol/Cargo.toml"
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        for table in (data, data.get("workspace", {}), *data.get("target", {}).values()):
+            for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                self.assertFalse(table.get(kind), kind)
+
+    def test_every_local_dependency_has_its_own_path(self):
+        files, _ = repository()
+        manifests = {posixpath.dirname(path): tomllib.loads(data) for path, data in files.items()
+                     if posixpath.basename(path) == "Cargo.toml"}
+        self.assertEqual(hidden_dependencies(manifests), [])
+
+    def test_local_dependencies_cannot_hide_behind_the_workspace(self):
+        for table in ("dependencies", "dev-dependencies", "build-dependencies",
+                      "target.'cfg(unix)'.dependencies", "target.'cfg(unix)'.dev-dependencies",
+                      "target.'cfg(unix)'.build-dependencies", "workspace.dependencies"):
+            for entry in ('wave = { workspace = true }', 'other = { package = "wave", version = "1" }'):
+                with self.subTest(table=table, entry=entry):
+                    manifests = {"crates/wave": tomllib.loads('[package]\nname = "wave"'),
+                                 "crates/foam": tomllib.loads(f"[{table}]\n{entry}")}
+                    self.assertEqual(hidden_dependencies(manifests), [("crates/foam", "wave")])
+
+    def test_a_renamed_local_dependency_needs_the_right_relative_path(self):
+        manifests = {
+            "crates/wave": tomllib.loads('[package]\nname = "wave"'),
+            "crates/foam": tomllib.loads('[dependencies]\nother = { package = "wave", path = "../wave" }'),
+            "": tomllib.loads('[workspace.dependencies]\nother = { package = "wave", path = "crates/wave" }'),
+        }
+        self.assertEqual(hidden_dependencies(manifests), [("", "wave")])
+        del manifests[""]
+        manifests["crates/foam"]["dependencies"]["other"]["path"] = "wave"
+        self.assertEqual(hidden_dependencies(manifests), [("crates/foam", "wave")])
+
+
 class AreaTests(unittest.TestCase):
     """Which changes need the engine's checks, Desktop, Windows or a Mac."""
 
@@ -189,6 +246,7 @@ class AreaTests(unittest.TestCase):
         # What classify finds in Git is what the files here say.
         self.assertEqual(changes.read_by_desktop("HEAD", ROOT), self.shared)
         self.assertGreater(len(self.shared), 5)
+        self.assertIn("crates/axio-protocol/", self.shared)
         for path in self.shared:
             with self.subTest(path=path):
                 # A folder is a crate that Desktop depends on.
@@ -215,8 +273,9 @@ class AreaTests(unittest.TestCase):
 
     def test_risky_changes_need_a_mac(self):
         for path in (
+            "crates/axio-protocol/src/token.rs", "crates/axio-protocol/src/tool.rs",
             "crates/axio-runtime/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
-            "apps/desktop/src/api_key.rs", "crates/axio-runtime/src/process/unix.rs",
+            "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",
             ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
             "apps/desktop/build.sh", "apps/desktop/build.rs", "apps/desktop/check.sh",
@@ -241,7 +300,7 @@ class AreaTests(unittest.TestCase):
 
     def test_tests_of_risky_code_do_not_need_a_mac(self):
         # Also where they have code for the Mac, as the test with Git shows.
-        for path in ("crates/axio-runtime/src/process/unix/tests.rs", "apps/desktop/src/terminal/tests.rs",
+        for path in ("crates/axio-io/src/process/unix/tests.rs", "apps/desktop/src/terminal/tests.rs",
                      "scripts/test_release.py", "apps/cli/tests/cli/agent.rs"):
             with self.subTest(path=path):
                 self.assertNotIn("mac", self.areas(path))
@@ -632,6 +691,21 @@ class GitTests(unittest.TestCase):
                 self.assertEqual(output, expected)
                 if expected == both:
                     self.assertIn(f"- **Desktop:** Desktop reads `{path}`.", summary)
+
+    def test_desktop_reads_path_dependencies_of_its_dependencies(self):
+        repo = self.repo
+        repo.write("apps/desktop/Cargo.toml", '[dependencies]\ntide = { path = "../../crates/tide" }\n')
+        repo.write("crates/tide/Cargo.toml", '[dependencies]\nwave = { path = "../wave" }\n')
+        repo.write("crates/wave/Cargo.toml", '[dependencies]\nfoam = { path = "../foam" }\n')
+        repo.write("crates/foam/Cargo.toml", '[dev-dependencies]\ntide = { path = "../tide" }\n')
+        repo.write("crates/sand/Cargo.toml", "[package]\n")
+        base = repo.commit()
+        shared = {"crates/tide/", "crates/wave/", "crates/foam/"}
+        self.assertEqual(changes.read_by_desktop(repo.base, repo.root), shared)
+        repo.write("crates/tide/Cargo.toml", "[package]\n")
+        head = repo.commit()
+        self.assertEqual(changes.read_by_desktop(base, repo.root), shared)
+        self.assertEqual(changes.read_by_desktop(head, repo.root), {"crates/tide/"})
 
     def test_a_search_that_fails_is_a_doubt(self):
         for search in (changes.mac_code, changes.read_by_desktop):

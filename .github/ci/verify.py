@@ -16,6 +16,7 @@ def run(command, **kwargs):
         failed.append(" ".join(command))
 
 
+run([sys.executable, "-B", ".github/ci/shipped.py", "axio"])
 if sys.platform.startswith("linux"):
     run(["cargo", "fmt", "--all", "--", "--check"])
 else:

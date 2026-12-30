@@ -721,7 +721,8 @@ impl Axio {
     /// Opens Settings with only the rows about notifications.
     pub fn choose_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.act(Command::Settings, window, cx);
-        self.field.set("tell me", 15, 7, "", cx);
+        self.field
+            .set("tell me", (15, "Search settings"), 7, "", cx);
         self.update_picker(0, window, cx);
     }
 }

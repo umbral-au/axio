@@ -527,6 +527,9 @@ dependencies = [
 name = "axio-desktop"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-files",
+ "axio-git",
+ "axio-protocol",
  "dictation",
  "gpui",
  "gpui_platform",
@@ -541,6 +544,28 @@ dependencies = [
  "vt100",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "axio-files"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "libc",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-git"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-files",
+ "axio-protocol",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-protocol"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "backtrace"

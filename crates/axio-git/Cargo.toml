@@ -1,0 +1,19 @@
+[package]
+name = "axio-git"
+version = "0.1.0-alpha.3"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+publish = false
+
+[features]
+# Only for tests of the programs: starts the real Git on Windows and not the
+# small program in front of it, which takes a third of the time.
+trial = []
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
+
+[dependencies]
+axio-files = { path = "../axio-files" }
+axio-protocol = { path = "../axio-protocol" }

@@ -1743,49 +1743,49 @@ impl Axio {
         self.field.set(
             &initial,
             if matches!(kind, Command::MoveDraft) {
-                4
+                (4, "Search chats")
             } else if matches!(kind, Command::FollowUps) {
-                19
+                (19, "Search queued follow-ups")
             } else if matches!(kind, Command::Shortcuts) {
-                18
+                (18, "Search keyboard shortcuts")
             } else if jumping {
-                17
+                (17, "Line and optional column")
             } else if matches!(kind, Command::DeclineNote(..)) {
-                25
+                (25, "Note for the agent")
             } else if matches!(kind, Command::RenameTerminal(_)) {
-                29
+                (29, "Terminal name")
             } else if matches!(kind, Command::CommitStaged) {
-                28
+                (28, "Commit message")
             } else if matches!(kind, Command::Branches(branches::Purpose::History)) {
-                30
+                (30, "Commit title, date or ID")
             } else if matches!(kind, Command::Branches(_)) {
-                26
+                (26, "Local branch")
             } else if matches!(kind, Command::SwitchWorktree | Command::RemoveWorktree) {
-                24
+                (24, "Branch, folder or commit")
             } else if outline {
-                23
+                (23, "Search symbols in this file")
             } else if matches!(kind, Command::ChangedLines) {
-                16
+                (16, "Search changed lines")
             } else if creating {
-                14
+                (14, "New file path")
             } else if matches!(naming, Some(files::Naming::Folder(_))) {
-                20
+                (20, "New folder path")
             } else if naming.is_some() {
-                21
+                (21, "New path for this file")
             } else if words {
-                31
+                (31, "Dictation words")
             } else if matches!(kind, Command::SetUpWorktrees) {
-                34
+                (34, "What new worktrees get")
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
-                15
+                (15, "Search settings")
             } else if in_project {
-                12
+                (12, "Find text in project")
             } else if files_only {
-                7
+                (7, "File name or path, optional line and column")
             } else if activity {
-                10
+                (10, "Search agent activity")
             } else {
-                8
+                (8, "Search commands")
             },
             if matches!(kind, Command::MoveTo(..)) {
                 files::Naming::cursor(&initial)
@@ -2029,9 +2029,9 @@ impl Axio {
 
     pub fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker.as_ref().is_some_and(|p| p.commit) {
-            self.field.set("", 28, 0, "", cx);
+            self.field.set("", (28, "Commit message"), 0, "", cx);
         } else if self.picker.as_ref().is_some_and(|p| p.decline.is_some()) {
-            self.field.set("", 25, 0, "", cx);
+            self.field.set("", (25, "Note for the agent"), 0, "", cx);
         }
         if let Some(restore) = self.finish_picker() {
             window.focus(&restore, cx);

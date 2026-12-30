@@ -563,7 +563,7 @@ I/O thread carries it out. See the
   only shell output is saved. Not yet done: a measured 100 MB run, and
   the output of a call interrupted by turn cancellation, which is saved
   but which Core records as interrupted without naming the handle.
-  Evidence: `crates/axio-runtime/src/process/tests.rs`
+  Evidence: `crates/axio-io/src/process/tests.rs`
   `the_byte_cap_bounds_memory_however_much_is_written`,
   `cut_output_is_kept_whole_while_memory_stays_bounded`,
   `output_cut_by_the_line_cap_alone_is_kept_too` and
@@ -649,7 +649,7 @@ I/O thread carries it out. See the
   so. Tests in `apps/cli/tests/cli/runs/pictures.rs` send to both wire formats and
   to an unknown model. For a ChatGPT plan,
   `a_plan_model_reads_pictures_where_the_api_model_of_that_name_does` in
-  `apps/cli/src/interactive/models/tests.rs` checks which models qualify and
+  `apps/cli/src/models/rows/tests.rs` checks which models qualify and
   `chatgpt_gets_the_pictures_of_a_prompt` in
   `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
   **Docs.** [Pictures](../architecture.md#pictures)
@@ -783,7 +783,7 @@ I/O thread carries it out. See the
   a streaming loopback reply in
   `apps/cli/tests/cli.rs` (`interrupting_a_streaming_reply_exits_130_with_a_result`)
   and the transport tests cover the HTTPS phases of statement 3 in
-  `crates/axio-runtime/src/tests.rs`
+  `crates/axio-io/src/tests.rs`
   `cancellation_during_lookup_leaves_only_the_resolver_call`,
   `cancellation_during_connect`, `cancellation_during_the_tls_handshake`,
   `cancellation_while_waiting_for_the_response_head`,
@@ -1062,7 +1062,7 @@ I/O thread carries it out. See the
 - **Stage.** 03 · **Status.** Partially implemented: statement 1 holds
   for the standalone transport. Its connect, response and idle
   deadlines, 10, 30 and 120 s by default, end a stalled request with a
-  timeout in the network class: `crates/axio-runtime/src/tests.rs`
+  timeout in the network class: `crates/axio-io/src/tests.rs`
   `each_deadline_ends_the_request_as_a_network_failure` · **Docs.** [Ownership and cancellation](../target-architecture.md#ownership-and-cancellation)
 
 ## RUN-035 · Resend after a content-filter block
@@ -1213,7 +1213,7 @@ I/O thread carries it out. See the
   `a_turn_compacted_in_progress_keeps_each_call_with_its_result`,
   `context_use_is_the_last_reported_count_plus_an_estimate_for_what_followed`
   and `the_estimate_is_a_token_for_every_three_bytes_within_stated_bounds`;
-  `crates/axio-runtime/src/models/tests.rs`
+  `crates/axio-models/src/models/tests.rs`
   `the_compaction_threshold_leaves_room_for_a_reply_and_a_tenth_for_error`;
   `crates/axio-runtime/src/settings/tests.rs`
   `only_the_user_sets_compaction_thresholds_for_each_model` ·
@@ -1243,7 +1243,7 @@ I/O thread carries it out. See the
   interruption or a failure reports no usage, so it is not counted, and
   neither is an attempt the provider sent again (`apps/cli/tests/cli/retry.rs`
   `a_rate_limited_request_is_sent_again_and_the_turn_is_recorded_once`).
-  Evidence: `crates/axio-runtime/src/usage/tests.rs`
+  Evidence: `crates/axio-models/src/usage/tests.rs`
   `totals_sum_each_count_and_keep_unreported_ones_unknown` and
   `codec_usage_keeps_what_each_provider_reported` (statement 1);
   `crates/axio-runtime/src/session/tests.rs`
@@ -1285,7 +1285,7 @@ I/O thread carries it out. See the
   provider reports a cost yet, so statement 2 is unproven. Plan usage
   for subscriptions, notices for cache misses and extra charges, and
   spend per agent are not built. Evidence:
-  `crates/axio-runtime/src/models/tests.rs`
+  `crates/axio-models/src/models/tests.rs`
   `a_reply_costs_its_uncached_cached_written_and_output_tokens` and
   `a_reply_over_a_tier_pays_that_tier_for_every_token`, and
   `apps/cli/tests/cli/usage.rs`

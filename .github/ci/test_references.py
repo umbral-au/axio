@@ -208,7 +208,7 @@ class Programs(unittest.TestCase):
 
     def test_window_options(self):
         window = DESKTOP / "tests/window"
-        program = "\n".join(RUST[window / name] for name in ("runner.rs", "trial.rs"))
+        program = "\n".join(RUST[window / name] for name in ("runner.rs", "trial.rs", "reopen.rs"))
         trials = "\n".join((ROOT / p).read_text(encoding="utf-8") for p in FILES
                            if p.is_relative_to(window) and p.suffix == ".py")
         known = set(re.findall(r'"(--test-[\w-]+)"', program))

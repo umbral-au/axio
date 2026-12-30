@@ -30,7 +30,13 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .update(cx, |app, w, cx| {
                 assert!(app.picker.is_some(), "symbol shortcut did not open a list");
-                app.field.set(text, 23, text.encode_utf16().count(), "", cx);
+                app.field.set(
+                    text,
+                    (23, "Search symbols in this file"),
+                    text.encode_utf16().count(),
+                    "",
+                    cx,
+                );
                 app.update_picker(0, w, cx);
                 let p = app.picker.as_ref().unwrap();
                 assert!(p.loading.is_none());
@@ -64,7 +70,8 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Commands, w, cx);
-            app.field.set("go to symbol", 8, 12, "", cx);
+            app.field
+                .set("go to symbol", (8, "Search commands"), 12, "", cx);
             app.choose(w, cx);
         })
         .unwrap();

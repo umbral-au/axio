@@ -14,7 +14,8 @@ use super::{
     UndoRecord,
 };
 use crate::background;
-use crate::files::{self, Digest, Seen};
+use crate::digest::Digest;
+use crate::files::{self, Seen};
 use crate::usage::Totals;
 
 /// What the model is told about a call whose result the log lacks.
