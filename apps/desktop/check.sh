@@ -173,6 +173,7 @@ check appkit TextViewReview
 check appkit TranscriptView
 # Only the Mac app is released, so only its dependencies need licences.
 check python3 -B ../../scripts/notices.py axio-desktop axio >/dev/null
+check python3 -B ../../.github/ci/shipped.py axio-desktop
 ./build.sh
 export AXIO_TEST_ENGINE="$CARGO_TARGET_DIR/debug/Axio.app/Contents/Helpers/axio"
 codesign --verify --strict "$AXIO_TEST_ENGINE"

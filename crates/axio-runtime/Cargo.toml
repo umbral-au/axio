@@ -8,7 +8,8 @@ publish = false
 
 [features]
 # Lets a test answer name lookups, count exchanges and script a child. It only
-# adds functions, which no program calls.
+# adds functions, which no program calls, and .github/ci/shipped.py refuses a
+# shipped program that has it.
 trial = []
 
 [dependencies]
