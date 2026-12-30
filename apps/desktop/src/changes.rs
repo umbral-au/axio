@@ -1,6 +1,6 @@
 // Changes for a project: which comparison it shows, what a person does with it,
-// and all that writes to a repository. Reading one is in axio-git.
-pub mod commit;
+// every question before Axio writes to a repository, worktrees and pull requests.
+// Reading a repository, staging and committing are in axio-git.
 mod navigation;
 mod own;
 mod place;
@@ -12,19 +12,14 @@ pub mod review;
 #[cfg(test)]
 #[path = "../../../crates/axio-git/src/changes/samples.rs"]
 mod samples;
-pub mod stage;
-mod storage;
 pub mod worktrees;
-mod write;
-use axio_git::changes::{
-    BUDGET, Entry, FILES, LIMIT, LISTING, PATCHES, Side, blobs, clean, compare, converted,
-    index_sizes, link, read, regular, stat, text, working_tree,
-};
 pub use axio_git::changes::{
     Change, Kind, Location, PREVIEW_WIDTH, Reference, Scope, Snapshot, branches, history,
 };
+use axio_git::changes::{LISTING, commit, compare, link, stage, storage, working_tree, write};
 #[cfg(test)]
 pub(crate) use axio_git::changes::{PREVIEW_LINES, Pages, numbered};
+#[cfg(test)]
 use axio_git::lines::diff;
 pub(crate) use axio_git::lines::line_edits;
 pub(crate) use axio_git::run::git_command;

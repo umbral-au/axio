@@ -219,7 +219,7 @@ fn raw(
 
 /// One sentence that names the first file that stops a commit and counts the
 /// others.
-pub(super) fn refusal(blocked: &[(String, &str)]) -> Option<String> {
+pub fn refusal(blocked: &[(String, &str)]) -> Option<String> {
     let (path, why) = blocked.first()?;
     let more = match blocked.len() - 1 {
         0 => String::new(),
@@ -850,7 +850,7 @@ mod tests {
     #[test]
     fn a_hook_can_change_the_subject_but_success_requires_the_reviewed_message() {
         #[cfg(windows)]
-        let _kept = crate::changes::starter::keep();
+        let _kept = crate::run::starter::keep();
         let repo = Repo::new();
         repo.stage("plan", "new\n");
         repo.hook("commit-msg", r#"echo rewritten > "$1""#);
