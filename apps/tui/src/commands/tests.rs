@@ -100,7 +100,7 @@ fn help_lists_every_command_with_its_arguments_and_summary() {
 
 #[test]
 fn the_documentation_names_every_command() {
-    let documented = include_str!("../../../../../docs/commands.txt");
+    let documented = include_str!("../../../../docs/commands.txt");
     assert_eq!(documented, format!("{}\n", help()));
 }
 

@@ -17,7 +17,6 @@ mod config;
 mod doctor;
 mod flags;
 mod help;
-mod interactive;
 mod json;
 mod models;
 mod runs;
@@ -103,11 +102,11 @@ fn main() -> ExitCode {
             )
             .into();
         }
-        return interactive::main(choice, model, report, stdio::diagnostic).into();
+        return axio_tui::main(choice, model, report, stdio::diagnostic).into();
     }
     let text = match (first, args.next()) {
         (None, None) if terminal => {
-            return interactive::main(session::Choice::New, None, report, stdio::diagnostic).into();
+            return axio_tui::main(session::Choice::New, None, report, stdio::diagnostic).into();
         }
         (None, None) => help::HELP,
         (Some(flag), None) if flag == "--help" || flag == "-h" => help::HELP,

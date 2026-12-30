@@ -433,7 +433,7 @@ and the session records behind the model input are in
   `context_windows`. Each turn's usage line, in the interactive session
   and on `axio ask`'s stderr, ends with it, such as `context 529 of
   2,000 tokens (26%)`. The editor also shows context after a turn when space
-  permits (TUI-045, `apps/cli/src/interactive/status.rs`). An estimate has `~`,
+  permits (TUI-045, `apps/tui/src/status.rs`). An estimate has `~`,
   with `estimated` in `/usage` and headless text. Axio estimates before
   any reply, after a reply without usage and once tool results follow
   the latest count (statement 2). `axio ask --json` reports the same

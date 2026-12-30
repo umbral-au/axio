@@ -3,7 +3,7 @@ use axio_term::{Key, KeyCode};
 
 use super::{Action, Picker, resolve};
 
-#[path = "../../../../../crates/axio-engine/src/models/sample.rs"]
+#[path = "../../../../crates/axio-engine/src/models/sample.rs"]
 mod sample;
 use sample::sample;
 

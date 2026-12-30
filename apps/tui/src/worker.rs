@@ -36,10 +36,10 @@ use super::Message;
 use super::permissions::Approved;
 use super::undo;
 use super::wording::{self, Call, Shade};
-use crate::compaction::{self, Automatic, Hooks, Progress, Trigger, Uncompacted};
-use crate::provider::Provider;
-use crate::turn::{end, gate};
-use crate::{context, reasoning, session};
+use axio_engine::compaction::{self, Automatic, Hooks, Progress, Trigger, Uncompacted};
+use axio_engine::provider::Provider;
+use axio_engine::turn::{end, gate};
+use axio_engine::{context, reasoning, session};
 
 #[cfg(test)]
 mod tests;

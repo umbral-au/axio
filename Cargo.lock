@@ -26,6 +26,7 @@ dependencies = [
  "axio-runtime",
  "axio-settings",
  "axio-term",
+ "axio-tui",
  "ctrlc",
  "libc",
  "serde_json",
@@ -174,6 +175,20 @@ dependencies = [
  "unicode-width",
  "vt100",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-tui"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "axio-engine",
+ "axio-key-entry",
+ "axio-protocol",
+ "axio-runtime",
+ "axio-settings",
+ "axio-term",
+ "serde_json",
 ]
 
 [[package]]

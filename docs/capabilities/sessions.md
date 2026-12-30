@@ -418,7 +418,7 @@ Compaction content and the model's view of history are shared with
   `a_session_open_elsewhere_is_marked_and_listing_leaves_it_open`,
   `a_newer_format_and_damage_are_reported`,
   `each_log_is_read_only_up_to_a_bound`),
-  `apps/cli/src/interactive/sessions/tests.rs` and
+  `apps/tui/src/sessions/tests.rs` and
   `apps/cli/tests/cli/interactive/resume.rs`
   (`resume_lists_this_folders_sessions_and_continues_the_chosen_one`,
   `the_picker_shows_no_sessions_one_in_use_and_a_newer_format_and_esc_keeps_the_session`,

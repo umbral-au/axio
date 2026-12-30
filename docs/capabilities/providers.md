@@ -186,7 +186,7 @@ router is set out in
   conversation, and requests and usage records name the new model
   (`apps/cli/tests/cli/interactive/commands.rs`
   `the_model_picker_changes_the_next_request_and_keeps_the_conversation`;
-  `apps/cli/src/interactive/models/tests.rs`). The next prompt records the choice and
+  `apps/tui/src/models/tests.rs`). The next prompt records the choice and
   carries a model update note without changing the original instructions. Statement 3 holds for built-in providers with `/provider`
   and `/model`. Custom endpoints use environment variables. See
   `browse_providers_add_a_hidden_key_and_select_a_model_without_sending`
@@ -249,7 +249,7 @@ router is set out in
   and `the_openai_prefix_keeps_a_model_id_that_contains_a_colon`,
   `apps/cli/tests/cli/setup.rs`
   `doctor_and_models_refuse_an_unknown_provider_without_a_lookup` and
-  `apps/cli/src/interactive/models/tests.rs`
+  `apps/tui/src/models/tests.rs`
   `resolve_takes_exact_names_unique_parts_and_named_providers` ·
   **Docs.** [Providers and models](../target-architecture.md#providers-and-models),
   [Headless tasks](../architecture/cli.md#headless-tasks)
@@ -1216,7 +1216,7 @@ router is set out in
   The JSON availability value `authenticated` means a key is present
   or a ChatGPT account is signed in. A custom endpoint named `chatgpt`
   is `unavailable` until renamed. See `apps/cli/tests/cli/setup.rs` and
-  `apps/cli/src/interactive/models/tests.rs` for conflicts and plan labels.
+  `apps/tui/src/models/tests.rs` for conflicts and plan labels.
   Separate readiness exit codes and token output remain open. See
   `providers_show_availability_model_count_and_default_without_secrets`,
   `doctor_checks_the_default_model_key_without_printing_it` and

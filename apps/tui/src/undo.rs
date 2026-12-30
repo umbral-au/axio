@@ -13,7 +13,7 @@ use axio_runtime::files::{UndoOutcome, UndoPlan, UndoStatus};
 use axio_term::{Key, KeyCode, Modifiers, Style};
 
 use super::{BOLD, CHOSEN, DIM, REMOVED};
-use crate::session::{display_path, join_paths};
+use axio_engine::session::{display_path, join_paths};
 
 const LIST_LIMIT: usize = 10;
 

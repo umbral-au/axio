@@ -10,7 +10,7 @@ use axio_runtime::session::{Store, Summary};
 use axio_term::{Key, KeyCode, Modifiers, Style};
 
 use super::{BOLD, CHOSEN, DIM};
-use crate::session::text::{one_line, tag, turns};
+use axio_engine::session::text::{one_line, tag, turns};
 
 #[cfg(test)]
 mod tests;

@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use axio_core::permission::{Decision, Rule, Rules};
 use axio_runtime::settings::{File, Layer, Settings};
 
-use crate::settings::Standing;
+use axio_settings::Standing;
 
 #[cfg(test)]
 mod tests;

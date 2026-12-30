@@ -191,7 +191,7 @@ in the target architecture. The user-facing behaviour is in
   `apps/cli/tests/cli/settings.rs`
   `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`
   and `a_mistake_in_a_settings_file_is_reported_and_the_run_goes_on`,
-  `apps/cli/src/interactive/permissions/tests.rs`
+  `apps/tui/src/permissions/tests.rs`
   `the_listing_names_each_rule_and_where_it_comes_from` and
   `apps/cli/tests/cli/interactive/permissions.rs`
   `permissions_lists_each_rule_and_its_source_and_never_reaches_the_model`
@@ -278,7 +278,7 @@ in the target architecture. The user-facing behaviour is in
   work. Evidence: `apps/cli/tests/cli/interactive/permissions.rs`
   (`a_command_approved_for_the_session_runs_again_without_asking`,
   `only_the_session_choice_keeps_a_rule_and_only_for_commands`),
-  `apps/cli/src/interactive/permissions/tests.rs`
+  `apps/tui/src/permissions/tests.rs`
   `approved_rules_are_exact_kept_once_and_never_beat_the_settings` and
   `crates/axio-core/src/tests/permission.rs`
   (`an_exact_rule_matches_only_the_command_as_written`,

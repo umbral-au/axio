@@ -45,6 +45,10 @@
 //! session only, unless Ctrl+S also saves it as the default in the user's
 //! settings. `/new` closes the session as on exit, so it can be resumed,
 //! and starts a new one.
+//!
+//! The program calls [`main`] and hands in how to report. Its arguments and
+//! commands never come in here, and neither does anything that `axio ask`
+//! needs too: that belongs to the engine.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
@@ -70,11 +74,11 @@ use axio_term::{
     Notice, Outcome, Size, Style, Terminal, Transcript, Work,
 };
 
-use crate::context;
-use crate::provider::{self, Provider};
-use crate::reasoning::{self, View};
-use crate::session::{self, Choice, Found, Opened};
-use crate::settings::{Loaded, Standing};
+use axio_engine::provider::{self, Provider};
+use axio_engine::reasoning::{self, View};
+use axio_engine::session::{self, Choice, Found, Opened};
+use axio_engine::{MAX_PROMPT, context, turn, usage};
+use axio_settings::{Loaded, Standing, launcher};
 
 mod activity;
 mod appearance;
@@ -317,7 +321,7 @@ enum Reply {
 /// Runs a session that records as `choice` says, with `model`, from
 /// `--model`, over the settings' model. `report` writes a last line and gives
 /// back the exit code, and `diagnostic` only writes.
-pub(crate) fn main(
+pub fn main(
     choice: Choice,
     model: Option<String>,
     report: fn(u8, &str) -> u8,
@@ -343,7 +347,7 @@ pub(crate) fn main(
         .iter()
         .map(|model| settings::Entry::model(model, Layer::Flag))
         .collect();
-    let loaded = crate::settings::load(&workspace, &places, flags);
+    let loaded = axio_settings::load(&workspace, &places, flags);
     let mut transcript = Transcript::new();
     for notice in &loaded.notices {
         transcript.notice(Notice::Failure, notice);
@@ -373,7 +377,7 @@ pub(crate) fn main(
         places,
         workspace,
         trusted: loaded.trusted(),
-        trust_label: crate::settings::text::trust_name(&loaded),
+        trust_label: axio_settings::text::trust_name(&loaded),
     };
     let mut prompts = Vec::new();
     let mut session_id = None;
@@ -1599,7 +1603,7 @@ impl Session {
         } else {
             Standing::Declined
         };
-        self.start.trust_label = crate::settings::text::trust_name(&loaded);
+        self.start.trust_label = axio_settings::text::trust_name(&loaded);
         self.unapplied = permissions::unapplied(&loaded.found.project, loaded.standing);
         if trusted {
             let files: Vec<&str> = loaded
@@ -1841,7 +1845,7 @@ impl Session {
             Name::Permissions => self.show_permissions(),
             Name::Config => {
                 let id = self.transcript.output("Configuration");
-                let lines = crate::settings::text::effective(&self.settings);
+                let lines = axio_settings::text::effective(&self.settings);
                 self.transcript.append(id, &lines.join("\n"));
                 self.transcript
                     .append(id, &format!("\nProject trust: {}", self.start.trust_label));
@@ -2482,7 +2486,7 @@ impl Session {
         Some(match (&entry.layer, &entry.file) {
             (Layer::Environment, _) => format!(
                 "{} is set, so it still chooses the model while it is.",
-                crate::settings::MODEL_VARIABLE
+                axio_settings::MODEL_VARIABLE
             ),
             (_, Some(file)) => {
                 format!(

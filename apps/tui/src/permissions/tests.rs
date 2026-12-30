@@ -2,7 +2,7 @@ use axio_core::permission::{Action, Decision, Rule, Rules, Syntax};
 use axio_runtime::settings::{Entry, File, Layer, Settings};
 
 use super::{Approved, listing, unapplied};
-use crate::settings::Standing;
+use axio_settings::Standing;
 
 fn posix(line: &str) -> Action<'_> {
     Action::Command {
