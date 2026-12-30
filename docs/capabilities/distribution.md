@@ -280,8 +280,8 @@ see [target architecture](../target-architecture.md#distribution).
   hold: `.github/workflows/ci.yml` runs on `windows-latest` for code
   PRs, after each merge and daily on main, and
   `interrupt_terminal_without_another_key_or_mode_change` in
-  `src/interrupt/stdio.rs` checks the console mode, using
-  `src/stdio/windows.rs`. · **Docs.** [Accessibility and terminal compatibility](../interaction.md#accessibility-and-terminal-compatibility)
+  `apps/cli/src/interrupt/stdio.rs` checks the console mode, using
+  `apps/cli/src/stdio/windows.rs`. · **Docs.** [Accessibility and terminal compatibility](../interaction.md#accessibility-and-terminal-compatibility)
 
 ## DST-013 · Android terminal environments
 

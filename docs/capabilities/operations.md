@@ -170,7 +170,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `--locked`. The rehearsal build in `scripts/rehearse.py` also uses
   the lockfile. Statement 3 holds for the dependencies that ship:
   `scripts/test_notices.py` checks those of `axio` on all three systems,
-  and `desktop/check.sh` those of the Mac app. Dependabot proposes weekly
+  and `apps/desktop/check.sh` those of the Mac app. Dependabot proposes weekly
   updates for the engine and for Desktop as configured in
   `.github/dependabot.yml`. No advisory check runs. ·
   **Docs.** [Foundation dependencies](../decisions.md#1--foundation-dependencies-and-size-budget)
@@ -230,8 +230,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `a_split_at_every_byte_boundary_reports_the_same_events`.
   Statement 4 is partly met. The transport tests in
   `crates/axio-runtime/src/tests.rs` cover chunked HTTP, private-authority
-  TLS and stalls. Separate loopback fixtures in `tests/cli.rs` and
-  `tests/cli/endpoints.rs` exercise Responses, Messages and Chat
+  TLS and stalls. Separate loopback fixtures in `apps/cli/tests/cli.rs` and
+  `apps/cli/tests/cli/endpoints.rs` exercise Responses, Messages and Chat
   Completions. Coverage of every format over both transports remains
   open. · **Docs.** [Offline Responses codec](../architecture.md#offline-responses-codec)
 
@@ -253,12 +253,12 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   3. A test that passes only on retry is marked in the run summary.
 - **Verification.** Pseudo-terminal script.
 - **Stage.** 05 · **Status.** Planned. The Unix tests in
-  `tests/cli/interactive.rs` already drive the Cargo test build of
+  `apps/cli/tests/cli/interactive.rs` already drive the Cargo test build of
   `axio` in a private pseudo-terminal and check the terminal modes on
   exit. They cover approval, resize and interruption, including
   `ctrl_c_stops_a_streaming_messages_reply_and_the_session_goes_on`.
   The console check `interrupt_terminal_without_another_key_or_mode_change`
-  in `src/interrupt/stdio.rs` exercises a test child. The full release
+  in `apps/cli/src/interrupt/stdio.rs` exercises a test child. The full release
   suite across platforms and retry reporting remain planned. · **Docs.** [Verification](../architecture.md#verification)
 
 ## OPS-007 · Golden replay fixtures
@@ -279,10 +279,10 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 - **Stage.** 07 · **Status.** Partially implemented: statement 1 holds.
   The first usable task runs as a fixture against the loopback
   Responses server, which replays a scripted reply for each request:
-  headless on Linux, macOS and Windows (`tests/cli/scenario.rs`
+  headless on Linux, macOS and Windows (`apps/cli/tests/cli/scenario.rs`
   `a_bug_is_found_fixed_and_tested_across_an_interruption`) and in a
   pseudo-terminal on Linux and macOS
-  (`tests/cli/interactive/scenario.rs`
+  (`apps/cli/tests/cli/interactive/scenario.rs`
   `a_bug_is_fixed_with_approvals_across_ctrl_c_and_continue`). Each
   checks the requests sent, the events or screen, the resulting files
   and the session log. Requests are checked by their items and the
@@ -439,7 +439,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   4. Nothing waits on the network before the first frame.
 - **Verification.** Hosted benchmark.
 - **Stage.** 05 · **Status.** Partially implemented. `launch` in
-  `src/interrupt/performance.rs` (test `baseline`) measures help and
+  `apps/cli/src/interrupt/performance.rs` (test `baseline`) measures help and
   version for statement 1, but no workflow runs it. · **Docs.** [Performance targets](../performance.md#targets-for-the-agent)
 
 ## OPS-017 · Launch phase timings
@@ -509,7 +509,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   4. Reports give median, nearest-rank p95 and interquartile range.
 - **Verification.** Hosted benchmark.
 - **Stage.** 03 · **Status.** Partially implemented. Test `baseline` in
-  `src/interrupt/performance.rs` takes the samples of statement 1 except
+  `apps/cli/src/interrupt/performance.rs` takes the samples of statement 1 except
   executable size, but no workflow runs it. Scheduled and manual runs in
   `.github/workflows/resume.yml` measure size, allocations and resume time.
   `.github/workflows/rehearse.yml` can run `scripts/terminal_latency.py`
@@ -530,7 +530,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   3. Reports include the paired difference for each measurement.
 - **Verification.** Hosted benchmark; unit test.
 - **Stage.** 03 · **Status.** Partially implemented. Test `baseline` in
-  `src/interrupt/performance.rs` reverses the setup and runtime order on
+  `apps/cli/src/interrupt/performance.rs` reverses the setup and runtime order on
   alternate rounds for statement 1, but no workflow runs it. Statements 2
   and 3 hold for executable bytes and allocation counts: `.github/ci/size.py` and
   `.github/ci/allocations.py` measure the base in the same job, report

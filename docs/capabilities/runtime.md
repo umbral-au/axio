@@ -133,11 +133,11 @@ I/O thread carries it out. See the
   `crates/axio-runtime/src/settings/tests.rs`
   `the_step_limit_defaults_to_200_and_the_highest_layer_sets_it`,
   `a_step_limit_outside_its_range_is_reported_and_the_layer_below_applies`
-  and `a_project_cannot_set_the_step_limit`; `tests/cli.rs`
+  and `a_project_cannot_set_the_step_limit`; `apps/cli/tests/cli.rs`
   `reaching_the_step_limit_is_reported_and_fails`,
   `a_turn_allows_200_requests_by_default`,
   `the_step_limit_comes_from_settings_and_the_flag_overrides_it` and
-  `an_invalid_step_limit_is_refused`; and `tests/cli/interactive.rs`
+  `an_invalid_step_limit_is_refused`; and `apps/cli/tests/cli/interactive.rs`
   `the_step_limit_setting_ends_an_interactive_turn_too` ·
   **Docs.** [Execution model](../target-architecture.md#execution-model)
 
@@ -164,8 +164,8 @@ I/O thread carries it out. See the
   and 3 hold for the offline turn. Evidence: `crates/axio-core/src/tests.rs`
   `blocked_output_holds_up_the_provider_but_allows_cancellation` and
   `a_script_returns_text_reasoning_and_tool_calls_as_separate_items`;
-  `src/tests.rs` `provider_failure_preserves_only_the_flushed_prefix`;
-  `tests/cli.rs` `ask_streams_one_message_across_a_pause`;
+  `apps/cli/src/tests.rs` `provider_failure_preserves_only_the_flushed_prefix`;
+  `apps/cli/tests/cli.rs` `ask_streams_one_message_across_a_pause`;
   `crates/axio-openai/src/tests.rs`
   `streams_before_completion_and_stops_reading_at_the_terminal_event`.
   A reply that breaks off and is sent again (RUN-033) is the one case
@@ -251,7 +251,7 @@ I/O thread carries it out. See the
   hold for items and the turn outcome in Core's in-process events, and
   for steps, items, tool results and the outcome in the JSON event
   stream of `axio ask`. Statement 3 waits for a decoder of the stream
-  and an item kind Core does not have yet. Evidence: `tests/cli.rs`
+  and an item kind Core does not have yet. Evidence: `apps/cli/tests/cli.rs`
   `json_events_are_keyed_by_item_and_end_with_a_result` and
   `crates/axio-core/src/tests.rs`
   `items_start_before_deltas_and_complete_once_before_the_outcome`,
@@ -503,7 +503,7 @@ I/O thread carries it out. See the
   (`a_watched_child_shows_its_latest_output_while_it_runs`),
   `crates/axio-runtime/tests/children/shell.rs`
   (`a_watched_command_shows_its_latest_lines_and_the_model_gets_only_its_result`),
-  `crates/axio-runtime/src/shell/tests.rs` and `tests/cli/interactive.rs`
+  `crates/axio-runtime/src/shell/tests.rs` and `apps/cli/tests/cli/interactive.rs`
   (`a_running_command_shows_its_latest_lines_and_time_and_its_details_open_later`).
   · **Docs.** [Showing work](../interaction.md#showing-work)
 
@@ -580,7 +580,7 @@ I/O thread carries it out. See the
   `crates/axio-runtime/tests/children/shell.rs`
   `cut_output_is_saved_whole_behind_a_handle`,
   `a_cancelled_command_keeps_the_output_saved_so_far` and
-  `cancelling_the_scope_reports_the_output_so_far`; `tests/cli/outputs.rs`
+  `cancelling_the_scope_reports_the_output_so_far`; `apps/cli/tests/cli/outputs.rs`
   `cut_output_is_read_back_by_range_and_search_and_after_a_resume` ·
   **Docs.** [Saved output](../architecture.md#saved-output),
   [Tools](../target-architecture.md#tools)
@@ -605,7 +605,7 @@ I/O thread carries it out. See the
   The registry has no limit for a request body yet, so 3 rests on that
   budget. Tests in `crates/axio-runtime/src/pictures/tests.rs` choose the
   newest, count bytes and skip missing or changed files, and
-  `tests/cli/runs/pictures.rs` sends pictures again in later turns ·
+  `apps/cli/tests/cli/runs/pictures.rs` sends pictures again in later turns ·
   **Docs.** [Pictures](../architecture.md#pictures)
 
 ## RUN-020 · Output limit fitted to remaining context
@@ -646,10 +646,10 @@ I/O thread carries it out. See the
   pictures from Desktop. A model that isn't known to read them gets
   nothing, and nothing is recorded. After a switch, the line that names a
   prompt's pictures stands in for them, and the note about the switch says
-  so. Tests in `tests/cli/runs/pictures.rs` send to both wire formats and
+  so. Tests in `apps/cli/tests/cli/runs/pictures.rs` send to both wire formats and
   to an unknown model. For a ChatGPT plan,
   `a_plan_model_reads_pictures_where_the_api_model_of_that_name_does` in
-  `src/models/rows/tests.rs` checks which models qualify and
+  `apps/cli/src/models/rows/tests.rs` checks which models qualify and
   `chatgpt_gets_the_pictures_of_a_prompt` in
   `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
   **Docs.** [Pictures](../architecture.md#pictures)
@@ -725,7 +725,7 @@ I/O thread carries it out. See the
   `numbered_queue_edits_and_withdrawals_never_reach_the_provider`.
   `/queue edit` brings all waiting prompts back in order. Cancelling a turn with Ctrl+C or `/stop`
   also restores the queue. Protocol withdrawal remains open. See
-  `tests/cli/interactive/commands.rs`,
+  `apps/cli/tests/cli/interactive/commands.rs`,
   `queued_prompts_can_be_recalled_together_and_a_turn_stopped_locally`
   and `stop_restores_queued_work_instead_of_submitting_it`. · **Docs.** [Control](../interaction.md#control)
 
@@ -776,12 +776,12 @@ I/O thread carries it out. See the
   `late_cancellation_cannot_replace_a_completed_result`,
   `cancellation_interrupts_a_provider_wait` and
   `cancellation_completes_open_items_with_their_partial_content`;
-  `src/interrupt.rs`
-  `interrupt_after_first_fragment`; `src/interrupt/stdio.rs`
+  `apps/cli/src/interrupt.rs`
+  `interrupt_after_first_fragment`; `apps/cli/src/interrupt/stdio.rs`
   `partial_input`, `full_stdout` and
   `interrupt_terminal_without_another_key_or_mode_change`. The CLI cancels
   a streaming loopback reply in
-  `tests/cli.rs` (`interrupting_a_streaming_reply_exits_130_with_a_result`)
+  `apps/cli/tests/cli.rs` (`interrupting_a_streaming_reply_exits_130_with_a_result`)
   and the transport tests cover the HTTPS phases of statement 3 in
   `crates/axio-runtime/src/tests.rs`
   `cancellation_during_lookup_leaves_only_the_resolver_call`,
@@ -789,7 +789,7 @@ I/O thread carries it out. See the
   `cancellation_while_waiting_for_the_response_head`,
   `cancellation_after_a_partial_frame` and
   `cancellation_while_the_reader_stops_reading`. The child process part
-  of statement 3 is covered by `tests/cli.rs`
+  of statement 3 is covered by `apps/cli/tests/cli.rs`
   (`interrupting_a_command_stops_its_process_tree_and_still_reports`
   and `killing_ask_ends_the_command_tree_it_started`) and
   `crates/axio-runtime/tests/children/shell.rs`
@@ -868,7 +868,7 @@ I/O thread carries it out. See the
 - **Stage.** 06 · **Status.** Partially implemented: statement 2 holds.
   Continuing a run killed while its command incremented a counter names
   the call as possibly partly run and leaves the counter at 1
-  (`tests/cli/resume.rs`
+  (`apps/cli/tests/cli/resume.rs`
   `continuing_after_a_kill_never_runs_the_interrupted_command_again`).
   Resuming sends a request only with a new prompt, but no test shows
   statement 3 yet, and resending an interrupted request, statement 1,
@@ -894,12 +894,12 @@ I/O thread carries it out. See the
   resume, reported as possibly partly run and never executed
   (`crates/axio-runtime/src/session/tests/history.rs`
   `a_call_without_a_result_may_have_partly_run_and_is_settled_once`,
-  `tests/cli/resume.rs`
+  `apps/cli/tests/cli/resume.rs`
   `continuing_after_a_kill_never_runs_the_interrupted_command_again`).
   A provider sends a request again only within its step (RUN-033).
   Calls run only once their reply completes, so a reply discarded after
   it broke off had none running, and no tool call is run again
-  (`tests/cli/retry.rs`
+  (`apps/cli/tests/cli/retry.rs`
   `a_request_sent_again_after_tool_calls_runs_no_tool_again`). There
   are no tool reruns, not even a replay-safe read. · **Docs.** [Sessions and persistence](../target-architecture.md#sessions-and-persistence)
 
@@ -1024,7 +1024,7 @@ I/O thread carries it out. See the
   `a_failure_after_output_that_is_not_transient_is_never_sent_again`
   (6); in `crates/axio-core/src/tests/steps.rs`,
   `a_discarded_reply_leaves_nothing_and_its_ids_are_not_reused`; in
-  `tests/cli/retry.rs`,
+  `apps/cli/tests/cli/retry.rs`,
   `a_rate_limited_request_is_sent_again_and_the_turn_is_recorded_once`,
   `server_and_gateway_errors_are_sent_again`,
   `when_the_attempts_run_out_the_failure_says_how_many`,
@@ -1032,9 +1032,9 @@ I/O thread carries it out. See the
   `a_reply_that_breaks_off_is_discarded_everywhere_and_sent_again`,
   `text_mode_prints_only_the_reply_that_completed` and, on Unix,
   `ctrl_c_during_a_wait_ends_the_run_at_once`; in
-  `tests/cli/compaction.rs`,
+  `apps/cli/tests/cli/compaction.rs`,
   `a_limited_summary_request_is_sent_again_and_its_wait_is_the_compactions`;
-  in `tests/cli/interactive.rs`,
+  in `apps/cli/tests/cli/interactive.rs`,
   `a_retry_wait_counts_down_and_escape_stops_the_turn` and
   `a_retry_wait_in_an_automatic_compaction_counts_down_and_escape_stops_the_turn`
   (3) and `a_reply_that_breaks_off_is_marked_discarded_and_its_open_line_dropped`
@@ -1144,14 +1144,14 @@ I/O thread carries it out. See the
   type `exceed_context_size_error`, by status or in the stream before
   output; Messages, which has no such field, and servers with only a
   generic type are known by their message, read only when no
-  structured field says more (statement 4). Evidence: `tests/cli/overflow.rs`
+  structured field says more (statement 4). Evidence: `apps/cli/tests/cli/overflow.rs`
   `an_overflow_before_output_compacts_once_and_sends_the_request_again`
   (each wire format),
   `a_second_overflow_after_compaction_ends_the_turn_with_the_context_length_class`,
   `an_overflow_with_nothing_to_compact_ends_the_turn_at_once`,
   `a_failed_summary_after_an_overflow_ends_the_turn_with_the_overflow`
   and `an_overflow_after_output_began_is_never_sent_again`;
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   `an_overflow_compacts_and_the_request_is_sent_once_more_and_context_use_shows`;
   `crates/axio-runtime/src/provider/tests/retry.rs`
   `an_overflow_is_known_from_status_and_fields_before_text_in_each_wire_format`
@@ -1192,11 +1192,11 @@ I/O thread carries it out. See the
   `context_windows` gives its model a window, and with it a threshold of
   nine tenths of the window less a quarter of it, at most 32,768
   tokens, for the reply; the user's threshold still wins. Context use
-  is shown as CTX-018 describes. Evidence: `tests/cli/context_use.rs`
+  is shown as CTX-018 describes. Evidence: `apps/cli/tests/cli/context_use.rs`
   `an_endpoint_window_gives_its_model_a_threshold_and_a_share_and_an_override_still_wins`,
   `crates/axio-runtime/src/settings/tests.rs`
   `an_endpoint_may_give_each_of_its_models_a_context_window`,
-  `tests/cli/compaction.rs`
+  `apps/cli/tests/cli/compaction.rs`
   `crossing_the_threshold_compacts_before_the_next_request_and_reports_it`,
   `a_per_model_override_changes_the_threshold`,
   `a_model_without_a_window_compacts_only_with_an_override`,
@@ -1204,9 +1204,9 @@ I/O thread carries it out. See the
   `a_compaction_that_leaves_the_context_over_the_threshold_is_not_repeated`,
   `a_failed_compaction_still_sends_the_request_and_says_why` and
   `interrupting_a_compaction_ends_the_run_and_the_session_continues`;
-  `tests/cli/reasoning.rs`
+  `apps/cli/tests/cli/reasoning.rs`
   `the_compaction_threshold_leaves_room_for_the_reply_the_level_allows`;
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   `a_turn_over_the_threshold_compacts_automatically_and_the_session_goes_on`
   and `a_level_chosen_mid_session_moves_the_compaction_threshold`;
   `crates/axio-core/src/tests/context.rs`
@@ -1241,7 +1241,7 @@ I/O thread carries it out. See the
   Compaction is the only side request so far and is labelled
   `compaction`; titles do not exist yet. A reply cut off by an
   interruption or a failure reports no usage, so it is not counted, and
-  neither is an attempt the provider sent again (`tests/cli/retry.rs`
+  neither is an attempt the provider sent again (`apps/cli/tests/cli/retry.rs`
   `a_rate_limited_request_is_sent_again_and_the_turn_is_recorded_once`).
   Evidence: `crates/axio-runtime/src/usage/tests.rs`
   `totals_sum_each_count_and_keep_unreported_ones_unknown` and
@@ -1250,9 +1250,9 @@ I/O thread carries it out. See the
   `each_reply_records_its_usage_after_its_items_and_every_branch_counts`,
   `a_compaction_records_its_usage_and_keeps_the_session_total` and
   `usage_records_from_a_newer_axio_still_count_and_malformed_ones_are_damage`,
-  `tests/cli/usage.rs`
+  `apps/cli/tests/cli/usage.rs`
   `a_turn_costs_its_replies_at_the_catalogue_prices_and_the_session_keeps_the_total`
-  and `tests/cli/interactive.rs`
+  and `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`
   (2 and 3) · **Docs.** [Sessions and persistence](../target-architecture.md#sessions-and-persistence),
   [Model registry and usage](../architecture.md#model-registry-and-usage)
@@ -1288,12 +1288,12 @@ I/O thread carries it out. See the
   `crates/axio-runtime/src/models/tests.rs`
   `a_reply_costs_its_uncached_cached_written_and_output_tokens` and
   `a_reply_over_a_tier_pays_that_tier_for_every_token`, and
-  `tests/cli/usage.rs`
+  `apps/cli/tests/cli/usage.rs`
   `a_turn_costs_its_replies_at_the_catalogue_prices_and_the_session_keeps_the_total`
   and `cache_writes_are_priced_and_shown_for_an_anthropic_model`
   (statement 1); `unknown_fields_and_prices_stay_unknown`,
   `a_model_without_prices_reports_usage_with_an_unknown_cost` and
-  `src/usage.rs` `costs_read_as_estimates_and_unknown_is_never_zero` (3) ·
+  `apps/cli/src/usage.rs` `costs_read_as_estimates_and_unknown_is_never_zero` (3) ·
   **Docs.** [08 · Providers and context](../roadmap.md#08--providers-and-context),
   [Model registry and usage](../architecture.md#model-registry-and-usage)
 

@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The one version this checkout may package. Change it together with Cargo.
 CANDIDATE = "0.1.0-alpha.3"
 REPOSITORY = "umbral-au/axio"
-VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+VERSION = tomllib.loads(
+    (ROOT / "apps/cli/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 LINUX = "x86_64-unknown-linux-gnu"
 # The newest versions the Linux command may need. Ubuntu 22.04 and Debian 12
 # have them. The install guide names the first.
@@ -136,9 +137,9 @@ def command(built, out, target, sha, run_id):
 def desktop(engine, out, sha, run_id, launch=False):
     """Build the Mac app around the axio already packaged, then test the packed copy."""
     check_revision(sha)
-    subprocess.run(["./desktop/build.sh", "--release"], cwd=ROOT, check=True,
+    subprocess.run(["./apps/desktop/build.sh", "--release"], cwd=ROOT, check=True,
                    env=dict(os.environ, AXIO_ENGINE=str(engine)))
-    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "desktop/target"))
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "apps/desktop/target"))
     archive = out / filename(DESKTOP)
     mac_app.pack(target / "ship" / mac_app.APP, archive, VERSION, sha)
     keep_record(archive, DESKTOP, sha, run_id)
@@ -216,7 +217,7 @@ def smoke(archive, target, sha, run_id, built):
         env.update(HOME=str(root), USERPROFILE=str(root),
                    AXIO_HOME=str(root / "old-home"), TMP=str(root), TEMP=str(root),
                    TMPDIR=str(root), PATH=os.pathsep.join([str(commands), os.defpath]),
-                   AXIO_DEV_SCRIPT=str(ROOT / "tests/fixtures/ask/answer.json"))
+                   AXIO_DEV_SCRIPT=str(ROOT / "apps/cli/tests/fixtures/ask/answer.json"))
 
         def run(executable, *args, profile=data):
             return subprocess.run([executable, *args], cwd=work, check=True,
