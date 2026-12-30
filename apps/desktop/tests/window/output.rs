@@ -407,7 +407,7 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
     .await;
     handle
         .update(cx, |app, w, cx| {
-            app.sidebar = true;
+            app.layout.sidebar = true;
             app.set_text_size(crate::theme::TextSize::read(150).unwrap());
             w.focus(&app.terminal_focus, cx);
             cx.notify();
@@ -949,8 +949,8 @@ async fn exercise_pair(
     use gpui::{ScrollDelta, ScrollEvent, point, px};
     let (sidebar, zoom) = handle
         .update(cx, |app, w, cx| {
-            let prev = (app.sidebar, app.text_size);
-            app.sidebar = false;
+            let prev = (app.layout.sidebar, app.text_size);
+            app.layout.sidebar = false;
             app.set_text_size(crate::theme::TextSize::read(85).unwrap());
             app.act(Command::Commands, w, cx);
             app.field
@@ -1064,7 +1064,7 @@ async fn exercise_pair(
                 cx,
             );
             assert_eq!(app.work().terminals.pair(), Some([second, first]));
-            app.sidebar = true;
+            app.layout.sidebar = true;
             app.set_text_size(crate::theme::TextSize::read(150).unwrap());
             cx.notify();
         })
@@ -1074,7 +1074,7 @@ async fn exercise_pair(
     assert!(PANES.take().is_empty());
     handle
         .update(cx, |app, _, cx| {
-            app.sidebar = false;
+            app.layout.sidebar = false;
             app.set_text_size(crate::theme::TextSize::read(85).unwrap());
             cx.notify();
         })
@@ -1145,7 +1145,7 @@ async fn exercise_pair(
             app.act(Command::Terminal(terminal::Command::Close(new)), w, cx);
             assert_eq!(app.work().terminals.current(), Some(second));
             assert!(app.work().terminals.pair().is_none());
-            app.sidebar = sidebar;
+            app.layout.sidebar = sidebar;
             app.set_text_size(zoom);
             cx.notify();
         })

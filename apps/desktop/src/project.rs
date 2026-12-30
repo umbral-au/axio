@@ -83,34 +83,13 @@ pub struct Project {
     pub closed: Vec<navigation::ClosedTab>,
     pub recent: Vec<String>,
     pub navigation: navigation::History,
-    pub results: Option<crate::search::Results>,
-    pub undo_replace: Option<Arc<crate::search::replace::Batch>>,
-    pub last_replace: Option<(String, String)>,
+    pub search: crate::search::Latest,
     pub selected: usize,
     pub collapsed: bool,
     pub dock: Option<Dock>,
     pub review: bool,
-    pub catalog: Option<crate::saved::Page>,
-    pub saved_matches: Option<(crate::saved::Search, crate::saved::Page)>,
-    // Set while a search for replies is open. A late answer to one that ended
-    // is dropped, even if the same text is typed again.
-    pub reply_search: bool,
-    pub message_scan: Option<Arc<std::sync::atomic::AtomicBool>>,
-    pub loading: bool,
-    /// A comparison that replaces the list. Its result is shown in any case.
-    pub comparing: bool,
-    /// A worker is reading Git for Changes. There is never more than one.
-    pub inspecting: bool,
-    pub git_writing: bool,
-    pub change_scope: crate::changes::Scope,
-    pub reference: Option<Arc<crate::changes::Reference>>,
-    pub snapshot: Option<Result<crate::changes::Snapshot, &'static str>>,
-    pub patch: Option<usize>,
-    pub place: Option<crate::changes::Place>,
-    pub change_scroll: gpui::ScrollHandle,
-    /// The file that a refresh holds in place, and where its row should be.
-    pub settling: Option<(usize, gpui::Pixels)>,
-    pub stale: bool,
+    pub history: crate::chats::History,
+    pub changes: crate::changes::Comparison,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Dock {
@@ -846,9 +825,10 @@ impl Project {
     }
     pub fn saved_page(&self, query: &str) -> Option<&crate::saved::Page> {
         if query.is_empty() {
-            self.catalog.as_ref()
+            self.history.catalog.as_ref()
         } else {
-            self.saved_matches
+            self.history
+                .saved_matches
                 .as_ref()
                 .filter(|(search, _)| search.query == query)
                 .map(|(_, page)| page)
@@ -866,12 +846,13 @@ impl Project {
 
     // Replies stay searchable only as long as the search that asked for them.
     pub fn end_message_search(&mut self) {
-        if let Some(cancel) = self.message_scan.take() {
+        if let Some(cancel) = self.history.message_scan.take() {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            self.loading = false;
+            self.history.loading = false;
         }
-        self.reply_search = false;
-        self.saved_matches
+        self.history.reply_search = false;
+        self.history
+            .saved_matches
             .take_if(|(search, _)| search.scope == crate::saved::Scope::Messages);
     }
 
@@ -964,7 +945,7 @@ impl Project {
     }
     pub fn move_draft(&mut self, target: usize) -> bool {
         let from = self.selected;
-        if self.loading
+        if self.history.loading
             || from == target
             || !self.chat().draft_idle()
             || self.chat().note.trim().is_empty()
@@ -1020,7 +1001,7 @@ impl Project {
         let path = self.new_path(name)?;
         // Exclusive creation is the only write. Never truncate a file that appeared while typing.
         drop(crate::disk::create(&path)?);
-        self.stale = true;
+        self.changes.stale = true;
         self.select(name)?;
         self.review = false;
         self.work.expanded = false;
@@ -1110,7 +1091,7 @@ impl Project {
         }
         if save {
             self.save()?;
-            self.stale = true;
+            self.changes.stale = true;
             return self.close_file();
         }
         self.close_active()
@@ -1151,7 +1132,7 @@ impl Project {
         buf.recovered_base = None;
         buf.keep_history = false;
         buf.conflict = None;
-        self.stale = true;
+        self.changes.stale = true;
         self.editor_scan = None;
         Ok(())
     }
@@ -1174,11 +1155,12 @@ impl Project {
     }
     fn forget_replacement(&mut self, name: &str) {
         if self
+            .search
             .undo_replace
             .as_ref()
             .is_some_and(|batch| batch.contains(name))
         {
-            self.undo_replace = None;
+            self.search.undo_replace = None;
         }
     }
     fn retire_tab(&mut self, i: usize) {
@@ -2167,12 +2149,12 @@ fn replies_match_only_in_results_of_a_search_that_asked_for_them() {
 
     // A question search leaves this window's replies out.
     let search = Search::questions("low tide");
-    p.saved_matches = Some((search.clone(), results(&search)));
+    p.history.saved_matches = Some((search.clone(), results(&search)));
     assert!(p.matching("low tide", false).is_empty());
     assert!(p.saved_match("other", "low tide").is_none());
 
     let search = Search::messages("low tide");
-    p.saved_matches = Some((search.clone(), results(&search)));
+    p.history.saved_matches = Some((search.clone(), results(&search)));
     assert_eq!(p.matching("Low tide", false), [0]);
     assert_eq!(
         p.message_match(p.chat(), "low tide").unwrap().summary(),
@@ -2185,7 +2167,7 @@ fn replies_match_only_in_results_of_a_search_that_asked_for_them() {
         "You: Is it low tide?"
     );
     // Another phrase, an empty field and a plain listing show no excerpts.
-    p.catalog = Some(
+    p.history.catalog = Some(
         page(
             r#"{"id":"other","first":"Boat","turns":1,"state":"ready"}"#,
             0,
@@ -2199,14 +2181,14 @@ fn replies_match_only_in_results_of_a_search_that_asked_for_them() {
     }
     assert!(p.matching("tide", false).is_empty());
 
-    p.reply_search = true;
+    p.history.reply_search = true;
     p.end_message_search();
-    assert!(p.saved_matches.is_none() && !p.reply_search);
+    assert!(p.history.saved_matches.is_none() && !p.history.reply_search);
     assert!(p.matching("low tide", false).is_empty());
     let search = Search::questions("low tide");
-    p.saved_matches = Some((search.clone(), results(&search)));
+    p.history.saved_matches = Some((search.clone(), results(&search)));
     p.end_message_search();
-    assert!(p.saved_matches.is_some());
+    assert!(p.history.saved_matches.is_some());
 }
 
 #[test]

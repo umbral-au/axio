@@ -15,7 +15,7 @@ pub(super) fn divider(cx: &mut Context<Axio>) -> impl IntoElement {
         .on_drag_move::<ResizeDock>(cx.listener(
             |app, ev: &gpui::DragMoveEvent<ResizeDock>, window, cx| {
                 let right = window.viewport_size().width - px(10.);
-                app.dock_width = Some(right - ev.event.position.x);
+                app.layout.dock_width = Some(right - ev.event.position.x);
                 cx.notify();
             },
         ))
@@ -151,8 +151,8 @@ impl Axio {
                         .aria_label("Refresh files"),
                 );
         } else if dock == Dock::Changes
-            && !p.comparing
-            && !matches!(&p.snapshot,Some(Ok(s)) if s.files.is_empty() && !s.truncated)
+            && !p.changes.comparing
+            && !matches!(&p.changes.snapshot,Some(Ok(s)) if s.files.is_empty() && !s.truncated)
         {
             title = title.child(
                 button(

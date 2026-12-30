@@ -17,9 +17,9 @@ impl Project {
             "an agent is working"
         } else if self.work.terminals.running() {
             "a terminal is open"
-        } else if self.git_writing {
+        } else if self.changes.git_writing {
             "Git is still writing"
-        } else if self.loading || self.comparing || self.inspecting {
+        } else if self.history.loading || self.changes.comparing || self.changes.inspecting {
             "Axio is still reading"
         } else {
             return None;

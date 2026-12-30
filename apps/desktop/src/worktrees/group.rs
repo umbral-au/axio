@@ -648,10 +648,10 @@ pub(crate) mod tests {
                 r#"{{"first":"{id}","id":"{id}","modified":"2026-01-0{day}T00:00:00Z","state":"ready","turns":1}}"#
             );
             let mut page = crate::saved::page(&row, 0, None).unwrap();
-            if let Some(earlier) = projects[i].catalog.take() {
+            if let Some(earlier) = projects[i].history.catalog.take() {
                 page.rows.extend(earlier.rows);
             }
-            projects[i].catalog = Some(page);
+            projects[i].history.catalog = Some(page);
         }
         let ids = |home, query: &str, index| {
             let rows = saved(&projects, home, query, false, index);

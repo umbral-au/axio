@@ -48,8 +48,8 @@ impl Project {
     fn place_at(&self, page: usize) -> Option<Place> {
         let file = self.open_patch()?;
         (page < file.pages.count()).then(|| Place {
-            scope: self.change_scope,
-            reference: self.reference.clone(),
+            scope: self.changes.scope,
+            reference: self.changes.reference.clone(),
             path: file.path.clone(),
             digest: file.pages.digest.clone(),
             page,
@@ -57,24 +57,24 @@ impl Project {
     }
 
     fn accepts_place(&self, at: &Place) -> bool {
-        at.scope == self.change_scope && at.reference == self.reference
+        at.scope == self.changes.scope && at.reference == self.changes.reference
     }
 
     pub fn toggle_patch(&mut self, file: usize) {
-        let Some(Ok(snapshot)) = &self.snapshot else {
+        let Some(Ok(snapshot)) = &self.changes.snapshot else {
             return;
         };
         // A late click must not open a file in the comparison being read.
-        if self.comparing || file >= snapshot.files.len() {
+        if self.changes.comparing || file >= snapshot.files.len() {
             return;
         }
-        self.settling = None;
-        self.patch = (self.patch != Some(file)).then_some(file);
-        self.place = self.place_at(0);
+        self.changes.settling = None;
+        self.changes.patch = (self.changes.patch != Some(file)).then_some(file);
+        self.changes.place = self.place_at(0);
     }
 
     pub fn patch_page(&self) -> usize {
-        match (self.open_patch(), &self.place) {
+        match (self.open_patch(), &self.changes.place) {
             (Some(file), Some(at)) if self.accepts_place(at) && at.shows(file) => at.page,
             _ => 0,
         }
@@ -90,32 +90,36 @@ impl Project {
         if target.owner != owner || self.place_at(place.page).as_ref() != Some(place) {
             return false;
         }
-        self.place = Some(place.clone());
+        self.changes.place = Some(place.clone());
         true
     }
 
     /// Shows a finished comparison. The open file stays open only if it still
     /// has the same patch. Any other patch waits to be opened.
     pub fn finish_comparison(&mut self, result: Result<Snapshot, &'static str>) {
-        self.comparing = false;
-        self.patch = match (&result, &self.place) {
+        self.changes.comparing = false;
+        self.changes.patch = match (&result, &self.changes.place) {
             (Ok(snapshot), Some(at)) if self.accepts_place(at) => {
                 snapshot.files.iter().position(|file| at.shows(file))
             }
             _ => None,
         };
-        if self.patch.is_none() {
-            self.place = None;
+        if self.changes.patch.is_none() {
+            self.changes.place = None;
         }
-        self.snapshot = Some(result);
+        self.changes.snapshot = Some(result);
     }
 
     /// Puts a newer comparison in place of the one on screen, which keeps the
     /// rows a person sees where they are. A patch that is being read stays as
     /// it is if the file changed again or the comparison failed, and says so.
     pub fn refresh_comparison(&mut self, result: Result<Snapshot, &'static str>) {
-        let reading = self.place.as_ref().filter(|_| self.patch.is_some());
-        let keep = match (&self.snapshot, &result) {
+        let reading = self
+            .changes
+            .place
+            .as_ref()
+            .filter(|_| self.changes.patch.is_some());
+        let keep = match (&self.changes.snapshot, &result) {
             (_, Ok(next)) => {
                 reading.is_some_and(|at| !next.files.iter().any(|file| at.shows(file)))
             }
@@ -123,10 +127,10 @@ impl Project {
         };
         let seen = self.rows_on_screen();
         let held = if keep {
-            self.stale = true;
+            self.changes.stale = true;
             seen.first().map(|&row| (row, row))
         } else {
-            let held = match (&self.snapshot, &result) {
+            let held = match (&self.changes.snapshot, &result) {
                 (Some(Ok(shown)), Ok(next)) => seen.iter().find_map(|&row| {
                     let name = |file: &Change| (file.path.clone(), file.kind.word());
                     let file = name(shown.files.get(row)?);
@@ -197,8 +201,8 @@ mod tests {
     fn reviewing(files: Vec<Change>) -> Project {
         let mut p = Project::open(&crate::project::fixture()).unwrap();
         p.dock = Some(Dock::Changes);
-        p.change_scope = Scope::Unstaged;
-        p.snapshot = Some(Ok(snapshot(files)));
+        p.changes.scope = Scope::Unstaged;
+        p.changes.snapshot = Some(Ok(snapshot(files)));
         p
     }
 
@@ -209,7 +213,8 @@ mod tests {
     }
 
     fn comments(p: &Project) -> Vec<CommentTarget> {
-        let file = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files[p.patch.unwrap()];
+        let file =
+            &p.changes.snapshot.as_ref().unwrap().as_ref().unwrap().files[p.changes.patch.unwrap()];
         numbered(&file.patch)
             .enumerate()
             .filter_map(|(n, row)| p.comment_target(1, n, &row))
@@ -245,9 +250,9 @@ mod tests {
             );
             assert!(p.comment_context(1, &first[0]).is_err());
             assert!(p.patch_target(1).is_none() && p.index_target(1).is_some());
-            p.change_scope = Scope::Staged;
+            p.changes.scope = Scope::Staged;
             assert!(p.index_target(1).is_some() && p.commit_target(1).is_some());
-            p.change_scope = Scope::Unstaged;
+            p.changes.scope = Scope::Unstaged;
         }
         turn(&mut p, 0);
         assert!(p.comment_context(1, &first[0]).is_ok());
@@ -269,30 +274,31 @@ mod tests {
             assert_eq!(p.patch_page(), 0);
         };
         assert!(!p.turn_page(2, &target));
-        p.comparing = true;
+        p.changes.comparing = true;
         refused(&mut p);
-        p.comparing = false;
+        p.changes.comparing = false;
         p.dock = None;
         refused(&mut p);
         p.dock = Some(Dock::Changes);
-        p.change_scope = Scope::Staged;
+        p.changes.scope = Scope::Staged;
         refused(&mut p);
-        p.change_scope = Scope::Unstaged;
-        p.reference = Some(branch("other"));
+        p.changes.scope = Scope::Unstaged;
+        p.changes.reference = Some(branch("other"));
         refused(&mut p);
-        p.reference = None;
+        p.changes.reference = None;
         p.toggle_patch(1);
         refused(&mut p);
         p.toggle_patch(1);
         refused(&mut p);
         p.toggle_patch(0);
         let current = p
+            .changes
             .snapshot
             .replace(Ok(snapshot(vec![change("long.txt", added(901))])));
         refused(&mut p);
-        p.snapshot = current;
+        p.changes.snapshot = current;
         // An outdated patch can still be read, but not quoted.
-        p.stale = true;
+        p.changes.stale = true;
         assert!(p.turn_page(1, &target));
         assert_eq!(p.patch_page(), 1);
         assert!(comments(&p).is_empty());
@@ -310,26 +316,26 @@ mod tests {
         p.toggle_patch(0);
         turn(&mut p, 2);
         p.toggle_patch(1);
-        assert_eq!((p.patch, p.patch_page()), (Some(1), 0));
+        assert_eq!((p.changes.patch, p.patch_page()), (Some(1), 0));
         turn(&mut p, 1);
         p.toggle_patch(1);
-        assert_eq!((p.patch, p.patch_page()), (None, 0));
+        assert_eq!((p.changes.patch, p.patch_page()), (None, 0));
         p.toggle_patch(1);
-        assert_eq!((p.patch, p.patch_page()), (Some(1), 0));
+        assert_eq!((p.changes.patch, p.patch_page()), (Some(1), 0));
         p.toggle_patch(2);
-        assert_eq!(p.patch, Some(1));
-        p.patch = None;
-        p.comparing = true;
+        assert_eq!(p.changes.patch, Some(1));
+        p.changes.patch = None;
+        p.changes.comparing = true;
         p.toggle_patch(0);
-        assert_eq!(p.patch, None);
+        assert_eq!(p.changes.patch, None);
     }
 
     fn refresh(p: &mut Project, result: Result<Snapshot, &'static str>) {
-        p.comparing = true;
-        p.patch = None;
-        p.stale = false;
+        p.changes.comparing = true;
+        p.changes.patch = None;
+        p.changes.stale = false;
         p.finish_comparison(result);
-        assert!(!p.comparing);
+        assert!(!p.changes.comparing);
     }
 
     #[test]
@@ -344,7 +350,7 @@ mod tests {
                 .collect();
             files.push(change("long.txt", added(900)));
             refresh(&mut p, Ok(snapshot(files)));
-            assert_eq!((p.patch, p.patch_page()), (Some(before), 2));
+            assert_eq!((p.changes.patch, p.patch_page()), (Some(before), 2));
             assert!(p.comment_context(1, &comment).is_ok());
         }
     }
@@ -356,34 +362,37 @@ mod tests {
             Ok(snapshot(files.collect()))
         };
         let shown = |p: &Project| {
-            let files = &p.snapshot.as_ref().unwrap().as_ref().unwrap().files;
+            let files = &p.changes.snapshot.as_ref().unwrap().as_ref().unwrap().files;
             files.iter().map(|f| f.path.clone()).collect::<Vec<_>>()
         };
         let mut p = reviewing(vec![change("long.txt", added(900))]);
         p.toggle_patch(0);
         turn(&mut p, 2);
         p.refresh_comparison(list(&[("early.txt", 1), ("long.txt", 900)]));
-        assert_eq!((p.patch, p.patch_page(), p.stale), (Some(1), 2, false));
+        assert_eq!(
+            (p.changes.patch, p.patch_page(), p.changes.stale),
+            (Some(1), 2, false)
+        );
         assert!(!comments(&p).is_empty());
         for result in [
             list(&[("long.txt", 901), ("next.txt", 1)]),
             list(&[("next.txt", 1)]),
             Err("Git took too long to respond."),
         ] {
-            p.stale = false;
+            p.changes.stale = false;
             p.refresh_comparison(result);
             assert_eq!(shown(&p), ["early.txt", "long.txt"]);
-            assert_eq!((p.patch, p.patch_page()), (Some(1), 2));
+            assert_eq!((p.changes.patch, p.patch_page()), (Some(1), 2));
             // It can still be read, but not used.
-            assert!(p.stale && comments(&p).is_empty());
+            assert!(p.changes.stale && comments(&p).is_empty());
         }
         p.toggle_patch(1);
-        p.stale = false;
+        p.changes.stale = false;
         p.refresh_comparison(list(&[("long.txt", 901), ("next.txt", 1)]));
         assert_eq!(shown(&p), ["long.txt", "next.txt"]);
-        assert_eq!((p.patch, p.stale), (None, false));
+        assert_eq!((p.changes.patch, p.changes.stale), (None, false));
         p.refresh_comparison(Err("Git took too long to respond."));
-        assert!(p.stale && shown(&p).len() == 2);
+        assert!(p.changes.stale && shown(&p).len() == 2);
     }
 
     #[test]
@@ -402,11 +411,11 @@ mod tests {
             (Err("Git is not available."), |_| {}),
             (
                 Ok(snapshot(vec![change("long.txt", added(900))])),
-                |p: &mut Project| p.change_scope = Scope::Staged,
+                |p: &mut Project| p.changes.scope = Scope::Staged,
             ),
             (
                 Ok(snapshot(vec![change("long.txt", added(900))])),
-                |p: &mut Project| p.reference = Some(branch("other")),
+                |p: &mut Project| p.changes.reference = Some(branch("other")),
             ),
         ];
         for (result, arrange) in cases {
@@ -415,12 +424,12 @@ mod tests {
             turn(&mut p, 2);
             arrange(&mut p);
             refresh(&mut p, result);
-            assert_eq!((p.patch, p.patch_page()), (None, 0));
+            assert_eq!((p.changes.patch, p.patch_page()), (None, 0));
             // Nothing returns to the old page later without being opened.
-            p.change_scope = Scope::Unstaged;
-            p.reference = None;
+            p.changes.scope = Scope::Unstaged;
+            p.changes.reference = None;
             refresh(&mut p, Ok(snapshot(vec![change("long.txt", added(900))])));
-            assert_eq!((p.patch, p.patch_page()), (None, 0));
+            assert_eq!((p.changes.patch, p.patch_page()), (None, 0));
         }
     }
 }

@@ -25,6 +25,7 @@ use portable as editor;
 mod find;
 mod first_window;
 mod keys;
+mod layout;
 mod markdown;
 mod meanwhile;
 mod models;
@@ -305,21 +306,17 @@ struct Axio {
     tabs_scroll: gpui::ScrollHandle,
     strip_scroll: gpui::ScrollHandle,
     shelf: pictures::Shelf,
-    /// Half of the space until somebody drags the edge.
-    dock_width: Option<gpui::Pixels>,
-    sidebar: bool,
+    layout: layout::Sizes,
     unwrapped: bool,
     quiet: bool,
     // New terminals skip the startup files of the user's shell.
     bare_shell: bool,
     text_size: theme::TextSize,
-    sidebar_width: gpui::Pixels,
     notice: Notice,
     closing: bool,
     sample: Option<PathBuf>,
     focus: gpui::FocusHandle,
     terminal_focus: gpui::FocusHandle,
-    terminal_height: Option<gpui::Pixels>,
     grid_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     grid_press: Option<terminal::TerminalPress>,
     grid_link: bool,
@@ -652,19 +649,24 @@ impl Axio {
             tabs_scroll: gpui::ScrollHandle::default(),
             strip_scroll: gpui::ScrollHandle::default(),
             shelf: pictures::Shelf::new(cx),
-            dock_width: None,
-            sidebar: true,
+            layout: layout::Sizes {
+                dock_width: None,
+                sidebar: true,
+                sidebar_width: px(242.),
+                terminal_height: None,
+            },
+
             unwrapped: false,
             quiet: false,
             bare_shell: false,
             text_size: theme::TextSize::default(),
-            sidebar_width: px(242.),
+
             notice: Notice::default(),
             closing: false,
             sample,
             focus: cx.focus_handle(),
             terminal_focus: cx.focus_handle().tab_stop(true),
-            terminal_height: None,
+
             grid_origin: Default::default(),
             grid_press: None,
             grid_link: false,
@@ -884,13 +886,13 @@ impl Axio {
         use keys::Region::*;
         if self.page.is_some() {
             // It takes the place of the chat and of the panes.
-            let sidebar = self.sidebar.then_some(Sidebar);
+            let sidebar = self.layout.sidebar.then_some(Sidebar);
             return sidebar.into_iter().chain([Chat]).collect();
         }
         let expanded = self.work().expanded;
         let dock = self.project().dock.is_some();
         let mut shown = Vec::new();
-        if self.sidebar {
+        if self.layout.sidebar {
             shown.push(Sidebar);
         }
         if !expanded && (!dock || !self.compact(window)) {
@@ -976,7 +978,7 @@ impl Axio {
                     self.show_way_back(window, cx);
                 }
                 self.project_mut().review = false;
-                self.sidebar = true;
+                self.layout.sidebar = true;
                 true
             }
             Err(e) => {
@@ -1627,17 +1629,17 @@ impl Axio {
                 self.work_mut().expanded = false;
                 self.tell("Restored the default layout and text size.");
             }
-            Command::Sidebar => self.sidebar = !self.sidebar,
+            Command::Sidebar => self.layout.sidebar = !self.layout.sidebar,
             Command::Narrower | Command::Wider => {
-                self.sidebar = true;
+                self.layout.sidebar = true;
                 let viewport = window.viewport_size().width;
-                let width = ui::sidebar_width(self.sidebar_width, viewport);
+                let width = ui::sidebar_width(self.layout.sidebar_width, viewport);
                 let adjustment = if matches!(cmd, Command::Wider) {
                     px(24.)
                 } else {
                     px(-24.)
                 };
-                self.sidebar_width = ui::sidebar_width(width + adjustment, viewport);
+                self.layout.sidebar_width = ui::sidebar_width(width + adjustment, viewport);
             }
             Command::Close => {
                 let terminal = self.work().panel;
@@ -1706,12 +1708,12 @@ impl Axio {
             Some(dock)
         };
         if p.dock == Some(Dock::Changes) {
-            if p.snapshot.is_none() {
+            if p.changes.snapshot.is_none() {
                 self.compare(window, cx);
-            } else if !p.inspecting {
+            } else if !p.changes.inspecting {
                 // Files can change while nobody looks. A comparison
                 // that still runs has only just started.
-                p.stale = true;
+                p.changes.stale = true;
                 self.refresh_changes(window, cx);
             }
         }

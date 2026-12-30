@@ -58,7 +58,7 @@ impl Axio {
 
     pub fn send_keys(&mut self, input: &[u8], window: &mut Window, cx: &mut Context<Self>) {
         let submitted = outdates(Activity::Typed(input));
-        self.project_mut().stale |= submitted;
+        self.project_mut().changes.stale |= submitted;
         if let Some(shell) = self.work_mut().shell_mut() {
             if let Err(e) = shell.send(input) {
                 self.fail(e.to_string())

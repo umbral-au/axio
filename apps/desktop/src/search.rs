@@ -150,6 +150,14 @@ impl areas::Area for Here {
     }
 }
 
+/// What the last search of one project found, and how to undo its replacing.
+#[derive(Default)]
+pub struct Latest {
+    pub results: Option<Results>,
+    pub undo_replace: Option<Arc<replace::Batch>>,
+    pub last_replace: Option<(String, String)>,
+}
+
 impl Axio {
     pub fn run_search(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
         match cmd {

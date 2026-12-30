@@ -319,7 +319,7 @@ impl Axio {
         if let Some(field) = self.find.replacement.take() {
             let query = self.find.field.text();
             let value = field.text();
-            self.project_mut().last_replace =
+            self.project_mut().search.last_replace =
                 (!query.is_empty() && !value.is_empty()).then_some((query, value));
         }
         self.find.surface = None;
@@ -561,6 +561,7 @@ impl Axio {
                 let query = self.find.field.text();
                 let value = self
                     .project()
+                    .search
                     .last_replace
                     .as_ref()
                     .filter(|(last, _)| last == &query)

@@ -102,7 +102,7 @@ impl Project {
     }
 
     pub(crate) fn forget_organization(&mut self, data: &Path) -> io::Result<()> {
-        if self.loading {
+        if self.history.loading {
             return Err(reject());
         }
         if let Some(active) = &mut self.organization {
@@ -231,7 +231,7 @@ impl Project {
             .unwrap_or(&row.title)
     }
     pub fn visible_saved(&self, query: &str, archived: bool) -> Vec<&Saved> {
-        let page = self.saved_page(query).or(self.catalog.as_ref());
+        let page = self.saved_page(query).or(self.history.catalog.as_ref());
         self.saved_from(page, query, archived)
     }
 

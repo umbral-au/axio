@@ -263,7 +263,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     super::history::wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
-            let rows = &app.project().catalog.as_ref().unwrap().rows;
+            let rows = &app.project().history.catalog.as_ref().unwrap().rows;
             assert!(rows.len() == 1 && rows[0].id == bay);
         })
         .unwrap();
@@ -279,7 +279,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let p = app.project();
             assert!(!p.chat().has_messages() && p.chat().agent.session.is_none());
             assert_eq!(p.matching("", false).len(), 1);
-            assert!(p.catalog.as_ref().is_none_or(|page| page.rows.is_empty()));
+            assert!(
+                p.history
+                    .catalog
+                    .as_ref()
+                    .is_none_or(|page| page.rows.is_empty())
+            );
         })
         .unwrap();
 

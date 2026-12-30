@@ -83,7 +83,7 @@ impl List for Found {
     fn closed(&self, app: &mut Axio) {
         // Escape or another list can beat the field's edit notification.
         if app.field.text().is_empty() {
-            app.project_mut().results = None;
+            app.project_mut().search.results = None;
         }
     }
 }
@@ -93,7 +93,7 @@ impl Axio {
         let Some(back) = self.leave_list(window, cx) else {
             return;
         };
-        let last = self.project().results.as_ref();
+        let last = self.project().search.results.as_ref();
         let text = last.map_or(String::new(), |r| r.query.clone());
         let found = Found {
             options: last.map(|r| r.options).unwrap_or_default(),
@@ -161,7 +161,7 @@ impl Axio {
                 let Some(picker) = &mut app.picker else {
                     return;
                 };
-                if let Some(results) = &app.projects[app.index].results
+                if let Some(results) = &app.projects[app.index].search.results
                     && picker.query.as_ref() == Some(&results.query)
                     && options == results.options
                 {
@@ -199,12 +199,12 @@ impl Axio {
         let Some(results) = Results::picked(found, rows, self.field.text(), hit) else {
             return false;
         };
-        self.project_mut().results = Some(results);
+        self.project_mut().search.results = Some(results);
         true
     }
 
     pub fn open_result(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(results) = &self.project().results else {
+        let Some(results) = &self.project().search.results else {
             self.open_search(window, cx);
             return;
         };
@@ -229,7 +229,7 @@ impl Axio {
             self.tell("Could not locate the matching line.");
             return;
         }
-        let results = self.projects[self.index].results.as_mut().unwrap();
+        let results = self.projects[self.index].search.results.as_mut().unwrap();
         results.selected = i;
         // A project result must land on the exact substring the scan found.
         self.find.options = results.options;

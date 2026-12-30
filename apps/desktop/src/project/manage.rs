@@ -148,7 +148,7 @@ impl Project {
         if let Some(buffer) = self.buffers.get_mut(to) {
             buffer.observe_disk(regular(&self.root, to).and_then(|path| read_text(&path)));
         }
-        self.stale = true;
+        self.changes.stale = true;
         let _ = self.browse(Path::new(to).parent().unwrap_or(Path::new("")));
         Ok(())
     }
@@ -175,7 +175,7 @@ impl Project {
         }
         self.navigation.rename(from, to);
         self.forget_replacement(from);
-        if let Some(results) = &mut self.results {
+        if let Some(results) = &mut self.search.results {
             results.rename(from, to);
         }
     }
@@ -218,7 +218,7 @@ impl Project {
         }
         // Reopening a closed tab cannot bring a deleted file back.
         self.forget_path(name);
-        self.stale = true;
+        self.changes.stale = true;
         let _ = self.browse(Path::new(""));
         Ok(())
     }
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(p.positions.get("moved.rs"), Some(&4));
         assert!(!p.positions.contains_key("src/clock.rs"));
         assert!(!p.buffers.contains_key("src/clock.rs"));
-        assert!(p.stale && listed(&p, "moved.rs"));
+        assert!(p.changes.stale && listed(&p, "moved.rs"));
         assert_eq!(p.buffers["other.txt"].text, "other draft");
         assert!(!root.join("src/clock.rs").exists());
         assert_eq!(read(&root, "moved.rs"), "before");
@@ -521,7 +521,7 @@ mod tests {
         assert!(!root.join("README.md").exists());
         assert_eq!(p.tabs, ["other.txt", "src/clock.rs"]);
         assert_eq!(p.active.as_deref(), Some("src/clock.rs"));
-        assert!(p.editing() && p.closed.is_empty() && p.stale);
+        assert!(p.editing() && p.closed.is_empty() && p.changes.stale);
         assert!(!p.navigation.can_go(false) && !listed(&p, "README.md"));
         assert_eq!(p.buffers["other.txt"].text, "other draft");
 

@@ -23,7 +23,7 @@ impl List for CommitMessage {
     }
 
     fn count(&self, _: &Rows, app: &Axio) -> Option<Cow<'static, str>> {
-        let status = if app.project().git_writing {
+        let status = if app.project().changes.git_writing {
             "Committing…"
         } else if app.git_check.is_some() {
             "Checking staged changes…"

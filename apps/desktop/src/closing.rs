@@ -114,7 +114,7 @@ impl Axio {
     }
 
     pub(super) fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.projects.iter().any(|p| p.git_writing) {
+        if self.projects.iter().any(|p| p.changes.git_writing) {
             self.tell("Wait for Git to finish before closing.");
             cx.notify();
             return false;
@@ -321,7 +321,7 @@ impl Axio {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
                 keep(chat);
-                p.stale |= ended || chat.agent.writes() != writes;
+                p.changes.stale |= ended || chat.agent.writes() != writes;
             }
         }
         for turn in &mut self.returned {

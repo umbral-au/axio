@@ -197,7 +197,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.choose(w, cx);
             assert_eq!(app.document.text(), TEXT.repeat(2));
             assert_eq!(app.project().buffers[other].text, TEXT);
-            assert!(app.project().undo_replace.is_none());
+            assert!(app.project().search.undo_replace.is_none());
             // Undo the inverse edit, the project edit and finally the
             // original duplication so the hidden window can close cleanly.
             for expected in [CHANGED.repeat(2), TEXT.repeat(2), TEXT.to_owned()] {
@@ -264,13 +264,13 @@ async fn background_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 std::fs::read_to_string(app.project().root.join(NAME)).unwrap(),
                 SOURCE
             );
-            assert!(app.project().undo_replace.is_some());
+            assert!(app.project().search.undo_replace.is_some());
             history(app, false);
             app.capture();
             assert_eq!(app.document.text(), SOURCE);
             assert!(!app.project().current().unwrap().dirty());
             app.act(Command::Files(files::Command::Close), w, cx);
-            assert!(app.project().undo_replace.is_none());
+            assert!(app.project().search.undo_replace.is_none());
         })
         .unwrap();
 }

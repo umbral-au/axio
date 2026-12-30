@@ -81,7 +81,7 @@ impl Axio {
                 // Nothing else is asked, and Axio stays open, until it is done.
                 // No list of saved chats is read, which could still have it.
                 app.confirming = true;
-                app.project_mut().loading = true;
+                app.project_mut().history.loading = true;
                 let root = app.project().root.clone();
                 app.show_next_chat(window, cx);
                 Some((root, taken))
@@ -101,7 +101,7 @@ impl Axio {
                 app.confirming = false;
                 cx.notify();
                 let p = &mut app.projects[i];
-                p.loading = false;
+                p.history.loading = false;
                 match outcome {
                     Outcome::Deleted { all } => {
                         p.unlist(&id);

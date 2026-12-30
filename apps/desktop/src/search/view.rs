@@ -56,7 +56,7 @@ impl Axio {
     /// Find still looks for the same phrase.
     pub fn results_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let p = self.project();
-        let results = p.results.as_ref().filter(|r| {
+        let results = p.search.results.as_ref().filter(|r| {
             self.find.surface == Some(find::Surface::Document)
                 && !p.review
                 && p.active.as_deref() == Some(r.path())

@@ -244,7 +244,7 @@ impl Axio {
             }
         }
         add(
-            if self.sidebar {
+            if self.layout.sidebar {
                 "Hide sidebar"
             } else {
                 "Show sidebar"

@@ -22,8 +22,8 @@ fn heading(height: Pixels, cell: Size<Pixels>) -> Pixels {
 impl Axio {
     pub(crate) fn fits_terminal_pair(&self, window: &Window, cx: &App) -> bool {
         let width = window.viewport_size().width;
-        let sidebar = if self.sidebar {
-            sidebar_width(self.sidebar_width, width)
+        let sidebar = if self.layout.sidebar {
+            sidebar_width(self.layout.sidebar_width, width)
         } else {
             px(0.)
         };

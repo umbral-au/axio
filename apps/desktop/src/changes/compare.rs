@@ -2,13 +2,13 @@ use crate::*;
 
 impl Axio {
     pub fn compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.index == 0 || self.project().comparing {
+        if self.index == 0 || self.project().changes.comparing {
             return;
         }
         let p = self.project_mut();
-        p.comparing = true;
-        p.patch = None;
-        p.stale = false;
+        p.changes.comparing = true;
+        p.changes.patch = None;
+        p.changes.stale = false;
         self.inspect(self.index, window, cx);
     }
 
@@ -18,15 +18,15 @@ impl Axio {
         let checking = self.git_check.is_some();
         let p = self.project_mut();
         if p.dock != Some(Dock::Changes)
-            || p.snapshot.is_none()
-            || !p.stale
-            || p.inspecting
-            || p.git_writing
+            || p.changes.snapshot.is_none()
+            || !p.changes.stale
+            || p.changes.inspecting
+            || p.changes.git_writing
             || checking
         {
             return;
         }
-        p.stale = false;
+        p.changes.stale = false;
         self.inspect(self.index, window, cx);
     }
 
@@ -34,13 +34,13 @@ impl Axio {
     // runs starts when it ends.
     fn inspect(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let p = &mut self.projects[index];
-        if std::mem::replace(&mut p.inspecting, true) {
+        if std::mem::replace(&mut p.changes.inspecting, true) {
             return;
         }
         let root = p.root.clone();
-        let scope = p.change_scope;
-        let reference = p.reference.clone();
-        let replaces = p.comparing;
+        let scope = p.changes.scope;
+        let reference = p.changes.reference.clone();
+        let replaces = p.changes.comparing;
         self.refresh_branch(index, cx);
         let task = cx.background_executor().spawn(async move {
             match reference.as_deref() {
@@ -53,17 +53,17 @@ impl Axio {
             let result = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 let p = &mut app.projects[index];
-                p.inspecting = false;
+                p.changes.inspecting = false;
                 cx.notify();
-                if p.comparing && !replaces {
+                if p.changes.comparing && !replaces {
                     // Another list was chosen meanwhile.
                     return app.inspect(index, window, cx);
                 }
-                let again = p.stale;
+                let again = p.changes.stale;
                 if replaces {
                     p.finish_comparison(result);
-                    if p.patch.is_none() {
-                        p.change_scroll.set_offset(gpui::Point::default());
+                    if p.changes.patch.is_none() {
+                        p.changes.scroll.set_offset(gpui::Point::default());
                     }
                 } else {
                     p.refresh_comparison(result);

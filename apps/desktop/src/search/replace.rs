@@ -519,13 +519,13 @@ mod tests {
             .unwrap();
         p.select("src/clock.rs").unwrap();
         p.edit(batch.changes[0].after.clone());
-        p.undo_replace = Some(Arc::new(batch));
+        p.search.undo_replace = Some(Arc::new(batch));
         p.select("README.md").unwrap();
         p.edit("unrelated".into());
         p.save().unwrap();
-        assert!(p.undo_replace.is_some());
+        assert!(p.search.undo_replace.is_some());
         assert_eq!(p.save_all().unwrap(), 1);
-        assert!(p.undo_replace.is_none());
+        assert!(p.search.undo_replace.is_none());
     }
 
     #[test]
