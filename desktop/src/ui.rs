@@ -250,17 +250,26 @@ impl Fit {
             + when(rows.queue, px(34.))
             // And its gap.
             + when(rows.pictures && self.pictures > px(0.), self.pictures + px(2.))
-            + when(rows.problem, self.problem + self.problem_pad * 2. + px(2.))
-            + when(rows.notice && !self.beside, self.notice)
+            + self.said(rows)
             + rows.question
     }
+
+    // The part of `extra` that the messages take.
+    fn said(&self, rows: Rows) -> gpui::Pixels {
+        let when = |on: bool, height: gpui::Pixels| if on { height } else { px(0.) };
+        when(rows.problem, self.problem + self.problem_pad * 2. + px(2.))
+            + when(rows.notice && !self.beside, self.notice)
+    }
 }
+
+// The transcript's bottom margin (8) and border (4), which cannot shrink.
+const TRANSCRIPT_EDGES: f32 = 12.;
 
 fn chat_layout(
     viewport: gpui::Pixels,
     panel: bool,
     expanded: bool,
-    extra: gpui::Pixels,
+    (extra, said): (gpui::Pixels, gpui::Pixels),
     (content, line): (gpui::Pixels, gpui::Pixels),
     requested: Option<gpui::Pixels>,
 ) -> (gpui::Pixels, gpui::Pixels) {
@@ -276,13 +285,23 @@ fn chat_layout(
         .min(available - px(32.))
         .max(minimum_prompt(line));
     let terminal = if panel {
-        requested
+        let room = room - editor - px(PROMPT_CHROME);
+        let steady = requested
             .map_or_else(
                 || terminal_height(viewport, false),
                 |h| clamp_height(viewport, h),
             )
-            .min(room - editor - px(PROMPT_CHROME + 72.))
-            .max(minimum_terminal)
+            .min(room + said - px(72.));
+        // Messages come and go. While the conversation has the height for them
+        // the terminal keeps its own, so the composer's buttons stay in place.
+        // Otherwise it makes room at once, since each new size drops what is
+        // selected in it.
+        if steady + px(TRANSCRIPT_EDGES) <= room {
+            steady
+        } else {
+            steady.min(room - px(72.))
+        }
+        .max(minimum_terminal)
     } else {
         px(0.)
     };
@@ -1403,7 +1422,7 @@ impl Render for Axio {
             viewport.height,
             self.work().panel,
             self.work().expanded,
-            extra,
+            (extra, fit.said(rows)),
             prompt,
             self.terminal_height,
         );
@@ -3460,7 +3479,7 @@ fn long_prompts_keep_their_controls_and_leave_room_for_the_terminal() {
                         px(height),
                         panel,
                         expanded,
-                        px(extra),
+                        (px(extra), px(0.)),
                         (px(lines as f32 * 18.), px(18.)),
                         None,
                     )
@@ -3492,6 +3511,54 @@ fn long_prompts_keep_their_controls_and_leave_room_for_the_terminal() {
 }
 
 #[test]
+fn messages_leave_the_composer_and_the_terminal_in_place() {
+    for (height, scale) in [(677., 1.), (677., 1.5), (590., 1.), (720., 1.), (1440., 1.)] {
+        let line = px(18. * scale);
+        for requested in [None, Some(px(150.))] {
+            let below = |problem, notice| {
+                let rows = Rows {
+                    problem,
+                    notice,
+                    ..Rows::default()
+                };
+                let fit = Fit::new(px(height), true, false, line, rows);
+                let (editor, terminal) = chat_layout(
+                    px(height),
+                    true,
+                    false,
+                    (fit.extra(rows), fit.said(rows)),
+                    (line, line),
+                    requested,
+                );
+                (editor, terminal, fit.margin)
+            };
+            for (problem, notice) in [(false, true), (true, false), (true, true)] {
+                assert_eq!(
+                    below(problem, notice),
+                    below(false, false),
+                    "height={height} scale={scale} problem={problem} notice={notice}"
+                );
+            }
+        }
+    }
+    // The smallest window has no room for an error. A notice that joins it
+    // leaves the terminal's rows alone.
+    let rows = |notice| {
+        let rows = Rows {
+            problem: true,
+            notice,
+            ..Rows::default()
+        };
+        let line = px(18.);
+        let fit = Fit::new(px(470.), true, false, line, rows);
+        let heights = (fit.extra(rows), fit.said(rows));
+        let (_, terminal) = chat_layout(px(470.), true, false, heights, (line, line), None);
+        grid_size(px(500.), terminal, size(px(8.), line)).0
+    };
+    assert_eq!(rows(false), rows(true));
+}
+
+#[test]
 fn short_transcripts_drop_the_empty_greeting_before_it_clips() {
     assert_eq!(greeting(px(32.), false, 1.), (false, false));
     assert_eq!(greeting(px(110.), true, 1.), (true, false));
@@ -3519,7 +3586,7 @@ fn terminal_size_respects_the_prompt_and_measured_cells() {
                 px(h),
                 true,
                 false,
-                px(0.),
+                (px(0.), px(0.)),
                 (px(144.), px(18.)),
                 Some(px(requested)),
             )
@@ -3544,7 +3611,7 @@ fn large_text_never_clips_the_first_editable_line() {
                             px(height),
                             true,
                             false,
-                            px(extra),
+                            (px(extra), px(0.)),
                             (line * lines, line),
                             requested,
                         );
@@ -3618,7 +3685,7 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                                 px(height),
                                 panel,
                                 expanded,
-                                extra,
+                                (extra, fit.said(rows)),
                                 (line * lines, line),
                                 requested,
                             );
