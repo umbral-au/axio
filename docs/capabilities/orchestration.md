@@ -570,12 +570,14 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_separate_git_directory_lists_its_linked_checkouts_too`,
   `listing_at_home_finds_the_same_program_as_a_turn`,
   `a_repository_at_home_does_not_hide_an_installed_agent`,
+  `a_worktree_of_the_home_repository_can_use_the_persons_programs`,
   `a_version_comes_from_the_agents_own_line_on_standard_output`,
   `a_version_on_standard_error_cannot_start_a_turn`,
   `a_failed_version_command_cannot_start_a_dialogue` and
   `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
   `a_codex_warning_reaches_the_turn_as_a_notice_only`,
+  `axio_reports_the_omitted_warnings_in_its_own_notice`,
   `settings_warnings_are_quoted_once_without_configuration_details` and
   `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
   `only_read_only_turns_override_the_git_instructions_setting`,

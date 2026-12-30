@@ -122,7 +122,8 @@ The driver quotes the first visible line of the message or settings
 summary once, even if a helper repeats it. The `agent.notice` has at
 most 200 characters including the label. It drops incomplete words so
 the filter never gets part of a credential. After five distinct
-warnings in a turn, one more line says if Codex sent others. Desktop shows
+warnings in a turn, Axio adds a notice of its own if Codex sent others.
+Desktop recognises this summary by its text in older records. It shows
 each notice as plain text beside the reply. It never becomes a request,
 part of the answer or a message in the chat log. Axio marks its own
 notices with `axio: true` so a flood of retries cannot hide what it

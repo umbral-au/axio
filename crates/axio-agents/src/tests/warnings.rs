@@ -59,10 +59,7 @@ fn a_turn_shows_no_more_than_five_different_warnings() {
     for n in 5..30 {
         script.hear(json!({"method":"warning","params":{"message":format!("Rule {n}")}}));
     }
-    assert_eq!(
-        script.take(),
-        [Event::Notice(Raw::line("Codex sent more warnings."))]
-    );
+    assert_eq!(script.take(), [Event::MoreWarnings]);
 }
 
 #[test]

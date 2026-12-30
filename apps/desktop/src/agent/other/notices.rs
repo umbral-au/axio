@@ -4,7 +4,8 @@ use super::{FEW_LINES, Other};
 
 impl Other {
     pub(super) fn reported(&mut self, notice: String) {
-        if self.notices.len() < FEW_LINES || notice == "Codex sent more warnings." {
+        // Earlier records did not yet mark the summary as Axio's own.
+        if self.notices.len() < FEW_LINES || notice == axio_protocol::event::MORE_WARNINGS {
             self.told(notice);
         }
     }

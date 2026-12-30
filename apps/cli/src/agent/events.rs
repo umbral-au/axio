@@ -206,6 +206,7 @@ impl Turn {
                 let limit = record::limit(&limit, &self.filter);
                 self.tell(&limit);
             }
+            Event::MoreWarnings => self.tell(&record::notice(axio_protocol::event::MORE_WARNINGS)),
             Event::Notice(text) => {
                 let text = self.filter.short(&text, NOTICE);
                 self.tell(&record::agent_notice(&text));
