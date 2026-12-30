@@ -1,8 +1,9 @@
 //! Assemble the live rows above and below the editor and position the cursor.
 
+use super::questions::{Pending, Pick, Reply};
 use super::{
-    ADDED, BOLD, CHOSEN, DIM, Pending, Pick, Picker, REMOVED, Reply, Retrying, Session, Shade,
-    WARNING, commands, mentions, query_tail, wording,
+    ADDED, BOLD, CHOSEN, DIM, Picker, REMOVED, Retrying, Session, Shade, WARNING, commands,
+    mentions, query_tail, wording,
 };
 use axio_runtime::files::mention;
 use axio_term::{Colour, Cursor, Drawn, Span, Style, Work};
@@ -38,8 +39,11 @@ impl Session {
         {
             let label = format!("Decline with reason · {}", pending.title);
             let text = editor.expanded();
-            let hint = if text.trim().len() > super::REASON_BYTES {
-                format!("Shorten to {} bytes · Esc back", super::REASON_BYTES)
+            let hint = if text.trim().len() > super::questions::REASON_BYTES {
+                format!(
+                    "Shorten to {} bytes · Esc back",
+                    super::questions::REASON_BYTES
+                )
             } else {
                 if cols < 48 {
                     "Enter sends · Esc back"

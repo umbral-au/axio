@@ -1,7 +1,7 @@
 use axio_runtime::files::mention::{self, Index};
 use axio_term::KeyCode;
 
-use super::{Action, List, rows};
+use super::{Action, List, refresh_due, rows};
 
 /// The draft and cursor after an insert.
 fn applied(draft: &str, action: Action) -> (String, usize) {
@@ -189,4 +189,12 @@ fn a_path_that_needs_quotes_is_inserted_quoted_and_then_sends() {
     let token = mention::token_at(draft, draft.len()).unwrap();
     let (draft, _) = applied(draft, list.key(KeyCode::Tab, &token, &["a.txt:3"], draft));
     assert_eq!(draft, r#"@"a.txt:3""#);
+}
+
+#[test]
+fn changes_during_a_walk_wait_for_one_follow_up() {
+    assert!(!refresh_due(true, true, false));
+    assert!(refresh_due(true, false, false));
+    assert!(!refresh_due(false, false, false));
+    assert!(!refresh_due(true, false, true));
 }

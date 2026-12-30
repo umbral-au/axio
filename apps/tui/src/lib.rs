@@ -58,7 +58,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use axio_core::permission::{Rule, Rules};
+use axio_core::permission::Rules;
 use axio_core::{Entry, Item, Stop};
 use axio_runtime::files::mention::{self, Index};
 use axio_runtime::files::{self, Files};
@@ -78,7 +78,7 @@ use axio_engine::provider::{self, Provider};
 use axio_engine::reasoning::{self, View};
 use axio_engine::session::{self, Choice, Found, Opened};
 use axio_engine::{MAX_PROMPT, context, turn, usage};
-use axio_settings::{Loaded, Standing, launcher};
+use axio_settings::{Loaded, launcher};
 
 mod activity;
 mod appearance;
@@ -94,8 +94,10 @@ mod keys;
 mod layout;
 mod mentions;
 mod models;
+mod pacing;
 mod palette;
 mod permissions;
+mod questions;
 mod session_search;
 mod sessions;
 mod status;
@@ -106,7 +108,10 @@ mod worker;
 mod workspace;
 
 use commands::{Name, Parsed, Spec};
+use mentions::refresh_due;
+use pacing::{Bell, frame_wait, next_in_frame, stream_deadline, submit_queue};
 use permissions::Approved;
+use questions::{Pending, Pick, Reply, WAITING, Waiting};
 use sessions::Sessions;
 use wording::Shade;
 use worker::{Answer, Approval, Job, Retrying, Running, Tools, UndoUpdate, Update, Worker};
@@ -227,60 +232,6 @@ enum Backend {
     Broken(String),
 }
 
-const REASON_BYTES: usize = 2048;
-
-/// An approval, or the trust question, waiting for the user.
-struct Pending {
-    reason: Option<Box<axio_term::Editor>>,
-    diff: Option<diff::View>,
-    full_diff: Option<axio_runtime::files::ReviewDiff>,
-    title: String,
-    rows: Vec<(String, Shade)>,
-    reply: Reply,
-    /// The rules `s` approves for the session, when it is offered.
-    session: Option<Vec<Rule>>,
-    /// The highlighted choice.
-    picked: Pick,
-    /// Whether the inline preview went to the transcript, as it did not fit.
-    printed: bool,
-}
-
-/// A choice of an approval.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Pick {
-    Yes,
-    /// Yes, and approve the command for the rest of the session.
-    Session,
-    No,
-}
-
-impl Pending {
-    fn has_diff(&self) -> bool {
-        self.full_diff.is_some()
-    }
-
-    /// The choices, in the order they are shown.
-    fn picks(&self) -> &'static [Pick] {
-        if self.session.is_some() {
-            &[Pick::Yes, Pick::Session, Pick::No]
-        } else {
-            &[Pick::Yes, Pick::No]
-        }
-    }
-
-    /// Highlights the choice `step` places after the current one,
-    /// wrapping around.
-    fn step(&mut self, step: isize) {
-        let picks = self.picks();
-        let at = picks
-            .iter()
-            .position(|pick| *pick == self.picked)
-            .unwrap_or(0);
-        let next = (at as isize + step).rem_euclid(picks.len() as isize) as usize;
-        self.picked = picks[next];
-    }
-}
-
 /// The picker open over the editor.
 enum Picker {
     Workspace(workspace::Workspace),
@@ -304,18 +255,6 @@ enum Picker {
     Changes(undo::List),
     /// Ctrl+R: a search of earlier prompts.
     Search(history::Search),
-}
-
-/// Who waits for the answer to a question.
-enum Reply {
-    /// The worker, for a call.
-    Call(Sender<Answer>),
-    /// A file mention is checked before any request goes to the model.
-    Attachment(Sender<Answer>),
-    /// This thread, for the trust of the folder's settings.
-    Trust,
-    /// This thread, for continuing a session recorded in another folder.
-    Elsewhere,
 }
 
 /// Runs a session that records as `choice` says, with `model`, from
@@ -578,16 +517,6 @@ fn setup(
     Ok(ready(start, settings, provider, store, files, log))
 }
 
-/// What prompts get while the question about another folder is open.
-const WAITING: &str = "Answer whether to continue the session in this folder first.";
-
-/// A session from another folder waiting for the user's answer, and the
-/// store new sessions go to.
-struct Waiting {
-    elsewhere: session::Elsewhere,
-    store: Store,
-}
-
 /// The backend for `log`, or a broken one for a session that opened
 /// read-only.
 fn ready(
@@ -755,23 +684,6 @@ fn resumed(transcript: &mut Transcript, id: &str, branch: &Branch, root: &Path) 
     }
     if let Some(commands) = lines.commands {
         transcript.notice(Notice::Info, &commands);
-    }
-}
-
-#[derive(Default)]
-struct Bell {
-    focused: bool,
-    pending: bool,
-}
-
-impl Bell {
-    fn finished(&mut self, elapsed: Duration) {
-        self.pending |= elapsed > Duration::from_secs(10);
-    }
-
-    // Consume even a suppressed bell so losing focus later cannot replay it.
-    fn take(&mut self) -> bool {
-        std::mem::take(&mut self.pending) && !self.focused
     }
 }
 
@@ -1210,40 +1122,6 @@ impl Session {
         Ok(())
     }
 
-    // Keep the draft and approval shortcuts out of the reason editor.
-    fn reason_event(&mut self, event: &Event) -> bool {
-        let Some(pending) = &mut self.approval else {
-            return false;
-        };
-        let Some(editor) = &mut pending.reason else {
-            return false;
-        };
-        match event {
-            Event::Paste(text) => editor.paste(text),
-            Event::Key(key)
-                if *key == axio_term::Key::ctrl('c') || *key == axio_term::Key::ctrl('z') =>
-            {
-                return false;
-            }
-            Event::Key(key) if *key == axio_term::Key::plain(KeyCode::Escape) => {
-                pending.reason = None;
-                self.control.open_prompt(Instant::now());
-            }
-            Event::Key(key) if *key == axio_term::Key::plain(KeyCode::Enter) => {
-                let text = editor.expanded();
-                let reason = text.trim();
-                if !reason.is_empty() && reason.len() <= REASON_BYTES {
-                    self.answer(Some(Answer::No(Some(reason.to_owned()))));
-                }
-            }
-            Event::Key(key) => {
-                editor.key(*key);
-            }
-            _ => return false,
-        }
-        true
-    }
-
     fn command(&mut self, command: Command, stopping: bool) -> io::Result<bool> {
         match command {
             Command::Submit(text) => self.submit(text),
@@ -1342,114 +1220,6 @@ impl Session {
         Ok(false)
     }
 
-    /// Answers the open question with a choice. The session choice first
-    /// adds the rules the approval showed, so they hold for every later
-    /// call, then answers yes.
-    fn choose(&mut self, pick: Pick) {
-        match pick {
-            Pick::Yes => self.answer(Some(Answer::Yes)),
-            Pick::No => self.answer(Some(Answer::No(None))),
-            Pick::Session => {
-                let rules = self
-                    .approval
-                    .as_ref()
-                    .and_then(|pending| pending.session.as_deref());
-                if let Some(rules) = rules {
-                    self.approved.add(rules);
-                    self.answer(Some(Answer::Yes));
-                }
-            }
-        }
-    }
-
-    /// Answers the open question; `None` withdraws an approval as the
-    /// turn stops, and leaves the trust question for next time.
-    fn answer(&mut self, answer: Option<Answer>) {
-        let pending = self.approval.take();
-        self.control.close();
-        match pending.map(|pending| pending.reply) {
-            Some(Reply::Call(reply) | Reply::Attachment(reply)) => {
-                if let Some(answer) = answer {
-                    let _ = reply.send(answer);
-                }
-            }
-            Some(Reply::Trust) => self.decide(answer),
-            Some(Reply::Elsewhere) => self.relocate(answer),
-            None => {}
-        }
-    }
-
-    /// Asks whether to continue here a session recorded in another
-    /// folder, showing both. `No` is highlighted.
-    fn ask_elsewhere(&mut self) {
-        let Some(waiting) = &self.elsewhere else {
-            return;
-        };
-        let elsewhere = &waiting.elsewhere;
-        let mut rows = vec![
-            ("It was recorded in".to_owned(), Shade::Note),
-            (elsewhere.recorded.clone(), Shade::Path),
-        ];
-        if elsewhere.gone() {
-            rows.push(("That folder no longer exists.".into(), Shade::Note));
-        }
-        rows.push(("This folder is".into(), Shade::Note));
-        rows.push((elsewhere.here.clone(), Shade::Path));
-        rows.push((
-            "Its tools would read, edit and run commands in this folder.".into(),
-            Shade::Note,
-        ));
-        let title = format!("Continue session {} in this folder?", elsewhere.id);
-        self.open(title, rows, None, Reply::Elsewhere, None);
-    }
-
-    /// Opens the session waiting for an answer when it is yes. Otherwise
-    /// nothing is opened or changed, and the session takes no prompts.
-    fn relocate(&mut self, answer: Option<Answer>) {
-        let Some(waiting) = self.elsewhere.take() else {
-            return;
-        };
-        let Waiting { elsewhere, store } = *waiting;
-        if answer != Some(Answer::Yes) {
-            let mut closed = format!("Session {} stays closed and unchanged.", elsewhere.id);
-            if !elsewhere.gone() {
-                closed.push_str(&format!(
-                    " To continue it, run {} --session {} in {}.",
-                    crate::launcher::name(),
-                    elsewhere.id,
-                    elsewhere.recorded
-                ));
-            }
-            self.transcript.notice(Notice::Info, &closed);
-            self.backend = Backend::Broken(closed);
-            return;
-        }
-        let opened = provider::choose(&self.settings).and_then(|provider| {
-            let files = Files::new(&self.start.workspace)
-                .map_err(|_| "Could not open the working directory.".to_owned())?;
-            let opened = session::open(&elsewhere.store, &elsewhere.id, None)?;
-            Ok((provider, files, opened))
-        });
-        self.backend = match opened {
-            Ok((provider, files, opened)) => {
-                let log = continued(
-                    &mut self.transcript,
-                    &mut self.prompts,
-                    &mut self.session_id,
-                    elsewhere.store,
-                    opened,
-                    files.root(),
-                );
-                ready(&self.start, &self.settings, provider, store, files, log)
-            }
-            Err(problem) => {
-                self.transcript.notice(Notice::Failure, &problem);
-                Backend::Broken(problem)
-            }
-        };
-        self.welcome();
-    }
-
     fn missing_model(&self) -> Option<provider::Route<'_>> {
         if !matches!(self.backend, Backend::None) {
             return None;
@@ -1499,180 +1269,6 @@ impl Session {
             }
             _ => {}
         }
-    }
-
-    /// Asks whether to trust the folder's settings, listing each it sets.
-    /// `No` is highlighted.
-    fn ask_trust(&mut self) {
-        let Some(loaded) = &self.trust else {
-            return;
-        };
-        let mut rows = Vec::new();
-        if let Some(folder) = &loaded.found.folder {
-            rows.push((folder.display().to_string(), Shade::Path));
-        }
-        let again = match loaded.standing {
-            Standing::Changed => Some("These settings changed since you last answered."),
-            Standing::Unknown => Some(
-                "Your earlier answer did not record which settings it covered, so Axio asks \
-                 once more.",
-            ),
-            _ => None,
-        };
-        rows.extend(again.map(|line| (line.to_owned(), Shade::Note)));
-        for file in loaded
-            .found
-            .project
-            .iter()
-            .filter(|file| !file.entries.is_empty())
-        {
-            rows.push((format!("{} would set", file.name), Shade::Note));
-            for entry in &file.entries {
-                rows.push((format!("  {} = {}", entry.key, entry.value), Shade::Context));
-            }
-        }
-        // Each short enough to show whole in an 80-column terminal.
-        if loaded.narrows() {
-            rows.push((
-                "Its ask and deny rules already apply. No turns them off.".into(),
-                Shade::Note,
-            ));
-        }
-        rows.push((
-            "Trusting also lets Axio run Git here, with fsmonitor and filters off.".into(),
-            Shade::Note,
-        ));
-        rows.push((
-            "A project can choose the model, and with it the provider and API key, and add \
-             ask and deny rules. The answer is kept for this folder until what its settings \
-             files would apply changes."
-                .into(),
-            Shade::Note,
-        ));
-        self.open(
-            "Trust the settings in this folder?".into(),
-            rows,
-            None,
-            Reply::Trust,
-            None,
-        );
-    }
-
-    /// Records the answer to the trust question and sets the session up
-    /// again with the settings it leaves: all of the folder's or none.
-    /// `None` records and changes nothing, so the folder's rules apply and
-    /// the next session asks again.
-    fn decide(&mut self, answer: Option<Answer>) {
-        let Some(mut loaded) = self.trust.take() else {
-            return;
-        };
-        let Some(answer) = answer else {
-            let applies = match loaded.narrows() {
-                true => "Only this folder's ask and deny rules apply for now.",
-                false => "This folder's settings stay off for now.",
-            };
-            self.transcript.notice(
-                Notice::Info,
-                &format!("{applies} Axio asks again next time."),
-            );
-            if !self.closing {
-                self.welcome();
-            }
-            return;
-        };
-        let trusted = answer == Answer::Yes;
-        let saved = match (&loaded.trust, &loaded.found.folder) {
-            (Some(trust), Some(folder)) => {
-                trust.set(folder, trusted, &loaded.digest).map_err(|error| {
-                    format!(
-                        "Could not save the answer in {}: {error}",
-                        trust.path().display()
-                    )
-                })
-            }
-            _ => Err("Could not save the answer: there is no data folder".into()),
-        };
-        if let Err(problem) = &saved {
-            self.transcript.notice(
-                Notice::Failure,
-                &format!("{problem}. It holds for this session only."),
-            );
-        }
-        loaded.standing = if trusted {
-            Standing::Trusted
-        } else {
-            Standing::Declined
-        };
-        self.start.trust_label = axio_settings::text::trust_name(&loaded);
-        self.unapplied = permissions::unapplied(&loaded.found.project, loaded.standing);
-        if trusted {
-            let files: Vec<&str> = loaded
-                .found
-                .project
-                .iter()
-                .filter(|file| !file.entries.is_empty())
-                .map(|file| file.name.as_str())
-                .collect();
-            self.transcript.notice(
-                Notice::Info,
-                &format!("Trusted this folder. Applying {}.", files.join(" and ")),
-            );
-            self.start.trusted = true;
-        } else if let (Ok(()), Some(trust)) = (saved, &loaded.trust) {
-            self.transcript.notice(
-                Notice::Info,
-                &format!(
-                    "This folder's settings stay off. To be asked again, remove the folder from \
-                     {}.",
-                    trust.path().display()
-                ),
-            );
-        }
-        self.apply(&loaded.settings());
-        // Deny rules also decide which files the index offers.
-        self.reindex();
-        self.welcome();
-    }
-
-    /// Sets the session up again with the settings the trust answer left.
-    /// The worker has not started, since the question took every key.
-    fn apply(&mut self, settings: &Settings) {
-        self.configured_rules = !settings.rules().is_empty();
-        self.settings = settings.clone();
-        let backend = std::mem::replace(&mut self.backend, Backend::None);
-        self.backend = match backend {
-            Backend::Ready(mut model) => match provider::choose(settings) {
-                Ok(provider) => {
-                    model.provider = provider;
-                    model.environment = provider::environment(settings);
-                    model.rules = Rules::new(settings.rules());
-                    model.limits = settings.limits();
-                    model.max_steps = settings.max_steps();
-                    model.found =
-                        context::load(model.files.root(), &self.start.places, model.limits);
-                    Backend::Ready(model)
-                }
-                Err(problem) => {
-                    self.transcript.notice(Notice::Failure, &problem);
-                    Backend::Broken(problem)
-                }
-            },
-            Backend::None => match setup(
-                &self.start,
-                settings,
-                &mut self.transcript,
-                &mut self.prompts,
-                &mut self.session_id,
-                &mut self.elsewhere,
-            ) {
-                Ok(backend) => backend,
-                Err((_, problem)) => {
-                    self.transcript.notice(Notice::Failure, &problem);
-                    Backend::Broken(problem)
-                }
-            },
-            other => other,
-        };
     }
 
     /// Runs a draft sent while Axio is idle: a command, or a prompt as a
@@ -3528,46 +3124,6 @@ impl Session {
         }
     }
 
-    fn open(
-        &mut self,
-        title: String,
-        rows: Vec<(String, Shade)>,
-        session: Option<Vec<Rule>>,
-        reply: Reply,
-        full_diff: Option<axio_runtime::files::ReviewDiff>,
-    ) {
-        // A preview that does not fit beside the editor goes to the
-        // transcript whole, so all of it can be read before answering.
-        let room = self.half().saturating_sub(5);
-        let printed = rows.len() > room;
-        if printed {
-            let id = self.transcript.output(&format!("Proposed: {title}"));
-            let text: Vec<&str> = rows.iter().map(|(row, _)| row.as_str()).collect();
-            self.transcript.append(id, &text.join("\n"));
-            self.transcript.finish(id, Outcome::Done);
-        }
-        // An approval needs the keys, so a list of details gives way.
-        if matches!(self.picker, Some(Picker::Details(_) | Picker::Jobs(_))) {
-            self.picker = None;
-        }
-        self.bell.pending = true;
-        self.approval = Some(Pending {
-            reason: None,
-            diff: None,
-            full_diff,
-            title,
-            rows,
-            picked: match reply {
-                Reply::Call(_) | Reply::Attachment(_) => Pick::Yes,
-                Reply::Trust | Reply::Elsewhere => Pick::No,
-            },
-            session,
-            reply,
-            printed,
-        });
-        self.control.open_prompt(Instant::now());
-    }
-
     /// Puts a prompt back when its files could not be attached, or when the
     /// user stopped before it was sent. It was not recorded.
     fn refused(&mut self, prompt: String, message: Option<String>) {
@@ -3731,46 +3287,6 @@ impl Session {
     }
 }
 
-// Handle input before a later worker event can change what the keys mean.
-fn next_in_frame(
-    messages: &Receiver<Message>,
-    frame: Option<Instant>,
-    reading: bool,
-) -> Option<Message> {
-    if reading {
-        return None;
-    }
-    match frame {
-        Some(at) => messages
-            .recv_timeout(at.saturating_duration_since(Instant::now()))
-            .ok(),
-        None => messages.try_recv().ok(),
-    }
-}
-
-// The worker can have finished successfully just before the stop request.
-fn submit_queue(outcome: Result<(), Stop>, stopping: bool, failure: Option<&str>) -> bool {
-    outcome.is_ok() && !stopping && failure.is_none()
-}
-
-fn stream_deadline(frame: Option<Instant>, message: &Message) -> Option<Instant> {
-    match message {
-        Message::Worker(Update::Text(delta)) if !delta.contains('\n') => frame,
-        _ => None,
-    }
-}
-
-fn frame_wait(now: Instant, changing: bool, deadline: Option<Instant>) -> Duration {
-    let interval = if changing {
-        TICK
-    } else {
-        Duration::from_secs(1)
-    };
-    deadline.map_or(interval, |at| {
-        at.saturating_duration_since(now).min(interval)
-    })
-}
-
 /// Reads standard input until it ends, passing every byte on.
 fn read_input(sender: &Sender<Message>, ready: Receiver<()>) {
     let mut stdin = io::stdin();
@@ -3793,10 +3309,6 @@ fn read_input(sender: &Sender<Message>, ready: Receiver<()>) {
         }
     }
     let _ = sender.send(Message::InputClosed);
-}
-
-fn refresh_due(stale: bool, indexing: bool, closing: bool) -> bool {
-    stale && !indexing && !closing
 }
 
 fn window(terminal: &Terminal) -> Size {
@@ -3823,113 +3335,4 @@ fn query_tail(prefix: &str, query: &str, width: usize) -> (String, usize) {
     let shown: String = shown.into_iter().rev().collect();
     let column = (cells(prefix) + used).min(width.saturating_sub(1));
     (shown, column)
-}
-
-#[cfg(test)]
-mod pacing {
-    use super::*;
-
-    #[test]
-    fn long_turns_ring_once_and_focus_suppresses_pending_alerts() {
-        let mut bell = Bell::default();
-        for seconds in [5, 10, 11] {
-            bell.finished(Duration::from_secs(seconds));
-            assert_eq!(bell.take(), seconds > 10);
-            assert!(!bell.take());
-        }
-        bell.focused = true;
-        bell.finished(Duration::from_secs(11));
-        assert!(!bell.take());
-        bell.focused = false;
-        assert!(!bell.take());
-    }
-
-    #[test]
-    fn stop_input_precedes_a_ready_completion_and_prevents_queue_dispatch() {
-        let (sender, receiver) = mpsc::channel();
-        let completed = || {
-            Message::Worker(Update::Ended {
-                outcome: Ok(()),
-                failure: None,
-                usage: None,
-                details: None,
-            })
-        };
-        sender.send(Message::Input(vec![3])).unwrap();
-        sender.send(completed()).unwrap();
-        assert!(matches!(
-            next_in_frame(&receiver, None, false),
-            Some(Message::Input(_))
-        ));
-        assert!(next_in_frame(&receiver, None, true).is_none());
-        assert!(matches!(
-            receiver.try_recv(),
-            Ok(Message::Worker(Update::Ended { .. }))
-        ));
-        assert!(!submit_queue(Ok(()), true, None));
-        assert!(!submit_queue(Ok(()), false, Some("recording failed")));
-        assert!(!submit_queue(Err(Stop::Cancelled), false, None));
-        assert!(submit_queue(Ok(()), false, None));
-        sender.send(completed()).unwrap();
-        sender.send(Message::Input(vec![3])).unwrap();
-        assert!(matches!(
-            next_in_frame(&receiver, None, false),
-            Some(Message::Worker(Update::Ended { .. }))
-        ));
-        assert!(matches!(
-            next_in_frame(&receiver, None, false),
-            Some(Message::Input(_))
-        ));
-    }
-
-    #[test]
-    fn only_continuing_text_can_wait_for_the_next_frame() {
-        let now = Instant::now();
-        let frame = now + Duration::from_millis(16);
-        let delta = Message::Worker(Update::Text("hello".into()));
-        assert_eq!(stream_deadline(None, &delta), None);
-        let mut deadline = Some(frame);
-        for _ in 0..100 {
-            deadline = stream_deadline(deadline, &delta);
-            assert_eq!(deadline, Some(frame));
-        }
-        for event in [
-            Message::Input(vec![3]),
-            Message::InputClosed,
-            Message::Worker(Update::TextEnd),
-            Message::Worker(Update::Discarded),
-            Message::Worker(Update::Text("complete line\n".into())),
-        ] {
-            let end = stream_deadline(Some(frame), &event);
-            assert_eq!(end, None);
-            assert_eq!(stream_deadline(end, &delta), None);
-        }
-    }
-
-    #[test]
-    fn changes_during_a_walk_wait_for_one_follow_up() {
-        assert!(!refresh_due(true, true, false));
-        assert!(refresh_due(true, false, false));
-        assert!(!refresh_due(false, false, false));
-        assert!(!refresh_due(true, false, true));
-    }
-
-    #[test]
-    fn a_static_editor_checks_for_resize_only_once_a_second() {
-        let now = Instant::now();
-        assert_eq!(frame_wait(now, false, None), Duration::from_secs(1));
-        assert_eq!(frame_wait(now, true, None), Duration::from_millis(250));
-    }
-
-    #[test]
-    fn input_deadlines_preempt_the_resize_check() {
-        let now = Instant::now();
-        for changing in [true, false] {
-            let delay = Duration::from_millis(50);
-            assert_eq!(frame_wait(now, changing, Some(now + delay)), delay);
-            assert_eq!(frame_wait(now + delay, changing, Some(now)), Duration::ZERO);
-        }
-        let paste = Duration::from_millis(500);
-        assert_eq!(frame_wait(now, false, Some(now + paste)), paste);
-    }
 }
