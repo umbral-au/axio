@@ -96,6 +96,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let revision = handle
         .read_with(cx, |app, _| app.editor.revision())
         .unwrap();
+    #[cfg(not(axio_appkit))]
+    let stamp = handle
+        .read_with(cx, |app, _| app.editor.draft_stamp())
+        .unwrap();
     show(cx);
     list_key(handle, cx, keys::hint("cmd-enter", "ctrl-enter"));
     handle
@@ -109,6 +113,16 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_none() && app.editor.focused(w, cx));
             assert_eq!(app.editor.revision(), revision);
+            #[cfg(not(axio_appkit))]
+            {
+                assert_ne!(stamp, 0);
+                assert_ne!(app.editor.draft_stamp(), 0);
+                assert!(
+                    !app.editor.insert(stamp, "late speech"),
+                    "speech survived a change of focus"
+                );
+                assert_eq!(app.editor.text(), draft);
+            }
             assert_eq!(app.editor.selection(), Some(0..draft.len()));
         })
         .unwrap();
