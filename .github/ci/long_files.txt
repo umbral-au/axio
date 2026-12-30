@@ -7,12 +7,12 @@
 1410 apps/desktop/src/worktrees/setup.rs
 1272 crates/axio-agents/src/claude_code.rs
 1390 crates/axio-agents/src/codex.rs
-1237 crates/axio-engine/src/provider.rs
+1172 crates/axio-engine/src/provider.rs
 1435 crates/axio-git/src/changes.rs
 1034 crates/axio-git/src/changes/pull_request.rs
 1283 crates/axio-io/src/process/mod.rs
 1013 crates/axio-openai/src/events.rs
-1265 crates/axio-providers/src/provider/mod.rs
+1135 crates/axio-providers/src/provider/mod.rs
 1375 crates/axio-runtime/src/session/mod.rs
 1415 crates/axio-settings/src/settings/mod.rs
 1092 crates/axio-term/src/editor.rs

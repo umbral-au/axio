@@ -9,6 +9,10 @@ use std::{
     task::{Poll, Waker},
 };
 
+/// Where the text of a draft starts, from the left edge of its view: the inset
+/// that TextView.m sets, and the padding that AppKit gives each line.
+pub const TEXT_LEFT: f32 = 16.;
+
 #[repr(C)]
 struct ColorRun {
     start: usize,

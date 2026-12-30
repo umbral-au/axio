@@ -121,6 +121,20 @@ mod scripts {
     }
 
     #[test]
+    fn a_saved_chat_says_what_its_file_says_about_it() {
+        let says = |state: &str, turns: u64| {
+            let row = format!(r#"{{"first":"x","id":"a","state":"{state}","turns":{turns}}}"#);
+            parse(&row, 0).unwrap().rows[0].stands()
+        };
+        assert_eq!(says("ready", 0), "0 turns");
+        assert_eq!(says("ready", 1), "1 turn");
+        assert_eq!(says("ready", 2), "2 turns");
+        assert_eq!(says("in_use", 1), "In use");
+        assert_eq!(says("damaged", 1), "Damaged");
+        assert_eq!(says("newer_format", 1), "Newer format");
+    }
+
+    #[test]
     fn long_titles_are_shortened_on_a_character_boundary() {
         let t = title(&"é".repeat(200));
         assert_eq!(t.chars().count(), TITLE_CHARS + 1);
