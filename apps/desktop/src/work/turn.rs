@@ -1,4 +1,5 @@
 use super::*;
+use crate::chats::asked::Asked;
 
 impl Project {
     // A review may modify this working tree. Keep it exclusive until its
@@ -219,7 +220,7 @@ impl Axio {
         {
             return;
         }
-        let (index, selected) = (self.index, self.project().selected);
+        let (asked, named) = Asked::about(self.project().chat());
         let agent = &self.project().chat().agent;
         let now = agent
             .access
@@ -233,7 +234,8 @@ impl Axio {
             String::new()
         };
         let access = access(&self.project().root);
-        let detail = format!("Now: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
+        let detail =
+            format!("{named}\n\nNow: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
         let decision = decision::ask(
             "What may this chat do?",
             &detail,
@@ -247,15 +249,12 @@ impl Axio {
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 let Some(mode) = mode else { return };
-                if app.index != index || app.project().selected != selected {
-                    return;
+                if let Some(why) = asked.left(app.project().chat()) {
+                    app.fail(why);
+                    return cx.notify();
                 }
                 app.focus_editor(window, cx);
-                let agent = &mut app.project_mut().chat_mut().agent;
-                if agent.running() {
-                    return;
-                }
-                let unsearched = agent.agree(mode);
+                let unsearched = app.project_mut().chat_mut().agent.agree(mode);
                 let mut said = format!("This chat: {}. Nothing sent.", mode.label());
                 if unsearched {
                     said = format!("{said} {UNSEARCHED}");
@@ -273,6 +272,7 @@ impl Axio {
         if self.index == 0 || self.decision_pending(window) {
             return;
         }
+        let (asked, named) = Asked::about(self.project().chat());
         let agent = &mut self.project_mut().chat_mut().agent;
         if !agent.offers_web_search() {
             return;
@@ -282,8 +282,7 @@ impl Axio {
             self.tell("Web search is off for this chat. Nothing sent.");
             return cx.notify();
         }
-        let detail = searching(agent.choice.model.as_deref());
-        let (index, selected) = (self.index, self.project().selected);
+        let detail = format!("{named}\n\n{}", searching(agent.choice.model.as_deref()));
         let decision = decision::ask(
             "Let this chat search the web?",
             &detail,
@@ -296,15 +295,18 @@ impl Axio {
             let on = decision.await.is_some();
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
-                if !on || app.index != index || app.project().selected != selected {
+                if !on {
                     return;
+                }
+                let chat = app.project().chat();
+                let unable = (!chat.agent.offers_web_search())
+                    .then_some("Nothing changed. This chat can’t search the web now.");
+                if let Some(why) = asked.left(chat).or(unable) {
+                    app.fail(why);
+                    return cx.notify();
                 }
                 app.focus_editor(window, cx);
-                let agent = &mut app.project_mut().chat_mut().agent;
-                if !agent.offers_web_search() {
-                    return;
-                }
-                agent.set_web_search(true);
+                app.project_mut().chat_mut().agent.set_web_search(true);
                 app.tell("Web search is on for this chat. Nothing sent.");
                 cx.notify();
             });

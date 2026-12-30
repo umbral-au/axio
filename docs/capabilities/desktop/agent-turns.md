@@ -20,6 +20,15 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
      Let the user allow one command in one chat after showing all of it.
      Run it again only when its text is the same, mark each such run, keep
      deny rules in force and forget it with the chat.
+     Name the chat in a question about its permissions or web search, so
+     that no name reads as words of Axio. Count the answer for that chat
+     only, and say so when it changes nothing.
+- **Verification for the chat's name in 13.** [Question tests](../../../apps/desktop/src/chats/asked.rs)
+  cover line breaks, characters that do not show, quotation marks, long and
+  empty names, private drafts, another chat in the same place and a turn that
+  began meanwhile. The [access trial](../../../apps/desktop/tests/window/access.rs)
+  answers both questions after another chat took the place or the screen, and
+  once while a message waits for a turn in another chat.
 
 - **51.** Optionally decline one reviewed action with a confirmed instruction
       for the agent. Leave the draft and other reviews alone. Reject

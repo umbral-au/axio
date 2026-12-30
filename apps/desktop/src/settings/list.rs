@@ -226,16 +226,7 @@ impl Axio {
             return;
         }
         let chat = self.project().chat();
-        // An unnamed draft can contain private text. Keep it out of headings.
-        let title = if chat.title.is_empty()
-            && chat.custom_title.is_empty()
-            && chat.agent.history.is_empty()
-        {
-            "New chat".to_owned()
-        } else {
-            chat.label()
-        };
-        section.scope = Some(format!("In this chat: {title}"));
+        section.scope = Some(format!("In this chat: {}", chat.called()));
         section.chat(&chat.agent, work::scripted());
     }
 
