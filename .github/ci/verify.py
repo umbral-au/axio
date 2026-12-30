@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as root:
     # one there is nothing to test, and the failure above says why.
     axio = "target/debug/axio" + (".exe" if os.name == "nt" else "")
     if len(failed) == before or pathlib.Path(axio).exists():
-        run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts"],
+        run([sys.executable, "-B", ".github/ci/side_by_side.py", "scripts"],
             env=dict(env, AXIO_LIVE_TEST_BINARY=axio))
     leftovers = sum(1 for _ in pathlib.Path(root).iterdir())
     if leftovers:
