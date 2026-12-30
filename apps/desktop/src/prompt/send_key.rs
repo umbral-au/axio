@@ -1,5 +1,6 @@
 //! What Return does in the message box: send, or make a new line.
 use super::*;
+use crate::question::Down;
 use gpui::{Div, KeyDownEvent, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock};
@@ -66,13 +67,9 @@ impl SendKey {
         self.pressed.take() && press.keystroke.key == "enter"
     }
 
-    /// What to do for this press, and whether it is a new one.
-    fn once(&self, press: &KeyDownEvent, anew: impl FnOnce() -> bool) -> Option<(Once, bool)> {
-        if press.keystroke.key != "enter" {
-            return None;
-        }
-        let what = self.once.take()?;
-        Some((what, fresh(press, anew())))
+    /// What to do for this press.
+    fn once(&self, press: &KeyDownEvent) -> Option<Once> {
+        (press.keystroke.key == "enter").then(|| self.once.take())?
     }
 
     /// The draft of a chat goes into the box. One that wasn't there before has
@@ -181,14 +178,14 @@ impl Axio {
         let chat = self.project().chat();
         let since = self.send_key.since.get();
         let pressed = Pressed {
-            composing: self.editor.prompt_range().is_none(),
-            ended: self.editor.ended_word(),
-            fresh: fresh(press, question::pressed_anew(cx)),
-            here: match since {
-                _ if question::unsure(cx) => Duration::ZERO,
-                Some(since) => since.elapsed(),
-                None => Duration::MAX,
+            // The native text has none for several selections either.
+            word: if self.editor.prompt_range().is_none() {
+                Word::Open
+            } else {
+                self.word()
             },
+            down: question::went_down(press, cx),
+            here: since.map_or(Duration::MAX, |since| since.elapsed()),
             empty: nothing_in(chat) && self.on_its_way().is_none(),
             covered: self.covered() || self.decision_pending(window),
         };
@@ -212,32 +209,35 @@ impl Axio {
             app.once(Once::Ask, window, cx);
         }))
         .capture_key_down(cx.listener(|app, press: &KeyDownEvent, window, cx| {
-            let Some((what, new)) = app.send_key.once(press, || {
-                // Only Linux leaves a repeat unmarked. Elsewhere a dialog of the
-                // system can take the release, and the next press is new.
-                !cfg!(target_os = "linux") || question::pressed_anew(cx)
-            }) else {
+            let Some(what) = app.send_key.once(press) else {
                 return;
             };
             cx.stop_propagation();
-            if !new {
-                return;
-            }
-            let why = (what == Once::Ask)
-                .then(|| {
-                    shortcut_waits(
-                        app.editor.focused(window, cx) && app.editor.composing(),
-                        question::unsure(cx),
-                    )
-                })
-                .flatten();
-            if let Some(why) = why {
-                app.say_quietly(&why);
-                cx.notify();
+            let word = if app.editor.focused(window, cx) {
+                app.word()
             } else {
-                app.do_once(what, window, cx);
+                Word::None
+            };
+            match shortcut(what, question::went_down(press, cx), word) {
+                Shortcut::Goes => app.do_once(what, window, cx),
+                Shortcut::Says(why) => {
+                    app.say_quietly(&why);
+                    cx.notify();
+                }
+                Shortcut::Nothing => {}
             }
         }))
+    }
+
+    // Asks once for each press, or the end of a word is forgotten.
+    fn word(&self) -> Word {
+        if self.editor.composing() {
+            Word::Open
+        } else if self.editor.ended_word() {
+            Word::Ended
+        } else {
+            Word::None
+        }
     }
 
     /// Does it for a new press, or at once if it comes from a menu.
@@ -360,6 +360,12 @@ impl Axio {
     }
 }
 
+/// Whether the command sends or queues a message, so that a button for it
+/// takes only a key that was pressed anew.
+pub(crate) fn sends(cmd: &crate::Command) -> bool {
+    takes_draft(cmd, true) || matches!(cmd, crate::Command::Prompt(Command::SendQueued))
+}
+
 /// Whether the command sends or queues the draft. `asks` says whether the one
 /// that sends means the message box.
 fn takes_draft(cmd: &crate::Command, asks: bool) -> bool {
@@ -386,18 +392,34 @@ fn switched(new_line: bool) -> String {
     }
 }
 
-/// Some systems mark a repeat, and on the others only the time between the
-/// presses tells.
-fn fresh(press: &KeyDownEvent, anew: bool) -> bool {
-    anew && !press.is_held
+/// The word in the message box that an input method writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Word {
+    None,
+    /// It still holds letters that aren't in the text.
+    Open,
+    /// The key that goes down now may be the one that ended it.
+    Ended,
 }
 
-/// Why the key that sends from everywhere sends nothing yet.
-fn shortcut_waits(composing: bool, unsure: bool) -> Option<String> {
-    if composing {
-        Some("Nothing sent. Finish the word that you are writing first.".into())
-    } else {
-        unsure.then(|| too_soon(&names().always))
+#[derive(Debug, PartialEq)]
+enum Shortcut {
+    Goes,
+    Nothing,
+    Says(String),
+}
+
+/// What the key that sends from everywhere does, or the one that chooses a row
+/// that stays selected.
+fn shortcut(what: Once, down: Down, word: Word) -> Shortcut {
+    match (what, down) {
+        (_, Down::Held) | (Once::Choose, Down::Unsure) => Shortcut::Nothing,
+        (Once::Choose, Down::New) => Shortcut::Goes,
+        (Once::Ask, _) if word == Word::Open => {
+            Shortcut::Says("Nothing sent. Finish the word that you are writing first.".into())
+        }
+        (Once::Ask, Down::New) if word == Word::None => Shortcut::Goes,
+        (Once::Ask, _) => Shortcut::Says(too_soon(&names().always)),
     }
 }
 
@@ -428,12 +450,8 @@ fn nothing_in(chat: &project::Chat) -> bool {
 
 /// A press of Return in the message box.
 struct Pressed {
-    /// An input method still holds letters that aren't in the text.
-    composing: bool,
-    /// It may be the press that ended a composed word.
-    ended: bool,
-    /// Not held down, and no repeat of an earlier press.
-    fresh: bool,
+    word: Word,
+    down: Down,
     /// How long the box has had the keyboard.
     here: Duration,
     /// Nothing but spaces, and no picture.
@@ -454,11 +472,12 @@ enum Does {
 
 impl Pressed {
     fn does(&self) -> Does {
-        if self.composing {
+        if self.word == Word::Open {
             Does::Pass
-        } else if self.covered || self.ended || !self.fresh || self.empty {
+        } else if self.covered || self.word == Word::Ended || self.down == Down::Held || self.empty
+        {
             Does::Nothing
-        } else if self.here < question::READ {
+        } else if self.down == Down::Unsure || self.here < question::READ {
             Does::TooSoon
         } else {
             Does::Send
@@ -472,9 +491,8 @@ mod tests {
     use crate::question::READ;
 
     const USUAL: Pressed = Pressed {
-        composing: false,
-        ended: false,
-        fresh: true,
+        word: Word::None,
+        down: Down::New,
         here: READ,
         empty: false,
         covered: false,
@@ -553,7 +571,7 @@ mod tests {
     #[test]
     fn return_that_ended_a_composed_word_does_not_send() {
         let pressed = Pressed {
-            ended: true,
+            word: Word::Ended,
             ..USUAL
         };
         assert_eq!(pressed.does(), Does::Nothing);
@@ -570,10 +588,10 @@ mod tests {
 
     #[test]
     fn return_finishes_a_word_that_is_being_composed() {
-        for (fresh, empty) in [(true, false), (true, true), (false, false)] {
+        for (down, empty) in [(Down::New, false), (Down::New, true), (Down::Held, false)] {
             let pressed = Pressed {
-                composing: true,
-                fresh,
+                word: Word::Open,
+                down,
                 empty,
                 ..USUAL
             };
@@ -584,10 +602,20 @@ mod tests {
     #[test]
     fn a_held_return_does_nothing() {
         let pressed = Pressed {
-            fresh: false,
+            down: Down::Held,
             ..USUAL
         };
         assert_eq!(pressed.does(), Does::Nothing);
+    }
+
+    #[test]
+    fn a_return_that_can_be_a_repeat_says_so() {
+        let pressed = Pressed {
+            down: Down::Unsure,
+            here: Duration::MAX,
+            ..USUAL
+        };
+        assert_eq!(pressed.does(), Does::TooSoon);
     }
 
     fn press(key: &'static str, is_held: bool) -> KeyDownEvent {
@@ -596,13 +624,6 @@ mod tests {
             is_held,
             prefer_character_input: false,
         }
-    }
-
-    #[test]
-    fn a_press_marked_as_a_repeat_is_held() {
-        assert!(fresh(&press("enter", false), true));
-        assert!(!fresh(&press("enter", true), true));
-        assert!(!fresh(&press("enter", false), false));
     }
 
     #[test]
@@ -618,21 +639,14 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_that_is_held_down_acts_once() {
+    fn a_shortcut_acts_once_for_each_press() {
         let key = SendKey::default();
-        let first = press("ctrl-enter", false);
-        assert_eq!(key.once(&first, || true), None, "no shortcut was seen");
-        for (is_held, anew, new) in [
-            (false, true, true),
-            (true, true, false),
-            // X11 marks no repeat.
-            (false, false, false),
-        ] {
-            key.once.set(Some(Once::Ask));
-            let press = press("ctrl-enter", is_held);
-            assert_eq!(key.once(&press, || anew), Some((Once::Ask, new)));
-            assert_eq!(key.once(&press, || anew), None, "it stayed");
-        }
+        let enter = press("ctrl-enter", false);
+        assert_eq!(key.once(&enter), None, "no shortcut was seen");
+        key.once.set(Some(Once::Ask));
+        assert_eq!(key.once(&press("a", false)), None, "another key took it");
+        assert_eq!(key.once(&enter), Some(Once::Ask));
+        assert_eq!(key.once(&enter), None, "it stayed");
     }
 
     #[test]
@@ -648,12 +662,48 @@ mod tests {
     }
 
     #[test]
-    fn the_shortcut_waits_for_the_end_of_a_word() {
-        assert_eq!(shortcut_waits(false, false), None);
-        let word = shortcut_waits(true, false).unwrap();
-        assert!(word.contains("Finish the word"), "{word}");
-        let held = shortcut_waits(false, true).unwrap();
-        assert!(held.contains(keys::hint("⌘Return", "Ctrl+Enter")), "{held}");
+    fn the_shortcut_goes_by_the_same_press_and_word_as_return() {
+        let named = keys::hint("⌘Return", "Ctrl+Enter");
+        for word in [Word::None, Word::Open, Word::Ended] {
+            for down in [Down::New, Down::Held, Down::Unsure] {
+                let plain = Pressed {
+                    word,
+                    down,
+                    ..USUAL
+                };
+                let ask = shortcut(Once::Ask, down, word);
+                let goes = ask == Shortcut::Goes;
+                assert_eq!(goes, plain.does() == Does::Send, "{word:?}, {down:?}");
+                match ask {
+                    Shortcut::Says(why) if word == Word::Open => {
+                        assert!(why.contains("Finish the word"), "{why}");
+                    }
+                    Shortcut::Says(why) => assert!(why.contains(named), "{why}"),
+                    Shortcut::Nothing => assert_eq!(down, Down::Held),
+                    Shortcut::Goes => {}
+                }
+                // A row in a list has no word.
+                let row = shortcut(Once::Choose, down, word);
+                assert_eq!(row == Shortcut::Goes, down == Down::New, "{down:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_that_sends_asks_for_a_new_press() {
+        let prompt = |cmd| sends(&crate::Command::Prompt(cmd));
+        assert!(sends(&crate::Command::Turns(turns::Command::Ask)));
+        assert!(sends(&crate::Command::Worktrees(worktrees::Command::Send)));
+        for cmd in [
+            Command::QueueFollowUp,
+            Command::SendQueued,
+            Command::ReusePrompt(1, true),
+        ] {
+            assert!(prompt(cmd));
+        }
+        // Nothing may keep these waiting.
+        assert!(!sends(&crate::Command::Turns(turns::Command::Stop)));
+        assert!(!prompt(Command::NextFollowUp));
     }
 
     #[test]
@@ -666,11 +716,11 @@ mod tests {
             assert_eq!(Pressed { here, ..USUAL }.does(), does, "{here:?}");
         }
         // Nobody asks why these did nothing.
-        for (empty, fresh) in [(true, true), (false, false)] {
+        for (empty, down) in [(true, Down::New), (false, Down::Held)] {
             let pressed = Pressed {
                 here: Duration::ZERO,
                 empty,
-                fresh,
+                down,
                 ..USUAL
             };
             assert_eq!(pressed.does(), Does::Nothing);

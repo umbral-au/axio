@@ -242,7 +242,7 @@ impl Decision {
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.since = Instant::now();
         self.pressed = None;
-        question::wait_for_press(cx);
+        question::came_back(cx);
         self.go_astray(window, cx);
     }
 

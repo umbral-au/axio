@@ -56,9 +56,11 @@ box, for example from a question that closed or another app, or after
 another chat, a recovered draft, dictated words, a picture or the name of
 a dropped file came into it, or failed to. So a key meant for something
 else sends nothing. If there is a message, Axio says so, and you can
-press the key again. On Linux, Axio can't tell a key that you still hold
-from before you came back, so in the first 3 seconds a Return without
-another key before it asks you to press it again.
+press the key again. On Linux with X11, Axio can't tell a key that you
+still hold from before you came back. The first Enter after that sends
+nothing and asks you to press it again, unless you typed, deleted or
+moved the cursor in between. Shift, Ctrl, Alt and Caps Lock alone don't
+count. The **Send** and **Queue** buttons take Enter and Space the same way.
 
 While Axio still adds a file that you dropped, records you or writes down
 what you said, neither key sends, and Axio says what it waits for.
