@@ -468,10 +468,25 @@ async fn held(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             shortcut(handle, cx, Some(false));
             still(cx, "a repeat in two parts");
         }
+        // GPUI drops the release before a repeat, unless the two come apart.
+        shortcut(handle, cx, None);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(400) {
+            shortcut(handle, cx, Some(false));
+            still(cx, "a repeat after one in two parts");
+            wait(cx, 20).await;
+        }
     }
     shortcut(handle, cx, None);
     wait(cx, 150).await;
+    shortcut(handle, cx, Some(false));
+    until(handle, cx, "a new press to stop it", |app| !works(app)).await;
+    shortcut(handle, cx, None);
+    clean(handle, cx, Some(turn)).await;
+
     // Another window can have got the release.
+    let turn = begins(handle, cx).await;
+    tap(handle, cx).await;
     for front in [false, true] {
         FRONT.set(front);
         draw(handle, cx);
@@ -481,7 +496,10 @@ async fn held(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         still(cx, "a key from before another window");
     }
     tap(handle, cx).await;
-    until(handle, cx, "a new press to stop it", |app| !works(app)).await;
+    until(handle, cx, "the press after it to stop it", |app| {
+        !works(app)
+    })
+    .await;
     clean(handle, cx, Some(turn)).await;
 }
 

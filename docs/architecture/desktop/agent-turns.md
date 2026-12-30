@@ -279,6 +279,11 @@ question gets the key before the menu does. If another window was in front, or t
 question was opened without the shortcut, the first press on Windows and Linux can
 do nothing. The next one counts.
 
+Each press uses up the release before it, because X11 can send one such pair in
+two parts and the next ones without a release. Axio measures the 100 ms when it
+handles the keys, not with the time of X11. If a pair comes in two parts and Axio
+is stuck for more than 100 ms right between them, the held key still counts as new.
+
 Stop puts a file named `stop` in the turn's folder. The engine ends its commands, saves the
 session and writes its result. It does the same if the folder is deleted,
 since nobody could then answer or stop it. Desktop ends an engine it
