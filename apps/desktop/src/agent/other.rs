@@ -25,6 +25,10 @@ const SLOW: u64 = 10;
 #[derive(Default, Debug, Hash)]
 pub struct Other {
     pub name: String,
+    /// Stands for the agent, whatever its name is.
+    pub(super) id: String,
+    /// Which program it is, such as `codex`.
+    pub(super) kind: String,
     /// What the agent can do, which is all that Axio goes by.
     pub can: Can,
     pub models: Vec<Model>,
@@ -41,6 +45,11 @@ pub struct Other {
     /// What came of the message itself.
     pub message: Option<Delivery>,
     limits: Vec<Limit>,
+    /// The user said no to something that may have run in part by then.
+    pub(super) late_no: bool,
+    /// What was asked and not agreed to so far, whether the user said no or
+    /// the agent took it back.
+    pub(super) asked: BTreeSet<u64>,
     // The number of the latest item.
     last: u64,
     // Text that found no more room.
@@ -169,7 +178,7 @@ impl Helper {
     }
 }
 
-fn list(v: &Value) -> &[Value] {
+pub(super) fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -178,15 +187,12 @@ fn line(v: &Value) -> String {
 }
 
 /// The places outside the folder that a step or an action names, on a line.
-pub(super) fn places(v: &Value) -> String {
-    const SHOWN: usize = 3;
+/// At most `most` of them, each of at most `long` characters.
+pub(super) fn places(v: &Value, most: usize, long: usize) -> String {
     let all = list(v);
     let named = all.iter().filter_map(Value::as_str);
-    let named = named.map(|place| one_line(place, ADDRESS));
-    let shown: Vec<_> = named
-        .filter(|place| !place.is_empty())
-        .take(SHOWN)
-        .collect();
+    let named = named.map(|place| one_line(place, long));
+    let shown: Vec<_> = named.filter(|place| !place.is_empty()).take(most).collect();
     match all.len().saturating_sub(shown.len()) {
         _ if shown.is_empty() => String::new(),
         0 => shown.join(", "),
@@ -195,9 +201,11 @@ pub(super) fn places(v: &Value) -> String {
 }
 
 impl Other {
-    pub(super) fn new(name: &str) -> Self {
+    pub(super) fn new(agent: &run::Who) -> Self {
         Self {
-            name: name.into(),
+            name: agent.name.clone(),
+            id: agent.id.clone(),
+            kind: agent.kind.clone(),
             ..Self::default()
         }
     }
@@ -274,7 +282,7 @@ impl Other {
                     let words = format!("Axio lost touch with {name} in the middle of its work.");
                     format!("{words} {PARTLY}")
                 }
-                _ => super::cause(status, None, None).into(),
+                _ => super::cause(status, None, hint).into(),
             };
         };
         // The turn's process ended it for a reason of its own, and says which.
@@ -326,6 +334,14 @@ impl Other {
     }
 }
 
+/// Stands for an approved action that belongs to no step.
+pub(super) fn loose(request: u64) -> String {
+    format!("request {request}")
+}
+
+// What the turn's process says when it could not use an answer. It then asks
+// the same again, so nobody has to hear that the first question is gone.
+const AGAIN: &str = "Axio could not use an answer, so nothing was allowed. It asks again.";
 const PARTLY: &str = "The last step may have partly run, so check Changes.";
 const NO_ROOM: &str = "The agent wrote more than Axio shows of one turn.";
 
@@ -428,6 +444,7 @@ impl Answer {
             EventName::TurnEnded if self.session.is_some() && self.ended.is_none() => {
                 self.ended = Some(v["outcome"].as_str().ok_or(())?.to_owned());
                 self.stop = stop(&v["stop"]);
+                self.review = None;
                 self.other_mut().waits.clear();
                 self.status = "Thinking";
                 return Ok(());
@@ -483,6 +500,9 @@ impl Answer {
                     None => {}
                 }
             }
+            EventName::DesktopReview if self.ended.is_none() => self.other_review(v)?,
+            EventName::DesktopReview => return Err(()),
+            EventName::RequestWithdrawn => self.withdrawn(v["request"].as_u64().ok_or(())?),
             EventName::AgentNotice => self.other_mut().told(line(&v["text"])),
             EventName::AgentDelivery => {
                 let state = Delivery::read(&v["state"])?;
@@ -509,12 +529,19 @@ impl Answer {
         Ok(())
     }
 
-    fn other_mut(&mut self) -> &mut Other {
+    fn late_no(&self) -> bool {
+        self.other.as_ref().is_some_and(|other| other.late_no)
+    }
+
+    pub(super) fn other_mut(&mut self) -> &mut Other {
         self.other.get_or_insert_default()
     }
 
     // What the agent does now. Several steps can run at once.
     fn doing(&self) -> &'static str {
+        if self.review.is_some() {
+            return "Needs you";
+        }
         let other = self.other.as_ref();
         if other.is_some_and(|other| !other.waits.is_empty()) {
             return "Waiting";
@@ -527,6 +554,63 @@ impl Answer {
         match self.messages.last() {
             Some((id, _)) if *id == last => "Responding",
             _ => "Thinking",
+        }
+    }
+
+    // Only one question is open at a time, and each has the next number.
+    fn other_review(&mut self, v: &Value) -> Result<(), ()> {
+        let next = self.last_request.checked_add(1).ok_or(())?;
+        let other = self.other.as_ref().ok_or(())?;
+        if self.review.is_some() {
+            return Err(());
+        }
+        let mut review = Review::of_other(v, next, &self.root, other)?;
+        if let Some(step) = self.tools.iter_mut().find(|step| {
+            let call = review.call.as_ref();
+            call == Some(&step.call_id) && step.result.is_empty()
+        }) {
+            step.held = true;
+        }
+        if review.tried() {
+            self.approved.extend(review.action());
+        }
+        if let Some(asks) = &mut review.other {
+            asks.again = !self.other_mut().asked.insert(asks.what);
+        }
+        self.review = Some(review);
+        self.last_request = next;
+        Ok(())
+    }
+
+    // The agent went on without an answer. One that came too late did nothing.
+    fn withdrawn(&mut self, request: u64) {
+        if request != self.last_request {
+            return;
+        }
+        let late = self.review.is_none();
+        let tried = self.review.as_ref().is_some_and(Review::tried);
+        let who = match &self.review {
+            Some(review) => review.other.as_ref().map(asks::Asks::who),
+            None => None,
+        };
+        let who = who.unwrap_or_else(|| self.who().to_owned());
+        let call = self.review.take().and_then(|review| review.call);
+        for step in &mut self.tools {
+            if call.as_ref() == Some(&step.call_id) {
+                step.held = false;
+            }
+        }
+        if !tried {
+            self.approved.remove(&loose(request));
+        }
+        let stopped = self.stopped;
+        let other = self.other_mut();
+        if !stopped && other.notices.last().is_none_or(|last| last != AGAIN) {
+            other.told(if late {
+                format!("{who} had stopped asking before your answer arrived.")
+            } else {
+                format!("{who} no longer asks for this.")
+            });
         }
     }
 
@@ -640,7 +724,7 @@ impl Answer {
         if step.title.is_empty() {
             step.title = if name.is_empty() { "Step" } else { name }.into();
         }
-        step.outside = places(&item["places"]);
+        step.outside = places(&item["places"], 3, ADDRESS);
         let long = if name == "Web page" { ADDRESS } else { TARGET };
         step.target = one_line(target, long);
         step.file = match markdown::target(&self.root, target) {
@@ -682,6 +766,8 @@ impl Answer {
         }
         self.stop = stop(&v["stop"]).or(self.stop);
         self.messages = Vec::new();
+        // The turn has a result, so what belonged to no step is settled too.
+        self.approved.retain(|call| call.parse::<u64>().is_ok());
         let declined = self.tools.iter().any(|step| step.result == "Declined");
         let ended = v["cleanup"] == status::COMPLETE;
         let outcome = match v["outcome"].as_str() {
@@ -707,6 +793,7 @@ impl Answer {
         self.refused |= declined && self.read_only;
         self.why = match (outcome, self.read_only) {
             ("Complete", true) if self.refused => Some(READ_ONLY),
+            ("Complete", false) if self.refused && self.late_no() => Some(DECLINED_LATE),
             ("Complete", false) if self.refused => Some(USER_DECLINED),
             _ => None,
         };

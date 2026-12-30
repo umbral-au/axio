@@ -159,7 +159,15 @@ fn a_step_that_the_agent_has_tried_is_never_told_as_one_that_did_not_run() {
             json!({"await": "never"}),
         ]);
         let mut turn = launch(&w, "codex", "review", &script);
-        turn.asked(1);
+        let mut asked = turn.asked(1);
+        // Desktop's tests read the same line.
+        let golden = include_str!("../../fixtures/agent-retry.json");
+        let mut golden: Value = serde_json::from_str(golden).unwrap();
+        if !tried {
+            golden.as_object_mut().unwrap().remove("tried");
+        }
+        asked["folder"] = "FOLDER".into();
+        assert_eq!(asked, golden, "{asked}");
         let events = stop(&w, &mut turn);
         assert_eq!(last_step(&events)["status"], told);
     }

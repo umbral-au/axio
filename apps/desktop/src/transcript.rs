@@ -257,10 +257,22 @@ fn reply(text: &str, code: impl Fn(usize) -> String) -> Vec<Block> {
     blocks
 }
 
+// What a step of another agent does that has no result yet. `asked` is the one
+// that the open question is about. After a no it does nothing.
+fn goes_on(step: &Step, over: bool, asked: Option<&str>) -> Option<&'static str> {
+    if over || !step.foreign() || !step.result.is_empty() {
+        None
+    } else if asked == Some(&*step.call_id) {
+        Some(" · waiting for your answer")
+    } else {
+        (!step.held).then_some(" · running")
+    }
+}
+
 // A line for each step or folded run, and the output that is open under it.
-fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step], over: bool) {
+fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step], over: bool, asked: Option<&str>) {
     let own: Vec<_> = steps.iter().filter(|step| step.helper.is_none()).collect();
-    listed(out, answer, &own, over);
+    listed(out, answer, &own, over, asked);
     // What helpers do at the same time stays apart, each on a line that opens.
     let mut rest: Vec<_> = steps.iter().filter(|step| step.helper.is_some()).collect();
     while let Some(helper) = rest.first().and_then(|step| step.helper.clone()) {
@@ -272,9 +284,9 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step], over: bool) {
             n => format!("{n} steps"),
         };
         let mut said = format!("{} · {count}", helper.label());
-        if !over && its.iter().any(|step| step.result.is_empty()) {
-            said.push_str(" · running");
-        }
+        let now = its.iter().filter_map(|step| goes_on(step, over, asked));
+        // It sorts after the other, and is what the user has to know.
+        said.push_str(now.max().unwrap_or_default());
         out.push(Block::new(
             Kind::Label,
             vec![
@@ -287,12 +299,12 @@ fn steps(out: &mut Vec<Block>, answer: usize, steps: &[Step], over: bool) {
             ],
         ));
         if helper.open {
-            listed(out, answer, &its, over);
+            listed(out, answer, &its, over, asked);
         }
     }
 }
 
-fn listed(out: &mut Vec<Block>, answer: usize, steps: &[&Step], over: bool) {
+fn listed(out: &mut Vec<Block>, answer: usize, steps: &[&Step], over: bool, asked: Option<&str>) {
     let mut lines = Vec::new();
     let mut line = |out: &mut Vec<Block>, runs: Vec<Run>, output: Vec<Run>| {
         if !lines.is_empty() {
@@ -351,8 +363,8 @@ fn listed(out: &mut Vec<Block>, answer: usize, steps: &[&Step], over: bool) {
                     markdown::WARNING
                 };
                 runs.push(Run::new(format!(" · {}", step.result), style));
-            } else if step.foreign() && !over {
-                runs.push(Run::new(" · running", markdown::MUTED));
+            } else if let Some(now) = goes_on(step, over, asked) {
+                runs.push(Run::new(now, markdown::MUTED));
             }
             if step.name == "Web search" {
                 pages(&mut runs, step, &toggle);
@@ -496,6 +508,37 @@ fn delivery(state: Delivery, name: &str) -> String {
     }
 }
 
+// All of what another agent asks for. The agent wrote the action and the
+// reason, so each shows as text and says whose it is.
+fn asked(review: &crate::agent::Review, asks: &crate::agent::Asks) -> Vec<Block> {
+    let title = review.question();
+    let missing = review.missing();
+    let mut out = vec![
+        label(title, markdown::BOLD),
+        label(asks.intro(title), markdown::BOLD),
+        label(asks.effect("this folder"), markdown::WARNING),
+    ];
+    out.extend(asks.warning().map(|text| label(text, markdown::WARNING)));
+    out.extend(
+        asks.reason(usize::MAX)
+            .map(|text| label(text, markdown::MUTED)),
+    );
+    match &missing {
+        Some(missing) => out.push(label(missing.clone(), markdown::WARNING)),
+        None => out.push(label(crate::question::why(review), markdown::MUTED)),
+    }
+    out.extend(asks.adds().map(|text| label(text, markdown::WARNING)));
+    let mut runs = Vec::new();
+    for (number, line) in crate::question::numbered(&review.preview) {
+        if !number.is_empty() {
+            runs.push(Run::new(number, markdown::MUTED));
+        }
+        runs.push(Run::new(line, 0));
+    }
+    out.push(Block::new(Kind::Code, runs));
+    out
+}
+
 /// Everything a chat shows, oldest first. Only an idle chat can offer a retry.
 pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
     // The approval view contains no provider-authored links or message blocks.
@@ -506,6 +549,9 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         .and_then(|a| a.review.as_ref())
         .filter(|r| r.open)
     {
+        if let Some(asks) = &review.other {
+            return asked(review, asks);
+        }
         let missing = review.missing();
         let (title, notice) = if review.shell() {
             (
@@ -709,7 +755,10 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
         let mut codes = 0;
         for piece in answer.pieces() {
             match piece {
-                Piece::Steps(range) => steps(&mut out, i, &answer.tools[range], !working),
+                Piece::Steps(range) => {
+                    let asked = answer.review.as_ref().and_then(|it| it.call());
+                    steps(&mut out, i, &answer.tools[range], !working, asked)
+                }
                 Piece::Word(word) => {
                     out.push(Block::new(
                         Kind::Prompt,

@@ -448,6 +448,7 @@ impl Turn {
             places: &filter.places(&approval.outside),
             repeat: approval.repeat && whole && approval.outside.is_empty() && found,
             note: approval.reasons,
+            tried: approval.tried,
         });
         let step = approval.step.as_ref();
         if let Some(step) = step.and_then(|step| self.items.steps.get_mut(step)) {
