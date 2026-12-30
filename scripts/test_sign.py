@@ -41,7 +41,7 @@ class GitHub:
                                            for host, target in zip(hosts, rehearse.TARGETS))]
         self.jobs = [dict(id=i, name=name, conclusion="success") for i, name in enumerate(names)]
         records = {target: rehearse.verify(candidate, target, json.loads(
-            (candidate / f"{target}.json").read_text(encoding="utf-8"))["commit"])
+            (candidate / f"{target}.json").read_text(encoding="utf-8"))["commit"], RUN)
             for target in rehearse.ASSETS}
         self.logs = {}
         for job in self.jobs[2:]:
@@ -169,7 +169,7 @@ class Signing(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def build(self, folder, engine=b"engine", inside=None, program=b"window", licences=b"licences",
-              sha=SHA):
+              sha=SHA, run=RUN):
         """What the release run hands over, or a changed copy of it."""
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -177,20 +177,20 @@ class Signing(unittest.TestCase):
             axio.with_name(notices.NAME).write_bytes(licences)
             for target in rehearse.TARGETS:
                 axio.write_bytes(engine if target == rehearse.MAC else target.encode())
-                rehearse.package(axio, folder, target, sha)
+                rehearse.package(axio, folder, target, sha, run)
             app = work / mac_app.APP
             for name, data in ((mac_app.PROGRAM, program), (mac_app.ENGINE, inside or engine),
                                *((name, b"part") for name in mac_app.PARTS)):
                 (app / name).parent.mkdir(parents=True, exist_ok=True)
                 (app / name).write_bytes(data)
-            self.pack(folder, app, sha)
-        if folder == self.candidate:
+            self.pack(folder, app, sha, run)
+        if folder == self.candidate and run == RUN:
             self.github = GitHub(folder)
 
-    def pack(self, folder, app, sha=SHA):
+    def pack(self, folder, app, sha=SHA, run=RUN):
         archive = folder / rehearse.filename(rehearse.DESKTOP)
         mac_app.pack(app, archive, rehearse.VERSION, sha)
-        rehearse.keep_record(archive, rehearse.DESKTOP, sha)
+        rehearse.keep_record(archive, rehearse.DESKTOP, sha, run)
 
     def sign(self, apple):
         apple.github = self.github
@@ -396,6 +396,24 @@ class Signing(unittest.TestCase):
                 self.github.__dict__.update(kept)
         self.ready(apple, signed=signed)
 
+    def test_files_from_another_run_of_the_same_commit_are_never_signed_or_ready(self):
+        apple = Apple()
+        self.sign(apple)
+        for folder in (self.signed, self.candidate):
+            shutil.rmtree(folder)
+            self.build(folder, run=RUN + 1)
+            self.refused("candidate mismatch for .*run", apple)
+        shutil.rmtree(self.signed)
+        with self.assertRaisesRegex(ValueError, "candidate mismatch for .*run"):
+            self.sign(apple)
+
+    def test_the_files_of_a_rehearsal_are_never_signed(self):
+        """Without a tag the run succeeds, but its last job is skipped."""
+        next(job for job in self.github.jobs if job["name"] == "release")["conclusion"] = "skipped"
+        with self.assertRaisesRegex(ValueError, "is not a successful release run"):
+            self.sign(Apple())
+        self.assertFalse(self.unfinished.exists())
+
     def test_the_mac_app_is_compared_with_the_mac_job_s_log(self):
         mac, linux, _ = self.github.logs
         self.github.logs[linux].append(self.github.logs[mac].pop())
@@ -448,7 +466,7 @@ class Signing(unittest.TestCase):
                     archive.unlink()
                     self.refused(f"missing candidate for {target}", apple)
                     archive.write_bytes(data)
-                    rehearse.keep_record(archive, target, "b" * 40)
+                    rehearse.keep_record(archive, target, "b" * 40, RUN)
                     self.refused(f"candidate mismatch for {target}", apple)
                     record.write_bytes(kept)
         self.ready(apple)

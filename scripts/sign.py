@@ -62,7 +62,7 @@ def released(candidate, sha, run):
     main at this commit. Their own records come with the download, so those
     can't show where it came from."""
     for target in rehearse.ASSETS:
-        rehearse.verify(candidate, target, sha)
+        rehearse.verify(candidate, target, sha, run)
 
     def github(*args):
         return must("GitHub did not say what the release run built.", "gh", *args)
@@ -83,7 +83,7 @@ def released(candidate, sha, run):
     logs = {target: github("run", "view", "--repo", rehearse.REPOSITORY, "--job", job, "--log")
             for target, job in builds.items()}
     for target in rehearse.ASSETS:
-        ours = rehearse.verify(candidate, target, sha)
+        ours = rehearse.verify(candidate, target, sha, run)
         log = logs[rehearse.MAC if target == rehearse.DESKTOP else target]
         built = [item for item in records(log) if item.get("name") == ours["name"]]
         if not built or any(item != ours for item in built):
@@ -100,19 +100,19 @@ def records(log):
         yield item.get("archive", item)
 
 
-def unpacked(folder, sha, work):
+def unpacked(folder, sha, run, work):
     """The Mac archive's axio and the Mac app, once both match their records."""
     for target in (rehearse.MAC, rehearse.DESKTOP):
-        rehearse.verify(folder, target, sha)
+        rehearse.verify(folder, target, sha, run)
     work.mkdir()
     axio = rehearse.unpack(folder / rehearse.filename(rehearse.MAC), work / "cli", rehearse.MAC)
     return axio, mac_app.unpack(folder / rehearse.filename(rehearse.DESKTOP), work / "app")
 
 
-def seal(candidate, sha, identity, work):
+def seal(candidate, sha, run, identity, work):
     """Sign both Mac files and pack them for Apple."""
     code = ("codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity)
-    axio, app = unpacked(candidate, sha, work / "built")
+    axio, app = unpacked(candidate, sha, run, work / "built")
     must("Could not sign axio.", *code, "--identifier", "au.umbral.axio", axio)
     shutil.copy2(axio, app / mac_app.ENGINE)
     must("Could not sign the app.", *code, "--entitlements", ENTITLEMENTS, app)
@@ -125,10 +125,11 @@ def seal(candidate, sha, identity, work):
     shutil.rmtree(both)
 
 
-def sealed(candidate, sha, work):
+def sealed(candidate, sha, run, work):
     """What must be unchanged when signing goes on after a failure."""
     files = [work / "both.zip", *(work / "built").rglob("*")]
-    return dict(candidate=[rehearse.verify(candidate, target, sha) for target in rehearse.ASSETS],
+    return dict(candidate=[rehearse.verify(candidate, target, sha, run)
+                           for target in rehearse.ASSETS],
                 files={path.relative_to(work).as_posix(): rehearse.digest(path)
                        for path in files if path.is_file() and not path.as_posix().endswith(
                            f"{mac_app.APP}/{TICKET}")})
@@ -147,14 +148,14 @@ def sign(run, candidate, signed, sha, identity, profile):
             state = json.loads(note.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             state = {}
-        if "submission" not in state or state.get("sealed") != sealed(candidate, sha, work):
+        if "submission" not in state or state.get("sealed") != sealed(candidate, sha, run, work):
             raise ValueError(f"{work} holds other files, or they changed. Delete it to sign again.")
     else:
         with tempfile.TemporaryDirectory(prefix=".axio-sign.", dir=signed.parent) as temp:
             fresh = Path(temp) / "work"
             fresh.mkdir()
-            seal(candidate, sha, identity, fresh)
-            state = dict(sealed=sealed(candidate, sha, fresh), submission=None)
+            seal(candidate, sha, run, identity, fresh)
+            state = dict(sealed=sealed(candidate, sha, run, fresh), submission=None)
             (fresh / note.name).write_text(json.dumps(state), encoding="utf-8")
             fresh.rename(work)
     again = f"The signed files are kept in {work}. Run the same command again to go on."
@@ -194,10 +195,10 @@ def sign(run, candidate, signed, sha, identity, profile):
                              f"{(done.stderr or done.stdout).strip()} {again}")
         time.sleep(PAUSE)
     partial = work / "signed"
-    rehearse.package(axio, partial, rehearse.MAC, sha)
+    rehearse.package(axio, partial, rehearse.MAC, sha, run)
     archive = partial / rehearse.filename(rehearse.DESKTOP)
     mac_app.pack(app, archive, rehearse.VERSION, sha)
-    rehearse.keep_record(archive, rehearse.DESKTOP, sha)
+    rehearse.keep_record(archive, rehearse.DESKTOP, sha, run)
     partial.rename(signed)
     shutil.rmtree(work)
 
@@ -256,15 +257,15 @@ def ready(run, candidate, signed, out, sha, team, changelog):
     text = release.notes(changelog, rehearse.VERSION, base, ready=True)
     with tempfile.TemporaryDirectory(prefix=".axio-ready.", dir=out.parent) as temp:
         work = Path(temp)
-        axio, app = unpacked(signed, sha, work / "signed")
+        axio, app = unpacked(signed, sha, run, work / "signed")
         for code in (axio, app, app / mac_app.ENGINE):
             approved(code, team)
-        if contents(axio, app) != contents(*unpacked(candidate, sha, work / "built")):
+        if contents(axio, app) != contents(*unpacked(candidate, sha, run, work / "built")):
             raise ValueError("The signed Mac files are not the ones the release run built.")
         home = str(Path.home()).encode()
         if any(home in path.read_bytes() for path in (axio, app / mac_app.PROGRAM)):
             raise ValueError("A Mac program names this computer's home folder.")
-        rehearse.smoke(signed / rehearse.filename(rehearse.MAC), rehearse.MAC, sha, axio)
+        rehearse.smoke(signed / rehearse.filename(rehearse.MAC), rehearse.MAC, sha, run, axio)
         mac_app.check(app, f"axio {rehearse.VERSION} ({sha})")
         final = work / "final"
         final.mkdir()
@@ -272,7 +273,7 @@ def ready(run, candidate, signed, out, sha, team, changelog):
             source = signed if target in (rehearse.MAC, rehearse.DESKTOP) else candidate
             for name in (rehearse.filename(target), f"{target}.json"):
                 shutil.copy2(source / name, final)
-        rehearse.index(final, sha, status="ready")
+        rehearse.index(final, sha, run, status="ready")
         for target in rehearse.ASSETS:
             (final / f"{target}.json").unlink()
         (final / "notes.md").write_text(text, encoding="utf-8")
