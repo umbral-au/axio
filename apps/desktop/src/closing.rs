@@ -304,7 +304,8 @@ impl Axio {
                 if let Ok(Some((named, anyway))) = anyway
                     && anyway.await.is_some()
                 {
-                    next = Some((asked, Agents::StopOrWork(named)));
+                    // It can name one that lost its stop since the first.
+                    next = Some((&asked | &named, Agents::StopOrWork(named)));
                 }
             }
             let _ = this.update(cx, |app, cx| {

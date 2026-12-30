@@ -5,7 +5,7 @@ use super::agents::{asks, continues, passes_once_closed, ready};
 use super::interaction::{draw, press_approve, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::closing::{Agents, End};
-use crate::{chats, turns};
+use crate::{chats, prompt, turns};
 use serde_json::{Value, json};
 use std::fs::{File, Permissions};
 use std::io::Write;
@@ -353,6 +353,11 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
     answer(handle, cx, 1).await;
     says(handle, cx, "watch tide 3: Axio could not pass on your stop").await;
     keeps_its_message(handle, cx).await;
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().follow_ups.clear()
+        })
+        .unwrap();
 
     // Another turn began behind the question, so nobody tells this one to stop
     // and it ends later.
@@ -375,20 +380,25 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
     })
     .await;
     keeps_its_message(handle, cx).await;
+    resumes_once(handle, cx).await;
 
-    // Closing anyway holds for the turns that its question named.
+    // Closing anyway holds for the turns that its question named. The first
+    // question did not name one that the user had just stopped.
     chat(handle, cx, chats::Command::Show(project, 0));
-    let (lost, _engine) = waits_in_a_new_chat(handle, cx, shore, 6).await;
-    let (late, _other) = waits_in_a_new_chat(handle, cx, shore, 7).await;
+    let (late, _other) = waits_in_a_new_chat(handle, cx, shore, 6).await;
+    let (lost, _engine) = waits_in_a_new_chat(handle, cx, shore, 7).await;
     for dir in [&lost, &late] {
         set(dir, 0o700);
     }
+    stop(handle, cx).await;
     close(handle, cx);
+    names(handle, cx, &[3, 6]);
     choose(handle, cx, 1);
     next_question(handle, cx, "Close Axio anyway?").await;
+    names(handle, cx, &[3]);
     assert!(lost.join("stop").exists() && late.join("stop").exists());
     // Their stops get lost while it is open. Axio has noticed only the second.
-    for (dir, noticed) in [(&lost, 1), (&late, 3)] {
+    for (dir, noticed, named) in [(&lost, 1, &[3, 7][..]), (&late, 3, &[3, 6, 7])] {
         if noticed > 1 {
             loses(cx, &[dir]).await;
         } else {
@@ -404,8 +414,20 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
             .timer(Duration::from_millis(100))
             .await;
         next_question(handle, cx, "Close Axio anyway?").await;
+        names(handle, cx, named);
     }
     goes(handle, cx, &[&stays, &lost, &late]).await;
+}
+
+// The question on screen is about exactly these turns.
+fn names(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turns: &[usize]) {
+    handle
+        .read_with(cx, |_, cx| {
+            let detail = crate::decision::latest_detail(cx);
+            let named = (1..10).filter(|n| detail.contains(&format!("watch tide {n}: ")));
+            assert_eq!(named.collect::<Vec<_>>(), turns, "{detail}");
+        })
+        .unwrap();
 }
 
 // A turn in the chat on screen, with a message behind it.
@@ -434,10 +456,39 @@ async fn keeps_its_message(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .await;
     handle
         .update(cx, |app, _, _| {
-            let chat = app.project_mut().chat_mut();
+            let chat = app.project().chat();
             assert!(chat.queue_paused() && !chat.agent.running());
             assert_eq!(chat.follow_ups.len(), 1, "a message went out");
-            chat.follow_ups.clear();
+            assert_eq!(chat.agent.history.len(), 1);
+        })
+        .unwrap();
+}
+
+async fn resumes_once(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            // No saved chat stands behind a made-up turn.
+            app.project_mut().chat_mut().agent.session = None;
+            app.act(Command::Prompt(prompt::Command::SendQueued), w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "the message", |app| {
+        let agent = &app.project().chat().agent;
+        agent.history.len() > 1 && !agent.running()
+    })
+    .await;
+    cx.background_executor()
+        .timer(Duration::from_millis(300))
+        .await;
+    handle
+        .read_with(cx, |app, _| {
+            let chat = app.project().chat();
+            assert!(chat.follow_ups.is_empty() && !chat.agent.running());
+            let [_, sent] = &chat.agent.history[..] else {
+                panic!("it went out more than once");
+            };
+            assert_eq!(sent.prompt, "And the low tide?");
+            assert!(sent.complete(), "{}", sent.status);
         })
         .unwrap();
 }
