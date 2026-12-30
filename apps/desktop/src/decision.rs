@@ -28,6 +28,30 @@ pub fn latest_buttons(cx: &App) -> &[String] {
     cx.try_global::<Latest>().map_or(&[], |latest| &latest.1)
 }
 
+/// The question that a trial asked last, in both of its programs.
+#[cfg(feature = "navigation-trial")]
+struct Open(gpui::WeakEntity<Decision>);
+
+#[cfg(feature = "navigation-trial")]
+impl gpui::Global for Open {}
+
+/// Why a key may have answered nothing, for the message of a trial.
+#[cfg(feature = "navigation-trial")]
+pub fn latest_state(window: &Window, cx: &App) -> String {
+    let Some(view) = cx.try_global::<Open>().and_then(|open| open.0.upgrade()) else {
+        return "No question was there.".into();
+    };
+    let view = view.read(cx);
+    let waits = view.astray.is_some_and(|at| at.elapsed() < question::READ);
+    let mut buttons = view.buttons.iter();
+    let button = buttons.find(|(_, focus)| focus.is_focused(window));
+    let keyboard = button.map_or("something else", |(label, _)| label.as_ref());
+    format!(
+        "It was {}in its wait, with the keyboard on {keyboard:?}.",
+        if waits { "" } else { "not " }
+    )
+}
+
 /// Asks something in the window, with the keyboard on the button that does
 /// nothing. A system's dialog can start elsewhere: on macOS, Space presses the
 /// last button. Each answer carries what it stands for, so a list that varies
@@ -99,11 +123,12 @@ fn prompt(
         astray: None,
         scroll: ScrollHandle::new(),
     });
+    #[cfg(feature = "navigation-trial")]
+    cx.set_global(Open(view.downgrade()));
     #[cfg(axio_appkit)]
     let words = format!("{title} {}", detail.unwrap_or_default());
     view.update(cx, |_, cx| {
-        cx.observe_window_activation(window, |view, _, _| view.start_again())
-            .detach();
+        super::ui::watch_front(window, cx, Decision::start_again);
         cx.on_next_frame(window, move |_, _, cx| {
             // VoiceOver may name only the button that has the keyboard, and it
             // says this after that.
@@ -116,15 +141,16 @@ fn prompt(
     handle.with_view(view, window, cx)
 }
 
-/// Whether a click was meant for the question. It can come up under a pointer
-/// that still clicks what was there before, like the question before this one.
-/// The click that brings the window to the front was meant for the window.
+/// Whether a click or a tap of a key was meant for the question, which was
+/// `shown` for so long when it went down. It can come up under a pointer that
+/// still clicks what was there before, like the question before this one. The
+/// click that brings the window to the front was meant for the window.
 fn meant(event: &ClickEvent, shown: Option<Duration>) -> bool {
     let first = event.first_focus();
     let read = shown.is_some_and(|shown| shown >= question::READ);
     // Letting go of any button ends in a click if the left one is down.
     let left = event.standard_click();
-    event.is_keyboard() || (event.click_count() == 1 && !first && read && left)
+    read && (event.is_keyboard() || (event.click_count() == 1 && !first && left))
 }
 
 /// Whether a key belongs to somebody who still writes elsewhere. Those that
@@ -182,11 +208,22 @@ impl Decision {
         }
     }
 
-    // Nobody read it behind another window, and a press from there was not made
-    // on it either.
-    fn start_again(&mut self) {
+    /// How long the question had been there when a key went down.
+    fn shown(&self, at: Instant) -> Duration {
+        #[cfg(feature = "navigation-trial")]
+        if super::runner::front::LOOKED.get() {
+            return question::READ;
+        }
+        at.saturating_duration_since(self.since)
+    }
+
+    // Nobody read it behind another window. A press from there was not made on
+    // it either, and the answer that has the keyboard was chosen before.
+    fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.since = Instant::now();
         self.pressed = None;
+        question::wait_for_press(cx);
+        self.go_astray(window, cx);
     }
 
     // The keyboard goes back to the button that does nothing, and keys that come
@@ -254,7 +291,7 @@ fn keys_reach_both_ends_of_a_list_and_no_further() {
 impl Render for Decision {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !super::ui::in_front(window) {
-            self.start_again();
+            self.start_again(window, cx);
         }
         // A completed load behind the dialog may have moved keyboard focus.
         if !self
@@ -312,16 +349,16 @@ impl Render for Decision {
                         }))
                     })
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
-                        // A key held since before the button had the keyboard
-                        // was not meant for it.
+                        // A press counts from when it went down. A key held since
+                        // before the button had the keyboard was not meant for it.
                         let keyboard = event.is_keyboard();
-                        let held = keyboard && !question::tapped(cx);
-                        // A press counts from when it went down.
-                        let meant = meant(event, view.pressed.take());
+                        let press = view.pressed.take();
+                        let tap = question::tapped_at(cx).map(|at| view.shown(at));
+                        let meant = meant(event, if keyboard { tap } else { press });
                         // The space between two words is no answer either.
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
-                        if !astray && (index == view.cancel || (meant && !held)) {
+                        if !astray && (index == view.cancel || meant) {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
@@ -435,31 +472,59 @@ mod tests {
     // something, and it knows neither a held key nor a click that came too soon.
     #[test]
     fn every_question_is_asked_from_this_file() {
+        let around = found_in(&["src", "tests"], |path, text| {
+            let mut calls = text.split(".prompt(").skip(1);
+            let system = ["PromptLevel", "PromptButton", "prompt_builder"];
+            !path.ends_with("decision.rs")
+                && (calls.any(|rest| !rest.starts_with(')'))
+                    || system.iter().any(|name| text.contains(name)))
+        });
+        assert!(around.is_empty(), "they ask the system: {around:#?}");
+    }
+
+    // One of the Mac's trial programs has no `window_trial`. What a trial plays
+    // for the app belongs in `runner`, which both have.
+    #[test]
+    fn the_app_only_lets_a_window_trial_measure() {
+        // In two parts, or this file would find itself.
+        let from = ["window_trial", "::"].concat();
+        let decides = |text: &str| {
+            let mut uses = text.split(&from).skip(1);
+            uses.any(|rest| {
+                let end = rest.find(|c: char| !c.is_alphanumeric() && !"_:".contains(c));
+                let name = rest[..end.unwrap_or(rest.len())].rsplit("::").next();
+                !name.is_some_and(|name| name.starts_with("measure_"))
+            })
+        };
+        assert!(decides(&format!("if{from}interaction::FRONT.get()")));
+        assert!(!decides(&format!("{from}interaction::measure_page)")));
+        let around = found_in(&["src"], |_, text| decides(text));
+        assert!(around.is_empty(), "a trial plays there: {around:#?}");
+    }
+
+    // The files in which `finds` says yes. Their text comes without spaces.
+    fn found_in(
+        folders: &[&str],
+        finds: impl Fn(&std::path::Path, &str) -> bool,
+    ) -> Vec<std::path::PathBuf> {
         let mut around = Vec::new();
-        let mut folders = vec![std::path::PathBuf::from("src"), "tests".into()];
+        let mut folders: Vec<_> = folders.iter().map(std::path::PathBuf::from).collect();
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
                     folders.push(path);
-                } else if path.extension().is_some_and(|it| it == "rs")
-                    && !path.ends_with("decision.rs")
-                {
+                } else if path.extension().is_some_and(|it| it == "rs") {
                     let text = std::fs::read_to_string(&path).unwrap();
                     let text: String = text.split_whitespace().collect();
-                    let calls = text.split(".prompt(").skip(1);
-                    if calls.into_iter().any(|rest| !rest.starts_with(')'))
-                        || ["PromptLevel", "PromptButton", "prompt_builder"]
-                            .iter()
-                            .any(|name| text.contains(name))
-                    {
+                    if finds(&path, &text) {
                         around.push(path);
                     }
                 }
             }
         }
         around.sort();
-        assert!(around.is_empty(), "they ask the system: {around:#?}");
+        around
     }
 
     #[test]
@@ -545,7 +610,10 @@ mod tests {
         (other.up.button, other.up.click_count) = (MouseButton::Right, 1);
         let other = ClickEvent::Mouse(other);
         assert!(!meant(&other, Some(read)), "another button came up");
-        // The keyboard starts on the button that does nothing.
-        assert!(meant(&ClickEvent::default(), None));
+        // Tab can have moved the keyboard to an answer already.
+        let key = ClickEvent::default();
+        assert!(key.is_keyboard() && meant(&key, Some(read)));
+        assert!(!meant(&key, Some(read / 2)), "a key came too soon");
+        assert!(!meant(&key, None), "a held key answered");
     }
 }
