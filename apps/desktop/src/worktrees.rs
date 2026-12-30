@@ -3,6 +3,8 @@ use super::*;
 use rules::{OnList, OnPage, Rules};
 
 pub(crate) mod group;
+pub(crate) mod setup;
+pub(crate) mod steps;
 
 #[derive(Clone)]
 pub enum Command {
@@ -13,9 +15,9 @@ pub enum Command {
     RemoveThis,
     GetBack,
     SetUp,
-    ChangeSetUp(picker::setup::Change),
+    ChangeSetUp(setup::Change),
     ShowSetUp,
-    SetUpAct(picker::setup::Act),
+    SetUpAct(setup::Act),
     Branches(picker::branches::Purpose),
     PickBase(std::sync::Arc<picker::branches::Choice>),
     ReviewTask(std::sync::Arc<picker::branches::Choice>, String),
@@ -36,7 +38,7 @@ impl areas::Act for Command {
             },
             page: match self {
                 // Starting shows the chat that the prompt goes to.
-                Command::SetUpAct(act) if *act != picker::setup::Act::Start => OnPage::Stays,
+                Command::SetUpAct(act) if *act != setup::Act::Start => OnPage::Stays,
                 _ => OnPage::Closes,
             },
             ..Rules::default()
@@ -140,7 +142,7 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use picker::setup::Act;
+    use setup::Act;
 
     #[test]
     fn the_steps_of_a_set_up_lie_above_a_page() {

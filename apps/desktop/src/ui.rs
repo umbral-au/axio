@@ -7,8 +7,6 @@ mod dock;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
-#[path = "worktrees/steps.rs"]
-mod steps;
 mod turn;
 use super::*;
 pub(crate) use crate::chats::names::project_label;

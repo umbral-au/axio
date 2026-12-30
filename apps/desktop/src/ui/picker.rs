@@ -1,8 +1,7 @@
-use super::steps::set_up_steps;
 use super::*;
 use crate::activity::row::activity;
 use crate::picker::Place;
-use crate::picker::setup::{Act, Change};
+use crate::worktrees::setup::{Act, Change};
 
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
@@ -22,11 +21,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
-        let set_up_title = set_up.map(|s| s.title());
-        let title = if let Some(title) = &set_up_title {
-            title.as_str()
-        } else if let Some(list) = picker.choosing {
+        let title = if let Some(list) = picker.choosing {
             list.title()
         } else if picker.go_to.is_some() {
             "Go to line and column"
@@ -206,7 +201,7 @@ impl Axio {
             Some("↵  Move draft")
         } else if picker.queue {
             Some("↵  Load draft")
-        } else if picker.choosing.is_some() || picker.setting_up {
+        } else if picker.choosing.is_some() {
             Some("↵  Choose")
         } else if let Some(naming) = &picker.naming {
             Some(match naming {
@@ -492,7 +487,6 @@ impl Axio {
             Some(list) => list.add(place, to, self, cx),
             None => to,
         };
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
         let (other, shortcut, cmd) = if picker.files {
             (
                 "Commands",
@@ -600,7 +594,6 @@ impl Axio {
                         }))
                     })
                     .when_some(picker.choosing, |s, list| s.child(muted(list.note())))
-                    .when_some(set_up, |s, set_up| s.child(set_up_steps(set_up)))
                     .when_some(
                         picker
                             .commit_error

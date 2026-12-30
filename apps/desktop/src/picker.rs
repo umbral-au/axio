@@ -2,6 +2,7 @@
 //! walk. Closing or replacing it makes late results ineligible.
 use super::*;
 pub(crate) use crate::files::quick::{files, line_column};
+pub(crate) use crate::worktrees::setup;
 use std::sync::Arc;
 #[path = "activity/list.rs"]
 mod activity_list;
@@ -13,18 +14,16 @@ mod decline;
 #[path = "voice/dictionary.rs"]
 mod dictionary;
 #[path = "worktrees/launch.rs"]
-mod launch;
+pub(crate) mod launch;
 pub mod list;
 pub mod models;
 mod outline;
 mod paths;
 mod quick;
 #[path = "worktrees/removal.rs"]
-mod removal;
+pub(crate) mod removal;
 pub mod search;
 mod setting_rows;
-#[path = "worktrees/setup.rs"]
-pub mod setup;
 mod shortcuts;
 pub use activity_list::{Filter, chat_title, in_activity, turn_chat};
 pub use list::{Back, List, Look, Place};
@@ -102,8 +101,6 @@ pub struct Picker {
     pub activity: Option<Filter>,
     pub settings: bool,
     pub dictionary: Option<Vec<dictation::text::Entry>>,
-    /// The steps of the newest set-up are shown above the list.
-    pub setting_up: bool,
     pub shortcuts: bool,
     pub queue: bool,
     pub moving_draft: bool,
