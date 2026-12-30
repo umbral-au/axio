@@ -40,6 +40,7 @@ mod project;
 mod question;
 mod recovery;
 mod saved;
+mod secrets;
 #[cfg(unix)]
 mod shell;
 mod sign_in;
