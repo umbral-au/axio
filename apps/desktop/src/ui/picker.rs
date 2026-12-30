@@ -20,11 +20,6 @@ impl Axio {
         }
         let title = if picker.creating.is_some() {
             "New file"
-        } else if let Some(naming) = &picker.naming {
-            match naming {
-                files::Naming::Folder(_) => "New folder",
-                files::Naming::Move(..) => "Rename or move file",
-            }
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
@@ -48,7 +43,7 @@ impl Axio {
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
         let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
-            _ if picker.creating.is_some() || picker.naming.is_some() => String::new(),
+            _ if picker.creating.is_some() => String::new(),
             _ if picker.pending_open.is_some() && picker.inserting_path() => {
                 "Inserting when ready…".to_owned()
             }
@@ -103,15 +98,6 @@ impl Axio {
             "No available worktrees for this repository."
         } else if picker.creating.is_some() {
             "Enter a file name or a project path in an existing folder."
-        } else if let Some(naming) = &picker.naming {
-            match naming {
-                files::Naming::Folder(_) => {
-                    "Enter a folder name or a path inside an existing folder."
-                }
-                files::Naming::Move(..) => {
-                    "Enter a new name, or a project path in an existing folder."
-                }
-            }
         } else if picker.moving_draft && picker.entries.is_empty() {
             "Open another idle chat with an empty prompt in this project."
         } else if picker.files
@@ -134,11 +120,6 @@ impl Axio {
             Some("↵  Insert name only")
         } else if picker.moving_draft {
             Some("↵  Move draft")
-        } else if let Some(naming) = &picker.naming {
-            Some(match naming {
-                files::Naming::Folder(_) => "↵  Create",
-                files::Naming::Move(..) => "↵  Review move",
-            })
         } else {
             Some("↵  Open")
         }

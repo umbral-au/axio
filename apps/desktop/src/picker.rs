@@ -88,7 +88,6 @@ pub struct Picker {
     destination: Option<paths::Destination>,
     pub moving_draft: bool,
     pub creating: Option<usize>,
-    pub naming: Option<files::Naming>,
     pub row: Option<(String, bool)>,
     pub preview: Option<search::replace::Panel>,
     restore: Option<gpui::FocusHandle>,
@@ -524,16 +523,6 @@ impl Picker {
             self.total = self.matches.len();
             return;
         }
-        if let Some(naming) = &self.naming {
-            let choice = naming.choice(query);
-            self.selected = 0;
-            self.entries.clear();
-            self.entries
-                .extend(choice.map(|(label, hint, cmd)| Entry::new(label, hint, cmd)));
-            self.total = self.entries.len();
-            self.matches = (0..self.total).collect();
-            return;
-        }
         let query = if self.worktrees {
             outline::folded(query)
         } else {
@@ -675,7 +664,6 @@ impl Axio {
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
         let creating = matches!(kind, Command::Files(files::Command::New));
-        let naming = files::Naming::from_command(&kind, self.index);
         let mut picker = if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
             if !self.project().can_commit() {
                 let reason = self.project().commit_refusal();
@@ -697,11 +685,6 @@ impl Axio {
         } else if creating {
             Picker {
                 creating: Some(self.index),
-                ..Default::default()
-            }
-        } else if naming.is_some() {
-            Picker {
-                naming: naming.clone(),
                 ..Default::default()
             }
         } else if matches!(
@@ -1009,15 +992,8 @@ impl Axio {
             .map(|at| at.initial(&self.editor.text()))
             .unwrap_or_default();
         self.picker = Some(picker);
-        if let Command::Files(files::Command::MoveTo(_, target, _)) = &kind {
-            initial.clone_from(&target.path);
-        }
-        if creating || matches!(kind, Command::Files(files::Command::NewFolder)) {
-            let focused = self.file_browser.focused_index(window, cx);
-            let folder = self.project().new_file_folder(focused);
-            if !folder.as_os_str().is_empty() {
-                initial = format!("{}/", project::relative_name(folder));
-            }
+        if creating {
+            initial = self.new_path_prefix(window, cx);
         }
         self.field.set(
             &initial,
@@ -1035,20 +1011,12 @@ impl Axio {
                 (24, "Branch, folder or commit")
             } else if creating {
                 (14, "New file path")
-            } else if matches!(naming, Some(files::Naming::Folder(_))) {
-                (20, "New folder path")
-            } else if naming.is_some() {
-                (21, "New path for this file")
             } else if files_only {
                 (7, "File name or path, optional line and column")
             } else {
                 (8, "Search commands")
             },
-            if matches!(kind, Command::Files(files::Command::MoveTo(..))) {
-                files::Naming::cursor(&initial)
-            } else {
-                initial.encode_utf16().count()
-            },
+            initial.encode_utf16().count(),
             "",
             cx,
         );
@@ -1230,17 +1198,14 @@ mod tests {
     fn a_path_field_never_falls_back_to_a_file_or_command() {
         let root = project::fixture();
         let target = Project::open(&root).unwrap().target("README.md").unwrap();
-        let mut picker = Picker {
-            naming: Some(files::Naming::Move(1, target)),
-            ..Default::default()
-        };
-        picker.search("README.md");
+        let mut picker = Picker::with(files::Naming::Move(1, target), Rows::default());
+        picker.fill_naming("README.md");
         assert!(picker.choice().is_none());
-        picker.search("docs.md");
+        picker.fill_naming("docs.md");
         assert!(
             matches!(picker.choice(), Some(Command::Files(files::Command::MoveTo(1, _, to))) if to == "docs.md")
         );
-        picker.search("src/");
+        picker.fill_naming("src/");
         assert!(picker.choice().is_none() && picker.total == 0);
     }
 
