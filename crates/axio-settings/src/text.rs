@@ -2,7 +2,7 @@
 //! approval rules are shown only as counts, since an endpoint names where
 //! requests and keys go and a rule's pattern can name private paths.
 
-use axio_runtime::settings::{Entry, Layer, Settings, Shape, supported};
+use crate::settings::{Entry, Layer, Settings, Shape, supported};
 use serde_json::{Value, json};
 
 use super::{Loaded, Standing};

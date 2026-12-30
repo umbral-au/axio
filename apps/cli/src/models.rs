@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use axio_engine::models::{self, Row};
 use axio_protocol::{model, provider::CHATGPT};
 use axio_runtime::places::Places;
-use axio_runtime::settings::Endpoint;
+use axio_settings::settings::Endpoint;
 use serde_json::{Value, json};
 
 use crate::settings::Loaded;

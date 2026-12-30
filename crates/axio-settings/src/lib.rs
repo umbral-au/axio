@@ -10,10 +10,15 @@
 
 use std::path::Path;
 
-use axio_runtime::places::Places;
-use axio_runtime::settings::{Entry, Found, Layer, Scope, Settings, Trust};
+use axio_io::storage;
+use axio_runtime::places::{self, Places};
+use axio_runtime::{background, files, outputs, provider, reasoning, shell, tasks};
 
+use crate::settings::{Entry, Found, Layer, Scope, Settings, Trust};
+
+pub mod instructions;
 pub mod launcher;
+pub mod settings;
 pub mod text;
 
 /// Names the model over the settings files and below the flag. A working

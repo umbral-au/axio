@@ -10,7 +10,7 @@ use std::io::{self, Write};
 
 use axio_runtime::models::Catalogue;
 use axio_runtime::places::Places;
-use axio_runtime::settings::{self, MODEL_LIMIT, Settings};
+use axio_settings::settings::{self, MODEL_LIMIT, Settings};
 use serde_json::json;
 
 use crate::provider;

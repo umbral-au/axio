@@ -44,10 +44,10 @@ use axio_runtime::provider::{
     SEARCHES, check_endpoint,
 };
 use axio_runtime::reasoning::{self, Applied, Level};
-use axio_runtime::settings::{self, Endpoint, Entry, Layer, MODEL_LIMIT, Settings};
 use axio_runtime::shell::Environment;
 use axio_runtime::usage::{Spent, Usage};
 use axio_settings::MODEL_VARIABLE;
+use axio_settings::settings::{self, Endpoint, Entry, Layer, MODEL_LIMIT, Settings};
 
 mod retry;
 mod script;

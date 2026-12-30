@@ -162,8 +162,12 @@ dependencies = [
 name = "axio-settings"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-core",
+ "axio-io",
+ "axio-protocol",
  "axio-runtime",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

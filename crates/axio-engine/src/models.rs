@@ -6,7 +6,7 @@
 use axio_runtime::credentials::PROVIDERS as BUILT_IN;
 use axio_runtime::models::Model;
 use axio_runtime::reasoning::Level;
-use axio_runtime::settings::Endpoint;
+use axio_settings::settings::Endpoint;
 
 #[cfg(test)]
 pub(crate) mod sample;

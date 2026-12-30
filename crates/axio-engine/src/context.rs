@@ -9,9 +9,9 @@ use axio_core::Picture;
 use axio_runtime::Runtime;
 use axio_runtime::environment::{self, Git, Head, Snapshot, Status, Unread};
 use axio_runtime::files::Seen;
-use axio_runtime::instructions::{self, Instructions, Limits, Places, Skip, Source};
 use axio_runtime::provider::SEARCHES;
 use axio_runtime::session::{self, Branch, Listed, Writer};
+use axio_settings::instructions::{self, Instructions, Limits, Places, Skip, Source};
 
 use crate::provider::Provider;
 
@@ -536,7 +536,7 @@ mod tests {
     use std::path::PathBuf;
 
     use axio_runtime::environment::{Changes, Date, LISTED, Repository};
-    use axio_runtime::instructions::{File, Skipped};
+    use axio_settings::instructions::{File, Skipped};
 
     use super::*;
 

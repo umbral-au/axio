@@ -43,6 +43,7 @@ use axio_protocol::provider::CLOUD_KEYS;
 mod save;
 
 #[cfg(test)]
+#[path = "../../../axio-runtime/src/settings/tests.rs"]
 mod tests;
 mod trust;
 

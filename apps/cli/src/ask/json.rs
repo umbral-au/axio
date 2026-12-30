@@ -10,9 +10,9 @@ use axio_protocol::event::EventName;
 use axio_protocol::item;
 use axio_protocol::status;
 use axio_runtime::files::ResumeSummary;
-use axio_runtime::instructions::Instructions;
 use axio_runtime::provider::{self, Retry};
 use axio_runtime::usage::{Spent, Usage};
+use axio_settings::instructions::Instructions;
 use serde_json::{Value, json};
 
 use crate::compaction::{Report, Uncompacted};

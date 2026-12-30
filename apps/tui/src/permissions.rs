@@ -10,7 +10,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use axio_core::permission::{Decision, Rule, Rules};
-use axio_runtime::settings::{File, Layer, Settings};
+use axio_settings::settings::{File, Layer, Settings};
 
 use axio_settings::Standing;
 

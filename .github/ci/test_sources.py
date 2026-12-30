@@ -21,7 +21,7 @@ SAME_ON_A_MAC = {
     "crates/axio-io/src/lib.rs", "crates/axio-runtime/src/outputs/mod.rs",
     "crates/axio-runtime/src/runs.rs", "crates/axio-runtime/src/session/blobs.rs",
     "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/session/mod.rs",
-    "crates/axio-runtime/src/settings/save.rs", "crates/axio-runtime/src/settings/trust.rs",
+    "crates/axio-settings/src/settings/save.rs", "crates/axio-settings/src/settings/trust.rs",
     "apps/desktop/dictation/src/model.rs", "apps/desktop/src/agent.rs", "apps/desktop/src/agent/run.rs",
     "apps/desktop/src/agent/run/folder.rs", "apps/desktop/src/agent/run/left.rs",
     "apps/desktop/src/changes/pull_request/run.rs",

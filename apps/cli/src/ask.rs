@@ -23,10 +23,10 @@ use axio_runtime::places::Places;
 use axio_runtime::provider::Retry;
 use axio_runtime::runs::{self, Run as Folder};
 use axio_runtime::session::{CommandChanges, Store, Writer};
-use axio_runtime::settings::{self, Entry, Layer};
 use axio_runtime::shell::{self, Shell};
 use axio_runtime::usage::{self, Spent, Totals};
 use axio_runtime::{Cancel, Config, Runtime};
+use axio_settings::settings::{self, Entry, Layer};
 use axio_term::Sanitizer;
 use serde_json::{Value, json};
 

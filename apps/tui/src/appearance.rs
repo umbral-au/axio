@@ -1,6 +1,6 @@
 //! User-only presets. Editing a live preview never writes to disk.
 use super::{BOLD, CHOSEN, DIM, Picker, Session};
-use axio_runtime::settings;
+use axio_settings::settings;
 use axio_term::{Appearance, Composer, KeyCode, Notice, Style, Theme};
 use serde_json::{Map, Value, json};
 use std::path::Path;

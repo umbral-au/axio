@@ -2,7 +2,7 @@
 
 use axio_runtime::models::Catalogue;
 use axio_runtime::reasoning::Level;
-use axio_runtime::settings::Endpoint;
+use axio_settings::settings::Endpoint;
 
 use super::{Row, rows};
 

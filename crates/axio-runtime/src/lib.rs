@@ -8,13 +8,11 @@ pub mod background;
 pub mod credentials;
 pub mod environment;
 pub mod files;
-pub mod instructions;
 pub mod outputs;
 pub mod pictures;
 pub mod provider;
 pub mod runs;
 pub mod session;
-pub mod settings;
 pub mod shell;
 pub mod tasks;
 

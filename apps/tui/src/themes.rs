@@ -58,7 +58,7 @@ impl Themes {
         } else {
             let name = rest.strip_prefix("import").unwrap_or_default().trim();
             let data =
-                axio_runtime::settings::themes(dir.ok_or("No user configuration directory.")?)
+                axio_settings::settings::themes(dir.ok_or("No user configuration directory.")?)
                     .map_err(
                         |_| "Could not import user themes.json. Check the file and JSON format.",
                     )?;
