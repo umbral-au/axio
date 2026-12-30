@@ -1,9 +1,11 @@
 //! What happens to the things that are open when a command comes: the list, the
 //! page and Find close, the text field clears and a spoken reply goes on. Here is
 //! what each command does differently.
+use crate::changes::{self, pull_request::Action};
 use crate::keys::Region;
 use crate::project::Dock;
-use crate::{Axio, Command};
+use crate::worktrees::{self, setup::Act};
+use crate::{Axio, Command, settings, terminal, turns, voice};
 
 /// The defaults are what most commands do.
 #[derive(Default)]
@@ -95,6 +97,20 @@ impl Open {
 }
 
 impl Command {
+    /// Whether it stops something that runs. A row for it never waits for a
+    /// second click, not even with the one that brings the window to the front.
+    pub fn stops(&self) -> bool {
+        matches!(
+            self,
+            Command::Turns(turns::Command::Stop)
+                | Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel))
+                | Command::Changes(changes::Command::PullRequest(Action::Stop))
+                | Command::Settings(settings::Command::StopSignIn)
+                | Command::Terminal(terminal::Command::Interrupt(_))
+                | Command::Voice(voice::Command::Input(voice::Input::Cancel))
+        )
+    }
+
     pub fn rules(&self, open: &Open) -> Rules {
         if let Some(own) = self.of() {
             return own.rules(open);
@@ -137,6 +153,40 @@ impl Command {
                 _ => OnField::Clears,
             },
             ..Rules::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_ends_running_work_stops_something() {
+        let set_up = |act| Command::Worktrees(worktrees::Command::SetUpAct(act));
+        let pull = |action| Command::Changes(changes::Command::PullRequest(action));
+        for stops in [
+            Command::Turns(turns::Command::Stop),
+            set_up(Act::Cancel),
+            pull(Action::Stop),
+            Command::Settings(settings::Command::StopSignIn),
+            Command::Terminal(terminal::Command::Interrupt(1)),
+            Command::Voice(voice::Command::Input(voice::Input::Cancel)),
+        ] {
+            assert!(stops.stops());
+        }
+        for other in [
+            set_up(Act::Hide),
+            set_up(Act::Again),
+            set_up(Act::Start),
+            set_up(Act::Leave),
+            pull(Action::Look),
+            pull(Action::Send),
+            pull(Action::Cancel),
+            Command::Terminal(terminal::Command::Restart(1)),
+            Command::CancelField,
+        ] {
+            assert!(!other.stops());
         }
     }
 }

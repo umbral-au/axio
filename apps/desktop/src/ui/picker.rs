@@ -98,12 +98,16 @@ impl Axio {
                 _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();
+            let stops = cmd.stops();
+            // What ran can end while the mouse is down, and then another action
+            // takes this place. It is another row, so the press does not count.
+            let id = (if stops { "stop" } else { "pick" }, *i);
             let entry = row();
             #[cfg(feature = "navigation-trial")]
-            let entry = entry.on_children_prepainted(runner::watch(("pick", *i).into()));
+            let entry = entry.on_children_prepainted(runner::watch(id.into()));
             results = results.child(
                 entry
-                    .id(("pick", *i))
+                    .id(id)
                     .h(px(37.))
                     .gap(px(9.))
                     .px(px(10.))
@@ -148,7 +152,7 @@ impl Axio {
                     .child(muted(hint).flex_shrink_0())
                     .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                     .when(returns.is_some(), |s| {
-                        s.capture_any_mouse_down(only_to_front)
+                        s.when(!stops, |s| s.capture_any_mouse_down(only_to_front))
                             .cursor_pointer()
                             .hover(|s| s.bg(SURFACE_HOVER))
                             .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))

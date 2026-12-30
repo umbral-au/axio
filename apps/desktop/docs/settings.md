@@ -9,7 +9,8 @@ a result, Return to open it or Escape to go back. Tab and ⇧Tab also
 step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.
 A click on a result that brings Axio back from another app only shows the
-window. Click it once more to run it.
+window. Click it once more to run it. A result that stops something, such as
+**Stop pull request work**, runs at once.
 
 ## Find a setting
 

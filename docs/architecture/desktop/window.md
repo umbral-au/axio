@@ -24,12 +24,14 @@ to the window’s own container.
 only brings the window to the front. The rows of a list ignore such a press,
 and so do Axio’s own questions, the buttons that send a message or a note,
 queue or replace something and the link that lets a turn go on without
-asking. Close, Cancel and the Stop buttons take it. On macOS the text of a
-conversation never gets that press. Windows sends the press before it says
-that the window is in front, so both are checked. X11 marks nothing and can
-report the window first, and then the press counts. On Wayland GPUI also
-marks the first press after somebody came back with the keyboard, until the
-pointer moves, so that one is ignored too.
+asking. Close, Cancel and the Stop buttons take it, and so does a row whose
+command `stops` something that runs. That row has an identity of its own, so
+a press that began on it can’t run the action that takes its place. On macOS
+the text of a conversation never gets that press. Windows sends the press
+before it says that the window is in front, so both are checked. X11 marks
+nothing and can report the window first, and then the press counts. On
+Wayland GPUI also marks the first press after somebody came back with the
+keyboard, until the pointer moves, so that one is ignored too.
 
 ## How a command runs
 

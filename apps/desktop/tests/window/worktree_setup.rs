@@ -1,6 +1,6 @@
 // Sets up new worktrees through the real list, review, Git and shell, and
 // sends a prompt after each. The fixture's script asks for one file change.
-use super::access::{answer, finish, until};
+use super::access::{answer, click_to_the_front, finish, until};
 use super::changes::git;
 use super::interaction::draw;
 use super::launch::write;
@@ -85,6 +85,48 @@ async fn under_way(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .timer(Duration::from_millis(5))
             .await;
     }
+    draw(handle, cx);
+}
+
+/// Where the row with this label is in the open list.
+pub fn row(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    label: &str,
+) -> gpui::Point<gpui::Pixels> {
+    draw(handle, cx);
+    let place = handle.read_with(cx, |app, _| {
+        let list = app.picker.as_ref().unwrap();
+        let mut rows = list.matches.iter().map(|&i| &list.entries[i].label);
+        let n = rows.position(|it| it == label);
+        let n = n.unwrap_or_else(|| panic!("no row says {label}"));
+        list.scroll.bounds_for_item(n).unwrap().center()
+    });
+    place.unwrap()
+}
+
+fn mouse(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    position: gpui::Point<gpui::Pixels>,
+    down: bool,
+) {
+    let event = if down {
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    } else {
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    };
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
     draw(handle, cx);
 }
 
@@ -234,10 +276,31 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
     act(handle, cx, Command::Chats(chats::Command::New));
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::ShowSetUp),
+    );
+    let place = row(handle, cx, "Cancel the set-up");
+    mouse(handle, cx, place, true);
     until(handle, cx, "the end", |app| {
         app.setting_up.as_ref().is_some_and(|s| !s.running())
     })
     .await;
+    // The press was for Cancel, which has given its place to another action.
+    // Nor does the click that only brings the window back start the agent.
+    assert_eq!(row(handle, cx, "Start the agent now"), place);
+    mouse(handle, cx, place, false);
+    let waits = |cx: &AsyncApp, what: &str| {
+        let steps = |app: &Axio, _: &gpui::App| app.setting_up.as_ref().map(|s| s.steps());
+        let last = handle.read_with(cx, steps).unwrap();
+        let last = last.and_then(|mut steps| steps.pop());
+        assert_eq!(last, Some(("Start the agent".into(), "Waiting")), "{what}");
+    };
+    waits(cx, "a press on Cancel started the agent");
+    click_to_the_front(handle, cx, place, true);
+    waits(cx, "the click to the front started the agent");
+    act(handle, cx, Command::CancelField);
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.project().root, root);
@@ -402,11 +465,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
     assert!(made.is_dir());
-    act(
-        handle,
-        cx,
-        Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel)),
-    );
+    // It takes the click that brings the window back, like every Stop.
+    let place = row(handle, cx, "Cancel the set-up");
+    click_to_the_front(handle, cx, place, true);
+    let cancelled = |app: &Axio, _: &gpui::App| {
+        let set_up = app.setting_up.as_ref();
+        set_up.is_none_or(|s| !s.steps().iter().any(|(_, word)| *word == "Now…"))
+    };
+    let cancelled = handle.read_with(cx, cancelled).unwrap();
+    assert!(cancelled, "Cancel needs a second click");
     until(handle, cx, "the folder to go", |app| {
         app.setting_up.is_none()
     })
