@@ -26,7 +26,15 @@ async fn until(
     panic!("no {what}");
 }
 
+// A keyboard sends Ctrl on its own before Space.
 fn key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str, down: bool) {
+    if down && name == "ctrl-space" {
+        control(handle, cx, true);
+    }
+    alone(handle, cx, name, down);
+}
+
+fn alone(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str, down: bool) {
     let keystroke = Keystroke::parse(name).unwrap();
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
@@ -290,10 +298,16 @@ async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     control(handle, cx, true);
     control(handle, cx, false);
     until(handle, cx, "end", |app| !app.voice.holding(Mode::Dictate)).await;
+    // A hold is a tap only below 180 ms. A busy computer takes longer for this
+    // one, and no other begins until its words are there. Only the keys matter.
+    handle.update(cx, |app, _, _| app.cancel_voice()).unwrap();
     control(handle, cx, true);
     key(handle, cx, "ctrl-space", true);
     let next = handle.read_with(cx, |app, _| hold(app)).unwrap();
-    assert!(next.is_some() && next != first, "a hold was ignored");
+    assert!(
+        next.is_some() && next != first,
+        "a hold was ignored: {first:?}, then {next:?}"
+    );
     key(handle, cx, "ctrl-space", false);
     control(handle, cx, false);
     until(handle, cx, "release", |app| !app.space.down()).await;
@@ -304,6 +318,91 @@ async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.editor.text(), "a draft");
         })
         .unwrap();
+}
+
+// X11 can lose the release that ends a hold. If Ctrl was down before the prompt
+// had the keyboard, nothing else would end it, so none begins and Axio says so.
+async fn control_from_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let refused = |cx: &mut AsyncApp, when: &str| {
+        for repeat in 0..3 {
+            alone(handle, cx, "ctrl-space", true);
+            handle
+                .read_with(cx, |app, _| {
+                    let idle = app.voice.active.is_none();
+                    assert!(idle, "a hold began {when}, repeat {repeat}");
+                    // Its repeats would land in the draft once Ctrl is up.
+                    assert!(app.space.down(), "Space can type {when}");
+                    assert_eq!(app.notice.text, "Let go and press Ctrl+Space again.");
+                })
+                .unwrap();
+        }
+        handle.update(cx, |app, _, _| app.notice.settle()).unwrap();
+    };
+    let begins = |cx: &mut AsyncApp, when: &str| {
+        key(handle, cx, "ctrl-space", true);
+        handle
+            .update(cx, |app, _, _| {
+                assert!(app.voice.holding(Mode::Dictate), "no hold began {when}");
+                assert!(app.notice.text.is_empty());
+                app.drop_voice();
+                app.space.reset();
+            })
+            .unwrap();
+    };
+    let leaves = |cx: &mut AsyncApp| handle.update(cx, |app, _, _| app.leave_keys()).unwrap();
+
+    control(handle, cx, false);
+    leaves(cx);
+    refused(cx, "with Ctrl from before");
+    begins(cx, "after Ctrl went down");
+    // Ctrl stays down between two holds.
+    begins(cx, "with the same Ctrl");
+    // It is still down when the keyboard comes back.
+    leaves(cx);
+    refused(cx, "after the keyboard came back");
+    // Shift tells that Ctrl is down, not that it went down.
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            let modifiers = gpui::Modifiers {
+                control: true,
+                shift: true,
+                ..Default::default()
+            };
+            w.dispatch_event(
+                gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                    modifiers,
+                    capslock: Default::default(),
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+    control(handle, cx, true);
+    refused(cx, "after Shift");
+    control(handle, cx, false);
+    begins(cx, "after both were let go");
+    control(handle, cx, false);
+}
+
+// A click elsewhere takes the keyboard from the prompt during a hold, and the
+// keys come up where nothing hears of it. On macOS and Windows the hold asks
+// whether they are down.
+async fn click_during_a_hold(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    for attempt in 0..3 {
+        key(handle, cx, "ctrl-space", true);
+        handle
+            .update(cx, |app, _, cx| {
+                assert!(app.voice.holding(Mode::Dictate), "hold {attempt} was lost");
+                app.leave_prompt(cx);
+                assert!(app.voice.active.is_none(), "the hold goes on");
+                assert!(!app.space.down(), "Space still counts as held");
+                assert_eq!(app.editor.text(), "a draft");
+                app.voice_message = None;
+                app.notice.settle();
+            })
+            .unwrap();
+    }
+    control(handle, cx, false);
 }
 
 // Removing the model brings the offer back.
@@ -440,6 +539,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     if cfg!(target_os = "linux") {
         repeats_come_apart(handle, cx).await;
+        click_during_a_hold(handle, cx).await;
+        eprintln!("A click during a hold passed.");
+    }
+    if cx.update(|cx| cx.compositor_name()) == "X11" {
+        control_from_before(handle, cx).await;
+        eprintln!("Ctrl from before passed.");
     }
 
     // Another key makes it a shortcut, which ends the hold without a word.
