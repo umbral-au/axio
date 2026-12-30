@@ -648,7 +648,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(
                 app.picker
                     .as_ref()
-                    .is_some_and(|picker| picker.changed_lines)
+                    .and_then(|picker| picker.shown::<changes::lines::Lines>())
+                    .is_some()
             );
             assert!(app.field.focused(w, cx));
             assert_eq!(app.field.text(), "wave.txt:2");
