@@ -297,16 +297,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_program_takes_an_interrupt_although_axio_ignores_it() {
-        // SAFETY: only programs that start meanwhile notice it, and `run` gives
-        // them the usual handling back.
-        let before = unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
         let mut cmd = Command::new("/bin/sh");
         cmd.args(["-c", "kill -INT $$; echo ignored"]);
         let limit = Duration::from_secs(20);
-        let done = run(cmd, None, Keep::First(64), limit, &Stop::default());
-        // SAFETY: this puts back what was there.
-        unsafe { libc::signal(libc::SIGINT, before) };
-        let done = done.unwrap();
+        let start = || run(cmd, None, Keep::First(64), limit, &Stop::default());
+        let done = crate::work::ignoring_interrupts(start).unwrap();
         assert_eq!((done.code, done.out), (None, Vec::new()));
     }
 
