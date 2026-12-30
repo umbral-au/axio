@@ -692,12 +692,12 @@ shown, once. Nothing is allowed because time ran out, a window closed or an
 answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
-step asks for the same under a new number or for another reason. In a
-read-only turn the process declines every request itself. Codex gets none,
-as a command that a rule allows runs outside its sandbox. Claude Code has no
-tool then that runs a command or changes a file. That limits what the agent
-is given and is no sandbox, which is why such a turn holds the folder alone
-too.
+step asks for the same under a new number or for another reason. The turn
+goes on after a no, and only a stop ends it. In a read-only turn the process
+declines every request itself. Codex gets none, as a command that a rule
+allows runs outside its sandbox. Claude Code has no tool then that runs a
+command or changes a file. That limits what the agent is given and is no
+sandbox, which is why such a turn holds the folder alone too.
 
 Everything the agent says is cut to a limit, stripped of control characters
 and [filtered](../src/agent/filter.rs) for credentials before it is written.

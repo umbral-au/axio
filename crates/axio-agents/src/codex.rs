@@ -931,15 +931,15 @@ impl Codex {
         let action = match method {
             _ if self.is_of_another_turn(&thread, params) => {
                 let words = "Codex asked for something in a turn that is over. It was declined.";
-                return refuse(id, method, params, words, out);
+                return refuse(id, method, words, out);
             }
             "item/tool/requestUserInput" => return self.questions(id, request, step, from, out),
             // For the whole turn, for a folder or for good.
-            "item/permissions/requestApproval" => return too_much(id, method, params, out),
+            "item/permissions/requestApproval" => return too_much(id, method, out),
             "item/commandExecution/requestApproval" | "item/fileChange/requestApproval"
                 if !params["grantRoot"].is_null() || !offers(params, "accept") =>
             {
-                return too_much(id, method, params, out);
+                return too_much(id, method, out);
             }
             "item/commandExecution/requestApproval" => self.run(params, from.as_ref()),
             "item/fileChange/requestApproval" => self.edit(&step, params),
@@ -949,7 +949,7 @@ impl Codex {
             "mcpServer/elicitation/request" => {
                 let words = "A tool server asked for a form, which Axio does not show yet. \
                              It was declined.";
-                return refuse(id, method, params, words, out);
+                return refuse(id, method, words, out);
             }
             _ => {
                 let error = json!({ "code": -32601, "message": "Axio does not support this" });
@@ -1046,11 +1046,11 @@ impl Codex {
         if list(asked).any(|it| it["isSecret"] == true) {
             // It would be kept with the chat.
             let words = "Codex asked for a secret, which Axio does not pass on. It was declined.";
-            return refuse(id, METHOD, params, words, out);
+            return refuse(id, METHOD, words, out);
         }
         if count == 0 || count > QUESTION_LIMIT || !list(asked).all(fits) {
             let words = "Codex asked something that Axio cannot show. It was declined.";
-            return refuse(id, METHOD, params, words, out);
+            return refuse(id, METHOD, words, out);
         }
         let questions = list(asked).map(question).collect();
         let ask = Ask {
@@ -1078,7 +1078,7 @@ impl Codex {
             }
         } else {
             self.steps.decline(&ask.step);
-            refusal(&method, &ask.request["params"])
+            refusal(&method)
         };
         out.messages
             .push(json!({ "id": ask.theirs, "result": result }));
@@ -1239,31 +1239,29 @@ fn offers(params: &Value, word: &str) -> bool {
     !offered.is_array() || list(offered).any(|it| it == word)
 }
 
-/// The no to a request, in the words it takes.
-fn refusal(method: &str, params: &Value) -> Value {
+/// The no to a request, after which the turn goes on.
+fn refusal(method: &str) -> Value {
     match method {
         "mcpServer/elicitation/request" => json!({ "action": "decline" }),
         "item/tool/requestUserInput" => json!({ "answers": {} }),
         "item/permissions/requestApproval" => json!({ "permissions": {}, "scope": "turn" }),
-        // This one stops the turn as well.
-        _ if !offers(params, "decline") && offers(params, "cancel") => {
-            json!({ "decision": "cancel" })
-        }
+        // For a command Codex often offers only "cancel", which stops the turn
+        // as well. It takes this one there too.
         _ => json!({ "decision": "decline" }),
     }
 }
 
 /// Declines what the person cannot be asked, and says so.
-fn refuse(id: &Value, method: &str, params: &Value, words: &str, out: &mut Output) {
+fn refuse(id: &Value, method: &str, words: &str, out: &mut Output) {
     out.messages
-        .push(json!({ "id": id, "result": refusal(method, params) }));
+        .push(json!({ "id": id, "result": refusal(method) }));
     out.notice(words);
 }
 
-fn too_much(id: &Value, method: &str, params: &Value, out: &mut Output) {
+fn too_much(id: &Value, method: &str, out: &mut Output) {
     let words = "Codex asked for more than a single action, which Axio never allows. \
                  It was declined.";
-    refuse(id, method, params, words, out);
+    refuse(id, method, words, out);
 }
 
 fn use_tool(params: &Value) -> Action {
