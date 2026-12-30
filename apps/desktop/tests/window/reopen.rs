@@ -1957,7 +1957,11 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(cx, Command::Find(find::Command::Show));
     handle
         .read_with(cx, |app, _| {
-            assert!(app.picker.as_ref().is_some_and(|p| p.activity.is_some()));
+            assert!(
+                app.picker
+                    .as_ref()
+                    .is_some_and(|p| p.activity_filter().is_some())
+            );
         })
         .unwrap();
     list_key(handle, cx, "escape");
