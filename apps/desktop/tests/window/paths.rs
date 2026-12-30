@@ -244,6 +244,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.display_chat(w, cx);
         })
         .unwrap();
+    super::step("File drop");
     file_drops(handle, cx).await;
     eprintln!(
         "Insert path passed. Keyboard, mouse, selection, Undo, cancellation and stale edits."

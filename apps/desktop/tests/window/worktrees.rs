@@ -187,7 +187,9 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
             app.capture();
         })
         .unwrap();
+    super::step("Worktree chats");
     grouped(handle, original, other, cx).await;
+    super::step("Branch review");
     task_workflow(handle, original, cx).await;
     #[cfg(feature = "window-trial")]
     close_all(handle, original, cx).await;
@@ -312,6 +314,7 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
 async fn close_all(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
     use crate::group;
     use crate::window_trial::interaction::{draw, wait_for_answer};
+    super::step("Close project and worktrees");
     records(handle, cx).await;
     let roots: Vec<_> = handle
         .update(cx, |app, w, cx| {
@@ -590,9 +593,12 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
         })
         .unwrap();
     eprintln!("Branch review passed.");
+    super::step("Commit history");
     review_history(handle, cx).await;
+    super::step("Long patch review");
     long_review(handle, cx).await;
 
+    super::step("New task worktree");
     branches(handle, "New task worktree", cx).await;
     let stale = handle
         .update(cx, |app, w, cx| {
@@ -705,6 +711,7 @@ async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut Asy
                 .unwrap();
         }
         eprintln!("New task worktree passed.");
+        super::step("Local Git review");
         git_actions(handle, cx).await;
     }
 }

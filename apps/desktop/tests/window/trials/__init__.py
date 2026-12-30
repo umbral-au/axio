@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 original = b"lagoon\nx\nlagoon\n"
 
@@ -68,10 +68,10 @@ class Scratch:
             subprocess.run([*git, "add", "."], cwd=home / "lagoon-work", env=clean, check=True, timeout=15)
             for name in ["lagoon-saved", "lagoon-work"]:
                 (home / name).rename(home / f"{name}-away")
-        run = subprocess.run([self.bin_dir / app.name, "--window-trial", lagoon, f"--test-worktree-{kind}"], cwd=self.root,
-                             env=dict(self.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
-                                      AXIO_TRIAL_TRASH=str(trash)),
-                             timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = run_trial([self.bin_dir / app.name, "--window-trial", lagoon, f"--test-worktree-{kind}"], cwd=self.root,
+                        env=dict(self.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state),
+                                 AXIO_TRIAL_TRASH=str(trash)),
+                        timeout=90)
         verify(run)
         branches = subprocess.run([*git, "branch", "--format=%(refname:short)"], cwd=lagoon, env=clean,
                                   check=True, timeout=15, stdout=subprocess.PIPE).stdout.split()
