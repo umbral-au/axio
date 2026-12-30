@@ -160,7 +160,7 @@ impl Axio {
             return;
         }
         for section in self.setting_sections() {
-            if let Some(row) = section.rows.iter().find(|r| r.matches_link(name)) {
+            if let Some(row) = section.rows.iter().find(|r| r.label == name) {
                 self.choose_section(section.title, window, cx);
                 if let Some(open) = &self.page {
                     open.list.focus_row(row.id());

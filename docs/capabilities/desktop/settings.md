@@ -8,6 +8,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **27.** Show settings by section, with the scope and current values.
       Search all sections and reach each setting by name from Commands.
+      In Commands, change text size and the sidebar directly.
       Keep the search and keyboard on a switch as its value changes.
       Escape restores the chat, draft, scroll position and keyboard.
       Show a searchable, read-only list of this build’s keyboard shortcuts.
@@ -17,7 +18,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   matches each row to search and Commands and checks its spoken label.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
   focus, settings values, returning to the chat and the file selected before
-  Settings opened. [Agent questions and approvals](../../../apps/desktop/tests/window/other_agents.rs)
+  Settings opened. [Send tests](../../../apps/desktop/src/page.rs) check
+  held and repeated send keys when returning from a page.
+  [Agent questions and approvals](../../../apps/desktop/tests/window/other_agents.rs)
   wait behind the page. [Notification](../../../apps/desktop/tests/window/notify.rs)
   and [voice](../../../apps/desktop/tests/window/voice_settings.rs) trials
   use made-up inputs.

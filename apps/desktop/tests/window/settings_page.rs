@@ -10,9 +10,15 @@ pub(super) fn check_links(app: &Axio) {
         for row in &section.rows {
             assert!(seen.insert(row.id()), "duplicate setting {}", row.label);
             let links = entries.iter().filter(|e| {
-                e.label == row.label && matches!(
-                    &e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label
-                )
+                if e.label != row.label { return false; }
+                match row.command {
+                    Command::Sidebar | Command::Wider | Command::Narrower |
+                    Command::DefaultText | Command::LargerText | Command::SmallerText =>
+                        label(&e.command) == label(&row.command),
+                    _ => matches!(
+                        &e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label
+                    ),
+                }
             });
             assert_eq!(links.count(), 1, "Commands link for {}", row.label);
             let found = sections
@@ -87,6 +93,14 @@ pub(super) fn describe(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String 
                 .map(|s| s.results(state.section, &query).len())
                 .sum::<usize>();
             out += &format!("qq: {count}\n");
+        })
+        .unwrap();
+    let empty = "No settings found. Try a shorter search or clear the field.";
+    assert!(crate::runner::drawn(handle, cx, &empty.into()).is_some());
+    list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_page().unwrap().search.focused(w, cx));
         })
         .unwrap();
     out
@@ -237,5 +251,73 @@ pub(super) fn selected_file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, hint("cmd--", "ctrl--"));
     handle
         .read_with(cx, |app, _| assert_eq!(app.text_size, old_size))
+        .unwrap();
+}
+
+pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
+    let before = handle
+        .update(cx, |app, w, cx| {
+            let query = "Wrap editor lines";
+            app.field
+                .set(query, (8, "Search commands"), query.len(), "", cx);
+            app.update_picker(0, w, cx);
+            app.unwrapped
+        })
+        .unwrap();
+    let enter = gpui::Keystroke::parse("enter").unwrap();
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_keystroke(enter, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    // The key repeats on the new row with no is_held flag on X11.
+    list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.settings_page().unwrap().section, "Look");
+            assert_eq!(
+                app.page.as_ref().unwrap().list.focused_index(w, cx),
+                Some(0)
+            );
+            assert_eq!(app.unwrapped, before, "the same Return toggled wrapping");
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+}
+
+pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let id = "setting-Wrap editor lines";
+    let query = "Wrap editor";
+    search(handle, cx, query);
+    crate::runner::press(handle, cx, id);
+    super::other_agents::press_again(handle, cx, id.into());
+    handle
+        .read_with(cx, |app, _| assert_eq!(value(app, query), "Off"))
+        .unwrap();
+    crate::runner::press(handle, cx, id);
+    handle
+        .read_with(cx, |app, _| assert_eq!(value(app, query), "On"))
+        .unwrap();
+
+    // Repeated width adjustments are intentional and don't switch rows.
+    let initial = handle
+        .update(cx, |app, _, _| {
+            let before = (app.layout.sidebar, app.layout.sidebar_width);
+            app.layout.sidebar_width = gpui::px(198.);
+            before
+        })
+        .unwrap();
+    search(handle, cx, "Widen sidebar");
+    let id = "setting-Widen sidebar";
+    crate::runner::press(handle, cx, id);
+    super::other_agents::press_again(handle, cx, id.into());
+    handle
+        .update(cx, |app, w, _| {
+            let twice = crate::ui::sidebar_width(gpui::px(246.), w.viewport_size().width);
+            assert_eq!(app.layout.sidebar_width, twice);
+            (app.layout.sidebar, app.layout.sidebar_width) = initial;
+        })
         .unwrap();
 }

@@ -47,17 +47,17 @@ impl Commands {
             (
                 "Larger text",
                 keys::hint("⌘+", "Ctrl++"),
-                visit("Larger text"),
+                Command::LargerText,
             ),
             (
                 "Smaller text",
                 keys::hint("⌘−", "Ctrl+−"),
-                visit("Smaller text"),
+                Command::SmallerText,
             ),
             (
                 "Actual size (100%)",
                 keys::hint("⌘0", "Ctrl+0"),
-                visit("Actual size (100%)"),
+                Command::DefaultText,
             ),
             ("Reset window layout", "", visit("Reset window layout")),
             (
@@ -113,7 +113,7 @@ impl Commands {
             (
                 "Toggle sidebar",
                 keys::hint("⌘B", "Ctrl+B"),
-                visit("Toggle sidebar"),
+                Command::Sidebar,
             ),
             terminal::TOGGLE,
             (
@@ -545,11 +545,11 @@ impl Axio {
 impl Rows {
     pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
         // Keep existing shortcuts and aliases in their usual places, but
-        // remove a link when its setting is unavailable (e.g. at 150%).
+        // remove a link when its setting is unavailable.
         self.entries.retain(|entry| match &entry.command {
             Command::Settings(settings::Command::Visit(name)) => sections
                 .iter()
-                .any(|s| s.rows.iter().any(|r| r.matches_link(name))),
+                .any(|s| s.rows.iter().any(|r| r.label == *name)),
             _ => true,
         });
         for section in sections {
@@ -557,7 +557,10 @@ impl Rows {
                 if self.entries.iter().any(|e| e.label == setting.label) {
                     continue;
                 }
-                let cmd = visit(&setting.label);
+                let cmd = match setting.command {
+                    Command::Sidebar | Command::Wider | Command::Narrower => setting.command,
+                    _ => visit(&setting.label),
+                };
                 self.entries
                     .push(Entry::new(setting.label, section.title, cmd));
             }

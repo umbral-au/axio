@@ -658,6 +658,9 @@ impl Axio {
                                     Command::Settings(settings::Command::Open),
                                     cx,
                                 )
+                                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
+                                    w.prevent_default()
+                                })
                                 .aria_toggled(if self.settings_open() {
                                     Toggled::True
                                 } else {

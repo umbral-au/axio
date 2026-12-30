@@ -25,6 +25,7 @@ pub(crate) struct Row {
     pub value: String,
     pub note: &'static str,
     pub command: Command,
+    pub enabled: bool,
 }
 
 impl Row {
@@ -35,10 +36,6 @@ impl Row {
             _ => &self.label,
         };
         format!("setting-{name}")
-    }
-
-    pub fn matches_link(&self, name: &str) -> bool {
-        self.label == name || (name == "Toggle sidebar" && matches!(self.command, Command::Sidebar))
     }
 
     pub fn spoken(&self) -> String {
@@ -73,6 +70,7 @@ impl Section {
             note,
             value: value.into(),
             command,
+            enabled: true,
         });
     }
 
@@ -133,21 +131,31 @@ impl Section {
 
     fn text_size(&mut self, percent: u8) {
         let size = format!("{}%", percent);
-        if percent < 150 {
-            self.add(
+        for (label, note, command, enabled) in [
+            (
                 "Larger text",
                 "Increase text size throughout this window.",
-                &size,
                 Command::LargerText,
-            );
-        }
-        if percent > 85 {
-            self.add(
+                percent < 150,
+            ),
+            (
                 "Smaller text",
                 "Decrease text size throughout this window.",
-                &size,
                 Command::SmallerText,
-            );
+                percent > 85,
+            ),
+        ] {
+            self.rows.push(Row {
+                label: label.into(),
+                note: if enabled {
+                    note
+                } else {
+                    "Text size is already at this limit."
+                },
+                value: size.clone(),
+                command,
+                enabled,
+            });
         }
         self.add(
             "Actual size (100%)",
@@ -181,7 +189,7 @@ impl Section {
         let state = match attempt {
             Some(a) if a.waiting() => "Waiting for your browser",
             Some(_) => "Cancelling",
-            None => "Not checked",
+            None => "Check…",
         };
         self.add(
             "ChatGPT sign-in…",
@@ -193,7 +201,7 @@ impl Section {
             self.add(
                 &format!("{} key…", provider.name),
                 "Check, save or remove this provider’s API key.",
-                "Not checked",
+                "Check…",
                 Command::Settings(settings::Command::ApiKey(provider)),
             );
         }

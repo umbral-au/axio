@@ -417,27 +417,13 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     list_key(handle, cx, "enter");
-    interaction::draw(handle, cx);
     handle
-        .update(cx, |app, w, cx| {
-            assert!(app.settings_open());
-            assert_eq!(app.settings_page().unwrap().section, "Look");
-            assert!(
-                app.page
-                    .as_ref()
-                    .unwrap()
-                    .list
-                    .focused_index(w, cx)
-                    .is_some()
-            );
-            assert_eq!(app.text_size.percent(), 110, "visiting must not resize");
+        .read_with(cx, |app, _| {
+            assert!(!app.covered());
+            assert_eq!(app.text_size.percent(), 120);
         })
         .unwrap();
-    list_key(handle, cx, "enter");
-    handle
-        .read_with(cx, |app, _| assert_eq!(app.text_size.percent(), 120))
-        .unwrap();
-    key(cx, "escape");
+    settings_page::from_commands(handle, cx);
     key(cx, actual);
     key(cx, crate::keys::hint("cmd-,", "ctrl-,"));
     key(cx, smaller);
@@ -479,6 +465,11 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ] {
         settings_page::search(handle, cx, query);
         for off in [true, false] {
+            if !off {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(125))
+                    .await;
+            }
             list_key(handle, cx, "enter");
             handle
                 .update(cx, |app, w, cx| {
@@ -505,6 +496,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 .unwrap();
         }
     }
+    settings_page::double_click(handle, cx);
     settings_page::search(handle, cx, "Keyboard shortcuts");
     list_key(handle, cx, "enter");
     handle
@@ -1929,6 +1921,15 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, close);
         interaction::draw(handle, cx);
         unchanged(cx);
+    }
+    // Two send shortcuts in quick succession cannot send the hidden draft.
+    #[cfg(not(feature = "voice-local"))]
+    for open in [toggle, crate::keys::hint("cmd-,", "ctrl-,")] {
+        list_key(handle, cx, open);
+        for _ in 0..2 {
+            list_key(handle, cx, crate::keys::hint("cmd-enter", "ctrl-enter"));
+            unchanged(cx);
+        }
     }
     // The key that sends only brings the hidden draft back.
     list_key(handle, cx, toggle);

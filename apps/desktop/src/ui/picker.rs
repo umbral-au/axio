@@ -60,6 +60,7 @@ impl Axio {
             results = results.child(muted(self.picker_empty(picker)).p(px(12.)));
         }
         let revision = self.field.revision();
+        let commands = picker.shown::<crate::picker::Commands>().is_some();
         for (n, i) in picker.matches.iter().enumerate() {
             let e = &picker.entries[*i];
             let Look {
@@ -147,7 +148,10 @@ impl Axio {
                         s.cursor_pointer()
                             .hover(|s| s.bg(SURFACE_HOVER))
                             .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
-                            .on_click(cx.listener(move |app, _, w, cx| {
+                            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                                if commands && event.is_keyboard() && !question::tapped(cx) {
+                                    return;
+                                }
                                 if app.picker.is_some() && app.field.revision() == revision {
                                     app.select_entry(cmd.clone(), w, cx)
                                 }

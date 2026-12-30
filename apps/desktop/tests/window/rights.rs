@@ -94,8 +94,11 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A repeat that follows the keyboard to the result cannot choose it.
     down(handle, cx, "enter", false);
     draw(handle, cx);
-    down(handle, cx, "enter", true);
+    // X11 may pass a second down with no repeat flag.
+    down(handle, cx, "enter", false);
     up(handle, cx, "enter");
+    draw(handle, cx);
+    hold(handle, cx, "enter", 3);
     draw(handle, cx);
     handle
         .update(cx, |app, w, cx| {

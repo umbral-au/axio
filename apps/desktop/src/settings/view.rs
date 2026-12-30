@@ -96,8 +96,10 @@ fn heading(id: String, title: String) -> Stateful<Div> {
 }
 
 fn note_card(text: &'static str) -> Stateful<Div> {
-    muted(text)
-        .id(text)
+    let note = muted(text);
+    #[cfg(feature = "navigation-trial")]
+    let note = note.on_children_prepainted(runner::watch(text.into()));
+    note.id(text)
         .role(Role::Status)
         .aria_label(text)
         .flex_shrink_0()
@@ -111,6 +113,7 @@ fn note_card(text: &'static str) -> Stateful<Div> {
 
 fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful<Div> {
     let cmd = setting.command.clone();
+    let enabled = setting.enabled;
     let value = row()
         .gap(px(6.))
         .flex_shrink_0()
@@ -127,7 +130,7 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 .line_height(type_size(17.))
                 .child(setting.value.clone()),
         )
-        .child(icon(Icon::Right));
+        .when(enabled, |s| s.child(icon(Icon::Right)));
     let words = column()
         .gap(px(3.))
         .when(!stacked, |s| s.flex_1())
@@ -160,8 +163,9 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
         .border_color(CLEAR)
         .rounded(px(7.))
         .focus_visible(|s| s.border_color(FOCUS_RING))
-        .cursor_pointer()
-        .hover(|s| s.bg(SURFACE_HOVER))
+        .when(enabled, |s| {
+            s.cursor_pointer().hover(|s| s.bg(SURFACE_HOVER))
+        })
         .child(
             body.w_full()
                 .px(px(8.))
@@ -180,7 +184,13 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
         })
         .on_click(
             cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                if event.click_count() > 1 || !app.settings_open() || app.decision_pending(window) {
+                if !enabled
+                    || !app.settings_open()
+                    || app.decision_pending(window)
+                    || (event.is_keyboard() && !question::tapped(cx))
+                    || (event.click_count() > 1
+                        && !matches!(cmd, crate::Command::Wider | crate::Command::Narrower))
+                {
                     return;
                 }
                 app.act(cmd.clone(), window, cx);
@@ -241,7 +251,11 @@ impl Axio {
         let list = column()
             .id("settings-rows")
             .role(Role::List)
-            .aria_label(format!("Settings, {count} results"))
+            .aria_label(if count == 1 {
+                "Settings, 1 result".into()
+            } else {
+                format!("Settings, {count} results")
+            })
             .flex_1()
             .w_full()
             .max_w(px(760.))

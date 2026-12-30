@@ -96,6 +96,11 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
     ] {
         super::settings_page::search(handle, cx, query);
         for (on, expected) in [(true, enabled), (false, disabled)] {
+            if !on {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(125))
+                    .await;
+            }
             list_key(handle, cx, "enter");
             handle
                 .update(cx, |app, w, cx| {

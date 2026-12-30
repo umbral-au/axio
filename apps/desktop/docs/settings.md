@@ -14,15 +14,17 @@ stop at either end of the list. Shortcut hints appear next to the commands.
 Press ⌘, on Mac or Ctrl+, on Windows and Linux. Type in the search field
 to look across every section. Press ↓ or Return to focus the first match,
 then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
-back to search. Choosing a setting in **Commands** takes you to its row.
-The shortcuts for changing text size and showing the sidebar still work
-directly.
+back to search. In **Commands**, text size, sidebar visibility and sidebar
+width change immediately. Other settings take you to their row.
+At 85% and 150%, the text size control at its limit stays in place
+and explains why the size cannot change further.
 
 Use Tab to reach the sections, ↑ and ↓ to move and Return to choose.
 In a narrow window the sections sit above the rows. Changing line wrapping
 or a voice switch keeps your search and shows the new value. Escape closes
 a list above Settings first, then returns you to the same chat, draft and
-place in the conversation.
+place in the conversation. If the Send shortcut closes Settings or
+Activity, release it and wait 700 milliseconds before sending.
 
 - **Chat** shows which chat the model, reasoning, permissions and web
   search apply to. You can change them between turns.
@@ -34,8 +36,8 @@ place in the conversation.
 - **Terminal** has startup files on Mac and Linux and height controls
   while a terminal is open.
 - **Sign-in and keys** opens the account and provider dialogs below.
-  **Not checked** means Axio has yet to ask the bundled tool for status.
-  Opening Settings alone does not read your keys.
+  Choose **Check…** to see the current status in the dialog. Opening
+  Settings alone does not read your keys.
 - **General** has keyboard shortcuts, preferences for new windows and
   the choice to reopen projects and chats on launch.
 

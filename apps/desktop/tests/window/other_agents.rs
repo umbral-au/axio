@@ -265,7 +265,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
 }
 
 // The second press of a double click, whose first one was for something else.
-fn press_again(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: gpui::ElementId) {
+pub(super) fn press_again(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: gpui::ElementId) {
     let position = drawn(handle, cx, &id).unwrap().center();
     let events = [
         gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {

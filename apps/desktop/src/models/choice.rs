@@ -279,10 +279,12 @@ impl Catalogue {
         if name == PLAN && !row.is_some_and(Row::ready) {
             return Err(if self.signed_in() {
                 format!(
-                    "Your ChatGPT account does not list {spec}. Choose another model, or sign in again under Settings → ChatGPT sign-in… to refresh the list."
+                    "Your ChatGPT account does not list {spec}. Choose another model, or sign in again under Settings → Sign-in and keys → ChatGPT sign-in… to refresh the list."
                 )
             } else {
-                format!("{spec} needs a ChatGPT sign-in. Sign in under Settings → ChatGPT sign-in…")
+                format!(
+                    "{spec} needs a ChatGPT sign-in. Sign in under Settings → Sign-in and keys → ChatGPT sign-in…"
+                )
             });
         }
         if row.is_none() && !OPEN.contains(&name) {
@@ -293,7 +295,7 @@ impl Catalogue {
         if let Some(variable) = key.and_then(|r| r.needs.as_deref()) {
             return Err(match crate::api_key::provider(name) {
                 Some(p) => format!(
-                    "{spec} needs a key. Save one under Settings → {} key…",
+                    "{spec} needs a key. Save one under Settings → Sign-in and keys → {} key…",
                     p.name
                 ),
                 None => format!("{spec} needs a key. {variable} is not set."),
