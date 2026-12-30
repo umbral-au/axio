@@ -39,8 +39,6 @@ impl Axio {
                 files::Naming::Folder(_) => "New folder",
                 files::Naming::Move(..) => "Rename or move file",
             }
-        } else if picker.changed_lines {
-            "Jump to changed line"
         } else if let Some(purpose) = picker.branches {
             purpose.title()
         } else if picker.is_dictionary() {
