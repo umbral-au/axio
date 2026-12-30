@@ -229,9 +229,8 @@ waits is still there. You can answer it or stop the turn.
 - A question that waits for you is never answered because Axio was closed.
 - An earlier no still counts. If the agent asks for the same again in that
   turn, the question waits for you.
-- What the chat said before that turn appears once the turn has ended. If
-  Axio is not sure that saved messages are the ones of this turn, they stand
-  there twice. So none is ever missing.
+- What the chat said before that turn appears once the turn has ended. All
+  saved messages stay visible, so the turn can stand there twice.
 - A saved chat keeps the agent's name above its replies. It says which of
   your messages did not arrive, or that nobody knows. Its steps are plain
   lines there, without the plan and the limits.
