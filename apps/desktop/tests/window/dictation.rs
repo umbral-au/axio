@@ -298,10 +298,16 @@ async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     control(handle, cx, true);
     control(handle, cx, false);
     until(handle, cx, "end", |app| !app.voice.holding(Mode::Dictate)).await;
+    // A hold is a tap only below 180 ms. A busy computer takes longer for this
+    // one, and no other begins until its words are there. Only the keys matter.
+    handle.update(cx, |app, _, _| app.cancel_voice()).unwrap();
     control(handle, cx, true);
     key(handle, cx, "ctrl-space", true);
     let next = handle.read_with(cx, |app, _| hold(app)).unwrap();
-    assert!(next.is_some() && next != first, "a hold was ignored");
+    assert!(
+        next.is_some() && next != first,
+        "a hold was ignored: {first:?}, then {next:?}"
+    );
     key(handle, cx, "ctrl-space", false);
     control(handle, cx, false);
     until(handle, cx, "release", |app| !app.space.down()).await;
