@@ -3,27 +3,24 @@
 use super::*;
 pub(crate) use crate::activity::Filter;
 pub(crate) use crate::files::quick::{files, line_column};
-pub(crate) use crate::worktrees::branches;
+pub(crate) use crate::worktrees::{branches, setup};
 use std::sync::Arc;
 mod decline;
 #[path = "worktrees/launch.rs"]
-mod launch;
+pub(crate) mod launch;
 pub mod list;
-pub mod models;
 mod outline;
 mod paths;
 mod quick;
 #[path = "worktrees/removal.rs"]
-mod removal;
-mod setting_rows;
-#[path = "worktrees/setup.rs"]
-pub mod setup;
+pub(crate) mod removal;
 mod shortcuts;
 pub use crate::files::SymbolJump;
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
 #[path = "worktrees/task.rs"]
 mod task;
+use shortcuts::Shortcuts;
 mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
@@ -89,11 +86,6 @@ pub struct Picker {
     active_file: Option<String>,
     pub files: bool,
     destination: Option<paths::Destination>,
-    pub settings: bool,
-    /// The steps of the newest set-up are shown above the list.
-    pub setting_up: bool,
-    pub shortcuts: bool,
-    pub queue: bool,
     pub moving_draft: bool,
     pub creating: Option<usize>,
     pub row: Option<(String, bool)>,
@@ -132,30 +124,6 @@ impl Picker {
 }
 
 impl Picker {
-    fn follow_ups(chat: &project::Chat) -> Self {
-        let mut picker = Self {
-            queue: true,
-            ..Default::default()
-        };
-        for (index, item) in chat.follow_ups.iter().enumerate() {
-            let words = item.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let preview: String = words
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(160)
-                .collect();
-            let mut entry = Entry::new(
-                format!("{}. {preview}", index + 1),
-                if index == 0 { "Next" } else { "" },
-                Command::Prompt(prompt::Command::LoadFollowUp(chat.queued(index))),
-            );
-            entry.searchable = words.to_lowercase();
-            picker.entries.push(entry);
-        }
-        picker.search("");
-        picker
-    }
-
     fn commands(project: bool) -> Self {
         let mut choices = vec![
             ("Keyboard shortcuts…", "", Command::Shortcuts),
@@ -594,13 +562,6 @@ impl Picker {
             search = &normalized;
         }
         let current_only = self.position.is_some() && search.is_empty();
-        let exact_title = |entry: &Entry| {
-            entry
-                .label
-                .split_once(" · ")
-                .is_some_and(|(title, _)| title.eq_ignore_ascii_case(search))
-        };
-        let exact = self.shortcuts && self.entries.iter().any(exact_title);
         let mut hits: Vec<_> = self
             .entries
             .iter()
@@ -609,11 +570,10 @@ impl Picker {
             .filter_map(|(i, e)| {
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
-                let score = if exact {
-                    exact_title(e).then_some(quick::Score::default())
-                } else if let Command::Worktrees(crate::worktrees::Command::Visit(at))
-                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at)) =
-                    &e.command
+                let score = if let Command::Worktrees(crate::worktrees::Command::Visit(at))
+                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(
+                    at,
+                )) = &e.command
                 {
                     let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
                     search
@@ -623,15 +583,6 @@ impl Picker {
                                 || (word.len() >= 4 && at.row.head.starts_with(word))
                         })
                         .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.shortcuts {
-                    search
-                        .split_whitespace()
-                        .all(|word| e.searchable.contains(word))
-                        .then_some(quick::Score::default())
-                } else if self.queue {
-                    e.searchable
-                        .contains(search)
-                        .then_some(quick::Score::default())
                 } else if self.files {
                     quick::score(&e.label, &e.searchable, search)
                 } else {
@@ -642,8 +593,7 @@ impl Picker {
             .collect();
         hits.sort_unstable();
         let total = hits.len();
-        let limit = if self.shortcuts { total } else { ROW_LIMIT };
-        let matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
+        let matches = hits.into_iter().take(ROW_LIMIT).map(|(_, i)| i).collect();
         self.show(query, matches, total);
     }
 
@@ -674,34 +624,12 @@ impl Picker {
         }
     }
 
-    pub fn shows_queued(&self, index: usize, query: &str) -> bool {
-        self.queue
-            && self.matches.contains(&index)
-            && self
-                .query
-                .as_ref()
-                .is_some_and(|q| *q == query.trim().to_lowercase())
-    }
-
-    pub fn selected_follow_up(&self) -> Option<project::Queued> {
-        match self.choice()? {
-            Command::Prompt(prompt::Command::LoadFollowUp(item)) if self.queue => Some(item),
-            _ => None,
-        }
-    }
-
-    pub fn prioritize(&self) -> Option<Command> {
-        self.selected_follow_up()
-            .filter(|item| item.index > 0)
-            .map(|it| Command::Prompt(prompt::Command::MakeNext(it)))
-    }
-
     pub(crate) fn choice(&self) -> Option<Command> {
         if let Some(list) = self.list() {
             return list.choice(self);
         }
         // Held Return from Commands must not move a draft.
-        if self.shortcuts || (self.moving_draft && self.untouched()) {
+        if self.moving_draft && self.untouched() {
             return None;
         }
         self.command()
@@ -726,9 +654,13 @@ pub(crate) fn rank(path: &str, query: &str) -> Option<u8> {
 
 impl Axio {
     pub fn open_picker(&mut self, kind: Command, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
+        let Some(back) = self.leave_list(window, cx) else {
             return;
         };
+        if matches!(kind, Command::Shortcuts) {
+            return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
+        }
+        let Back { row, mut restore } = back;
         let inserting = matches!(kind, Command::Prompt(prompt::Command::InsertPath));
         let files_only = inserting || matches!(kind, Command::Files(files::Command::QuickOpen));
         let creating = matches!(kind, Command::Files(files::Command::New));
@@ -768,12 +700,6 @@ impl Axio {
         } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
             restore = Some(self.editor.view.focus_handle(cx));
             Picker::draft_targets(self.index, self.project(), self.editor.revision())
-        } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
-            Picker::follow_ups(self.project().chat())
-        } else if matches!(kind, Command::Shortcuts) {
-            Picker::shortcuts()
-        } else if matches!(kind, Command::Settings(settings::Command::Open)) {
-            self.settings()
         } else if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
@@ -1049,7 +975,7 @@ impl Axio {
                 ));
             }
             picker.query = None;
-            for entry in self.settings().rows.entries {
+            for entry in self.setting_rows() {
                 if !picker.entries.iter().any(|e| e.label == entry.label) {
                     picker.entries.push(entry);
                 }
@@ -1073,10 +999,6 @@ impl Axio {
             &initial,
             if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
                 (4, "Search chats")
-            } else if matches!(kind, Command::Prompt(prompt::Command::FollowUps)) {
-                (19, "Search queued follow-ups")
-            } else if matches!(kind, Command::Shortcuts) {
-                (18, "Search keyboard shortcuts")
             } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
                 (25, "Note for the agent")
             } else if matches!(kind, Command::Changes(changes::Command::CommitStaged)) {
@@ -1089,8 +1011,6 @@ impl Axio {
                 (24, "Branch, folder or commit")
             } else if creating {
                 (14, "New file path")
-            } else if matches!(kind, Command::Settings(settings::Command::Open)) {
-                (15, "Search settings")
             } else if files_only {
                 (7, "File name or path, optional line and column")
             } else {
@@ -1228,78 +1148,6 @@ impl Axio {
         self.act(command, window, cx);
     }
 
-    fn removal_current(&self, item: &project::Queued) -> bool {
-        self.project().chat().contains_queued(item)
-            && self.picker.as_ref().is_some_and(|picker| {
-                picker.shows_queued(item.index, &self.field.text())
-                    && picker.matches.get(picker.selected) == Some(&item.index)
-            })
-    }
-
-    pub fn confirm_removal(
-        &mut self,
-        item: project::Queued,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.decision_pending(window) || !self.removal_current(&item) {
-            return;
-        }
-        let detail = if self.project().queues.is_some() {
-            "This removes the selected message and any queue recovery copy. Your current draft stays as it is."
-        } else {
-            "This removes the selected message from this window. Your current draft stays as it is."
-        };
-        let title = format!("Remove follow-up {} from this chat?", item.index + 1);
-        let answer = decision::ask(&title, detail, vec![("Remove", ())], window, cx);
-        self.confirming = true;
-        cx.spawn_in(window, async move |this, cx| {
-            let accepted = answer.await.is_some();
-            let _ = this.update_in(cx, move |app, window, cx| {
-                app.confirming = false;
-                app.finish_removal(&item, accepted, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn finish_removal(
-        &mut self,
-        item: &project::Queued,
-        accepted: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.removal_current(item) {
-            if accepted {
-                self.tell("The queue or selection changed. Nothing removed.");
-            }
-            return;
-        }
-        if accepted {
-            if let Err(reason) = self.project_mut().remove_follow_up(item) {
-                self.dismiss_picker(window, cx);
-                self.fail(reason);
-                return;
-            }
-            self.tell("Follow-up removed. Draft unchanged.");
-            let mut next = Picker::follow_ups(self.project().chat());
-            next.search(&self.field.text());
-            if next.matches.is_empty() {
-                self.dismiss_picker(window, cx);
-                return;
-            }
-            let old = self.picker.take().unwrap();
-            next.restore = old.restore;
-            next.selected = old.rows.selected.min(next.matches.len() - 1);
-            next.scroll.scroll_to_item(next.selected);
-            self.picker = Some(next);
-        }
-        window.focus(&self.field.view.focus_handle(cx), cx);
-        self.field.focus_text();
-    }
-
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
         let picker = self.picker.take()?;
         if let Some(list) = picker.list() {
@@ -1323,36 +1171,6 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
-        let mut list = Picker::shortcuts();
-        // The repeats of the dictation key are nothing to press.
-        assert_eq!(list.matches.len(), keys::bindings().len() - 1);
-        for entry in &list.entries {
-            assert!(!entry.label.contains("SpaceDown"));
-            assert!(!entry.hint.is_empty());
-            assert!(!entry.label.contains("::"));
-        }
-        list.search("save all");
-        assert_eq!(list.total, 1);
-        assert!(list.choice().is_none());
-        let save = &list.entries[list.matches[0]];
-        assert_eq!(save.hint, keys::hint("⌥⌘S", "Ctrl+Alt+S"));
-        for query in [
-            keys::hint("cmd-alt-s", "ctrl-alt-s"),
-            keys::hint("⌥⌘s", "Ctrl+Alt+S"),
-            "terminal find",
-            "picker enter",
-            "minus",
-        ] {
-            list.search(query);
-            assert!(list.total > 0, "{query}");
-            assert!(list.choice().is_none());
-        }
-        list.search("impossible shortcut");
-        assert!(list.matches.is_empty());
-    }
 
     #[test]
     fn go_to_line_only_accepts_positive_positions_in_the_current_file() {
@@ -1406,14 +1224,15 @@ mod tests {
         list.search_activity("");
         list.filter_activity(Filter::Queued, &projects, &[]);
         assert_eq!(list.total, 1);
-        let mut queue = Picker::follow_ups(projects[1].chat());
-        queue.search("queue text");
+        use crate::turns::queue::FollowUps;
+        let mut queue = Picker::with(FollowUps, FollowUps::rows(projects[1].chat()));
+        FollowUps::search(&mut queue, "queue text");
         assert_eq!(queue.total, 1);
         assert!(matches!(
             queue.choice(),
             Some(Command::Prompt(prompt::Command::LoadFollowUp(_)))
         ));
-        queue.search("composer");
+        FollowUps::search(&mut queue, "composer");
         assert_eq!(queue.total, 0);
     }
 

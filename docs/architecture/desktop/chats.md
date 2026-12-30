@@ -18,8 +18,8 @@ query is open. New turns follow the saved matches once, even though
 the same new turns are visible below each page. Changing pages reads
 the destination with the same snapshot. A changed query, different
 chat, new review or cancelled search cannot navigate on a late result.
-The [workspace](../../../apps/desktop/src/workspace.rs) keeps background results
-with their original project and discards obsolete searches.
+The [chat history](../../../apps/desktop/src/chats/history.rs) in the window gives
+each result to the project that asked for it and drops a cancelled search.
 
 The [project prompt](../../../apps/desktop/src/picker/paths.rs) accepts file names
 from a file picker or a drop. AppKit intercepts file drags before the

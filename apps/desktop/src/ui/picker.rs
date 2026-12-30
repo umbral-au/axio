@@ -1,4 +1,3 @@
-use super::steps::set_up_steps;
 use super::*;
 use crate::activity::row::activity;
 use crate::picker::Place;
@@ -8,8 +7,6 @@ impl Axio {
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.keys()
-        } else if picker.queue {
-            "Picker FollowUps"
         } else if picker.inserting_path() || picker.moving_draft {
             "Picker DraftPicker"
         } else {
@@ -21,11 +18,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
-        let set_up_title = set_up.map(|s| s.title());
-        let title = if let Some(title) = &set_up_title {
-            title.as_str()
-        } else if picker.creating.is_some() {
+        let title = if picker.creating.is_some() {
             "New file"
         } else if picker.commit {
             "Commit staged changes"
@@ -37,12 +30,6 @@ impl Axio {
             "Switch Git worktree"
         } else if picker.moving_draft {
             "Move draft to another chat"
-        } else if picker.queue {
-            "Queued follow-ups"
-        } else if picker.shortcuts {
-            "Keyboard shortcuts"
-        } else if picker.settings {
-            "Settings"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -113,8 +100,6 @@ impl Axio {
             "Enter a file name or a project path in an existing folder."
         } else if picker.moving_draft && picker.entries.is_empty() {
             "Open another idle chat with an empty prompt in this project."
-        } else if picker.queue && picker.entries.is_empty() {
-            "No queued follow-ups in this chat."
         } else if picker.files
             && picker.position.is_some()
             && self.field.text().trim().starts_with(':')
@@ -131,16 +116,10 @@ impl Axio {
     fn picker_returns(picker: &crate::picker::Picker) -> Option<&'static str> {
         if let Some(list) = picker.list() {
             list.returns()
-        } else if picker.shortcuts {
-            None
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
         } else if picker.moving_draft {
             Some("↵  Move draft")
-        } else if picker.queue {
-            Some("↵  Load draft")
-        } else if picker.setting_up {
-            Some("↵  Choose")
         } else {
             Some("↵  Open")
         }
@@ -335,7 +314,6 @@ impl Axio {
             Some(list) => list.add(place, to, self, cx),
             None => to,
         };
-        let set_up = self.setting_up.as_ref().filter(|_| picker.setting_up);
         let (other, shortcut, cmd) = if picker.files {
             (
                 "Commands",
@@ -373,24 +351,11 @@ impl Axio {
                             )
                             .child(muted(count))
                             .child(div().flex_1())
-                            .when_some(picker.selected_follow_up(), |s, item| {
-                                s.child(
-                                    button(
-                                        "remove-follow-up",
-                                        "Remove…",
-                                        None,
-                                        Command::Prompt(prompt::Command::RemoveFollowUp(item)),
-                                        cx,
-                                    )
-                                    .child(muted(keys::hint("⇧⌘⌫", "Ctrl+Shift+Del"))),
-                                )
-                            })
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
                                     && !picker.commit
                                     && picker.task.is_none()
-                                    && !picker.queue
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
                                 |s| {
@@ -432,14 +397,6 @@ impl Axio {
                                 .truncate(),
                         )
                     })
-                    .when(picker.queue, |s| {
-                        s.child(muted(if self.project().chat().note.is_empty() {
-                            "This chat only · Load a draft to edit it before sending."
-                        } else {
-                            "Finish or queue the current draft before loading another."
-                        }))
-                    })
-                    .when_some(set_up, |s, set_up| s.child(set_up_steps(set_up)))
                     .when_some(
                         picker
                             .commit_error
@@ -486,12 +443,6 @@ impl Axio {
                                     }))
                                     .child(div().flex_1())
                                     .map(|s| add(Place::Foot, s, cx))
-                                    .when_some(picker.prioritize(), |s, cmd| {
-                                        s.child(
-                                            button("make-next", "Make next", Icon::Up, cmd, cx)
-                                                .child(muted(keys::hint("⇧↵", "Shift+Enter"))),
-                                        )
-                                    })
                                     .when(picker.partial, |s| {
                                         s.child(muted("Partial list").text_color(STATUS_WARNING_FG))
                                     }),
