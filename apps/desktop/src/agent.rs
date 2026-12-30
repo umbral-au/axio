@@ -167,6 +167,9 @@ pub struct Answer {
     pub review: Option<Review>,
     /// What another agent wants to know. Only one of the two waits at once.
     pub questions: Option<Questions>,
+    // The question that was open when the user stopped the turn. Another window
+    // can have answered it, which this one looks up once the engine is gone.
+    aside: (Option<Review>, Option<Questions>),
     last_request: u64,
     receipt: Option<String>,
     // The app started it with rules that only let it read.

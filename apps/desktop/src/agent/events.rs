@@ -208,7 +208,7 @@ impl Answer {
                     item["status"].as_str(),
                     Some(status::DONE | status::FAILED | status::NOT_RUN | status::INTERRUPTED)
                 ) {
-                    self.approved.remove(call);
+                    self.reported(call);
                 }
                 // A tool or command that failed can have written something.
                 let step = self.tools.iter().rev().find(|s| s.call_id == call);

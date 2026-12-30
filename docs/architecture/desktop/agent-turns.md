@@ -121,6 +121,11 @@ waits for it. So a stop that was there by then wins, also over the yes of
 a turn that decides alone, which takes its own answer file back. The
 action's result is then `not_run` with the reason `stopped`.
 
+A window that stops a turn can miss what another one answered just before.
+So it puts the open question aside and looks for an answer once the engine
+is gone. After a yes, or an answer it cannot read, the action's outcome is
+unknown. What the engine reported about the action counts more.
+
 The reply contains the
 current integer `request` and boolean `allow`. A refusal can also carry
 a `note`, one visible line of at most 1,024 UTF-8 bytes.

@@ -55,6 +55,27 @@ impl Answer {
         self.questions = None;
     }
 
+    // The same while the turn stops. The engine may still get an answer that
+    // came from another window.
+    pub(super) fn put_aside(&mut self) {
+        self.aside = (self.review.take(), self.questions.take());
+    }
+
+    pub(super) fn take_up(&mut self) {
+        let (review, questions) = std::mem::take(&mut self.aside);
+        // The engine asks one thing at a time, so it is done with the older one.
+        if !self.waits() {
+            (self.review, self.questions) = (review, questions);
+        }
+    }
+
+    // The engine says what came of `call`, so an answer to it says no more.
+    pub(super) fn reported(&mut self, call: &str) {
+        self.approved.remove(call);
+        let of_it = |review: &mut Review| review.action().as_deref() == Some(call);
+        self.aside.0.take_if(of_it);
+    }
+
     pub(super) fn open_review(&mut self) {
         if let Some(review) = &mut self.review {
             review.open = true;
@@ -79,6 +100,7 @@ impl Answer {
     // The same once the engine is gone. An answer that this window cannot read
     // may have been a yes that the engine could read.
     pub(super) fn see_last_answer(&mut self, run: &run::Run) {
+        self.take_up();
         let request = self.review.as_ref().map(|review| review.request);
         let longest = self.longest();
         if !self.see_answer(run) && request.is_some_and(|n| run.answered(n, longest).is_err()) {

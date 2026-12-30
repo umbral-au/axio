@@ -938,6 +938,102 @@ fn an_action_answered_just_before_the_engine_died_may_have_run() {
     }
 }
 
+/// What another window did about the only question of a turn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Other {
+    Nothing,
+    Says(bool),
+    /// This window cannot read it.
+    SaysSomething,
+}
+
+#[test]
+fn an_action_that_another_window_allowed_before_a_stop_may_have_run() {
+    use Other::{Nothing, Says, SaysSomething};
+    let call = json!({"type":"tool_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make\"}"});
+    let native = [
+        json!({"type":"turn.started","session":"bay","version":1}),
+        json!({"type":"item.started","id":1,"item":call}),
+        json!({"type":"item.completed","id":1,"item":call}),
+        json!({"type":"desktop.review","request":1,"call_id":"c1","tool":"shell","path":"","preview":"make"}),
+    ];
+    let foreign = [
+        native[0].clone(),
+        json!({"type":"desktop.review","request":1,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","outside":false,"repeat":false,"note":false}),
+    ];
+    // Before the stop, or in the same moment and only seen after it.
+    for (before, after, may_have_run) in [
+        (Says(true), Nothing, true),
+        (Nothing, Says(true), true),
+        (SaysSomething, Nothing, true),
+        (Says(false), Nothing, false),
+        (Nothing, Says(false), false),
+        (Nothing, Nothing, false),
+    ] {
+        for harbour in [false, true] {
+            let what = format!("{before:?}, then {after:?}, Harbour {harbour}");
+            let data = fixture();
+            let (dir, engine) = if harbour {
+                super::super::tests::left_by_other(&data, Mode::Review, None, &foreign)
+            } else {
+                left_behind(&data, Some(Mode::Review), None, &native)
+            };
+            let put = |other| match other {
+                Nothing => {}
+                Says(allow) => {
+                    let reply = json!({"request":1,"allow":allow});
+                    fs::write(dir.join("answer-1"), format!("{reply}\n")).unwrap();
+                }
+                SaysSomething => fs::create_dir(dir.join("answer-1")).unwrap(),
+            };
+            let mut agent = Agent::default();
+            agent.attach(&dir).unwrap();
+            wait(&mut agent, &what, |a| a.pending_review().is_some());
+            // This window has not looked again since.
+            put(before);
+            assert!(agent.stop_target(agent.target().unwrap()));
+            assert!(agent.pending_review().is_none() && agent.last().review.is_none());
+            put(after);
+            end_engines([engine]);
+            wait(&mut agent, &what, |a| !a.running());
+            let last = agent.last();
+            assert_eq!(last.status, "Stopped", "{what}");
+            assert_eq!(
+                last.notice == super::super::UNSETTLED,
+                may_have_run,
+                "{what}"
+            );
+            if !harbour {
+                let says = if may_have_run {
+                    "Outcome unknown"
+                } else {
+                    "Not run"
+                };
+                assert_eq!(last.tools[0].result, says, "{what}");
+            }
+        }
+    }
+
+    // What the engine says about it counts more than an answer.
+    let data = fixture();
+    let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &native);
+    let mut agent = Agent::default();
+    agent.attach(&dir).unwrap();
+    wait(&mut agent, "the question", |a| a.pending_review().is_some());
+    fs::write(dir.join("answer-1"), "{\"request\":1,\"allow\":true}\n").unwrap();
+    assert!(agent.stop_target(agent.target().unwrap()));
+    let result = json!({"type":"item.completed","id":2,"stop":null,"item":{"type":"tool_result","call_id":"c1","status":"interrupted","output":""}});
+    let mut record = File::options()
+        .append(true)
+        .open(dir.join("record"))
+        .unwrap();
+    writeln!(record, "{result}").unwrap();
+    end_engines([engine]);
+    finish(&mut agent);
+    assert_eq!(agent.last().tools[0].result, "Stopped");
+    assert_eq!(agent.last().notice, "");
+}
+
 /// A turn of this version that stopped being followed while it asked `event`.
 fn asking(data: &Path, mode: Mode, event: &Value) -> (PathBuf, File) {
     let started = json!({"type":"turn.started","session":"bay","version":1});

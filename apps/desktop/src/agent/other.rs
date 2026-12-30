@@ -631,6 +631,7 @@ impl Answer {
         if other.unshown == Some(request) {
             return;
         }
+        self.aside = Default::default();
         let tried = self.review.as_ref().is_some_and(Review::tried);
         let review = self.review.as_ref().and_then(|it| it.other.as_ref());
         let asked = self.questions.take().map(|asked| asked.who);
@@ -757,7 +758,7 @@ impl Answer {
         let name = called(&item["kind"]);
         let looks = matches!(name, "Read file" | "Search files" | "Web page");
         if !result.is_empty() {
-            self.approved.remove(&id.to_string());
+            self.reported(&id.to_string());
             // Anything else can have written something, whatever came of it.
             self.writes += usize::from(!looks && !matches!(result, "Declined" | "Skipped"));
         }
@@ -815,6 +816,7 @@ impl Answer {
         self.messages = Vec::new();
         // The turn has a result, so what belonged to no step is settled too.
         self.approved.retain(|call| call.parse::<u64>().is_ok());
+        self.aside.0.take_if(|review| review.call().is_none());
         let declined = self.tools.iter().any(|step| step.result == "Declined");
         let ended = v["cleanup"] == status::COMPLETE;
         let outcome = match v["outcome"].as_str() {
