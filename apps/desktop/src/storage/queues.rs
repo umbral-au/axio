@@ -101,6 +101,10 @@ impl Copies {
         std::mem::swap(&mut self.file.version, &mut self.other);
     }
 
+    pub(crate) fn can_save_agents(&self) -> bool {
+        !self.unreadable || self.file.path.ends_with(OTHER.1)
+    }
+
     pub(crate) fn unchanged(&mut self) -> io::Result<()> {
         self.file.unchanged()?;
         if self.unreadable {
@@ -313,12 +317,12 @@ pub(crate) fn open(data: &Path, root: &Path, now: u64) -> io::Result<(Copies, Ve
             copies.unreadable = true;
             rows
         }
-        (Ok(Some(rows)), Err(_)) => {
+        (Ok(rows), Err(_)) => {
             copies.flip();
             copies.unreadable = true;
-            rows
+            rows.unwrap_or_default()
         }
-        (Err(e), _) | (_, Err(e)) => return Err(e),
+        (Err(e), _) => return Err(e),
     };
     let mut rows = all.clone();
     for row in &mut rows {

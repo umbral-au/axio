@@ -51,5 +51,7 @@ Otherwise both queues stay paused and separate.
 If more than eight messages belong
 to one saved chat, the rest open in a separate paused chat. While the
 copies together exceed a file’s count or size limit, each file keeps
-its own messages. New copies wait for room. Unreadable copies stay
-untouched.
+its own messages. New copies wait for room. An unreadable file stays
+untouched. If that file is `agent-queues.json`, Axio can still save
+its own follow-ups. Messages to other agents stay in the window and
+count as unsaved.

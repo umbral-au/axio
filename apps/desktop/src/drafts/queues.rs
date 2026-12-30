@@ -27,7 +27,13 @@ pub struct Queues {
 }
 
 // Returns the rows to keep and how many open follow-ups they leave out.
-fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row>, usize) {
+fn collect(
+    store: &Copies,
+    saved: &[Row],
+    waiting: &[Row],
+    chats: &[Chat],
+    now: u64,
+) -> (Vec<Row>, usize) {
     let mut rows = waiting.to_vec();
     for chat in chats.iter().filter(|c| !c.follow_ups.is_empty()) {
         let key = chat
@@ -66,6 +72,7 @@ fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row
     for (fresh, _, r, i) in order {
         let item = &rows[r].items[i];
         if item.private
+            || item.agent.is_some() && !store.can_save_agents()
             || expired(item, now)
             || fresh && (count >= MAX_COUNT || bytes + item.text.len() > MAX_BYTES)
         {
@@ -124,7 +131,7 @@ impl Queues {
             row.items.retain(|i| !expired(i, now));
         }
         self.waiting.retain(|row| !row.items.is_empty());
-        let (rows, skipped) = collect(&self.saved, &self.waiting, chats, now);
+        let (rows, skipped) = collect(&self.store, &self.saved, &self.waiting, chats, now);
         if rows != self.saved {
             write(&mut self.store, &rows)?;
             self.saved = rows;

@@ -331,3 +331,51 @@ fn only_a_whole_unsaved_queue_in_the_other_file_counts_as_a_copy() {
         assert!(p.work.chats[1..].iter().all(Chat::queue_paused));
     }
 }
+
+#[test]
+fn an_unreadable_agent_file_still_allows_axio_to_save_its_own_messages() {
+    for existing in [true, false] {
+        let (root, data) = (fixture(), fixture());
+        let mut p = project(&root);
+        let at = now();
+        put_rows(&data, &p.root, SECOND, vec![]);
+        let bad = SECOND.path(&data, &p.root);
+        let bytes = store(&bad, "unreadable");
+        if existing {
+            let item = json!({"text":"earlier","queued":at});
+            put_rows(
+                &data,
+                &p.root,
+                FILE,
+                vec![json!({"chat":fingerprint(b"chat"),"items":[item]})],
+            );
+        }
+        p.check_queues(&data, at);
+        assert_eq!(
+            p.enable_queues(&data, true, at).unwrap(),
+            (usize::from(existing), 0)
+        );
+        p.chat_mut().agent.choice.agent = Some(other());
+        queue(&mut p, "only here");
+        p.chat_mut().agent.choice.agent = None;
+        queue(&mut p, "mine");
+        assert_eq!(p.save_queues(at).unwrap(), 1);
+        assert_eq!(p.queue_recovery(), "Some not saved");
+        assert!(p.loses_follow_ups());
+        if existing {
+            assert!(p.next_is_copied(p.selected));
+            p.take_queued(p.selected, 0).unwrap();
+        }
+        assert!(!p.next_is_copied(p.selected));
+        assert_eq!(texts(p.chat()), ["only here", "mine"]);
+        let path = FILE.path(&data, &p.root);
+        assert_eq!(copies(&path), [["mine"]]);
+        assert!(!stored(&path).contains("claude"));
+        drop(p);
+        let mut p = project(&root);
+        assert_eq!(p.enable_queues(&data, true, now()).unwrap(), (1, 0));
+        assert_eq!(texts(p.chat()), ["mine"]);
+        assert!(p.chat().queue_paused());
+        assert_eq!(fs::read(&bad).unwrap(), bytes);
+    }
+}
