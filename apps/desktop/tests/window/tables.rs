@@ -472,6 +472,7 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
     let shell = app.projects[1].work.terminals.current().unwrap();
     // Left out: what starts a program, opens a window of the system, ends the
     // app or a project, or needs a turn. Other trials do those.
+    #[cfg_attr(windows, expect(unused_mut))]
     let mut all: Vec<Pressed> = list! {
         Command::SavePreferences;
         Command::ClearPreferences;
