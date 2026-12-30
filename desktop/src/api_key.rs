@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn the_command_line_tool_knows_the_same_providers() {
-        let auth = include_str!("../../src/auth.rs");
+        let auth = include_str!("../../apps/cli/src/auth.rs");
         for p in PROVIDERS {
             for text in [p.id, p.name, p.variable] {
                 assert!(auth.contains(&format!("\"{text}\"")), "{text}");

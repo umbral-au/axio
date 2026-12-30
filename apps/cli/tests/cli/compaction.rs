@@ -16,10 +16,10 @@ use super::{
 };
 
 const CHAT_READ: &[u8] =
-    include_bytes!("../../crates/axio-openai/tests/fixtures/chat/read-call.sse");
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/read-call.sse");
 const CHAT_ANSWER: &[u8] =
-    include_bytes!("../../crates/axio-openai/tests/fixtures/chat/answer.sse");
-const CHAT_TEXT: &[u8] = include_bytes!("../../crates/axio-openai/tests/fixtures/chat/text.sse");
+    include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/answer.sse");
+const CHAT_TEXT: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
 
 /// A notes file whose read is about `lines` × 19 bytes of tool output.
 pub(super) fn notes(workspace: &Workspace, lines: usize) {
@@ -996,7 +996,7 @@ fn after_a_compaction_only_the_reasoning_that_followed_it_is_sent_back() {
         vec![pair("after-1"), pair("after-2")],
     ];
     // A summary written with and without thinking.
-    let plain: &[u8] = include_bytes!("../../crates/axio-anthropic/tests/fixtures/text.sse");
+    let plain: &[u8] = include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
     for summary in [&messages_reply("summary", None, 50), plain] {
         let model = "anthropic:fixture-model";
         let sent = reasoning_sent_back(model, messages_command, messages_reply, summary);

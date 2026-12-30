@@ -14,8 +14,8 @@ use super::{
     events, messages_command, request_parts, responses_command, result, start, text,
 };
 
-const MESSAGES_TEXT: &[u8] = include_bytes!("../../crates/axio-anthropic/tests/fixtures/text.sse");
-const CHAT_TEXT: &[u8] = include_bytes!("../../crates/axio-openai/tests/fixtures/chat/text.sse");
+const MESSAGES_TEXT: &[u8] = include_bytes!("../../../../crates/axio-anthropic/tests/fixtures/text.sse");
+const CHAT_TEXT: &[u8] = include_bytes!("../../../../crates/axio-openai/tests/fixtures/chat/text.sse");
 
 /// `effort-model` (Responses) takes off to xhigh, defaults to medium and
 /// writes at most 50,000 tokens. `plain-model` has no levels and

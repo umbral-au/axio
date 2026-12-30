@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag for the draft prerelease, v followed by the version in Cargo.toml. Leave it empty to rehearse without a draft
+        description: Tag for the draft prerelease, v followed by the version in apps/cli/Cargo.toml. Leave it empty to rehearse without a draft
         type: string
         required: false
 

@@ -469,11 +469,12 @@ class Rehearsal(unittest.TestCase):
         for name in ("scripts/rehearse.py", "scripts/mac_app.py", "scripts/notices.py", "desktop/package.py"):
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(rehearse.ROOT / name, copy / name)
-        cargo = (rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        cargo = (rehearse.ROOT / "apps/cli/Cargo.toml").read_text(encoding="utf-8")
+        (copy / "apps/cli").mkdir(parents=True)
         for version, sha, reason in (
                 ("0.1.0-alpha.1", head, "may package only 0.1.0-alpha.3, but Cargo says 0.1.0-alpha.1"),
                 (rehearse.CANDIDATE, "b" * 40, "not the dispatched commit")):
-            (copy / "Cargo.toml").write_text(
+            (copy / "apps/cli/Cargo.toml").write_text(
                 cargo.replace(rehearse.CANDIDATE, version), encoding="utf-8")
             for action in ("build", "desktop", "index"):
                 with self.subTest(version=version, action=action):
@@ -492,9 +493,12 @@ class Rehearsal(unittest.TestCase):
 
     def test_each_workspace_member_has_the_release_version(self):
         manifest = rehearse.tomllib.loads((rehearse.ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-        for member in manifest["workspace"]["members"]:
+        members = [path for member in manifest["workspace"]["members"]
+                   for path in rehearse.ROOT.glob(f"{member}/Cargo.toml")]
+        self.assertGreater(len(members), 5)
+        for member in members:
             with self.subTest(member=member):
-                source = (rehearse.ROOT / member / "Cargo.toml").read_text(encoding="utf-8")
+                source = member.read_text(encoding="utf-8")
                 self.assertEqual(rehearse.tomllib.loads(source)["package"]["version"], rehearse.VERSION)
         desktop = (rehearse.ROOT / "desktop/Cargo.toml").read_text(encoding="utf-8")
         self.assertEqual(rehearse.tomllib.loads(desktop)["package"]["version"], rehearse.VERSION)

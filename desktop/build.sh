@@ -67,7 +67,7 @@ engine_target="$CARGO_TARGET_DIR/engine"
 (
     cd ..
     unset AXIO_REVISION
-    if git diff --quiet HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml src crates; then
+    if git diff --quiet HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml apps/cli/Cargo.toml apps/cli/src crates; then
         export AXIO_REVISION="$(git rev-parse HEAD)"
     fi
     export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false

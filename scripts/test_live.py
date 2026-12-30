@@ -325,7 +325,7 @@ class Pricing(unittest.TestCase):
         self.assertEqual(plan.worst, 682_304)
 
     def test_the_go_provider_matches_axio(self):
-        text = (live.ROOT / "src" / "provider.rs").read_text(encoding="utf-8")
+        text = (live.ROOT / "apps/cli/src/provider.rs").read_text(encoding="utf-8")
         self.assertIn(f'const GO_KEY: &str = "{live.GO.key}";', text)
         self.assertIn(f'const GO_ENDPOINT_VARIABLE: &str = "{live.GO.endpoint}";', text)
         self.assertRegex(text, rf'const GO_MODELS: .*"{re.escape(live.GO.model)}"')

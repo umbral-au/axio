@@ -8,7 +8,7 @@ const SEES: &str = "openai:gpt-6.2-sol";
 const CLAUDE: &str = "anthropic:claude-fable-5-1";
 
 const MESSAGES_TEXT: &[u8] =
-    include_bytes!("../../../crates/axio-anthropic/tests/fixtures/text.sse");
+    include_bytes!("../../../../../crates/axio-anthropic/tests/fixtures/text.sse");
 
 fn chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = (body.len() as u32).to_be_bytes().to_vec();
