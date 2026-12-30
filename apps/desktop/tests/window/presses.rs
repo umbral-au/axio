@@ -1,0 +1,363 @@
+//! Presses of Return, and of the key that sends from everywhere, that were
+//! meant for something else or come before the draft is whole. The native text
+//! keeps such keys to itself, so it isn't tried here.
+use super::access::until;
+use super::interaction::draw;
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::{down, up};
+use crate::{chats, prompt, settings, turns};
+use gpui::EntityInputHandler;
+use std::time::Duration;
+
+const SENDS: &str = crate::keys::hint("cmd-enter", "ctrl-enter");
+
+async fn wait(cx: &mut AsyncApp, ms: u64) {
+    cx.background_executor()
+        .timer(Duration::from_millis(ms))
+        .await;
+}
+
+fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(command, w, cx);
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+fn sent(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> bool {
+    handle
+        .update(cx, |app, _, _| app.checking.take().is_some())
+        .unwrap()
+}
+
+fn said(handle: WindowHandle<Axio>, cx: &AsyncApp, start: &str) {
+    handle
+        .read_with(cx, |app, _| {
+            let text = &app.notice.text;
+            assert!(text.starts_with(start), "{text:?} instead of {start:?}");
+        })
+        .unwrap();
+}
+
+fn put(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    handle
+        .update(cx, |app, w, cx| {
+            let end = text.len();
+            app.editor
+                .set(text, (3, "Agent prompt"), end, "presses", cx);
+            app.capture();
+            app.focus_editor(w, cx);
+            app.notice.settle();
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+/// Every step starts and ends with `text` in the message box of an idle chat.
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    choice(handle, cx).await;
+    switch(handle, cx).await;
+    unseen(handle, cx).await;
+    another_app(handle, cx).await;
+    renaming(handle, cx).await;
+    dictation(handle, cx).await;
+    recovered(handle, cx, text).await;
+    pictures(handle, cx, text).await;
+    new_chats(handle, cx).await;
+    put(handle, cx, text);
+    wait(cx, 800).await;
+    eprintln!("Presses passed.");
+}
+
+fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, list: Command, row: &str) {
+    act(handle, cx, list);
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set(row, (4, "Search"), row.len(), "", cx);
+            app.update_picker(0, w, cx);
+            let picker = app.picker.as_ref().unwrap();
+            let first = &picker.entries[picker.matches[picker.selected]].label;
+            assert_eq!(first, row);
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+// The press that chooses from a list goes on in the message box.
+async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    for marked in [false, true] {
+        pick(handle, cx, Command::Commands, "Focus prompt");
+        down(handle, cx, SENDS, false);
+        draw(handle, cx);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.picker.is_none() && app.editor.focused(w, cx));
+            })
+            .unwrap();
+        for _ in 0..3 {
+            down(handle, cx, SENDS, marked);
+            assert!(!sent(handle, cx), "a held key sent, marked {marked}");
+        }
+        up(handle, cx, SENDS);
+        wait(cx, 150).await;
+        down(handle, cx, SENDS, false);
+        up(handle, cx, SENDS);
+        assert!(sent(handle, cx), "the next press was lost");
+        wait(cx, 150).await;
+    }
+}
+
+// Its row stays selected, so every repeat would switch once more.
+async fn switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let new_line = |cx: &mut AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.send_key.new_line)
+            .unwrap()
+    };
+    let row = crate::keys::hint("Return key", "Enter key");
+    pick(handle, cx, Command::Settings(settings::Command::Open), row);
+    for wanted in [true, false] {
+        for repeats in [None, Some(false), Some(true), Some(false)] {
+            down(handle, cx, "enter", repeats == Some(true));
+            draw(handle, cx);
+            assert_eq!(new_line(cx), wanted, "after {repeats:?}");
+        }
+        up(handle, cx, "enter");
+        wait(cx, 150).await;
+    }
+    list_key(handle, cx, "escape");
+    super::history::wait_loaded(handle, cx).await;
+    wait(cx, 800).await;
+}
+
+// A Compose key marks an empty text and then arrives itself.
+async fn unseen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.editor.view.update(cx, |view, cx| {
+                view.replace_and_mark_text_in_range(None, "", None, w, cx);
+            });
+        })
+        .unwrap();
+    down(handle, cx, "f13", false);
+    up(handle, cx, "f13");
+    down(handle, cx, "enter", false);
+    up(handle, cx, "enter");
+    assert!(!sent(handle, cx), "the end of an unseen letter sent");
+    wait(cx, 150).await;
+    down(handle, cx, "enter", false);
+    up(handle, cx, "enter");
+    assert!(sent(handle, cx), "the Return after it was lost");
+    wait(cx, 150).await;
+
+    let mark = |cx: &mut AsyncApp, marked: Option<std::ops::Range<usize>>| {
+        handle
+            .update(cx, |app, _, _| app.editor.raw.borrow_mut().marked = marked)
+            .unwrap();
+    };
+    mark(cx, Some(0..1));
+    down(handle, cx, SENDS, false);
+    up(handle, cx, SENDS);
+    assert!(!sent(handle, cx), "letters that can still change were sent");
+    said(handle, cx, "Nothing sent. Finish the word");
+    mark(cx, None);
+    wait(cx, 150).await;
+}
+
+// X11 says nothing about a key that is down when the window comes back.
+async fn another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    for key in ["enter", SENDS] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.back_from_another_app(w, cx);
+                app.notice.settle();
+            })
+            .unwrap();
+        wait(cx, 850).await;
+        for _ in 0..3 {
+            down(handle, cx, key, false);
+            assert!(!sent(handle, cx), "a {key} from another app sent");
+        }
+        said(handle, cx, "Nothing sent.");
+        up(handle, cx, key);
+        wait(cx, 150).await;
+        down(handle, cx, key, false);
+        up(handle, cx, key);
+        assert!(sent(handle, cx), "the next {key} was lost");
+        wait(cx, 150).await;
+    }
+}
+
+// The field for the name is still open, but the message box has the keyboard.
+async fn renaming(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let title = |app: &Axio| app.project().chat().title.clone();
+    let before = handle.read_with(cx, |app, _| title(app)).unwrap();
+    for key in ["enter", SENDS] {
+        act(handle, cx, Command::Chats(chats::Command::Rename));
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.input.is_some());
+                app.field.raw.borrow_mut().insert("half a na");
+                app.focus_editor(w, cx);
+                cx.notify();
+            })
+            .unwrap();
+        draw(handle, cx);
+        wait(cx, 800).await;
+        list_key(handle, cx, key);
+        assert!(sent(handle, cx), "{key} went to the name");
+        handle
+            .read_with(cx, |app, _| {
+                assert!(app.input.is_none());
+                assert_eq!(title(app), before, "{key} renamed the chat");
+            })
+            .unwrap();
+        wait(cx, 150).await;
+    }
+}
+
+// The key that dictates can be the first half of the one that sends, and a
+// command drops a file that is still being looked at.
+async fn dictation(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, _, cx| {
+            app.space_key = true;
+            app.path_drop = Some(gpui::Task::ready(()));
+            app.notice.settle();
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+    down(handle, cx, "ctrl-space", false);
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.notice.text, "Still adding the file.");
+            assert!(app.path_drop.take().is_some(), "the file was dropped");
+            assert!(app.voice.active.is_none());
+        })
+        .unwrap();
+    up(handle, cx, "ctrl-space");
+    until(handle, cx, "Space to come up", |app| !app.space.down()).await;
+    wait(cx, 800).await;
+}
+
+// The box had the keyboard all along while the copy was read.
+async fn recovered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    put(handle, cx, "");
+    wait(cx, 800).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let target = app.destination(false).unwrap();
+            app.apply_copy(target, "a saved draft", w, cx);
+            assert_eq!(app.editor.text(), "a saved draft");
+            app.notice.settle();
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!sent(handle, cx), "a draft that nobody saw was sent");
+    said(handle, cx, "Nothing sent.");
+    wait(cx, 800).await;
+    list_key(handle, cx, "enter");
+    assert!(sent(handle, cx));
+    put(handle, cx, text);
+    wait(cx, 800).await;
+}
+
+// A picture belongs to the chat it was pasted into, and Return waits until the
+// user could see what became of it.
+async fn pictures(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    let image = || {
+        gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(
+            gpui::ImageFormat::Png,
+            b"no picture".to_vec(),
+        ))
+    };
+    let (here, waiting) = handle
+        .update(cx, |app, w, cx| {
+            let here = (app.index, app.project().selected);
+            let view = app.editor.view.clone();
+            view.update(cx, |view, cx| view.paste(image(), w, cx));
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            assert!(app.checking.is_none(), "the draft went without it");
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
+            assert_eq!(app.editor.text(), text, "it was queued without it");
+            view.update(cx, |view, cx| view.paste(image(), w, cx));
+            app.act(Command::Chats(chats::Command::New), w, cx);
+            assert!(app.project().chat().pictures.is_empty(), "another chat");
+            let chats = &app.projects[here.0].work.chats;
+            (here, chats[here.1].pictures.len())
+        })
+        .unwrap();
+    assert_eq!(waiting, 2, "a picture is gone");
+    draw(handle, cx);
+    act(
+        handle,
+        cx,
+        Command::Chats(chats::Command::Show(here.0, here.1)),
+    );
+    put(handle, cx, text);
+    until(handle, cx, "the pictures", |app| {
+        !app.project().chat().pictures.reading()
+    })
+    .await;
+    wait(cx, 800).await;
+
+    let view = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                let view = app.editor.view.clone();
+                view.update(cx, |view, cx| view.paste(image(), w, cx));
+                app.take_pasted(cx);
+                assert!(app.project().chat().pictures.reading());
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    view(cx);
+    wait(cx, 800).await;
+    until(handle, cx, "the picture to fail", |app| {
+        !app.project().chat().pictures.reading()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().chat().pictures.is_empty());
+        })
+        .unwrap();
+    wait(cx, 800).await;
+}
+
+// An empty chat can take the place of another one that was never used.
+async fn new_chats(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let here = handle
+        .read_with(cx, |app, _| (app.index, app.project().selected))
+        .unwrap();
+    for _ in 0..2 {
+        act(handle, cx, Command::Chats(chats::Command::New));
+        handle
+            .update(cx, |app, _, cx| {
+                assert!(app.editor.insert(app.editor.draft_stamp(), "ok"));
+                app.capture();
+                cx.notify();
+            })
+            .unwrap();
+        list_key(handle, cx, "enter");
+        assert!(!sent(handle, cx), "a chat that just came up sent");
+        said(handle, cx, "Nothing sent.");
+        put(handle, cx, "");
+        wait(cx, 800).await;
+    }
+    act(
+        handle,
+        cx,
+        Command::Chats(chats::Command::Show(here.0, here.1)),
+    );
+}

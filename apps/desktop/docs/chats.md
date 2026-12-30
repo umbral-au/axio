@@ -53,16 +53,20 @@ dictate stay in the text.
 Return does nothing in an empty box and while you hold it down. It also
 does nothing in the first 0.7 seconds after the keyboard came to the
 box, for example from a question that closed or another app, or after
-another chat, dictated words or the name of a dropped file came into it.
-So a key meant for something else sends nothing. If there is a message,
-Axio says so, and you can press the key again.
+another chat, a recovered draft, dictated words, a picture or the name of
+a dropped file came into it, or failed to. So a key meant for something
+else sends nothing. If there is a message, Axio says so, and you can
+press the key again. On Linux, Axio can't tell a key that you still hold
+from before you came back, so in the first 3 seconds a Return without
+another key before it asks you to press it again.
 
 While Axio still adds a file that you dropped, records you or writes down
 what you said, neither key sends, and Axio says what it waits for.
 
 To type new lines with Return instead, choose **Settings → Return key**,
 then save your preferences to keep that for new windows. ⌘Return or
-Ctrl+Enter sends either way. Return in other fields, files and the
+Ctrl+Enter sends either way, once for each press, but not while you
+compose a word or write an agent an answer in your own words. Return in other fields, files and the
 scratchpad stays as it is. If an earlier version of Axio saves its
 preferences, it drops this choice, and Return sends again.
 

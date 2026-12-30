@@ -164,7 +164,12 @@ async fn speak(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 // Sends in each way there is, and nothing may go out, stop the recording or
 // lose a word.
-fn send_waits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, why: &str, keys: &[&'static str]) {
+async fn send_waits(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    why: &str,
+    keys: &[&'static str],
+) {
     let held = |app: &Axio| {
         assert_eq!(app.notice.text, why);
         assert!(app.voice.active.is_some(), "what was said is gone");
@@ -176,6 +181,7 @@ fn send_waits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, why: &str, keys: &[
             for cmd in [
                 Command::Turns(turns::Command::Ask),
                 Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Prompt(prompt::Command::ReusePrompt(1, true)),
             ] {
                 app.notice.settle();
                 app.act(cmd, w, cx);
@@ -193,6 +199,10 @@ fn send_waits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, why: &str, keys: &[
                 app.notice.settle();
             })
             .unwrap();
+        // One that comes sooner passes for a repeat.
+        cx.background_executor()
+            .timer(Duration::from_millis(150))
+            .await;
     }
 }
 
@@ -211,7 +221,7 @@ async fn send_while_speaking(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(800))
         .await;
-    send_waits(handle, cx, "Still recording what you say.", &[always]);
+    send_waits(handle, cx, "Still recording what you say.", &[always]).await;
     handle
         .read_with(cx, |app, _| assert!(app.recording, "the recording stopped"))
         .unwrap();
@@ -219,7 +229,7 @@ async fn send_while_speaking(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     control(handle, cx, true);
     control(handle, cx, false);
     let writing = "Still writing down what you said.";
-    send_waits(handle, cx, writing, &["enter", always]);
+    send_waits(handle, cx, writing, &["enter", always]).await;
     key(handle, cx, "ctrl-space", false);
     until(handle, cx, "words", |app| app.voice.active.is_none()).await;
     handle

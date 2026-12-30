@@ -899,7 +899,9 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.path_drop.take().is_some(), "Return dropped the file");
             app.act(ask(), w, cx);
             let queue = Command::Prompt(prompt::Command::QueueFollowUp);
-            for cmd in [ask(), queue] {
+            let reuse = Command::Prompt(prompt::Command::ReusePrompt(1, true));
+            let away = Command::Worktrees(worktrees::Command::Send);
+            for cmd in [ask(), queue, reuse, away] {
                 app.notice.settle();
                 app.path_drop = Some(gpui::Task::ready(()));
                 app.act(cmd, w, cx);
@@ -1057,6 +1059,7 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         cx.background_executor()
             .timer(Duration::from_millis(150))
             .await;
+        super::presses::run(handle, cx, &text).await;
     }
 
     list_key(handle, cx, "enter");

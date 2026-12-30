@@ -42,7 +42,8 @@ While you hold the key, the row shows when Axio records.
   does nothing. Press Escape to cancel on purpose. ⌘Return and Ctrl+Enter
   are different, because the message [waits for your
   words](chats.md#choose-what-return-does): the recording goes on and
-  nothing is sent. Right Ctrl with Enter in the first second still sends.
+  nothing is sent. Right Ctrl with Enter still sends in the first second,
+  as long as Axio isn't recording yet.
 - **You move on before the words arrive.** Axio still finishes them after
   you let go. If you switched chats or changed the draft meanwhile, it
   does not guess where they belong. It offers **Copy words** instead,
