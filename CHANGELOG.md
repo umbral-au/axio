@@ -1,8 +1,8 @@
 # Changelog
 
 Notable changes to Axio, newest first. Each release lists breaking
-changes first. A pull request that changes what users see or rely on
-adds its entry under Unreleased.
+changes first. A newer change waits in `changelog.d` until its release
+([how to write an entry](CONTRIBUTING.md#changelog-entries)).
 
 ## Unreleased
 

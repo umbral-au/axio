@@ -1,9 +1,16 @@
 version: 2
+# An update waits until its version is a week old, since a harmful one is mostly
+# found within days. Security updates don't wait. The rest come on a Saturday,
+# when nobody needs the runners. Times are in UTC.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: saturday
+      time: "14:00"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 1
     commit-message:
       prefix: "ci(deps)"
@@ -16,6 +23,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: saturday
+      time: "14:00"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     commit-message:
       prefix: "build(deps)"
@@ -29,6 +40,10 @@ updates:
     directory: /desktop
     schedule:
       interval: weekly
+      day: saturday
+      time: "14:00"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     commit-message:
       prefix: "build(deps)"
