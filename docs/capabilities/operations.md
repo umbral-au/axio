@@ -58,8 +58,9 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   files with code for it. The engine's checks on Linux and
   Windows are required, and one that is not needed counts as passed.
   Desktop's second variant, on a Mac a second round of the tests, and the
-  voice trial run for voice code, and all of them for unknown paths and the
-  label `full`. The Mac always runs the voice trial. Linux alone checks
+  voice trial run for voice code, and all of them for unknown paths and each
+  push with the label `full`. Adding the label starts the Mac's checks at
+  once. The Mac always runs the voice trial. Linux alone checks
   documentation-only changes, including privacy and public guide tests.
   One job, `gate`, reports on every PR. Each merge to main and the daily
   run check everything. Rehearsal and release require the engine and

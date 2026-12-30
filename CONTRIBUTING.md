@@ -312,8 +312,11 @@ have more. The files that were longer before are in
 If you make one shorter, run `python3 -B .github/ci/lengths.py` and commit the
 list. If a long file moves or the list has a merge conflict, add `--anew`.
 
-A label only adds checks. `full` starts the missing ones at once and
-counts for later pushes too.
+A label only adds checks. `full` starts all of the Mac's at once, since
+Linux and Windows run on every change to code anyway. It doesn't bring back
+what a change did not need there: Windows for documentation, the engine for a
+Desktop change and the other way round, or the variant with local voice. The
+next push does, for which the label asks for everything, or the merge.
 
 Every merge to `main` and the daily run check everything: the engine and
 Desktop on Linux, Windows and macOS. A run that has started finishes. A

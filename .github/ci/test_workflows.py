@@ -515,19 +515,24 @@ class WorkflowTests(unittest.TestCase):
                         self.assertIn(runner, hosted)
             self.assertEqual(text.count("vars."), len(macs.get(path.name, [])))
 
-    def test_the_full_label_only_adds_checks_beside_the_required_ones(self):
+    def test_the_full_label_starts_only_the_macs_checks_beside_the_required_ones(self):
         text = workflow("full.yml")
         trigger = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
         self.assertEqual(trigger.strip(), "pull_request:\n    types: [labeled]")
         full = jobs(text)
-        self.assertEqual(list(full), ["windows", "macos", "desktop"])
+        self.assertEqual(list(full), ["macos", "desktop"])
         for job in full.values():
             self.assertTrue(condition(job, github_event_label_name="full"))
             self.assertFalse(condition(job, github_event_label_name="bug"))
-        for name in ("windows", "macos"):
-            self.assertIn("python -B .github/ci/verify.py", full[name])
-        self.assertEqual(uses(full["desktop"], "desktop.yml"),
-                         dict(linux="true", windows="true", mac="true", variants="true"))
+        # The same as after a merge, on a Mac. Linux and Windows have run already,
+        # and the next push runs everything there too.
+        after = jobs(workflow("ci.yml"))
+        self.assertEqual(full["macos"].split("    runs-on: ")[1].strip(),
+                         after["macos"].split("    runs-on: ")[1].strip())
+        mac = uses(after["desktop-mac"], "desktop.yml")
+        self.assertEqual(uses(full["desktop"], "desktop.yml"), mac | dict(variants="true"))
+        self.assertEqual((mac["linux"], mac["windows"], mac["mac"]), ("false", "false", "true"))
+        self.assertNotRegex(text, r"ubuntu-latest|windows-latest")
         # A later check with the same name hides an earlier one, even if skipped.
         def names(file):
             return {(re.search(r"(?m)^    name: (.+)$", job) or [0, name])[1]

@@ -707,7 +707,7 @@ required, a skipped one counts as passed, and `gate` has been required with them
   Desktop tests twice, the second time with the interface of Linux and
   Windows, which test it themselves. That took 2.8 of 10.9 minutes. The
   second round follows the rule for the second variant: it runs after a
-  merge, daily, with the label `full`, in the rehearsal and the release,
+  merge, daily, with the label `full`, in the release and its rehearsal,
   and in a pull request that needs a Mac and changes voice code. It stays
   complete, since no other run has all tests with local voice. By hand
   `./apps/desktop/check.sh` still runs both rounds. The window trials, the
@@ -727,7 +727,8 @@ required, a skipped one counts as passed, and `gate` has been required with them
   merge. That asks for a Mac in 43 of 60 merges instead of 52, and in 14 of
   the newest 26 instead of 20. Since 20 December it would have let no fault
   of the app through, only one trial that failed by its own timing. The
-  label `full` adds everything. No label removes a check. Someone can also
+  label `full` adds the Mac's checks at once and everything from the next push
+  on. No label removes a check. Someone can also
   run the same checks on a Mac at the same commit and say so in the pull
   request. The window trials on the Mac may come after the merge.
 - **Chosen tests by hand.** Finding an unsteady test took a full round for
