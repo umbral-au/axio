@@ -1,6 +1,7 @@
 """Run check.sh with stand-ins for Cargo, Xcode and the build."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ import unittest
 DESKTOP = Path(__file__).resolve().parents[1]
 CARGO = """#!/bin/bash
 echo "cargo $*" >> "$CALLS"
+mkdir -p "$CARGO_TARGET_DIR"
 [[ -z ${AXIO_KEEP_GOING:-} ]] || echo "The setting reached Cargo." >> "$CALLS"
 if [[ -n ${FAIL:-} && $* == $FAIL ]]; then exit 7; fi
 """
@@ -29,6 +31,15 @@ if [[ $source == "tests/${FAIL_NATIVE:-}.m" ]]; then exit 5; fi
 printf '#!/bin/sh\\necho "System Quit passed."\\n' > "${*: -1}"
 chmod 755 "${*: -1}"
 """
+# Stands in for the two scripts that drive the app.
+TRIALS = """
+import os, sys
+from pathlib import Path
+name = Path(__file__).name
+with open(os.environ["CALLS"], "a") as calls:
+    calls.write(f"{name} {Path(sys.argv[1]).is_dir()} {sys.argv[2:]} {sys.stdin.read()!r}\\n")
+sys.exit(os.environ.get("FAIL_TRIALS"))
+"""
 
 
 @unittest.skipUnless(os.name == "posix", "requires Unix shell scripts")
@@ -41,6 +52,10 @@ class CheckTests(unittest.TestCase):
             desktop = home / "desktop"
             desktop.mkdir()
             shutil.copy2(DESKTOP / "check.sh", desktop)
+            window = desktop / "tests/window"
+            window.mkdir(parents=True)
+            for name in ("trials.py", "voice_trials.py"):
+                (window / name).write_text(TRIALS)
             (home / "scripts").mkdir()
             (home / "scripts/notices.py").touch()
             for path, text in ((tools / "cargo", CARGO), (desktop / "build.sh", BUILD),
@@ -52,20 +67,73 @@ class CheckTests(unittest.TestCase):
             env.update(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}", TMPDIR=str(home),
                        CALLS=str(home / "calls"), **extra)
             run = subprocess.run(["bash", str(desktop / "check.sh"), *args], env=env,
-                                 capture_output=True, text=True)
+                                 input="typed by a person", capture_output=True, text=True)
             return run, (home / "calls").read_text().splitlines()
 
     def test_every_check_runs_and_passes(self):
         run, calls = self.check("--voice-local")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual([call.split()[:2] for call in calls], [
-            ["cargo", "fmt"], ["cargo", "clippy"], ["cargo", "test"], ["build"],
-            ["cargo", "clippy"], ["cargo", "test"], ["cargo", "clippy"], ["cargo", "test"],
+            ["cargo", "fmt"], ["cargo", "clippy"], ["cargo", "clippy"], ["cargo", "clippy"],
+            ["build"], ["cargo", "test"], ["cargo", "clippy"], ["cargo", "test"],
             ["build", "--voice-local"],
         ])
         for call in calls:
             if call.startswith("cargo test"):
                 self.assertIn("--no-fail-fast", call)
+
+    def test_every_call_shares_one_build_of_the_speech_engine(self):
+        # Selected alone, a package gets other features in what it depends on,
+        # and Cargo then builds the speech engine again.
+        for system, *args in (("Linux", "--voice-local"), ("Darwin",)):
+            calls = [call for call in self.check(*args, system=system)[1]
+                     if call.startswith("cargo ")]
+            for call in calls:
+                self.assertNotRegex(call, r" (-p|--package|--exclude)\b")
+            first = calls[1]
+            self.assertTrue(first.startswith("cargo clippy "))
+            for part in ("--workspace", "--all-targets", "-D warnings"):
+                self.assertIn(part, first)
+            self.assertNotIn("--no-deps", first)
+
+    def test_the_dictation_tests_run_and_leave_out_only_the_one_for_a_real_model(self):
+        manual = [name for path in (DESKTOP / "dictation").rglob("*.rs") for name in
+                  re.findall(r"#\[ignore[^\n]*\n(?:#\[[^\n]*\n)*\s*fn (\w+)", path.read_text("utf-8"))]
+        for system, *args in (("Linux", "--voice-local"), ("Darwin",)):
+            tests = [call for call in self.check(*args, system=system)[1]
+                     if call.startswith("cargo test") and "--workspace" in call]
+            self.assertEqual(len(tests), 1)
+            self.assertIn("--include-ignored", tests[0])
+            self.assertIn(" --exact ", tests[0])
+            self.assertEqual(re.findall(r"--skip (\S+)", tests[0]), manual)
+
+    def test_every_variant_is_linted_beside_the_tests(self):
+        def variants(calls):
+            return {(re.search(r"--features (\S+)", call) or ["", "default"])[1]
+                    for call in calls if call.startswith("cargo clippy")}
+
+        window = {"window-trial", "window-trial,voice-integrated"}
+        self.assertEqual(variants(self.check("--voice-local")[1]),
+                         window | {"default", "voice-local"})
+        self.assertEqual(variants(self.check(system="Darwin")[1]),
+                         window | {"default", "navigation-trial", "portable-ui,voice-local"})
+        for option in ("--window", "--voice-window"):
+            self.assertEqual(variants(self.check(option)[1]), set())
+
+    def test_each_window_check_drives_the_app_with_its_own_script(self):
+        for option, name in (("--window", "trials.py"), ("--voice-window", "voice_trials.py")):
+            with self.subTest(option=option):
+                run, calls = self.check(option)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertTrue(calls[0].startswith("cargo build "))
+                # It gets the scratch folder, and no program reads what a person types.
+                self.assertEqual(calls[-1], f"{name} True [] ''")
+                self.assertEqual(sum("trials.py" in call for call in calls), 1)
+                self.assertTrue((DESKTOP / "tests/window" / name).is_file())
+                for going in ({}, {"AXIO_KEEP_GOING": "1"}):
+                    run, _ = self.check(option, FAIL_TRIALS="A trial did not finish.", **going)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn("A trial did not finish.", run.stderr)
 
     def test_a_person_sees_the_first_fault_at_once(self):
         run, calls = self.check("--voice-local", FAIL="clippy*")

@@ -2407,9 +2407,17 @@ runs the portable text and voice tests. The tests use real local shells
 and a scripted provider with isolated settings.
 They need no sign-in or live call.
 
+This command also lints the code of the window trials, since `--window`
+and `--voice-window` only build and run it. On Linux and Windows the
+voice trial is linted with `--voice-local`. Every call that covers the
+[dictation crate](dictation/src/lib.rs) selects the whole workspace,
+because Cargo would otherwise build the speech engine twice.
+
 Run `./desktop/check.sh --window` in a graphical session for editor
-interaction tests. They dispatch keyboard and pointer events to hidden
-GPUI windows with disposable projects. The navigation test runs with
+interaction tests. [One script](tests/window/trials.py) starts the app
+for each and fails unless it says that the trial passed. They dispatch
+keyboard and pointer events to hidden GPUI windows with disposable
+projects. The navigation test runs with
 the portable editor and, on macOS, also with AppKit text views. It
 checks early Return, cancellation, stale clicks, page keys, typing as
 Find opens, replacing the selected occurrence and undoing that change.
@@ -2528,9 +2536,10 @@ Another trial dictates. It asks for the speech model, receives a made-up
 one of four bytes, holds the key with made-up sound and scripted words
 and removes the model again. It uses no microphone and no network.
 
-Run `./desktop/check.sh --voice-window` in a graphical session to test
-switching between the agent and local voice controls and saving voice
-preferences in a hidden window. The trial uses synthetic component
+Run `./desktop/check.sh --voice-window` in a graphical session to run
+[the voice trials](tests/window/voice_trials.py). They test switching
+between the agent and local voice controls and saving voice preferences
+in a hidden window. The trial uses synthetic component
 paths, checks that an ordinary sample conversation offers no interruption
 switch, closes the setup dialog and changes playback settings without
 starting audio.
