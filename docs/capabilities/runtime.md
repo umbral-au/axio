@@ -563,7 +563,7 @@ I/O thread carries it out. See the
   only shell output is saved. Not yet done: a measured 100 MB run, and
   the output of a call interrupted by turn cancellation, which is saved
   but which Core records as interrupted without naming the handle.
-  Evidence: `crates/axio-runtime/src/process/tests.rs`
+  Evidence: `crates/axio-io/src/process/tests.rs`
   `the_byte_cap_bounds_memory_however_much_is_written`,
   `cut_output_is_kept_whole_while_memory_stays_bounded`,
   `output_cut_by_the_line_cap_alone_is_kept_too` and
@@ -783,7 +783,7 @@ I/O thread carries it out. See the
   a streaming loopback reply in
   `apps/cli/tests/cli.rs` (`interrupting_a_streaming_reply_exits_130_with_a_result`)
   and the transport tests cover the HTTPS phases of statement 3 in
-  `crates/axio-runtime/src/tests.rs`
+  `crates/axio-io/src/tests.rs`
   `cancellation_during_lookup_leaves_only_the_resolver_call`,
   `cancellation_during_connect`, `cancellation_during_the_tls_handshake`,
   `cancellation_while_waiting_for_the_response_head`,
@@ -1062,7 +1062,7 @@ I/O thread carries it out. See the
 - **Stage.** 03 · **Status.** Partially implemented: statement 1 holds
   for the standalone transport. Its connect, response and idle
   deadlines, 10, 30 and 120 s by default, end a stalled request with a
-  timeout in the network class: `crates/axio-runtime/src/tests.rs`
+  timeout in the network class: `crates/axio-io/src/tests.rs`
   `each_deadline_ends_the_request_as_a_network_failure` · **Docs.** [Ownership and cancellation](../target-architecture.md#ownership-and-cancellation)
 
 ## RUN-035 · Resend after a content-filter block

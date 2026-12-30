@@ -1280,5 +1280,4 @@ impl<'a, F: Future> Once<'a, F> {
 }
 
 #[cfg(test)]
-#[path = "../../../axio-runtime/src/process/tests.rs"]
 mod tests;

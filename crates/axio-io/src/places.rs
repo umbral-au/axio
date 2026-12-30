@@ -13,7 +13,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
-#[path = "../../axio-runtime/src/places/tests.rs"]
 mod tests;
 
 /// The environment variable that moves all of Axio's user data into one

@@ -503,5 +503,4 @@ impl fmt::Display for Lingering {
 impl std::error::Error for Lingering {}
 
 #[cfg(test)]
-#[path = "../../axio-runtime/src/tests/mod.rs"]
 mod tests;

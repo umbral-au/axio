@@ -229,7 +229,7 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   `crates/axio-anthropic/src/tests.rs` run
   `a_split_at_every_byte_boundary_reports_the_same_events`.
   Statement 4 is partly met. The transport tests in
-  `crates/axio-runtime/src/tests.rs` cover chunked HTTP, private-authority
+  `crates/axio-io/src/tests.rs` cover chunked HTTP, private-authority
   TLS and stalls. Separate loopback fixtures in `apps/cli/tests/cli.rs` and
   `apps/cli/tests/cli/endpoints.rs` exercise Responses, Messages and Chat
   Completions. Coverage of every format over both transports remains

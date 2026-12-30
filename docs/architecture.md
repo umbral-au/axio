@@ -1168,7 +1168,7 @@ address mapped into IPv6 does not count. The providers limit every
 plain HTTP request this way, and every request to a local endpoint
 ([decision 19](decisions.md#19--local-model-servers)).
 
-The [tests](../crates/axio-runtime/src/tests.rs) run loopback servers
+The [tests](../crates/axio-io/src/tests.rs) run loopback servers
 with a synthetic certificate authority, cancel every phase, and point
 names at loopback, beyond it and at mixed and mapped addresses.
 
@@ -2785,7 +2785,7 @@ The [saved output tests](../crates/axio-runtime/src/outputs/tests.rs)
 save through a keeper and read back by range and search, check the
 bytes saved, handles after a reopen, partial files, both budgets, a
 folder that cannot be written, refused handles, privacy and links. The
-[capture tests](../crates/axio-runtime/src/process/tests.rs) check what
+[capture tests](../crates/axio-io/src/process/tests.rs) check what
 reaches a keeper and the memory bound, the
 [session tests](../crates/axio-runtime/src/session/tests.rs) read saved
 output after a resume and on a branch, and the
