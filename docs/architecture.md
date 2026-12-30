@@ -73,7 +73,8 @@ A dependency used only in tests is marked as such.
 | [`axio-term`](../crates/axio-term/Cargo.toml) | Terminal input and inline rendering | None |
 | [`axio-files`](../crates/axio-files/Cargo.toml) | File access, identity, text and credential screening | None |
 | [`axio-git`](../crates/axio-git/Cargo.toml) | Repository inspection, line comparisons, confirmed Git writes and pull requests | `axio-files`, `axio-protocol` |
-| [`axio-desktop`](../apps/desktop/Cargo.toml) | Window layout, keyboard input, sound, drafts and queues | `axio-files`, `axio-git`, `axio-protocol`, `dictation` |
+| [`axio-worktrees`](../crates/axio-worktrees/Cargo.toml) | Listing, making, removing and getting back worktrees | `axio-files`, `axio-git`, `axio-protocol` |
+| [`axio-desktop`](../apps/desktop/Cargo.toml) | Window layout, keyboard input, sound, drafts and queues | `axio-files`, `axio-git`, `axio-protocol`, `axio-worktrees`, `dictation` |
 | [`dictation`](../apps/desktop/dictation/Cargo.toml) | Recording and local speech recognition | None |
 
 Libraries in `crates/` must not depend on packages in `apps/`. Only the CLI
@@ -180,10 +181,14 @@ steps and not time, so the same texts always give the same patch.
 environment of its own and within a time and a size. The package also stages,
 commits, pushes and opens pull requests. Each of these first returns a plan.
 Once a person has agreed in Desktop, the package checks the plan again and
-carries it out. Desktop keeps every such question and what makes or removes a
-worktree. It tells the package where Axio keeps its data, so that no list
-shows it. The engine reads Git for a model in its own way, and the two don't
-know each other.
+carries it out. Desktop keeps every such question. It tells the package where
+Axio keeps its data, so that no list shows it. The engine reads Git for a
+model in its own way, and the two don't know each other.
+
+[axio-worktrees](../crates/axio-worktrees/src/lib.rs) lists, makes, removes and
+gets back [worktrees](architecture/desktop/worktrees.md). It checks a plan again
+before it carries it out. Desktop asks the person, runs the set-up command and
+hands in where Axio keeps its data and what moves a folder to the Trash.
 
 ## Listing and export
 

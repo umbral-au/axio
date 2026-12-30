@@ -215,6 +215,7 @@ class CheckTests(unittest.TestCase):
                         if isinstance(wanted, dict) and "trial" in wanted.get("features", []):
                             found.append((path.relative_to(root).as_posix(), kind, name))
         self.assertEqual(found, [("apps/desktop/Cargo.toml", "dev-dependencies", "axio-git"),
+                                 ("apps/desktop/Cargo.toml", "dev-dependencies", "axio-worktrees"),
                                  ("crates/axio-providers/Cargo.toml", "dev-dependencies", "axio-io"),
                                  ("crates/axio-runtime/Cargo.toml", "dev-dependencies", "axio-io")])
 

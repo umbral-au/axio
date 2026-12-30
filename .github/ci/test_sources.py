@@ -12,6 +12,8 @@ EXCEPTIONS = {
         "It only asks Git what changed. How that process starts and ends is in process/.",
     "apps/desktop/src/activity/notify/system.rs":
         "It sends signal 0, which ends nothing and only asks whether a process is there.",
+    "crates/axio-worktrees/src/task/fixture.rs":
+        "Only tests use it. It makes and removes a project of its own in the temporary folder.",
 }
 # A Mac does these the way Linux and Windows do, so it checks them after the
 # merge unless they have code for it. Each file is named, never a whole folder.
@@ -30,9 +32,7 @@ SAME_ON_A_MAC = {
     "apps/desktop/src/storage/drafts.rs",
     "apps/desktop/src/storage/store.rs",
     "apps/desktop/src/turn_files.rs",
-    "apps/desktop/src/worktrees/repository/aside.rs",
     "apps/desktop/src/worktrees/repository/setup.rs",
-    "apps/desktop/src/worktrees/repository/task.rs",
     "crates/axio-files/src/disk.rs",
     "crates/axio-git/src/changes/pull_request/run.rs",
     "crates/axio-git/src/changes/write.rs",
@@ -47,6 +47,8 @@ SAME_ON_A_MAC = {
     "crates/axio-runtime/src/session/mod.rs",
     "crates/axio-settings/src/settings/save.rs",
     "crates/axio-settings/src/settings/trust.rs",
+    "crates/axio-worktrees/src/aside.rs",
+    "crates/axio-worktrees/src/task.rs",
 }
 
 
