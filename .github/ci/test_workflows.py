@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import changes
 import gate
+import try_tests
 import verdict as verdicts
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
@@ -241,7 +242,7 @@ class WorkflowTests(unittest.TestCase):
     def test_workflows_are_pinned_and_only_the_release_job_writes(self):
         self.assertEqual({p.name for p in WORKFLOWS.iterdir()},
                          {"ci.yml", "desktop.yml", "full.yml", "resume.yml", "rehearse.yml",
-                          "release.yml"})
+                          "release.yml", "try.yml"})
         for path in WORKFLOWS.iterdir():
             text = workflow(path.name)
             self.assertIn("\npermissions:\n  contents: read\n", text)
@@ -454,6 +455,12 @@ class WorkflowTests(unittest.TestCase):
                         listed = re.findall(r"\bos: (.+)", job)
                         self.assertLessEqual(set(re.findall(r"[\w-]+", " ".join(listed))), hosted)
                         self.assertTrue(listed)
+                    elif path.name == "try.yml":
+                        # A person chooses, but only between these two.
+                        choice = re.fullmatch(r"\$\{\{ (.+) \}\}", runner)[1]
+                        machines = [evaluate(choice, inputs_system=system)
+                                    for system in ("Windows", "Linux", "macos-latest", "")]
+                        self.assertEqual(machines, ["windows-latest"] + ["ubuntu-latest"] * 3)
                     elif name in macs.get(path.name, []):
                         self.assertIn("vars.MAC_RUNNER", runner)
                     else:
@@ -482,6 +489,78 @@ class WorkflowTests(unittest.TestCase):
         # Another label must not cancel the run that this one started.
         self.assertIn("  group: full-${{ github.event.label.name }}-${{ github.ref }}\n", text)
         self.assertIn("types: [opened, synchronize, reopened]", workflow("ci.yml"))
+
+    def test_only_a_person_starts_chosen_tests(self):
+        text = workflow("try.yml")
+        trigger = text.split("\non:\n", 1)[1].split("\npermissions:\n", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^  (\w+):", trigger), ["workflow_dispatch"])
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", trigger),
+                         ["system", "part", "names", "times", "go_on"])
+        self.assertIn("        options: [Windows, Linux]\n", trigger)
+        self.assertIn(f"        options: [{', '.join(try_tests.PARTS)}]\n", trigger)
+        self.assertIn(f"1 to {try_tests.MOST}", trigger)
+        # Nobody else starts it, and nothing waits for it.
+        for path in WORKFLOWS.iterdir():
+            if path.name != "try.yml":
+                self.assertNotRegex(workflow(path.name), r"try\.yml|try_tests")
+
+    def test_chosen_tests_can_never_stand_in_for_a_required_check(self):
+        parts = jobs(workflow("try.yml"))
+        self.assertEqual(list(parts), ["chosen"])
+        name = re.search(r"(?m)^    name: (.+)$", parts["chosen"])[1]
+        self.assertEqual(name, "chosen tests")
+        # GitHub finds a required check by the name of its job alone.
+        for file in ("ci.yml", "full.yml", "desktop.yml"):
+            for job, lines in jobs(workflow(file)).items():
+                shown = re.search(r"(?m)^    name: (.+)$", lines)
+                self.assertNotIn(name, (job, shown and shown[1]))
+        for word in ("changes.py", "gate.py", "verdict.py", "GITHUB_OUTPUT", "outputs:"):
+            self.assertNotIn(word, workflow("try.yml"))
+
+    def test_what_a_person_types_never_becomes_shell(self):
+        text = workflow("try.yml")
+        job = jobs(text)["chosen"]
+        # The free text goes into variables of the job, once, and nowhere else.
+        for name, variable in (("names", "TRY_NAMES"), ("times", "TRY_TIMES"),
+                               ("go_on", "TRY_GO_ON"), ("part", "TRY_PART")):
+            self.assertIn(f"      {variable}: ${{{{ inputs.{name} }}}}\n", job.split("    steps:")[0])
+        for name in ("names", "times", "go_on"):
+            self.assertEqual(text.count(f"inputs.{name}"), 1, name)
+        self.assertNotIn("github.event.inputs", text)
+        for part in re.split(r"(?m)^      - ", job)[1:]:
+            command = part.split("run:", 1)[-1] if "run:" in part else ""
+            self.assertNotIn("${{", command)
+            self.assertNotRegex(command, r"TRY_|eval")
+        # The script refuses other characters before anything is installed.
+        steps = [line for line in re.findall(r"(?m)^ +(?:- )?run: (.+)$", job)]
+        self.assertEqual(steps[0], "python -B .github/ci/try_tests.py check")
+
+    def test_chosen_tests_run_as_they_do_in_the_checks(self):
+        text = workflow("try.yml")
+        job = jobs(text)["chosen"]
+        # The engine's checks on Windows run outside Git's Bash, which would
+        # bring tools of its own.
+        shell = re.search(r"(?m)^        shell: \$\{\{ (.+) \}\}$", job)[1]
+        for system, part, used in (("Windows", "engine", "pwsh"), ("Windows", "desktop", "bash"),
+                                   ("Windows", "window", "bash"), ("Linux", "engine", "bash")):
+            self.assertEqual(evaluate(shell, inputs_system=system, inputs_part=part), used)
+        install = step(job, "Install Linux packages")
+        fetch = step(job, "Fetch the dependencies")
+        for system, part, installs, fetches in (
+                ("Linux", "engine", False, False), ("Linux", "window", True, True),
+                ("Windows", "engine", False, False), ("Windows", "desktop", False, True)):
+            known = dict(inputs_system=system, inputs_part=part)
+            self.assertEqual(condition(install, **known), installs)
+            self.assertEqual(condition(fetch, **known), fetches)
+        shared = jobs(workflow("desktop.yml"))["window"]
+        self.assertEqual(fetch.split("run: ", 1)[1].strip(),
+                         step(shared, "Fetch the dependencies").split("run: ", 1)[1].strip())
+        self.assertIn("\n      CARGO_BUILD_JOBS: 4\n", job)
+        # A round that hangs is cut off, and the summary still says which.
+        self.assertRegex(step(job, "Run the tests"), r"(?m)^        timeout-minutes: \d+$")
+        self.assertIn("if: ${{ !cancelled() }}\n", step(job, "Say what ran"))
+        for word in ("upload-artifact", "--release", "package.sh", "continue-on-error"):
+            self.assertNotIn(word, text)
 
     def test_the_desktop_workflow_judges_every_job_it_has(self):
         text = workflow("desktop.yml")
@@ -616,7 +695,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("xvfb-run -a ./desktop/check.sh --window", job)
         gate = desktop("check.sh")
         self.assertIn("--features window-trial\n", gate)
-        self.assertIn('python3 -B tests/window/trials.py "$scratch" </dev/null\n', gate)
+        self.assertIn('python3 -B tests/window/trials.py "$scratch" "$@" </dev/null\n', gate)
         trials = desktop("tests/window/trials.py")
         self.assertIn("--window-trial", trials)
         self.assertIn("Window trial passed.", trials)

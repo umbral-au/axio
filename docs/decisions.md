@@ -710,6 +710,10 @@ required, a skipped one counts as passed, and `gate` has been required with them
   label `full` adds everything. No label removes a check. Someone can also
   run the same checks on a Mac at the same commit and say so in the pull
   request. The window trials on the Mac may come after the merge.
+- **Chosen tests by hand.** Finding an unsteady test took a full round for
+  each attempt. A person can start a few tests by name on Windows or Linux
+  and repeat them. No other workflow starts or reads that run, and its job
+  shares no name with a check, so it can never stand in for one.
 - **Dependencies built once.** On Linux and Windows the run after a merge
   saves the outside packages that it built for Desktop, and pull requests
   start from them. Axio's own packages are taken out before saving and

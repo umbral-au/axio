@@ -1,0 +1,76 @@
+name: Try chosen tests
+
+# For whoever hunts a fault that only Windows or Linux shows, or wants to see
+# whether a repaired test holds: it builds only what the chosen tests need and
+# repeats them. A person starts it on a branch. It is no check of a change, and
+# `gate` never counts it.
+run-name: Try ${{ inputs.part }} on ${{ inputs.system }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: Where the tests run
+        type: choice
+        options: [Windows, Linux]
+        required: true
+      part:
+        description: The engine's tests, Desktop's tests or Desktop's window trials
+        type: choice
+        options: [engine, desktop, window]
+        required: true
+      names:
+        description: Tests, by all or part of a name as in Cargo, or whole names of window trials. Separate them with spaces
+        type: string
+        required: true
+      times:
+        description: Rounds, 1 to 20
+        type: number
+        default: 1
+        required: true
+      go_on:
+        description: Run every round, also after a red one
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  chosen:
+    name: chosen tests
+    runs-on: ${{ inputs.system == 'Windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    # What a person types is only ever read from here, never put into a command.
+    env:
+      TRY_PART: ${{ inputs.part }}
+      TRY_NAMES: ${{ inputs.names }}
+      TRY_TIMES: ${{ inputs.times }}
+      TRY_GO_ON: ${{ inputs.go_on }}
+      CARGO_BUILD_JOBS: 4
+    defaults:
+      run:
+        # As in the checks, where only Desktop on Windows runs in Git's Bash.
+        shell: ${{ inputs.system == 'Windows' && inputs.part == 'engine' && 'pwsh' || 'bash' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check what was asked for
+        run: python -B .github/ci/try_tests.py check
+      - name: Install Linux packages
+        if: ${{ inputs.system == 'Linux' && inputs.part != 'engine' }}
+        run: .github/ci/linux_packages.sh
+      - name: Fetch the dependencies
+        if: ${{ inputs.part != 'engine' }}
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
+          ./desktop/fetch.sh
+      - name: Build what they need
+        run: python -B .github/ci/try_tests.py build
+      - name: Run the tests
+        timeout-minutes: 25
+        run: python -B .github/ci/try_tests.py run
+      - name: Say what ran
+        if: ${{ !cancelled() }}
+        run: python -B .github/ci/try_tests.py report
