@@ -94,17 +94,25 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 axio_trial_select_all(app.editor.raw.as_ptr())
             };
             #[cfg(not(axio_appkit))]
-            app.editor.select_all();
+            {
+                let stamp = app.editor.draft_stamp();
+                let revision = app.editor.revision();
+                assert_ne!(stamp, 0);
+                app.editor.select_all();
+                assert_eq!(app.editor.revision(), revision);
+                assert_ne!(app.editor.draft_stamp(), 0);
+                assert!(
+                    !app.editor.insert(stamp, "late speech"),
+                    "speech replaced a newer selection"
+                );
+                assert_eq!(app.editor.text(), draft);
+            }
             assert_eq!(app.editor.selection(), Some(0..draft.len()));
         })
         .unwrap();
     draw(cx);
     let revision = handle
         .read_with(cx, |app, _| app.editor.revision())
-        .unwrap();
-    #[cfg(not(axio_appkit))]
-    let stamp = handle
-        .read_with(cx, |app, _| app.editor.draft_stamp())
         .unwrap();
     show(cx);
     list_key(handle, cx, keys::hint("cmd-enter", "ctrl-enter"));
@@ -119,16 +127,6 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.picker.is_none() && app.editor.focused(w, cx));
             assert_eq!(app.editor.revision(), revision);
-            #[cfg(not(axio_appkit))]
-            {
-                assert_ne!(stamp, 0);
-                assert_ne!(app.editor.draft_stamp(), 0);
-                assert!(
-                    !app.editor.insert(stamp, "late speech"),
-                    "speech survived a change of focus"
-                );
-                assert_eq!(app.editor.text(), draft);
-            }
             assert_eq!(app.editor.selection(), Some(0..draft.len()));
         })
         .unwrap();
