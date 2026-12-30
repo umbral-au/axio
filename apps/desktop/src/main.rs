@@ -655,18 +655,15 @@ impl Axio {
                 sidebar_width: px(242.),
                 terminal_height: None,
             },
-
             unwrapped: false,
             quiet: false,
             bare_shell: false,
             text_size: theme::TextSize::default(),
-
             notice: Notice::default(),
             closing: false,
             sample,
             focus: cx.focus_handle(),
             terminal_focus: cx.focus_handle().tab_stop(true),
-
             grid_origin: Default::default(),
             grid_press: None,
             grid_link: false,

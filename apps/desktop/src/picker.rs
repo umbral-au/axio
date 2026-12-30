@@ -1,5 +1,5 @@
-//! Keyboard navigation in the current window. A picker owns its directory
-//! walk. Closing or replacing it makes late results ineligible.
+//! The frame around the list that is open. Closing or replacing it makes late
+//! results ineligible.
 use super::*;
 use std::sync::Arc;
 mod commands;
