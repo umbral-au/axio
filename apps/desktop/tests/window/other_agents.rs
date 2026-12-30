@@ -108,8 +108,8 @@ fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
         .unwrap()
 }
 
-// The trials before leave a small window with everything open, in which no
-// question has room beside its buttons.
+// In a small window with everything open no question has room beside its
+// buttons.
 pub(super) async fn room(
     handle: WindowHandle<Axio>,
     target: gpui::Size<gpui::Pixels>,
@@ -128,6 +128,59 @@ pub(super) async fn room(
         })
         .unwrap();
     draw(handle, cx);
+}
+
+// The number comes and goes while somebody types or is about to click. Only
+// empty room beside the controls gives way to it.
+async fn how_full(
+    turn: &mut Turn,
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<gpui::Pixels>,
+    cx: &mut AsyncApp,
+) {
+    use gpui::{px, size};
+    let number = |cx: &mut AsyncApp| drawn(handle, cx, &"chat-context".into());
+    let beside = |cx: &mut AsyncApp| {
+        let hint = drawn(handle, cx, &"recall".into());
+        let near = ["draft", "finder"];
+        let near = near.map(|id| drawn(handle, cx, &id.into()).expect("it is not drawn"));
+        (hint, near)
+    };
+    // Without the sidebar a display of 1024px has room for it too.
+    let shown = handle
+        .update(cx, |app, _, _| {
+            std::mem::replace(&mut app.layout.sidebar, false)
+        })
+        .unwrap();
+    room(handle, target, cx).await;
+    let before = beside(cx);
+    assert!(number(cx).is_none(), "a number that nobody reported");
+    eprintln!(
+        "The hint beside the number is drawn: {}",
+        before.0.is_some()
+    );
+    for (used, high) in [(68_400, false), (199_999, true)] {
+        turn.says(json!({"type":"agent.usage","context":{"used":used,"window":200_000}}));
+        until(handle, cx, "the number", |app| {
+            let last = app.project().chat().agent.fullness();
+            last.is_some_and(|it| it.high() == high)
+        })
+        .await;
+        assert!(number(cx).is_some(), "{used} is not shown");
+        assert_eq!(beside(cx), before, "{used} moved something");
+    }
+    prepare_viewport(handle.into(), size(px(730.), px(470.)), cx).await;
+    handle
+        .update(cx, |app, _, cx| {
+            app.set_text_size(crate::theme::TextSize::read(150).unwrap());
+            cx.notify();
+        })
+        .unwrap();
+    assert!(number(cx).is_none(), "it takes the room of the controls");
+    handle
+        .update(cx, |app, _, _| app.layout.sidebar = shown)
+        .unwrap();
+    room(handle, target, cx).await;
 }
 
 // A confirmation that fits the header takes no room from a question in a short
@@ -179,6 +232,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     room(handle, target, cx).await;
     second_try(handle, cx).await;
     let mut turn = Turn::new(handle, "review", cx);
+    how_full(&mut turn, handle, target, cx).await;
     let plan = |state: &str| json!({"type":"agent.plan","steps":[{"text":"Look","state":"done"},{"text":"Write","state":state},{"text":"Check","state":"pending"}]});
     turn.says(plan("active"));
     until(handle, cx, "the plan", |app| {
@@ -229,8 +283,15 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     assert_eq!(turn.answer(1), Some(json!({"request":1,"allow":true})));
 
     // The agent takes a question back while the button is down.
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
     turn.says(ask(2, "make low"));
     asks(handle, cx).await;
+    still_searching(handle, cx);
+    assert_eq!(turn.answer(2), None);
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
+    click(cx);
+    assert_eq!(turn.answer(2), None, "the time behind Settings counted");
     ready(handle, cx).await;
     press_approve(handle, cx, true, 1);
     turn.says(json!({"type":"request.withdrawn","request":2}));
@@ -364,7 +425,7 @@ async fn second_try(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 // The second press of a double click, whose first one was for something else.
-fn press_again(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: gpui::ElementId) {
+pub(super) fn press_again(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: gpui::ElementId) {
     let position = drawn(handle, cx, &id).unwrap().center();
     let events = [
         gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
@@ -388,6 +449,17 @@ fn press_again(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: gpui::ElementI
     draw(handle, cx);
 }
 
+fn still_searching(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open());
+            assert!(app.settings_page().unwrap().search.focused(w, cx));
+            assert!(!app.shows_chat(w));
+        })
+        .unwrap();
+}
+
 // Two questions with choices and words of the user's own.
 async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
     let id = |name: &str, run: u64, at: usize| {
@@ -399,6 +471,7 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
             app.editor.raw.borrow_mut().insert("a later thought");
         })
         .unwrap();
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
     turn.says(json!({"type":"desktop.question","request":6,"questions":[
         {"text":"Which table should stay?","free":true,"options":[
             {"label":"The long one","detail":"It has every harbour"},{"label":"The short one"}]},
@@ -407,6 +480,10 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         app.project().chat().agent.questions().is_some()
     })
     .await;
+    still_searching(handle, cx);
+    assert_eq!(turn.answer(6), None);
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
     let run = handle
         .update(cx, |app, w, cx| {
             assert!(app.editor.focused(w, cx), "the question took the keyboard");
@@ -655,4 +732,25 @@ async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
         })
         .unwrap();
     assert!(turn.answer(9).is_none());
+
+    // The turn's process is gone and left no result.
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.engine.unlock().unwrap();
+    until(handle, cx, "the end", |app| {
+        !app.project().chat().agent.running()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            let shown = &app.transcript.raw.borrow().text;
+            let outlives = shown.contains("A command of this agent may still be running.");
+            assert_eq!(outlives, cfg!(unix), "{shown}");
+        })
+        .unwrap();
+    // The app has removed the folder by now. `run` still has to find one, with
+    // a lock that is held: Windows refuses to unlock a file twice.
+    std::fs::create_dir_all(&turn.dir).unwrap();
+    turn.engine = crate::disk::create(&turn.dir.join("held")).unwrap();
+    turn.engine.lock().unwrap();
+    eprintln!("What may still run passed.");
 }

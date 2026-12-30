@@ -485,7 +485,7 @@ fn a_turn_somebody_asked_to_stop_is_never_told_about() {
         turn.until(|agent| agent.history[0].status == "Thinking");
         if here {
             let id = turn.chat.agent.latest_id;
-            assert!(turn.chat.agent.stop_target(id));
+            assert!(turn.chat.agent.stop_target(id).unwrap());
         } else {
             std::fs::write(turn.dir.join("stop"), "").unwrap();
         }

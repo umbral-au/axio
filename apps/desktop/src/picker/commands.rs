@@ -6,6 +6,10 @@ use worktrees::branches;
 
 pub struct Commands;
 
+fn visit(label: &str) -> Command {
+    Command::Settings(settings::Command::Visit(label.into()))
+}
+
 impl List for Commands {
     fn title(&self, _: &Axio) -> Cow<'static, str> {
         "Commands".into()
@@ -55,7 +59,7 @@ impl Commands {
                 keys::hint("⌘0", "Ctrl+0"),
                 Command::DefaultText,
             ),
-            ("Reset window layout", "", Command::ResetLayout),
+            ("Reset window layout", "", visit("Reset window layout")),
             (
                 "Open project…",
                 keys::hint("⌘O", "Ctrl+O"),
@@ -553,13 +557,27 @@ impl Axio {
                 Command::Changes(changes::Command::Lines),
             ));
         }
-        for entry in self.setting_rows() {
-            if !rows.entries.iter().any(|e| e.label == entry.label) {
-                rows.entries.push(entry);
-            }
-        }
+        rows.link_settings(self.setting_sections());
         rows.add_places(&self.projects, &self.recent);
         rows
+    }
+}
+
+impl Rows {
+    pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
+        for section in sections {
+            for setting in section.rows {
+                if self.entries.iter().any(|e| e.label == setting.label) {
+                    continue;
+                }
+                let cmd = match setting.command {
+                    Command::Sidebar | Command::Wider | Command::Narrower => setting.command,
+                    _ => visit(&setting.label),
+                };
+                self.entries
+                    .push(Entry::new(setting.label, section.title, cmd));
+            }
+        }
     }
 }
 

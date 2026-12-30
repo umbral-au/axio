@@ -72,7 +72,7 @@ work stays in the window either way.
 Use this to keep a shortcut to one project without
 [opening everything where you left off](#open-where-you-left-off).
 
-Open a folder and choose **Settings → Remember this project…**. Confirm
+Open a folder and choose **Settings → Projects → Remember this project…**. Confirm
 the folder and, if present, the current saved chat. On the start screen,
 choose **Resume** or **All recent…**. The command palette also offers
 **Resume recent project…**. Selecting a shortcut opens the project and

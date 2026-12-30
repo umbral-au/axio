@@ -291,28 +291,37 @@ impl Agent {
         } else {
             serde_json::json!({"request": request, "allow": false})
         };
-        let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
+        let (Some(flight), Some(answer)) = (&mut self.flight, self.history.last_mut()) else {
             return Err(GONE);
         };
         match flight.run.answer(request, &reply) {
             Ok(counts) => {
+                flight.unheard = None;
                 answer.keep_reply(&reply, counts);
+                answer.see_stop(&flight.run);
                 if counts {
                     Ok(())
+                } else if !flight.run.stopping() {
+                    Err("Axio can’t tell whether your answer arrived.")
                 } else {
                     Err("The turn is stopping. Axio can’t tell whether your answer arrived.")
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                answer.see_answer(&flight.run);
+                flight.see_answer(answer);
                 Err(GONE)
             }
             Err(e) => {
-                self.stop();
-                if e.kind() == io::ErrorKind::Interrupted {
-                    return Err("This turn has to stop. Nothing was sent.");
+                if let (Err(e), Some(flight)) = (self.stop(), &mut self.flight) {
+                    return Err(flight.missed(&e, lifetime::UNSENT));
                 }
-                Err("Axio could not send your answer, so it stopped the turn.")
+                Err(if !self.flight.as_ref().is_some_and(|f| f.told) {
+                    "Axio could not send your answer."
+                } else if e.kind() == io::ErrorKind::Interrupted {
+                    "This turn has to stop. Nothing was sent."
+                } else {
+                    "Axio could not send your answer, so it stopped the turn."
+                })
             }
         }
     }

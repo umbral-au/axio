@@ -175,6 +175,12 @@ impl Project {
         self.organization.as_ref()?.rows.get(key)
     }
 
+    /// How many chats have a saved name, pin or archive choice.
+    pub fn organized_chats(&self) -> usize {
+        self.organization.as_ref().map_or(0, |org| org.rows.len())
+    }
+
+    #[cfg(any(test, feature = "window-trial"))]
     pub fn organized_keys(&self) -> Vec<String> {
         self.organization
             .iter()

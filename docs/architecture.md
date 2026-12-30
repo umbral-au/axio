@@ -148,7 +148,7 @@ A folder in this table includes the file of the same name beside it.
 | `main.rs`, `areas.rs`, `rules.rs`, `keys.rs` | The state of the window, its commands, what each of them closes, and keyboard shortcuts with where the keyboard goes |
 | `prompt.rs`, `commits.rs` | The message box with its commands and what goes into its text, and the list of commits |
 | `workspace.rs`, `page.rs`, `layout.rs` | The chat on screen, pages that take its place, and how the window is divided |
-| `ask.rs`, `decision.rs`, `question.rs` | Questions from the system, from Axio and from an agent |
+| `ask.rs`, `decision.rs`, `question.rs` | Questions from the system, from Axio and from an agent, and which press of a key counts |
 | `editor.rs`, `markdown.rs`, `symbols.rs`, `syntax.rs`, `theme.rs` | The native text view, Markdown, the outline of a file, and colours |
 | `closing.rs`, `meanwhile.rs`, `recovery.rs` | Closing the window, turns that went on without it, and edits whose file changed or is gone |
 | `places.rs`, `process.rs`, `first_window.rs`, `platform_test.rs` | The data folder, how child processes take an interrupt, the launch check of a package and a test of the build script |

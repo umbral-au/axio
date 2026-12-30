@@ -82,6 +82,18 @@ what your agents have written so far. If that takes longer than about a
 second, it stays open and your agents go on as before. Try again in a
 moment.
 
+If Axio cannot pass on your stop, for example because the disk is full, it
+says so and stays open. The agent may still be running then, and its question
+still waits for you. From then on Axio answers nothing for you, not even in a
+turn that works without asking. Make room and stop it again. If this happens
+to several turns, one line names them all. Each leaves the line as soon as a
+stop or an answer gets through to it, or when it ends.
+
+If it fails once more when you close Axio, you can choose **Close anyway**.
+The agents that this question names may then keep working. After **Stop
+them** no queued message follows one of these turns by itself, also if Axio
+stays open.
+
 While Axio is closed:
 
 - **Read only** turns run to the end.
@@ -182,6 +194,13 @@ be silent, so that alone does not mean anything went wrong.
 
 A turn that fails names the cause and what to do next. "Nothing was sent"
 stands there only with the proof for it.
+
+On macOS and Linux, **A command of this agent may still be running** stands
+there if the turn ended without a result, for example because Axio had to end
+it by force. A command that the agent started, such as a test run or a
+server, can go on then. Axio does not know which one. Look for it in
+Activity Monitor or with `ps`, and end it there if you don't want it. After a
+restart of the computer nothing of it runs any more.
 
 What the agent writes is untrusted. Axio removes hidden characters, cuts long
 names and shows the text only as text. A turn from a newer version of Axio

@@ -424,11 +424,16 @@ impl Axio {
         }
         match result {
             Ok(()) => {
+                self.heard();
                 self.follow_reply();
                 self.answered((run, request), cx);
                 self.leave_card((run, request), window, cx);
             }
-            Err(problem) => self.fail(problem),
+            Err(problem) => {
+                if !self.say_unheard() {
+                    self.fail(problem);
+                }
+            }
         }
     }
 

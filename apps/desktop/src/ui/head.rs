@@ -34,6 +34,7 @@ impl Axio {
         &self,
         open: &page::Open,
         height: gpui::Pixels,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let title = open.page.title();
@@ -51,7 +52,7 @@ impl Axio {
                         .child(title),
                 ),
             )
-            .child(match open.page {
+            .child(match &open.page {
                 Page::Activity => button(
                     "page-search",
                     "Search…",
@@ -61,7 +62,12 @@ impl Axio {
                     )),
                     cx,
                 )
-                .aria_label("Search and filter activity"),
+                .aria_label("Search and filter activity")
+                .into_any_element(),
+                Page::Settings(state) if self.picker.is_none() => {
+                    state.search_box(window, cx).into_any_element()
+                }
+                Page::Settings(_) => div().into_any_element(),
             })
             .child(
                 button("page-close", "", Icon::Close, Command::Close, cx)
