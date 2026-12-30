@@ -1,14 +1,11 @@
 pub mod queue;
-mod terminals;
 use super::*;
 pub use crate::process::{default_interrupt, own_session};
 use crate::{
     pictures::Message,
     project::{Buffer, Chat},
-    terminal::Terminal,
 };
 use std::{collections::BTreeMap, time::Duration};
-pub(super) use terminals::terminal_label;
 
 // Runs `start` while this process ignores SIGINT, as it does when a script
 // starts the app as a background job. Tests that change it take turns.
@@ -44,7 +41,7 @@ impl OutputTarget {
 
 pub struct Work {
     pub chats: Vec<Chat>,
-    pub terminals: terminals::Terminals,
+    pub terminals: terminal::Terminals,
     pub panel: bool,
     pub expanded: bool,
 }

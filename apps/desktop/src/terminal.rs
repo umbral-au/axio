@@ -2,7 +2,12 @@
 //! Its private parts start and end programs, so nothing else is written there.
 mod commands;
 mod session;
+mod tabs;
+use super::*;
 pub use session::*;
+pub use tabs::Terminals;
+pub(crate) use tabs::terminal_label;
+use work::Work;
 
 #[derive(Clone)]
 pub enum Command {
