@@ -199,6 +199,32 @@ impl Axio {
         }
     }
 
+    /// The words for Return, if the rows do anything.
+    fn picker_returns(picker: &crate::picker::Picker) -> Option<&'static str> {
+        if let Some(list) = picker.list() {
+            list.returns()
+        } else if picker.shortcuts {
+            None
+        } else if picker.inserting_path() {
+            Some("↵  Insert name only")
+        } else if picker.go_to.is_some() || picker.symbols.is_some() {
+            Some("↵  Go")
+        } else if picker.moving_draft {
+            Some("↵  Move draft")
+        } else if picker.queue {
+            Some("↵  Load draft")
+        } else if picker.choosing.is_some() || picker.setup.is_some() || picker.setting_up {
+            Some("↵  Choose")
+        } else if let Some(naming) = &picker.naming {
+            Some(match naming {
+                files::Naming::Folder(_) => "↵  Create",
+                files::Naming::Move(..) => "↵  Review move",
+            })
+        } else {
+            Some("↵  Open")
+        }
+    }
+
     pub(super) fn picker_panel(
         &self,
         picker: &crate::picker::Picker,
@@ -274,6 +300,7 @@ impl Axio {
             return self.project_replace_panel(picker, panel, cx);
         }
         let count = self.picker_count(picker);
+        let returns = Self::picker_returns(picker);
         let mut results = column()
             .id("picker-results")
             .track_scroll(&picker.scroll)
@@ -320,9 +347,7 @@ impl Axio {
             let activity = chat.map(activity);
             let mut state = None;
             let mut heard = None;
-            let hint = if let Some(own) = &own {
-                own.hint.to_string()
-            } else if let Some(row) = activity {
+            let hint = if let Some(row) = activity {
                 state = row.state;
                 if state.is_none() && row.detail.is_empty() {
                     e.hint.clone()
@@ -330,6 +355,8 @@ impl Axio {
                     heard = Some(format!("{}{}", e.label, row.heard));
                     row.detail
                 }
+            } else if let Some(own) = &own {
+                own.hint.to_string()
             } else {
                 e.hint.to_owned()
             };
@@ -427,10 +454,10 @@ impl Axio {
                     .px(px(10.))
                     .flex_shrink_0()
                     .rounded(px(7.))
-                    .role(if picker.shortcuts {
-                        Role::Label
-                    } else {
+                    .role(if returns.is_some() {
                         Role::Button
+                    } else {
+                        Role::Label
                     })
                     .aria_label(heard.unwrap_or_else(|| format!("{} {}", e.label, hint)))
                     .aria_selected(selected)
@@ -456,7 +483,7 @@ impl Axio {
                     .children(state.map(parts::state_mark))
                     .child(muted(hint).flex_shrink_0())
                     .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-                    .when(!picker.shortcuts, |s| {
+                    .when(returns.is_some(), |s| {
                         s.cursor_pointer()
                             .hover(|s| s.bg(SURFACE_HOVER))
                             .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
@@ -522,6 +549,7 @@ impl Axio {
                                     .child(muted(keys::hint("⇧⌘⌫", "Ctrl+Shift+Del"))),
                                 )
                             })
+                            .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
                                     && picker.terminal_name.is_none()
@@ -539,12 +567,6 @@ impl Axio {
                                     )
                                 },
                             )
-                            .when_some(picker.start_replace(), |s, cmd| {
-                                s.child(
-                                    button("project-replace", "Replace…", Icon::Pen, cmd, cx)
-                                        .child(muted(keys::hint("⌥⌘F", "Ctrl+Alt+F"))),
-                                )
-                            })
                             .child(
                                 button("dismiss-picker", "", Icon::Close, Command::CancelField, cx)
                                     .aria_label("Close picker"),
@@ -655,34 +677,11 @@ impl Axio {
                                     .border_t_1()
                                     .border_color(BORDER_DEFAULT)
                                     .child(muted("↑ ↓  Select"))
-                                    .when(!picker.shortcuts, |s| {
-                                        s.child(muted(if picker.inserting_path() {
-                                            "↵  Insert name only"
-                                        } else if picker.go_to.is_some() || picker.symbols.is_some()
-                                        {
-                                            "↵  Go"
-                                        } else if picker.moving_draft {
-                                            "↵  Move draft"
-                                        } else if picker.queue {
-                                            "↵  Load draft"
-                                        } else if picker.choosing.is_some()
-                                            || picker.setup.is_some()
-                                            || picker.setting_up
-                                        {
-                                            "↵  Choose"
-                                        } else if let Some(naming) = &picker.naming {
-                                            match naming {
-                                                files::Naming::Folder(_) => "↵  Create",
-                                                files::Naming::Move(..) => "↵  Review move",
-                                            }
-                                        } else {
-                                            "↵  Open"
-                                        }))
-                                    })
-                                    .child(muted(if picker.shortcuts {
-                                        "Esc  Close"
-                                    } else {
+                                    .when_some(returns, |s, word| s.child(muted(word)))
+                                    .child(muted(if returns.is_some() {
                                         "Esc  Cancel"
+                                    } else {
+                                        "Esc  Close"
                                     }))
                                     .child(div().flex_1())
                                     .map(|s| add(Place::Foot, s, cx))

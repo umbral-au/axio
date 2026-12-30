@@ -436,31 +436,6 @@ impl Axio {
             app.show_choice(picker, "", (22, "Search choices for this chat"), window, cx);
         });
     }
-
-    pub(super) fn show_choice(
-        &mut self,
-        mut picker: Picker,
-        text: &str,
-        field: (i32, &'static str),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        picker.restore = window.focused(cx);
-        self.picker = Some(picker);
-        self.field
-            .set(text, field, text.encode_utf16().count(), "", cx);
-        window.focus(&self.field.view.focus_handle(cx), cx);
-        // The native field attaches on the next frame.
-        let this = cx.weak_entity();
-        window.on_next_frame(move |window, cx| {
-            let _ = this.update(cx, |app, cx| {
-                if app.picker.is_some() {
-                    window.focus(&app.field.view.focus_handle(cx), cx);
-                    app.field.focus_text();
-                }
-            });
-        });
-    }
 }
 
 #[test]
