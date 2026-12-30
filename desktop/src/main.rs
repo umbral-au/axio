@@ -37,6 +37,7 @@ mod notify;
 mod page;
 mod picker;
 mod pictures;
+mod places;
 mod project;
 mod question;
 mod recovery;

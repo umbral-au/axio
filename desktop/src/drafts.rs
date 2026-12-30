@@ -1,6 +1,8 @@
 // Recovery is a lease for one project and window. Chat organization uses
 // a separate opt-in and lease. Nothing here can run an agent or save a project file.
 pub(crate) use crate::digest::fingerprint;
+use crate::places::reject;
+pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
 use crate::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use crate::secrets::{readable, sensitive, sensitive_name, sensitive_path};
@@ -61,40 +63,6 @@ fn session_key(key: &str) -> bool {
     key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn reject() -> io::Error {
-    io::Error::other("Cannot use this recovery folder or its contents.")
-}
-
-pub(super) fn data_dir() -> io::Result<PathBuf> {
-    let from_env = |s: &str| {
-        std::env::var_os(s)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(path) = from_env("AXIO_DIR") {
-        return path.is_absolute().then_some(path).ok_or_else(reject);
-    }
-    #[cfg(windows)]
-    {
-        Ok(from_env("LOCALAPPDATA")
-            .filter(|v| v.is_absolute())
-            .ok_or_else(reject)?
-            .join("axio"))
-    }
-    #[cfg(unix)]
-    {
-        Ok(from_env("XDG_DATA_HOME")
-            .filter(|p| p.is_absolute())
-            .or_else(|| {
-                from_env("HOME")
-                    .filter(|p| p.is_absolute())
-                    .map(|p| p.join(".local/share"))
-            })
-            .ok_or_else(reject)?
-            .join("axio"))
-    }
-}
-
 #[cfg(windows)]
 pub(super) fn private(meta: &fs::Metadata, _mask: u32) -> bool {
     crate::disk::plain(meta)
@@ -138,12 +106,6 @@ impl Location {
         let path = self.path(data, root);
         path.symlink_metadata().is_ok() || path.with_file_name("pending").symlink_metadata().is_ok()
     }
-}
-
-pub(super) fn data_root() -> Option<PathBuf> {
-    data_dir()
-        .ok()
-        .map(|path| path.canonicalize().unwrap_or(path))
 }
 
 #[derive(Clone, PartialEq)]
