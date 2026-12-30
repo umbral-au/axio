@@ -443,6 +443,8 @@ pub(super) struct Result<'a> {
     pub(super) text: &'a str,
     /// How many items it had, by which a reader knows that it lacks none.
     pub(super) items: u64,
+    /// The same for what the user said meanwhile.
+    pub(super) steers: u64,
     pub(super) session: &'a str,
     pub(super) cleanup: &'a str,
 }
@@ -461,6 +463,7 @@ pub(super) fn result(result: &Result<'_>) -> Value {
         "next": result.next,
         "text": result.text,
         "items": result.items,
+        "steers": result.steers,
         "session": result.session,
         // What the agent says about both is in `agent.usage`.
         "usage": null,

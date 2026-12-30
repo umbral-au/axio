@@ -41,7 +41,7 @@
 //! | `agent.delivery` | `message` or `steer`, and the `state` of it: `arrived`, `not_arrived` or `unknown`. Only what did not arrive may be sent again. A `steer` that none names was never read |
 //! | `agent.notice` | `text`, one short line |
 //! | `turn.ended` | `outcome` and `stop` |
-//! | `result` | The last line, as in a turn of Axio's own, with `cause` and `next` for a turn that failed, and `cleanup`: `complete`, `incomplete` or `unknown`, which is all that is said unless the end was seen. `items` is the last id that an item got, by which a reader knows that it lacks none. It never has `desktop_turn`, since Axio cannot undo what another program did. A `text` that is too long for the line is cut |
+//! | `result` | The last line, as in a turn of Axio's own, with `cause` and `next` for a turn that failed, and `cleanup`: `complete`, `incomplete` or `unknown`, which is all that is said unless the end was seen. `items` is the last id that an item got and `steers` the last number of a `steer`, by which a reader knows that it lacks none. It never has `desktop_turn`, since Axio cannot undo what another program did. A `text` that is too long for the line is cut |
 //!
 //! `cause` is `not_installed`, `too_old`, `not_signed_in`, `start_timeout`,
 //! `silent`, `crashed`, `protocol`, `limit`, `conversation_lost`,

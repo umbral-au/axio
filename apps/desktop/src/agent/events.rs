@@ -59,7 +59,7 @@ impl Answer {
             self.items.insert(id, whole);
         }
         if kind == EventName::Result {
-            self.numbered = v["items"].as_u64();
+            (self.numbered, self.steered) = (v["items"].as_u64(), v["steers"].as_u64());
         }
         if self.other.is_some() && self.outcome.is_none() {
             return self.other_event(&v, kind);

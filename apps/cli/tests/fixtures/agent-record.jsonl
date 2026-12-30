@@ -17,4 +17,4 @@
 {"id":5,"item":{"text":"","type":"message"},"type":"item.started"}
 {"id":5,"item":{"text":"All tidy.","type":"message"},"stop":null,"type":"item.completed"}
 {"outcome":"completed","stop":null,"type":"turn.ended"}
-{"cause":null,"cleanup":"complete","cost":null,"error":null,"exit_code":0,"items":5,"next":null,"outcome":"completed","session":"SESSION","stop":null,"text":"All tidy.","turn_outcome":"completed","type":"result","usage":null,"version":1}
+{"cause":null,"cleanup":"complete","cost":null,"error":null,"exit_code":0,"items":5,"next":null,"outcome":"completed","session":"SESSION","steers":0,"stop":null,"text":"All tidy.","turn_outcome":"completed","type":"result","usage":null,"version":1}

@@ -172,6 +172,8 @@ pub struct Answer {
     items: BTreeMap<u64, bool>,
     // How many there were by the result, which the turn's process counted.
     numbered: Option<u64>,
+    // The same for what the user said to another agent meanwhile.
+    steered: Option<u64>,
     pub review: Option<Review>,
     /// What another agent wants to know. Only one of the two waits at once.
     pub questions: Option<Questions>,

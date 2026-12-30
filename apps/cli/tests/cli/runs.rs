@@ -181,6 +181,14 @@ fn numbered(events: &[Value]) {
     if events.last().is_none_or(|it| it["type"] != "result") || events.iter().any(loose) {
         return;
     }
+    // An agent's turn also says how many messages it was handed meanwhile, and
+    // tells of each what came of it.
+    if let Some(steers) = events.last().unwrap().get("steers") {
+        let told = events.iter().filter_map(|it| it["steer"].as_u64());
+        let mut told: Vec<_> = told.collect();
+        told.sort();
+        assert!(told.into_iter().eq(1..=steers.as_u64().unwrap()));
+    }
     let of = |kind: &str| -> Vec<u64> {
         let of = events.iter().filter(|it| it["type"] == kind);
         let mut ids: Vec<_> = of.map(|it| it["id"].as_u64().unwrap()).collect();

@@ -125,6 +125,7 @@ pub(crate) fn whole(own: bool, run: &str, prompt: &str) -> Answer {
         run: run.into(),
         outcome: Some("Complete"),
         numbered: Some(0),
+        steered: Some(0),
         text: format!("Reply of {run}."),
         other: (!own).then(|| Other::new(&harbour())),
         ..recorded(prompt)
@@ -139,7 +140,7 @@ pub(crate) fn whole_turn(session: &str, reply: &str) -> Vec<Value> {
         json!({"type":"item.started","id":1,"item":{"type":"message","text":""}}),
         json!({"type":"item.completed","id":1,"item":{"type":"message","text":reply}}),
         json!({"type":"turn.ended","outcome":"completed"}),
-        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete","items":1}),
+        json!({"type":"result","version":1,"session":session,"turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete","items":1,"steers":0}),
     ]
 }
 

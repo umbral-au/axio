@@ -727,6 +727,7 @@ impl Turn {
             next: next.as_deref(),
             text: self.items.last(),
             items: self.items.count(),
+            steers: self.steer - 1,
             session: self.log.id(),
             cleanup: match cleanup {
                 Cleanup::Complete => status::COMPLETE,

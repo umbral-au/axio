@@ -16,6 +16,8 @@ struct Turn {
     engine: Option<File>,
     // The last number that the process gave an item, also if its lines are lost.
     items: u64,
+    // The same for what the user said meanwhile.
+    steers: u64,
     _data: crate::project::Fixture,
 }
 
@@ -43,6 +45,7 @@ impl Turn {
             dir,
             engine: Some(engine),
             items: 0,
+            steers: 0,
             _data: data,
         };
         turn.says(json!({"type":"turn.started","session":"bay","version":1}));
@@ -56,6 +59,7 @@ impl Turn {
     }
 
     fn says(&mut self, event: Value) {
+        self.steers = self.steers.max(event["steer"].as_u64().unwrap_or(0));
         self.write(&event.to_string());
     }
 
@@ -91,7 +95,7 @@ impl Turn {
             "interrupted" => 130,
             _ => 1,
         };
-        let mut result = json!({"type":"result","version":1,"session":"bay","turn_outcome":outcome,"outcome":outcome,"exit_code":code,"cleanup":"complete","error":null,"cause":null,"next":null,"text":"","usage":null,"cost":null,"stop":null,"items":self.items});
+        let mut result = json!({"type":"result","version":1,"session":"bay","turn_outcome":outcome,"outcome":outcome,"exit_code":code,"cleanup":"complete","error":null,"cause":null,"next":null,"text":"","usage":null,"cost":null,"stop":null,"items":self.items,"steers":self.steers});
         for (key, value) in more.as_object().unwrap() {
             result[key] = value.clone();
         }
@@ -2686,6 +2690,49 @@ fn a_turn_whose_record_lacks_a_line_is_not_whole_here() {
     late.says(json!({"type":"result","version":1,"session":"bay","turn_outcome":"completed","outcome":"completed","exit_code":0,"cleanup":"complete","items":1}));
     late.gone();
     assert!(!late.shown().contains("Low.") && !late.answer().whole());
+}
+
+#[test]
+fn a_word_to_the_agent_that_the_record_lacks_is_read_in_the_saved_chat() {
+    use crate::saved::{Cursor, Part, Transcript};
+    let after = |lost: &[u64], more: Value| {
+        let mut turn = Turn::new(Mode::Review);
+        let folder = run::Run::attach(&turn.dir).unwrap().0;
+        for (number, text) in [(1, "Use the ferry"), (2, "Not the bridge")] {
+            folder.steer(SENT, text).unwrap();
+            if !lost.contains(&number) {
+                turn.says(json!({"type":"agent.delivery","steer":number,"state":"arrived"}));
+            }
+        }
+        turn.steers = 2;
+        turn.end("completed", more);
+        let run = turn.answer().run.clone();
+        let parts = ["check the tide", "Use the ferry", "Not the bridge"];
+        let page = parts.map(|text| Part::Question(text.into())).into();
+        let cursor = Cursor {
+            page: 1,
+            pages: 1,
+            snapshot: "s".into(),
+        };
+        turn.chat.put_page(Transcript {
+            turns: vec![Some(run); 3],
+            ..Transcript::unnamed(page, cursor)
+        });
+        turn
+    };
+    let turn = after(&[], json!({}));
+    assert!(turn.answer().whole());
+    assert_eq!(turn.chat.saved_parts().count(), 0, "{}", turn.shown());
+    for lost in [&[1][..], &[2], &[1, 2]] {
+        let turn = after(lost, json!({}));
+        assert!(!turn.answer().whole(), "{lost:?}");
+        let shown = turn.shown();
+        for text in ["Use the ferry", "Not the bridge"] {
+            assert!(shown.contains(text), "{lost:?} {text}\n{shown}");
+        }
+    }
+    // Where the end does not say how many there were, nobody knows.
+    assert!(!after(&[], json!({"steers":null})).answer().whole());
 }
 
 #[test]

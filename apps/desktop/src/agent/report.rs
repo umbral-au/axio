@@ -17,12 +17,16 @@ impl Answer {
     /// proves that all of it was read: the chat's log can have more than the
     /// record of a turn that was cut off. It also says how many items there
     /// were, which count from 1, so a line of any of them that is lost shows.
-    /// The question is not in the record, and a window keeps only so many
-    /// steps and so much text.
+    /// The same goes for what the user said to another agent meanwhile. The
+    /// question is not in the record, and a window keeps only so many steps
+    /// and so much text.
     pub fn whole(&self) -> bool {
         let short = |other: &Other| {
             let unread = |word: &other::Word| word.text.is_empty();
-            other.cut || other.words.iter().any(unread)
+            let said = other.words.iter().filter(|word| word.answers.is_none());
+            let said: BTreeSet<_> = said.map(|word| word.number).collect();
+            let all = |last| said.into_iter().eq(1..=last);
+            other.cut || other.words.iter().any(unread) || !self.steered.is_some_and(all)
         };
         let items = |last| self.items.keys().copied().eq(1..=last);
         self.recorded()

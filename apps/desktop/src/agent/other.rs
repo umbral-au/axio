@@ -109,7 +109,7 @@ pub enum Delivery {
 /// A word from the user to an agent at work.
 #[derive(Clone, Debug, Hash)]
 pub struct Word {
-    number: u64,
+    pub(super) number: u64,
     /// The question that it answers, which `text` then has as well.
     pub answers: Option<u64>,
     pub text: String,
