@@ -3,7 +3,7 @@ use crate::ui::*;
 use crate::voice::{Input, input::KEPT_WORDS};
 use crate::*;
 use gpui::MouseButton::Left;
-use gpui::{Div, Role, Stateful};
+use gpui::{Div, Pixels, Role, Stateful};
 
 impl Axio {
     pub(crate) fn dictation_status(&self) -> Option<&'static str> {
@@ -44,23 +44,32 @@ impl Axio {
         }
     }
 
-    pub(crate) fn dictation_row(&self, otherwise: Div, cx: &mut Context<Self>) -> Div {
+    /// What dictation or a sign-in says, or `otherwise`. The words start at
+    /// `left`, where the text of the box above starts.
+    pub(crate) fn dictation_row(
+        &self,
+        otherwise: Div,
+        left: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let status = self.dictation_status().map(str::to_owned);
         match status.or_else(|| self.voice_text()) {
-            Some(text) => self.voice_feedback(&text).children(self.voice_actions(cx)),
-            None if self.signing_in.is_some() => self.sign_in_row(cx),
+            Some(text) => self
+                .voice_feedback(&text, left)
+                .children(self.voice_actions(cx)),
+            None if self.signing_in.is_some() => self.sign_in_row(left, cx),
             None => otherwise,
         }
     }
 
-    fn sign_in_row(&self, cx: &mut Context<Self>) -> Div {
+    fn sign_in_row(&self, left: Pixels, cx: &mut Context<Self>) -> Div {
         let waiting = self.signing_in.as_ref().is_some_and(|a| a.waiting());
         let text = if waiting {
             sign_in::WAITING
         } else {
             "Cancelling the sign-in…"
         };
-        self.voice_feedback(text).when(waiting, |s| {
+        self.voice_feedback(text, left).when(waiting, |s| {
             s.child(button(
                 "stop-sign-in",
                 "Cancel sign-in",
@@ -73,8 +82,11 @@ impl Axio {
 
     // The row keeps its height, since a hold ends if its button moves from
     // under the pointer. Two lines of text fit at the default size.
-    pub(crate) fn voice_feedback(&self, text: &str) -> Div {
-        row().h(px(33.)).flex_shrink_0().child(
+    pub(crate) fn voice_feedback(&self, text: &str, left: Pixels) -> Div {
+        let row = row().h(px(33.)).pl(left).flex_shrink_0();
+        #[cfg(feature = "navigation-trial")]
+        let row = row.on_children_prepainted(runner::watch("voice-feedback".into()));
+        row.child(
             muted(text.to_owned())
                 .id("voice-feedback")
                 .role(Role::Status)

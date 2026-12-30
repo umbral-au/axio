@@ -278,15 +278,7 @@ fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         if let Some(key) = key {
             list_key(handle, cx, key);
             // Nothing is under the pointer after a key until it moves.
-            let moved = PlatformInput::MouseMove(gpui::MouseMoveEvent {
-                position: discard + point(px(1.), px(0.)),
-                pressed_button: Some(gpui::MouseButton::Left),
-                ..Default::default()
-            });
-            AnyWindowHandle::from(handle)
-                .update(cx, |_, w, cx| w.dispatch_event(moved, cx))
-                .unwrap();
-            draw(handle, cx);
+            drag(handle, cx, discard + point(px(1.), px(0.)));
         }
         read();
         mouse(handle, cx, discard, false, 1);
@@ -296,12 +288,90 @@ fn hasty(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         click(handle, cx, discard, 1);
         assert_eq!(answered(&mut answer), Some(Some(1)));
     }
+    // A key while the mouse is down ends the press for good, also one that came
+    // when the question had been read.
+    for key in ["x", "tab", "down", "cmd-v"] {
+        let (mut answer, discard) = ask(cx);
+        read();
+        mouse(handle, cx, discard, true, 1);
+        list_key(handle, cx, key);
+        drag(handle, cx, discard + point(px(1.), px(0.)));
+        mouse(handle, cx, discard, false, 1);
+        draw(handle, cx);
+        let late = answered(&mut answer);
+        assert!(late.is_none(), "a press answered after {key}");
+        click(handle, cx, discard, 1);
+        assert_eq!(answered(&mut answer), Some(Some(1)));
+    }
+    // So does another button of the mouse.
+    let beside = point(px(60.), px(60.));
+    let (mut answer, discard) = ask(cx);
+    read();
+    mouse(handle, cx, discard, true, 1);
+    let (button, click_count) = (gpui::MouseButton::Right, 1);
+    let down = PlatformInput::MouseDown(gpui::MouseDownEvent {
+        position: beside,
+        button,
+        click_count,
+        ..Default::default()
+    });
+    let up = PlatformInput::MouseUp(gpui::MouseUpEvent {
+        position: discard,
+        button,
+        click_count,
+        ..Default::default()
+    });
+    for event in [down, up] {
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+    }
+    mouse(handle, cx, discard, false, 1);
+    draw(handle, cx);
+    let other = answered(&mut answer);
+    assert!(other.is_none(), "it answered after another button");
+    click(handle, cx, discard, 1);
+    assert_eq!(answered(&mut answer), Some(Some(1)));
+    // Off the button and back again, a press stays what it was.
+    for early in [true, false] {
+        let (mut answer, discard) = ask(cx);
+        if !early {
+            read();
+        }
+        mouse(handle, cx, discard, true, 1);
+        drag(handle, cx, beside);
+        drag(handle, cx, discard);
+        if early {
+            read();
+        }
+        mouse(handle, cx, discard, false, 1);
+        draw(handle, cx);
+        let back = answered(&mut answer);
+        assert_eq!(back, (!early).then_some(Some(1)), "dragged, early {early}");
+        if early {
+            click(handle, cx, discard, 1);
+            assert_eq!(answered(&mut answer), Some(Some(1)));
+        }
+    }
     // The button that does nothing need not wait.
     let (mut answer, _) = ask(cx);
     draw(handle, cx);
     let keep = BUTTONS.take()[0].center();
     click(handle, cx, keep, 1);
     assert_eq!(answered(&mut answer), Some(None));
+}
+
+// The pointer moves while the left button is down.
+fn drag(handle: WindowHandle<Axio>, cx: &mut AsyncApp, position: gpui::Point<Pixels>) {
+    let moved = PlatformInput::MouseMove(gpui::MouseMoveEvent {
+        position,
+        pressed_button: Some(gpui::MouseButton::Left),
+        ..Default::default()
+    });
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(moved, cx))
+        .unwrap();
+    draw(handle, cx);
 }
 
 // A question that opens in the middle of a sentence is not answered by it.

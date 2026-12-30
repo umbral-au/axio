@@ -397,6 +397,43 @@ fn rejections_quotas_and_keys_are_never_sent_again() {
 }
 
 #[test]
+fn a_reached_spending_limit_is_never_sent_again() {
+    let body = super::anthropic::SPEND_LIMIT;
+    let server = Server::start(vec![Reply::status(429, "application/json", body)]);
+    let runtime = Runtime::start(Config::default()).unwrap();
+    let mut subject = Wire::Messages.provider(&server.url(), QUICK);
+    let (ended, retries, _) = run(&runtime, &mut subject);
+    assert_eq!(ended.outcome, Err(Stop::Provider));
+    assert_eq!(retries, [], "{:?}", subject.failure());
+    assert_eq!(subject.attempts(), 1);
+    requests(server, 1);
+    released(runtime);
+}
+
+#[test]
+fn the_code_of_a_spending_limit_counts_only_where_the_messages_format_puts_it() {
+    let code = r#""details":{"error_code":"enforced_spend_limit_reached"}"#;
+    for body in [
+        format!(r#"{{"type":"rate_limit_error","message":"synthetic",{code}}}"#),
+        format!(r#"{{"type":"error","message":"synthetic",{code}}}"#),
+        format!(r#"{{"error":{{"type":"rate_limit_error","message":"synthetic",{code}}}}}"#),
+    ] {
+        for wire in WIRES {
+            let limit = Reply::status(429, "application/json", &body);
+            let server = Server::start(vec![limit, wire.text()]);
+            let runtime = Runtime::start(Config::default()).unwrap();
+            let mut subject = wire.provider(&server.url(), QUICK);
+            let (ended, retries, _) = run(&runtime, &mut subject);
+            assert_eq!(ended.outcome, Ok(()), "{wire:?} {body}");
+            assert_eq!(retries.len(), 1, "{wire:?} {body}");
+            assert_eq!(retries[0].reason, Reason::RateLimit);
+            requests(server, 2);
+            released(runtime);
+        }
+    }
+}
+
+#[test]
 fn a_stream_that_reports_a_limit_before_any_output_is_sent_again() {
     for wire in WIRES {
         let (busy, reason) = wire.busy();

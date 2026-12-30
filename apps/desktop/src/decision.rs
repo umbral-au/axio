@@ -122,7 +122,9 @@ fn prompt(
 fn meant(event: &ClickEvent, shown: Option<Duration>) -> bool {
     let first = event.first_focus();
     let read = shown.is_some_and(|shown| shown >= question::READ);
-    event.is_keyboard() || (event.click_count() == 1 && !first && read)
+    // Letting go of any button ends in a click if the left one is down.
+    let left = event.standard_click();
+    event.is_keyboard() || (event.click_count() == 1 && !first && read && left)
 }
 
 /// Whether a key belongs to somebody who still writes elsewhere. Those that
@@ -167,7 +169,7 @@ struct Decision {
     cancel: usize,
     /// How long the question had been there when the mouse went down on an
     /// answer. A press that does not count leaves nothing here, however long it
-    /// is held.
+    /// is held, and neither does one that a key or another press came into.
     pressed: Option<Duration>,
     /// When a key or a press last came in that was not meant for the question.
     astray: Option<Instant>,
@@ -343,10 +345,8 @@ impl Render for Decision {
                         // was not meant for it.
                         let keyboard = event.is_keyboard();
                         let held = keyboard && !question::tapped(cx);
-                        // A press counts from when it went down. A key leaves it
-                        // alone, because the mouse can still be down.
-                        let pressed = if keyboard { None } else { view.pressed.take() };
-                        let meant = meant(event, pressed);
+                        // A press counts from when it went down.
+                        let meant = meant(event, view.pressed.take());
                         // The space between two words is no answer either.
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
@@ -417,6 +417,8 @@ impl Render for Decision {
             .items_center()
             .justify_center()
             .child(panel)
+            .capture_any_mouse_down(cx.listener(|view, _, _, _| view.pressed = None))
+            .capture_key_down(cx.listener(|view, _, _, _| view.pressed = None))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
                 if writes(key) {
@@ -584,6 +586,10 @@ mod tests {
             !meant(&first, Some(read * 2)),
             "the click to the front answered"
         );
+        let mut other = MouseClickEvent::default();
+        (other.up.button, other.up.click_count) = (MouseButton::Right, 1);
+        let other = ClickEvent::Mouse(other);
+        assert!(!meant(&other, Some(read)), "another button came up");
         // The keyboard starts on the button that does nothing.
         assert!(meant(&ClickEvent::default(), None));
     }
