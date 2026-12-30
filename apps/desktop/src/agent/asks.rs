@@ -183,9 +183,9 @@ impl Refused {
         let Some((folder, agent, helper)) = &it.by else {
             return false;
         };
-        let named = self.folder.as_ref();
         self.text == it.text
-            && named.is_none_or(|it| it == folder && self.by == (agent.clone(), helper.clone()))
+            && self.by == (agent.clone(), helper.clone())
+            && self.folder.as_ref().is_none_or(|it| it == folder)
     }
 }
 

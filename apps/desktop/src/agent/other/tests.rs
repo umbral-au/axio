@@ -2216,6 +2216,7 @@ fn a_no_takes_the_permission_back_however_the_command_was_asked_for() {
         json!({"action":"make tide"}),
         json!({"folder":"/work/reef"}),
         json!({"actor":{"id":"R/1","name":"Check"}}),
+        json!({"actor":{"id":"R/1","name":"Check"},"folder":null,"repeat":false}),
         json!({"kind":"other"}),
     ] {
         let mut turn = Turn::new(Mode::Review);
