@@ -337,10 +337,35 @@ fn a_turn_that_may_only_read_declines_every_request_unseen() {
     let arguments = w.get("agent/arguments");
     assert!(
         arguments.contains(
-            "--permission-mode\nplan\n--tools\nRead,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode\n--strict-mcp-config\n--settings\n{\"disableAllHooks\":true}\n--session-id\n"
+            "--permission-mode\nplan\n--tools\nRead,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode\n--strict-mcp-config\n--settings\n{\"disableAllHooks\":true,\"disableSkillShellExecution\":true}\n--session-id\n"
         ),
         "{arguments}"
     );
+}
+
+#[test]
+fn only_read_only_turns_override_the_git_instructions_setting() {
+    for (mode, permission, expected) in [("read", "plan", "1"), ("review", "default", "0")] {
+        let w = Workspace::new();
+        let mut script = claude::open(permission);
+        script.extend([claude::text("m1", "Done."), claude::done()]);
+        install(&w, "claude", &script);
+        let name = "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS";
+        let mut turn = begin(&w, "turn-1", &about(&w, "claude", mode), &[(name, "0")]);
+        assert_eq!(
+            result(&turn.end())["outcome"],
+            "completed",
+            "{}",
+            turn.errors()
+        );
+        let environment = w.get("agent/environment");
+        let values: Vec<_> = environment
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter_map(|(key, value)| key.eq_ignore_ascii_case(name).then_some(value))
+            .collect();
+        assert_eq!(values, [expected], "{mode}");
+    }
 }
 
 /// A command that a rule allows runs outside its sandbox, without a request.

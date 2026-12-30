@@ -13,10 +13,16 @@ use `axio-protocol`. Its docs list
 what the caller must do. A driver allows
 nothing by itself and never lifts an agent's limits. It answers a request
 with exactly what was shown, for one action. A request that the agent did
-not describe in full cannot be allowed by hand. Claude Code uses only the
-person's settings, with hooks off in every mode. It skips the project's
-`CLAUDE.md`, rules, tool servers and skills, and anything the person set
-for that folder alone. A command allowed by the person's Codex rules or
+not describe in full cannot be allowed by hand.
+
+Axio asks Claude Code for user settings only and disables hooks in every
+mode. An organisation's managed hooks can still run. In Read only, Axio
+also asks Claude Code to skip the Git status snapshot and its built-in
+Git instructions, and to disable shell commands embedded in custom
+skills. Bundled and managed skills are exempt from that setting. These
+requests do not sandbox the process.
+
+A command allowed by the person's Codex rules or
 by a project they trust in Codex runs without a question and outside the
 sandbox. Codex therefore offers only Review actions and Work without asking.
 The [driver tests](../../crates/axio-agents/src/tests.rs) run whole turns

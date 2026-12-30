@@ -65,25 +65,37 @@ fn claude_code_gets_these_arguments_and_no_others() {
         "Read,Glob,Grep,TodoWrite,AskUserQuestion,ExitPlanMode",
         "--strict-mcp-config",
     ];
-    let settings = ["--settings", r#"{"disableAllHooks":true}"#];
     for (access, more) in [
         (Access::Read, &reads[..]),
         (Access::Review, &["default"]),
         (Access::Alone, &["default"]),
     ] {
+        let settings = [
+            "--settings",
+            if access == Access::Read {
+                r#"{"disableAllHooks":true,"disableSkillShellExecution":true}"#
+            } else {
+                r#"{"disableAllHooks":true}"#
+            },
+        ];
         let wanted = [&every[..], more, &settings, &["--session-id", FRESH]].concat();
         assert_eq!(arguments(&setup(access)), wanted, "{access:?}");
     }
 }
 
 #[test]
-fn claude_code_uses_only_user_settings_and_never_runs_hooks() {
+fn claude_code_requests_user_settings_and_disables_unmanaged_hooks() {
     for access in Agent::ClaudeCode.accesses() {
         let args = arguments(&setup(*access));
         assert_eq!(given(&args, "--setting-sources"), Some("user"));
+        let settings: serde_json::Value =
+            serde_json::from_str(given(&args, "--settings").unwrap()).unwrap();
+        assert_eq!(settings["disableAllHooks"], true);
         assert_eq!(
-            given(&args, "--settings"),
-            Some(r#"{"disableAllHooks":true}"#)
+            settings
+                .get("disableSkillShellExecution")
+                .and_then(serde_json::Value::as_bool),
+            (*access == Access::Read).then_some(true)
         );
     }
 }
@@ -110,7 +122,10 @@ fn claude_code_gets_nothing_to_write_with_when_it_may_only_read() {
     // What the person's settings bring could write as well.
     assert!(reads.iter().any(|it| it == "--strict-mcp-config"));
     let settings = given(&reads, "--settings").unwrap();
-    assert_eq!(settings, r#"{"disableAllHooks":true}"#);
+    assert_eq!(
+        settings,
+        r#"{"disableAllHooks":true,"disableSkillShellExecution":true}"#
+    );
 }
 
 #[test]

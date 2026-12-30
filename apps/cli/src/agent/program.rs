@@ -101,6 +101,7 @@ pub(crate) fn spec(program: &Program, launch: &Launch, folder: &Path) -> Spec {
     let spec = Spec::new(&program.path, folder).envs(environment(
         std::env::vars_os(),
         launch.remove,
+        launch.set,
         &program.search,
     ));
     launch.arguments.iter().fold(spec, Spec::arg)
@@ -130,6 +131,7 @@ pub(crate) fn ask(
 fn environment(
     all: impl Iterator<Item = (OsString, OsString)>,
     remove: &[Variable],
+    set: &[(&str, &str)],
     search: &OsStr,
 ) -> Vec<(OsString, OsString)> {
     let is = |name: &OsStr, other: &str| match cfg!(windows) {
@@ -146,8 +148,10 @@ fn environment(
                 && !is(name, "PATH")
                 && !(cfg!(windows) && is(name, "NoDefaultCurrentDirectoryInExePath"))
                 && !remove.iter().any(|it| is(name, it.name))
+                && !set.iter().any(|(key, _)| is(name, key))
         })
         .collect();
+    vars.extend(set.iter().map(|&(name, value)| (name.into(), value.into())));
     vars.push(("PATH".into(), search.into()));
     #[cfg(windows)]
     vars.push(("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
@@ -174,7 +178,7 @@ mod tests {
             name: "OUTER",
             why: "a test",
         }];
-        let left = environment(all.into_iter(), &remove, OsStr::new("/outside"));
+        let left = environment(all.into_iter(), &remove, &[], OsStr::new("/outside"));
         let names: Vec<_> = left
             .iter()
             .map(|(name, _)| name.to_str().unwrap())
