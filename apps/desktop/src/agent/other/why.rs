@@ -4,6 +4,7 @@ use super::*;
 
 const PARTLY: &str = "The last step may have partly run, so check Changes.";
 const OUTLIVES: &str = "A command of this agent may still be running.";
+const UNKNOWN: &str = " Axio can’t tell whether your message arrived.";
 
 impl Answer {
     /// Adds what may go on after a turn's process that ended without a report.
@@ -11,10 +12,15 @@ impl Answer {
     /// agent can give a command a group of its own, except on Windows, where
     /// the system ends them all.
     pub(in crate::agent) fn unreported(&mut self) {
-        if cfg!(unix) && self.other.as_ref().is_some_and(|other| other.begun) {
-            let said = [&*self.cause, OUTLIVES].join(" ");
-            self.cause = said.trim_start().to_owned().into();
-        }
+        let Some(other) = self.other.as_ref().filter(|it| cfg!(unix) && it.begun) else {
+            return;
+        };
+        let message = match other.message {
+            Some(Delivery::Unknown) => UNKNOWN,
+            _ => "",
+        };
+        let said = format!("{}{message} {OUTLIVES}", self.cause);
+        self.cause = said.trim_start().to_owned().into();
     }
 }
 
@@ -92,7 +98,7 @@ impl Other {
         // Said only with the proof for it.
         said.push_str(match self.message {
             Some(Delivery::NotArrived) => " Nothing was sent.",
-            Some(Delivery::Unknown) => " Axio can’t tell whether your message arrived.",
+            Some(Delivery::Unknown) => UNKNOWN,
             _ => "",
         });
         if !failure.next.is_empty() {

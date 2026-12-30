@@ -526,6 +526,25 @@ fn a_turn_that_ends_without_its_own_report_says_what_may_still_run() {
         assert_eq!(said(&turn), cfg!(unix));
     }
 
+    // What is known of the message is not lost over it.
+    for stopped in [false, true] {
+        let mut turn = started();
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"unknown"}));
+        if stopped {
+            turn.chat.agent.stop().unwrap();
+        }
+        turn.gone();
+        assert_eq!(said(&turn), cfg!(unix));
+        if stopped || cfg!(unix) {
+            let shown = turn.shown();
+            assert_eq!(
+                shown.matches("Axio can’t tell whether").count(),
+                1,
+                "{shown}"
+            );
+        }
+    }
+
     // It looked for all of it itself.
     for cleanup in ["complete", "unknown"] {
         let mut turn = started();
