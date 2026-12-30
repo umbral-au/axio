@@ -532,8 +532,10 @@ ORC-029 is about coding agents that are not Axio's own.
      limits, and ends with a result. One that failed names its cause and the
      next step.
   3. Nothing is allowed because nobody answered, and an approval counts
-     once, for exactly the text that was shown. A read-only turn declines
-     every request, and an agent that could still run a command gets none.
+     once, for exactly the text that was shown. Once the turn was asked to
+     stop, no approval, answer or added word is passed on. A read-only turn
+     declines every request, and an agent that could still run a command
+     gets none.
      One that works without asking ends when no window follows it and the
      user had not let it work on.
   4. No `AXIO_*` variable reaches the agent, and no known credential in
@@ -554,7 +556,9 @@ ORC-029 is about coding agents that are not Axio's own.
 - **Stage.** 14 · **Status.** Partially implemented: statements 1 to 7.
   Evidence, in `tests/cli/agent/`: 1 `list.rs`; 2 `turn.rs` with the record
   of a whole turn in `tests/fixtures/agent-record.jsonl`, and
-  `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs` and `alone.rs`;
+  `a_reason_of_the_agent_is_passed_on`; 3 `questions.rs`, `alone.rs`,
+  `a_yes_after_a_stop_that_nothing_noticed_yet_is_not_passed_on` and
+  `a_turn_that_decides_alone_passes_on_no_yes_once_it_is_stopped`;
   4 `turn.rs` and
   `a_crash_of_the_agent_is_told_and_its_secrets_are_not`; 5 `ends.rs`, with
   `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7

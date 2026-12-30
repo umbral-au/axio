@@ -460,6 +460,42 @@ fn cancelling_during_a_batch_answers_every_call_and_starts_no_other() {
 }
 
 #[test]
+fn a_call_that_the_stop_left_unstarted_is_told_as_not_run() {
+    // Whether or not anything else has noticed the stop yet.
+    for noticed in [false, true] {
+        let mut provider = Scripted::new(vec![vec![write("a"), write("b")]]);
+        let (turn, cancel) = turn();
+        let ended = turn.run_steps(
+            "sample",
+            &[write_tool()],
+            3,
+            |request, stream| provider.reply(request, stream),
+            |batch| {
+                if noticed {
+                    cancel.request();
+                }
+                // The first reason counts.
+                let stop = if noticed {
+                    Stop::Input
+                } else {
+                    Stop::Cancelled
+                };
+                Err(batch.abandon(0, stop))
+            },
+            |_| Ok(()),
+        );
+        assert_eq!(ended.outcome, Err(Stop::Cancelled));
+        assert_answered(&ended.items);
+        let results = ended.items.iter().filter_map(|item| match item {
+            Item::ToolResult { status, .. } => Some(*status),
+            _ => None,
+        });
+        let not_run = Status::NotRun(Reason::Stopped(Stop::Cancelled));
+        assert_eq!(results.collect::<Vec<_>>(), [not_run, not_run]);
+    }
+}
+
+#[test]
 fn cancellation_wakes_an_executor_through_the_stop_token() {
     let mut provider = Scripted::new(vec![vec![read("a")]]);
     let (turn, cancel) = turn();
