@@ -629,8 +629,8 @@ impl Axio {
         let (free, listed) = (self.free(window), self.lists_activity());
         let looks = self.looks(window);
         let goes = match self.tell_me.follows(free, listed, &looks) {
-            Some(Place::Chat(turn)) => Command::Returned(turn),
-            Some(Place::Activity) => Command::ActivityList,
+            Some(Place::Chat(turn)) => Command::Activity(activity::Command::Returned(turn)),
+            Some(Place::Activity) => Command::Activity(activity::Command::List),
             None => return,
         };
         self.act(goes, window, cx);
@@ -720,7 +720,7 @@ impl Axio {
 
     /// Opens Settings with only the rows about notifications.
     pub fn choose_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.act(Command::Settings, window, cx);
+        self.act(Command::Settings(settings::Command::Open), window, cx);
         self.field
             .set("tell me", (15, "Search settings"), 7, "", cx);
         self.update_picker(0, window, cx);

@@ -329,7 +329,11 @@ impl Axio {
     fn dictation_step(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.voice.recording(id) && self.voice.by_key() && !self.key_held() {
             // Another app got the event for the key coming up.
-            self.act(Command::Voice(voice::Input::KeyUp), window, cx);
+            self.act(
+                Command::Voice(voice::Command::Input(voice::Input::KeyUp)),
+                window,
+                cx,
+            );
         }
         if self.voice.active.is_none_or(|h| h.id != id) {
             self.speech.end(id, false);

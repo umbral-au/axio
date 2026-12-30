@@ -63,7 +63,7 @@ impl Axio {
                 "stop-sign-in",
                 "Cancel sign-in",
                 None,
-                Command::StopSignIn,
+                Command::Settings(settings::Command::StopSignIn),
                 cx,
             ))
         })
@@ -106,26 +106,31 @@ impl Axio {
                     "copy-words",
                     "Copy words",
                     Icon::Copy,
-                    Command::KeptWords(true),
+                    Command::Voice(voice::Command::KeptWords(true)),
                     cx,
                 ),
                 button(
                     "dismiss-words",
                     "Dismiss",
                     None,
-                    Command::KeptWords(false),
+                    Command::Voice(voice::Command::KeptWords(false)),
                     cx,
                 ),
             ],
             Some(VoiceMessage::Microphone(access)) => one(
                 "microphone",
                 access.action(),
-                Command::AllowMicrophone(access),
+                Command::Voice(voice::Command::AllowMicrophone(access)),
                 cx,
             ),
             Some(VoiceMessage::Model) => {
                 let (label, fetch) = self.model_action();
-                one("speech-model", label, Command::FetchModel(fetch), cx)
+                one(
+                    "speech-model",
+                    label,
+                    Command::Voice(voice::Command::FetchModel(fetch)),
+                    cx,
+                )
             }
             _ => vec![],
         }
@@ -148,7 +153,11 @@ impl Axio {
         self.hold_to_dictate(view, cx)
             .key_context(format!("{base}{}{holding}", self.key_context()).as_str())
             .on_action(cx.listener(|app, _: &CancelVoice, window, cx| {
-                app.act(Command::Voice(Input::Cancel), window, cx);
+                app.act(
+                    Command::Voice(voice::Command::Input(Input::Cancel)),
+                    window,
+                    cx,
+                );
             }))
     }
 }

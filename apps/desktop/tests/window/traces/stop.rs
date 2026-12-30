@@ -2,7 +2,7 @@ use super::{act, grant, start, turn, wait_for_turn};
 use crate::agent::{Agent, Mode};
 use crate::window_trial::access::{answer, next_question, until};
 use crate::work::queue::Flow;
-use crate::{Axio, Command, Project};
+use crate::{Axio, Command, Project, chats, prompt, turns};
 use gpui::{AsyncApp, WindowHandle};
 use std::{fs, path::Path};
 
@@ -15,9 +15,9 @@ async fn two_returned(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path
     let first = turn(data);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Chat(1, 1), w, cx);
+            app.act(Command::Chats(chats::Command::Show(1, 1)), w, cx);
             app.project_mut().chat_mut().agent.consent = Some("bay".into());
-            app.act(Command::Ask, w, cx);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
         })
         .unwrap();
     until(handle, cx, "both readers", |_| data.join("second").exists()).await;
@@ -150,7 +150,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             handle
                 .update(cx, |app, w, cx| {
                     app.editor.raw.borrow_mut().insert("next turn");
-                    app.act(Command::Ask, w, cx);
+                    app.act(Command::Turns(turns::Command::Ask), w, cx);
                 })
                 .unwrap();
             until(handle, cx, "successor", |_| data.join("second").exists()).await;
@@ -168,13 +168,13 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
         }
         "change chat" | "change project" => {
             if case == "change chat" {
-                act(handle, cx, Command::Chat(1, 1));
-                act(handle, cx, Command::Stop);
+                act(handle, cx, Command::Chats(chats::Command::Show(1, 1)));
+                act(handle, cx, Command::Turns(turns::Command::Stop));
                 untouched(data, "idle B");
-                act(handle, cx, Command::QueueFollowUp);
-                act(handle, cx, Command::Chat(1, 0));
+                act(handle, cx, Command::Prompt(prompt::Command::QueueFollowUp));
+                act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
             }
-            act(handle, cx, Command::Stop);
+            act(handle, cx, Command::Turns(turns::Command::Stop));
             next_question(handle, cx, "Stop this turn?").await;
             // A modal blocks ordinary clicks. Change selection underneath
             // it, keeping the new queue due until the answer is delivered.
@@ -204,22 +204,22 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                     assert_eq!(p.chat().queue_state(), "Waiting to send");
                     let session = p.chat().agent.session.as_deref().unwrap();
                     untouched(data, &format!("accept in {session}, queue still due"));
-                    app.act(Command::Stop, w, cx);
+                    app.act(Command::Turns(turns::Command::Stop), w, cx);
                     app.project_mut().git_writing = false;
                 })
                 .unwrap();
             finish();
         }
         "due" => {
-            act(handle, cx, Command::Chat(1, 1));
-            act(handle, cx, Command::QueueFollowUp);
+            act(handle, cx, Command::Chats(chats::Command::Show(1, 1)));
+            act(handle, cx, Command::Prompt(prompt::Command::QueueFollowUp));
             assert_eq!(
                 handle
                     .read_with(cx, |app, _| app.project().chat().queue_state())
                     .unwrap(),
                 "Waiting to send"
             );
-            act(handle, cx, Command::Stop);
+            act(handle, cx, Command::Turns(turns::Command::Stop));
             untouched(data, "pause B while A runs");
             finish();
         }
@@ -227,7 +227,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             handle
                 .update(cx, |app, w, cx| {
                     app.editor.raw.borrow_mut().insert("A follow-up");
-                    app.act(Command::Ask, w, cx);
+                    app.act(Command::Turns(turns::Command::Ask), w, cx);
                     assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
                 })
                 .unwrap();
@@ -247,7 +247,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                 .await;
                 fs::write(data.join("seen/last"), "last word on screen").unwrap();
             }
-            act(handle, cx, Command::Stop);
+            act(handle, cx, Command::Turns(turns::Command::Stop));
             next_question(handle, cx, "Stop this turn?").await;
             if case == "late with queue" {
                 finish();
@@ -260,11 +260,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             }
             answer(handle, cx, 0).await;
             untouched(data, "cancel");
-            act(handle, cx, Command::Stop);
+            act(handle, cx, Command::Turns(turns::Command::Stop));
             next_question(handle, cx, "Stop this turn?").await;
             answer(handle, cx, 1).await;
             assert!(turn(data).join("stop").exists());
-            act(handle, cx, Command::Stop);
+            act(handle, cx, Command::Turns(turns::Command::Stop));
             handle
                 .read_with(cx, |app, _| {
                     assert!(!app.confirming);

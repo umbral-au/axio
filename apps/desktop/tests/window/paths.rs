@@ -377,10 +377,18 @@ async fn file_drops(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.editor.text(), draft);
             assert_eq!(app.editor.selection(), Some(0..draft.len()));
             app.confirming = true;
-            app.act(crate::Command::DropPaths(vec![first.clone()]), w, cx);
+            app.act(
+                crate::Command::Prompt(crate::prompt::Command::DropPaths(vec![first.clone()])),
+                w,
+                cx,
+            );
             assert!(app.path_drop.is_none());
             app.confirming = false;
-            app.act(crate::Command::DropPaths(vec![first.clone()]), w, cx);
+            app.act(
+                crate::Command::Prompt(crate::prompt::Command::DropPaths(vec![first.clone()])),
+                w,
+                cx,
+            );
             assert!(app.path_drop.is_some());
             app.project_mut().chat_mut().note = "A newer draft".into();
             app.display_chat(w, cx);

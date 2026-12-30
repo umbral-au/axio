@@ -7,6 +7,7 @@ use super::pictures::{act, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::changes::pull_request::Action;
 use crate::runner::{press, shipped};
+use crate::{activity, changes, chats, terminal, turns};
 use gpui::Focusable;
 use std::path::{Path, PathBuf};
 
@@ -79,7 +80,11 @@ async fn sign_in(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path) {
             app.work().terminals.current().unwrap()
         })
         .unwrap();
-    act(handle, cx, Command::CloseTerminal(shell));
+    act(
+        handle,
+        cx,
+        Command::Terminal(terminal::Command::Close(shell)),
+    );
     answer(handle, cx, 1).await;
     draw(handle, cx);
     handle
@@ -141,16 +146,20 @@ fn lives(process: &str) -> bool {
 /// A look goes on behind another project and ends with its own.
 async fn closes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path, root: &Path) {
     std::fs::write(bin.join("slow"), "").unwrap();
-    act(handle, cx, Command::PullRequest(Action::Look));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::PullRequest(Action::Look)),
+    );
     until(handle, cx, "gh to wait", |_| waiting(bin).is_some()).await;
     let gh = waiting(bin).unwrap();
-    act(handle, cx, Command::Project(0));
+    act(handle, cx, Command::Chats(chats::Command::Project(0)));
     let works = |app: &Axio| app.pulls.work(root).is_some();
     assert!(handle.read_with(cx, |app, _| works(app)).unwrap());
-    act(handle, cx, Command::Project(1));
+    act(handle, cx, Command::Chats(chats::Command::Project(1)));
     compared(handle, cx).await;
     assert!(lives(&gh), "gh ended before its project");
-    act(handle, cx, Command::CloseProject);
+    act(handle, cx, Command::Chats(chats::Command::CloseProject));
     handle
         .read_with(cx, |app, _| {
             assert!(app.confirming, "not closed: {:?}", app.notice.problem);
@@ -176,7 +185,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let root = handle
         .read_with(cx, |app, _| app.project().root.clone())
         .unwrap();
-    act(handle, cx, Command::Changes);
+    act(handle, cx, Command::Changes(changes::Command::Toggle));
     compared(handle, cx).await;
     assert!(!bin.join("asked").exists(), "gh was asked before a click");
 
@@ -232,9 +241,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A yes given in front of another project is no yes for this one.
     list_key(handle, cx, send);
     until(handle, cx, "the question", |app| app.confirming).await;
-    act(handle, cx, Command::Project(0));
+    act(handle, cx, Command::Chats(chats::Command::Project(0)));
     answer(handle, cx, 1).await;
-    act(handle, cx, Command::Project(1));
+    act(handle, cx, Command::Chats(chats::Command::Project(1)));
     handle
         .read_with(cx, |app, _| {
             assert!(app.pulls.form(&root).is_some() && app.pulls.work(&root).is_none());
@@ -253,7 +262,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // on the button that does nothing.
     for key in ["space", "enter"] {
         shipped(handle, cx, |app, w, cx| {
-            app.act(Command::PullRequest(Action::Send), w, cx);
+            app.act(
+                Command::Changes(changes::Command::PullRequest(Action::Send)),
+                w,
+                cx,
+            );
             assert!(app.confirming && w.has_active_prompt());
         });
         draw(handle, cx);
@@ -307,12 +320,16 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let view = std::fs::read_to_string(bin.join("view.json")).unwrap();
     let head = git(&root, &["rev-parse", "HEAD~1"]);
     std::fs::write(bin.join("view.json"), view.replace(&"a".repeat(40), &head)).unwrap();
-    act(handle, cx, Command::PullRequest(Action::Read));
-    act(handle, cx, Command::Compare);
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::PullRequest(Action::Read)),
+    );
+    act(handle, cx, Command::Changes(changes::Command::Compare));
     offers(handle, cx, Some("Push 1 commit…")).await;
     // Whoever went on to Activity gets no question over it.
     press(handle, cx, "open-pull");
-    act(handle, cx, Command::ActivityList);
+    act(handle, cx, Command::Activity(activity::Command::List));
     form(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
@@ -324,7 +341,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             );
             // Escape and Send stay off the review, even if the keyboard is
             // left in what the page covers.
-            for cmd in [Command::CancelField, Command::Ask] {
+            for cmd in [Command::CancelField, Command::Turns(turns::Command::Ask)] {
                 w.focus(&app.dock_focus, cx);
                 app.act(cmd, w, cx);
                 assert!(!app.confirming, "a covered review was sent");
@@ -336,7 +353,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             }
         })
         .unwrap();
-    act(handle, cx, Command::PullRequest(Action::Cancel));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::PullRequest(Action::Cancel)),
+    );
     closed(handle, cx).await;
     press(handle, cx, "open-pull");
     let says = form(handle, cx).await;
@@ -351,7 +372,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let now = git(&root, &["rev-parse", "HEAD"]);
     let view = view.replace(&head, &now).replace("SUCCESS", "FAILURE");
     std::fs::write(bin.join("view.json"), view).unwrap();
-    act(handle, cx, Command::PullRequest(Action::Read));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::PullRequest(Action::Read)),
+    );
     until(handle, cx, "the failed check", |app| {
         let row = app.pulls.row(&app.project().root).unwrap();
         row.pull(BRANCH).is_some_and(|p| p.checks.failed == 1)

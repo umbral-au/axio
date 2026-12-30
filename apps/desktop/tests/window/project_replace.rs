@@ -1,5 +1,6 @@
 // Project search must leave disk alone even when it opens several tabs.
 use super::{AsyncApp, Axio, Command, WindowHandle, lines::history, list_key, settle};
+use crate::files;
 use crate::keys::hint;
 use crate::search;
 use gpui::{Bounds, Pixels};
@@ -62,7 +63,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             for name in [ONE, TWO, THREE] {
                 std::fs::write(app.project().root.join(name), TEXT).unwrap();
             }
-            app.act(Command::File(ONE.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(ONE.into())), w, cx);
             app.project().root.clone()
         })
         .unwrap();
@@ -172,12 +173,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(!app.project().buffers.contains_key(&excluded));
             assert_eq!(app.project().buffers[other].text, CHANGED);
             assert!(app.project().tabs.iter().any(|s| s == other));
-            app.act(Command::File(other.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(other.into())), w, cx);
             history(app, false);
             assert_eq!(app.document.text(), TEXT);
             history(app, true);
             assert_eq!(app.document.text(), CHANGED);
-            app.act(Command::File(ONE.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(ONE.into())), w, cx);
             history(app, false);
             assert_eq!(app.document.text(), TEXT.repeat(2));
             history(app, false);
@@ -223,8 +224,8 @@ async fn background_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let path = app.project().root.join(NAME);
             std::fs::write(&path, "old text").unwrap();
-            app.act(Command::File(NAME.into()), w, cx);
-            app.act(Command::File(ONE.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(NAME.into())), w, cx);
+            app.act(Command::Files(files::Command::Open(ONE.into())), w, cx);
             std::fs::write(path, SOURCE).unwrap();
             app.act(Command::ProjectSearch(search::Command::Open), w, cx);
             app.field
@@ -268,7 +269,7 @@ async fn background_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.capture();
             assert_eq!(app.document.text(), SOURCE);
             assert!(!app.project().current().unwrap().dirty());
-            app.act(Command::CloseFile, w, cx);
+            app.act(Command::Files(files::Command::Close), w, cx);
             assert!(app.project().undo_replace.is_none());
         })
         .unwrap();

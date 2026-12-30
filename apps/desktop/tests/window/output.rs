@@ -1,6 +1,6 @@
 //! Both text renderers, with a disposable shell and synthetic terminal rows.
 use super::list_key;
-use crate::{Axio, Command, find, keys, terminal::Terminal};
+use crate::{Axio, Command, chats, files, find, keys, terminal, terminal::Terminal};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput,
     WindowHandle,
@@ -92,13 +92,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             app.project_mut().chat_mut().note = "Explain".into();
             app.display_chat(w, cx);
             let shell = Terminal::launch(&app.project().root, &home, 16, 80).unwrap();
             app.work_mut().terminals.fixture(shell);
             app.work_mut().panel = true;
-            app.act(Command::Expand, w, cx);
+            app.act(Command::Terminal(terminal::Command::Expand), w, cx);
         })
         .unwrap();
     draw(cx);
@@ -193,7 +193,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let stale = app.output_target(cx);
             app.act(Command::Find(find::Command::Output), w, cx);
             app.update_find(0);
-            app.act(Command::AddOutput(stale), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::AddOutput(stale)),
+                w,
+                cx,
+            );
             assert_eq!(
                 app.editor.text(),
                 "Explain",
@@ -217,7 +221,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.find.field.set("compiler 🪸", (6, "Find"), 0, "", cx);
             app.update_find(0);
             app.find.field.set("something else", (6, "Find"), 0, "", cx);
-            app.act(Command::AddOutput(app.output_target(cx)), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::AddOutput(app.output_target(cx))),
+                w,
+                cx,
+            );
             assert_eq!(
                 app.editor.text(),
                 "Explain",
@@ -239,19 +247,27 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let source = app.output_target(cx);
             let chat = app.project().selected;
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             let shell = app.work_mut().shell_mut().unwrap();
             shell.parser.process(b"\x1b[2J\x1b[Hfresh");
             shell.selected.press(shell.parser.screen(), (0, 1), true);
             shell.selected.release();
-            app.act(Command::AddOutput(source), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::AddOutput(source)),
+                w,
+                cx,
+            );
             assert!(
                 app.editor.text().is_empty(),
                 "a stale click reached a different chat"
             );
-            app.act(Command::Chat(app.index, chat), w, cx);
+            app.act(Command::Chats(chats::Command::Show(app.index, chat)), w, cx);
             app.confirming = true;
-            app.act(Command::AddOutput(app.output_target(cx)), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::AddOutput(app.output_target(cx))),
+                w,
+                cx,
+            );
             app.confirming = false;
             assert_eq!(app.editor.text(), "Explain");
             cx.notify();
@@ -289,7 +305,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     terminal_sessions(handle, cx, draw).await;
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Terminal, w, cx);
+            app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
             app.work_mut().terminals = Default::default();
             // The hidden macOS window must have no unsaved draft on Quit.
             app.project_mut().chat_mut().note.clear();
@@ -316,7 +332,11 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
     };
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("other.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("other.txt".into())),
+                w,
+                cx,
+            );
             assert_eq!(app.project().active.as_deref(), Some("other.txt"));
             assert!(app.document.jump_to(1, 3));
             #[cfg(axio_appkit)]
@@ -331,7 +351,7 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
             });
             assert_eq!(app.document.text(), "thlagoonree");
             assert!(app.document.jump_to(1, 3));
-            app.act(Command::Expand, w, cx);
+            app.act(Command::Terminal(terminal::Command::Expand), w, cx);
         })
         .unwrap();
     draw(cx);
@@ -370,11 +390,11 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
                 (book.find("Row 150 ").unwrap()..book.find("Row 221 ").unwrap()).contains(&top),
                 "target line outside terminal split, top byte {top}"
             );
-            app.act(Command::LocationBack, w, cx);
+            app.act(Command::Files(files::Command::LocationBack), w, cx);
             assert_eq!(app.project().active.as_deref(), Some("other.txt"));
             assert_eq!(app.document.text(), "thlagoonree");
             assert_eq!((app.document.line(), app.document.column()), (1, 3));
-            app.act(Command::LocationForward, w, cx);
+            app.act(Command::Files(files::Command::LocationForward), w, cx);
             assert_eq!(app.project().active.as_deref(), Some("book.txt"));
             assert_eq!(app.document.line(), 220);
         })
@@ -405,10 +425,14 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
             let old = app.output_target(cx);
             app.act(Command::Find(find::Command::Output), w, cx);
             app.update_find(0);
-            app.act(Command::OpenOutput(old), w, cx);
+            app.act(Command::Terminal(terminal::Command::OpenOutput(old)), w, cx);
             assert!(app.find.output.is_some());
             app.find.field.set("absent", (6, "Find"), 0, "", cx);
-            app.act(Command::OpenOutput(app.output_target(cx)), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::OpenOutput(app.output_target(cx))),
+                w,
+                cx,
+            );
             assert!(app.find.output.is_some());
             app.update_find(0);
             assert_eq!(app.find.count, "No matches");
@@ -655,7 +679,7 @@ fn diagnostic_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl F
     handle
         .update(cx, |app, w, cx| {
             assert!(app.document.focused(w, cx));
-            app.act(Command::LocationBack, w, cx);
+            app.act(Command::Files(files::Command::LocationBack), w, cx);
         })
         .unwrap();
     check(cx, "book.txt", 42, 1);
@@ -663,7 +687,9 @@ fn diagnostic_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl F
     draw(cx);
     check(cx, "other.txt", 1, 2);
     handle
-        .update(cx, |app, w, cx| app.act(Command::LocationBack, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Files(files::Command::LocationBack), w, cx)
+        })
         .unwrap();
     check(cx, "book.txt", 42, 1);
     show(cx, "../outside.rs:1");
@@ -717,19 +743,26 @@ async fn terminal_sessions(
             );
             let mark = app.work().shell().unwrap().mark.clone();
             mark.borrow_mut().text = "編".into();
-            app.act(Command::SelectTerminal(first), w, cx);
+            app.act(Command::Terminal(terminal::Command::Select(first)), w, cx);
             assert_eq!(app.work().terminals.current(), Some(second));
             mark.borrow_mut().text.clear();
-            app.act(Command::CloseTerminal(first), w, cx);
+            app.act(Command::Terminal(terminal::Command::Close(first)), w, cx);
             assert!(!app.confirming);
-            assert!(!app.terminal_action_current(&Command::Interrupt(first), w));
+            assert!(!app.terminal_action_current(
+                &Command::Terminal(terminal::Command::Interrupt(first)),
+                w
+            ));
             let draft = app.editor.text();
             let shell = app.work_mut().shell_mut().unwrap();
             shell.parser.process(b"\x1b[2J\x1b[Hother tab");
             shell.selected.press(shell.parser.screen(), (0, 0), false);
             shell.selected.drag(shell.parser.screen(), (0, 7));
             shell.selected.release();
-            app.act(Command::AddOutput(target), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::AddOutput(target)),
+                w,
+                cx,
+            );
             assert_eq!(draft, app.editor.text());
             assert!(app.work().shell().unwrap().selected.range().is_some());
             (first, second)
@@ -764,16 +797,20 @@ async fn terminal_sessions(
     }
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::SelectTerminal(second), w, cx);
+            app.act(Command::Terminal(terminal::Command::Select(second)), w, cx);
             assert_eq!(app.work().shell().unwrap().exit, Some(17));
             assert!(app.work().busy(), "the first terminal is still running");
-            app.act(Command::Restart(second), w, cx);
+            app.act(Command::Terminal(terminal::Command::Restart(second)), w, cx);
             let next = app.work().terminals.current();
             assert_ne!(next, Some(second));
             assert_eq!(app.work().terminals.label(next.unwrap()), Some("Server"));
-            app.act(Command::SetTerminalName(second, "stale".into()), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::SetName(second, "stale".into())),
+                w,
+                cx,
+            );
             assert_eq!(app.work().terminals.label(next.unwrap()), Some("Server"));
-            app.act(Command::CloseTerminal(second), w, cx);
+            app.act(Command::Terminal(terminal::Command::Close(second)), w, cx);
             assert!(!app.confirming && app.work().terminals.current() == next);
         })
         .unwrap();
@@ -787,7 +824,11 @@ async fn terminal_sessions(
         .update(cx, |app, w, cx| {
             let id = app.work().terminals.current().unwrap();
             assert!(app.work().terminals.full());
-            app.act(Command::NewTerminal(app.index, Some(id)), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::New(app.index, Some(id))),
+                w,
+                cx,
+            );
             assert_eq!(app.work().terminals.current(), Some(id));
             let t = app.work_mut().shell_mut().unwrap();
             t.parser.process(b"\x1b[2J\x1b[Hfour terminal tabs");
@@ -864,7 +905,7 @@ async fn terminal_sessions(
     {
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::Terminal, w, cx);
+                app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
                 assert!(!app.work().panel);
                 app.act(Command::Commands, w, cx);
                 app.field.set("Close terminal", (6, "Find"), 14, "", cx);
@@ -929,7 +970,11 @@ async fn exercise_pair(
             app.choose(w, cx);
             assert!(app.picker.is_some());
             app.field.set("Server", (29, "Terminal name"), 6, "", cx);
-            app.act(Command::SetTerminalName(second, "Old".into()), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::SetName(second, "Old".into())),
+                w,
+                cx,
+            );
             assert!(app.picker.is_some());
             app.choose(w, cx);
             assert_eq!(app.work().terminals.label(second), Some("Server"));
@@ -940,7 +985,11 @@ async fn exercise_pair(
             app.choose(w, cx);
             assert_eq!(app.work().terminals.pair(), Some([second, first]));
             assert_eq!(app.work().terminals.current(), Some(first));
-            app.act(Command::SplitTerminal(first, None), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::Split(first, None)),
+                w,
+                cx,
+            );
             assert_eq!(app.work().terminals.list().count(), 2);
             prev
         })
@@ -1010,9 +1059,19 @@ async fn exercise_pair(
             assert_eq!(app.work().terminals.current(), Some(second));
             assert!(app.grid_origin.get().x < panes[0].right());
             assert!(app.terminal_focus.is_focused(w));
-            assert!(!app.terminal_action_current(&Command::Interrupt(first), w));
-            assert!(app.terminal_action_current(&Command::Interrupt(second), w));
-            app.act(Command::SingleTerminal(first, second), w, cx);
+            assert!(!app.terminal_action_current(
+                &Command::Terminal(terminal::Command::Interrupt(first)),
+                w
+            ));
+            assert!(app.terminal_action_current(
+                &Command::Terminal(terminal::Command::Interrupt(second)),
+                w
+            ));
+            app.act(
+                Command::Terminal(terminal::Command::Single(first, second)),
+                w,
+                cx,
+            );
             assert_eq!(app.work().terminals.pair(), Some([second, first]));
             app.sidebar = true;
             app.set_text_size(crate::theme::TextSize::read(150).unwrap());
@@ -1033,7 +1092,11 @@ async fn exercise_pair(
     assert_eq!(PANES.take().len(), 3);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::SingleTerminal(second, first), w, cx);
+            app.act(
+                Command::Terminal(terminal::Command::Single(second, first)),
+                w,
+                cx,
+            );
             assert!(app.work().terminals.pair().is_none());
             assert_eq!(app.work().terminals.list().count(), 2);
             app.act(Command::Commands, w, cx);
@@ -1088,7 +1151,7 @@ async fn exercise_pair(
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.work().shell().unwrap().exit, Some(23));
-            app.act(Command::CloseTerminal(new), w, cx);
+            app.act(Command::Terminal(terminal::Command::Close(new)), w, cx);
             assert_eq!(app.work().terminals.current(), Some(second));
             assert!(app.work().terminals.pair().is_none());
             app.sidebar = sidebar;

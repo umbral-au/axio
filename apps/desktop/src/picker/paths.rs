@@ -78,7 +78,11 @@ impl Axio {
                             {
                                 cx.stop_propagation();
                                 let _ = this.update(cx, |app, cx| {
-                                    app.act(Command::DropPaths(paths), w, cx)
+                                    app.act(
+                                        Command::Prompt(prompt::Command::DropPaths(paths)),
+                                        w,
+                                        cx,
+                                    )
                                 });
                             }
                         });

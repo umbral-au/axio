@@ -249,7 +249,7 @@ impl Axio {
         let mut projects = self.projects.iter().enumerate();
         let found = projects.find_map(|(i, p)| Some((i, p.work.chats.iter().position(holds)?)));
         if let Some((i, n)) = found {
-            self.act(Command::Chat(i, n), window, cx);
+            self.act(Command::Chats(chats::Command::Show(i, n)), window, cx);
         }
     }
 

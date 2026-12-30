@@ -221,7 +221,7 @@ impl Axio {
                     (true, false) => "Ctrl+Space",
                     (false, _) => keys::hint("Right Option", "Right Ctrl"),
                 },
-                Command::ToggleDictationKey,
+                Command::Voice(voice::Command::ToggleKey),
             );
         }
     }
@@ -277,8 +277,16 @@ impl Axio {
         let right = !space && right_key();
         match change(before, now, self.holding_key(), control, right) {
             Change::Ignore => {}
-            Change::Press => self.act(Command::Voice(Input::KeyDown), window, cx),
-            Change::Release => self.act(Command::Voice(Input::KeyUp), window, cx),
+            Change::Press => self.act(
+                Command::Voice(voice::Command::Input(Input::KeyDown)),
+                window,
+                cx,
+            ),
+            Change::Release => self.act(
+                Command::Voice(voice::Command::Input(Input::KeyUp)),
+                window,
+                cx,
+            ),
             Change::Leave => self.leave_key(cx),
         }
     }
@@ -312,7 +320,11 @@ impl Axio {
             // A held key repeats. Only its first press starts a recording.
             .on_action(cx.listener(|app, _: &HoldDictate, window, cx| {
                 if app.space.press(true, Instant::now()) == Press::First {
-                    app.act(Command::Voice(Input::KeyDown), window, cx);
+                    app.act(
+                        Command::Voice(voice::Command::Input(Input::KeyDown)),
+                        window,
+                        cx,
+                    );
                 }
             }))
             .on_action(cx.listener(|app, _: &HeldSpace, _, cx| {
@@ -352,7 +364,11 @@ impl Axio {
         }
         if self.holding_key() {
             self.voice.held_until(waited);
-            self.act(Command::Voice(Input::KeyUp), window, cx);
+            self.act(
+                Command::Voice(voice::Command::Input(Input::KeyUp)),
+                window,
+                cx,
+            );
         } else {
             cx.notify();
         }

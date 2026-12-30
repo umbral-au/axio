@@ -2,7 +2,7 @@ use super::{act, start, turn, wait_for_turn};
 use crate::agent::{Agent, Mode};
 use crate::window_trial::access::{answer, next_question, until};
 use crate::window_trial::interaction::{FRONT, draw, hold, press_approve};
-use crate::{Axio, Command};
+use crate::{Axio, Command, chats, files, turns};
 use gpui::{AsyncApp, WindowHandle};
 use std::{fs, path::Path, time::Duration};
 
@@ -73,14 +73,20 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
     }
     fs::write(data.join("ask"), "").unwrap();
     let id = request(handle, cx, 1).await;
-    let decide = |cx: &mut AsyncApp, allow| act(handle, cx, Command::DecideAction(id, 1, allow));
+    let decide = |cx: &mut AsyncApp, allow| {
+        act(
+            handle,
+            cx,
+            Command::Turns(turns::Command::DecideAction(id, 1, allow)),
+        )
+    };
     let pending = |cx: &AsyncApp, step| waiting(handle, cx, data, 1, step);
     match case {
         "switch during press" => {
             ready(handle, cx).await;
             press_approve(handle, cx, true, 1);
             for chat in [1, 0] {
-                act(handle, cx, Command::Chat(1, chat));
+                act(handle, cx, Command::Chats(chats::Command::Show(1, chat)));
                 draw(handle, cx);
                 assert_eq!(
                     handle
@@ -117,14 +123,26 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             hold(handle, cx, "enter", 0);
         }
         "plain no" => {
-            act(handle, cx, Command::DecideAction(id + 1, 1, false));
-            act(handle, cx, Command::DecideAction(id, 2, false));
+            act(
+                handle,
+                cx,
+                Command::Turns(turns::Command::DecideAction(id + 1, 1, false)),
+            );
+            act(
+                handle,
+                cx,
+                Command::Turns(turns::Command::DecideAction(id, 2, false)),
+            );
             pending(cx, "wrong turn and wrong request");
             decide(cx, false);
             decide(cx, true);
         }
         "no with note" => {
-            act(handle, cx, Command::DeclineNote(id, 1));
+            act(
+                handle,
+                cx,
+                Command::Turns(turns::Command::DeclineNote(id, 1)),
+            );
             let note = |cx: &mut AsyncApp, text: &str| {
                 handle
                     .update(cx, |app, _, cx| {
@@ -134,7 +152,13 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                     .unwrap();
             };
             note(cx, "Wait.");
-            let send = |cx: &mut AsyncApp| act(handle, cx, Command::SendDecline(id, 1));
+            let send = |cx: &mut AsyncApp| {
+                act(
+                    handle,
+                    cx,
+                    Command::Turns(turns::Command::SendDecline(id, 1)),
+                )
+            };
             send(cx);
             next_question(handle, cx, "Decline and send your note?").await;
             note(cx, "  Try at high tide.  ");
@@ -150,7 +174,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             } else {
                 "Run this command once?"
             };
-            act(handle, cx, Command::ReviewAction(id, 1, true));
+            act(
+                handle,
+                cx,
+                Command::Turns(turns::Command::ReviewAction(id, 1, true)),
+            );
             draw(handle, cx);
             pending(cx, "open");
             ready(handle, cx).await;
@@ -166,9 +194,9 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
         "unsaved edit" => {
             ready(handle, cx).await;
             handle.update(cx, |app, w, cx| {
-                app.act(Command::File("wave.txt".into()), w, cx);
+                app.act(Command::Files(files::Command::Open("wave.txt".into())), w, cx);
                 app.document.raw.borrow_mut().insert("unsaved");
-                app.act(Command::DecideAction(id, 1, true), w, cx);
+                app.act(Command::Turns(turns::Command::DecideAction(id, 1, true)), w, cx);
                 assert_eq!(app.notice.problem.as_deref(), Some("The request changed, or its file has unsaved edits. Nothing was approved."));
             }).unwrap();
             pending(cx, "unsaved buffer");
@@ -177,7 +205,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
         "remember" => {
             ready(handle, cx).await;
             for choice in [0, 1] {
-                act(handle, cx, Command::AllowInChat(id, 1));
+                act(
+                    handle,
+                    cx,
+                    Command::Turns(turns::Command::AllowInChat(id, 1)),
+                );
                 next_question(handle, cx, "Allow this command in this chat?").await;
                 answer(handle, cx, choice).await;
                 if choice == 0 {
@@ -186,9 +218,17 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                 }
             }
             assert_eq!(request(handle, cx, 3).await, id);
-            act(handle, cx, Command::DecideAction(id, 1, true));
+            act(
+                handle,
+                cx,
+                Command::Turns(turns::Command::DecideAction(id, 1, true)),
+            );
             waiting(handle, cx, data, 3, "changed command");
-            act(handle, cx, Command::DecideAction(id, 3, false));
+            act(
+                handle,
+                cx,
+                Command::Turns(turns::Command::DecideAction(id, 3, false)),
+            );
             until(handle, cx, "end of first turn", |app| !app.watching).await;
             handle
                 .update(cx, |app, w, cx| {
@@ -199,7 +239,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
                     assert!(app.project().work.chats[1].agent.allowed().is_none());
                     app.project_mut().chat_mut().agent.set_web_search(true);
                     app.editor.raw.borrow_mut().insert("with web");
-                    app.act(Command::Ask, w, cx);
+                    app.act(Command::Turns(turns::Command::Ask), w, cx);
                 })
                 .unwrap();
             let next = request(handle, cx, 1).await;
@@ -207,7 +247,11 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             ready(handle, cx).await;
             decide(cx, true);
             pending(cx, "same command with web");
-            act(handle, cx, Command::DecideAction(next, 1, false));
+            act(
+                handle,
+                cx,
+                Command::Turns(turns::Command::DecideAction(next, 1, false)),
+            );
         }
         _ => panic!("unknown review case"),
     }

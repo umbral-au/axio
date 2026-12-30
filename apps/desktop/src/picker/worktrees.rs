@@ -76,7 +76,7 @@ impl Picker {
             && self.query.as_ref() == Some(&outline::folded(query))
             && self.matches.iter().any(|&i| {
                 matches!(&self.entries[i].command,
-                Command::VisitWorktree(row) | Command::ReviewRemoval(row)
+                Command::Worktrees(crate::worktrees::Command::Visit(row)) | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(row))
                     if Arc::ptr_eq(row, at))
             })
     }
@@ -132,9 +132,9 @@ impl Picker {
                 let target = Arc::new(Destination::new(root, row, begun));
                 let label = format!("{} · {}", target.title, target.row.path.display());
                 let command = if self.removal || gone {
-                    Command::ReviewRemoval(target.clone())
+                    Command::Worktrees(crate::worktrees::Command::ReviewRemoval(target.clone()))
                 } else {
-                    Command::VisitWorktree(target.clone())
+                    Command::Worktrees(crate::worktrees::Command::Visit(target.clone()))
                 };
                 let mut entry = Entry::new(label, &hint, command);
                 let (branch, detached) = match target.row.branch.as_str() {
@@ -154,7 +154,7 @@ impl Picker {
             self.entries.push(Entry::new(
                 "Remove worktree…".into(),
                 "",
-                Command::RemoveWorktree,
+                Command::Worktrees(crate::worktrees::Command::Remove),
             ));
         }
         self.query = None;
@@ -340,13 +340,13 @@ impl Axio {
                     Ok(path) => {
                         if let Some(i) = open {
                             if app.projects.get(i).is_some_and(|p| p.root == path) {
-                                app.act(Command::Project(i), w, cx);
+                                app.act(Command::Chats(chats::Command::Project(i)), w, cx);
                                 app.go_on(&at, cx);
                             } else {
                                 app.tell("The open projects changed. Choose the worktree again.");
                             }
                         } else {
-                            app.prepare(&Command::Pick);
+                            app.prepare(&Command::Chats(chats::Command::Pick));
                             app.end_composition();
                             let opened = app.open(&path, w, cx);
                             app.display(w, cx);
@@ -376,7 +376,8 @@ mod tests {
                 .filter(|e| e.hint.ends_with("Set-up not finished"))
                 .collect();
             assert_eq!(named.len(), 1);
-            let (Command::VisitWorktree(at) | Command::ReviewRemoval(at)) = &named[0].command
+            let (Command::Worktrees(crate::worktrees::Command::Visit(at))
+            | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at))) = &named[0].command
             else {
                 panic!("{}", named[0].label)
             };
@@ -384,7 +385,8 @@ mod tests {
             assert!(at.review().contains(UNFINISHED));
         }
         let shown = choices(false);
-        let Command::VisitWorktree(at) = &shown.entries[0].command else {
+        let Command::Worktrees(crate::worktrees::Command::Visit(at)) = &shown.entries[0].command
+        else {
             panic!("{}", shown.entries[0].label)
         };
         assert!(!at.review().contains("set-up"));
@@ -433,7 +435,8 @@ mod tests {
             let entry = &p.entries[p.matches[0]];
             assert_eq!(entry.hint, "Remove the record…");
             // There is nothing to open.
-            let Command::ReviewRemoval(at) = &entry.command else {
+            let Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at)) = &entry.command
+            else {
                 panic!("{}", entry.label)
             };
             assert_eq!(at.title, "tide · Folder is gone");
@@ -445,11 +448,14 @@ mod tests {
     fn a_removal_never_offers_the_main_folder() {
         let shown = choices(false);
         assert_eq!(shown.entries.len(), 6);
-        assert!(matches!(shown.entries[5].command, Command::RemoveWorktree));
+        assert!(matches!(
+            shown.entries[5].command,
+            Command::Worktrees(crate::worktrees::Command::Remove)
+        ));
         let mut p = choices(true);
         assert_eq!(p.entries.len(), 4);
         assert!(p.entries.iter().all(|e| {
-            matches!(&e.command, Command::ReviewRemoval(at) if !at.row.path.ends_with("docs"))
+            matches!(&e.command, Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at)) if !at.row.path.ends_with("docs"))
         }));
         p.search("api");
         assert_eq!(p.matches, [0]);

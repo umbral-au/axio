@@ -54,10 +54,16 @@ impl Axio {
         }
         if self.index != 0 {
             top = top.child(
-                button("new", "New chat", Icon::Note, Command::NewChat, cx)
-                    .bg(SURFACE_TINT)
-                    .child(div().flex_1())
-                    .child(muted(keys::hint("⌘N", "Ctrl+N"))),
+                button(
+                    "new",
+                    "New chat",
+                    Icon::Note,
+                    Command::Chats(chats::Command::New),
+                    cx,
+                )
+                .bg(SURFACE_TINT)
+                .child(div().flex_1())
+                .child(muted(keys::hint("⌘N", "Ctrl+N"))),
             );
         }
         top = top.child(
@@ -69,7 +75,7 @@ impl Axio {
                     "Open project"
                 },
                 Icon::Folder,
-                Command::Pick,
+                Command::Chats(chats::Command::Pick),
                 cx,
             )
             .child(div().flex_1())
@@ -120,7 +126,7 @@ impl Axio {
                                                 "search-saved",
                                                 "Search saved",
                                                 Icon::History,
-                                                Command::SearchSaved,
+                                                Command::Chats(chats::Command::SearchSaved),
                                                 cx,
                                             )
                                             .aria_label("Search saved prompts in this project"),
@@ -140,7 +146,7 @@ impl Axio {
                                         "Save"
                                     },
                                     Icon::Pen,
-                                    Command::ApplyTitle,
+                                    Command::Chats(chats::Command::ApplyTitle),
                                     cx,
                                 ))
                             }),
@@ -159,7 +165,7 @@ impl Axio {
                         "search-messages",
                         "Include saved replies",
                         Icon::Chat,
-                        Command::SearchMessages,
+                        Command::Chats(chats::Command::SearchMessages),
                         cx,
                     )
                     .text_size(type_size(12.))
@@ -169,9 +175,15 @@ impl Axio {
             }
         } else if self.projects.iter().any(|p| !p.root.as_os_str().is_empty()) {
             top = top.child(
-                button("find", "Search chats", Icon::Search, Command::Search, cx)
-                    .child(div().flex_1())
-                    .child(muted(keys::hint("⌘K", "Ctrl+K"))),
+                button(
+                    "find",
+                    "Search chats",
+                    Icon::Search,
+                    Command::Chats(chats::Command::Search),
+                    cx,
+                )
+                .child(div().flex_1())
+                .child(muted(keys::hint("⌘K", "Ctrl+K"))),
             );
         }
         if self.index != 0 && self.input.is_none() {
@@ -180,7 +192,7 @@ impl Axio {
                     "quick-open",
                     "Quick open",
                     Icon::File,
-                    Command::QuickOpen,
+                    Command::Files(files::Command::QuickOpen),
                     cx,
                 )
                 .child(div().flex_1())
@@ -195,7 +207,7 @@ impl Axio {
                     "activity",
                     "Activity",
                     Icon::History,
-                    Command::ActivityList,
+                    Command::Activity(crate::activity::Command::List),
                     cx,
                 )
                 .aria_label(format!("Activity{}", counted(&states)))
@@ -258,7 +270,11 @@ impl Axio {
                     project_label(&self.projects, home),
                     if collapsed { Icon::Folder } else { Icon::Down },
                     // On screen already, whichever chat of it: fold or unfold.
-                    Command::Project(if here { self.index } else { home }),
+                    Command::Chats(chats::Command::Project(if here {
+                        self.index
+                    } else {
+                        home
+                    })),
                     cx,
                 )
                 .aria_label(format!(
@@ -293,7 +309,7 @@ impl Axio {
                         "project-recovery",
                         label.clone(),
                         Icon::History,
-                        Command::DraftRecovery,
+                        Command::Prompt(prompt::Command::DraftRecovery),
                         cx,
                     )
                     .ml(px(12.))
@@ -307,7 +323,7 @@ impl Axio {
                         "project-queues",
                         own("Recover follow-ups…"),
                         Icon::History,
-                        Command::FollowUpRecovery,
+                        Command::Prompt(prompt::Command::FollowUpRecovery),
                         cx,
                     )
                     .ml(px(12.)),
@@ -373,7 +389,9 @@ impl Axio {
                             .child(div().min_w_0().truncate().child(title))
                             .children(second_line(branch, preview)),
                     )
-                    .on_click(cx.listener(move |a, _, w, cx| a.act(Command::Chat(i, n), w, cx)));
+                    .on_click(cx.listener(move |a, _, w, cx| {
+                        a.act(Command::Chats(chats::Command::Show(i, n)), w, cx)
+                    }));
                 if first_match {
                     first_match = false;
                     r = r.child(muted("↵").text_color(STATUS_INFO_FG));
@@ -395,10 +413,16 @@ impl Axio {
                         "Refresh history"
                     };
                     items.push(
-                        button("history", label, Icon::History, Command::LoadSaved, cx)
-                            .ml(px(10.))
-                            .text_color(TEXT_SECONDARY)
-                            .text_size(type_size(12.)),
+                        button(
+                            "history",
+                            label,
+                            Icon::History,
+                            Command::Chats(chats::Command::LoadSaved),
+                            cx,
+                        )
+                        .ml(px(10.))
+                        .text_color(TEXT_SECONDARY)
+                        .text_size(type_size(12.)),
                         false,
                     );
                 }
@@ -428,7 +452,7 @@ impl Axio {
                         (Older, "Older chats", Icon::Down),
                     ] {
                         if page.offset_for(direction).is_some() {
-                            let page = Command::SavedPage(i, direction);
+                            let page = Command::Chats(chats::Command::SavedPage(i, direction));
                             items.push(
                                 button(page_row(label, i), named(label), icon, page, cx)
                                     .ml(px(10.))
@@ -497,7 +521,7 @@ impl Axio {
                             } else {
                                 Icon::Chat
                             },
-                            Command::Restore(i, chat.id.clone()),
+                            Command::Chats(chats::Command::Restore(i, chat.id.clone())),
                             cx,
                         )
                         .aria_label(heard)
@@ -598,7 +622,7 @@ impl Axio {
                                     "Archived chats"
                                 },
                                 Icon::Archive,
-                                Command::Archived,
+                                Command::Chats(chats::Command::Archived),
                                 cx,
                             ))
                         },
@@ -606,23 +630,31 @@ impl Axio {
                     .child(
                         row()
                             .child(
-                                button("scratch", "Scratchpad", Icon::Pen, Command::Project(0), cx)
-                                    .when(self.index == 0, |s| {
-                                        s.aria_label("Scratchpad · selected")
-                                    })
-                                    .aria_selected(self.index == 0)
-                                    .when(self.index == 0, |s| s.bg(SURFACE_SELECTED))
-                                    .when(self.projects[0].dirty(), |s| {
-                                        s.child(dot(STATUS_INFO_FG))
-                                    }),
+                                button(
+                                    "scratch",
+                                    "Scratchpad",
+                                    Icon::Pen,
+                                    Command::Chats(chats::Command::Project(0)),
+                                    cx,
+                                )
+                                .when(self.index == 0, |s| s.aria_label("Scratchpad · selected"))
+                                .aria_selected(self.index == 0)
+                                .when(self.index == 0, |s| s.bg(SURFACE_SELECTED))
+                                .when(self.projects[0].dirty(), |s| s.child(dot(STATUS_INFO_FG))),
                             )
                             .child(div().flex_1())
                             .child(
-                                button("settings", "", Icon::Settings, Command::Settings, cx)
-                                    .aria_label(keys::hint(
-                                        "Settings · Command comma",
-                                        "Settings · Control comma",
-                                    )),
+                                button(
+                                    "settings",
+                                    "",
+                                    Icon::Settings,
+                                    Command::Settings(settings::Command::Open),
+                                    cx,
+                                )
+                                .aria_label(keys::hint(
+                                    "Settings · Command comma",
+                                    "Settings · Control comma",
+                                )),
                             ),
                     ),
             )

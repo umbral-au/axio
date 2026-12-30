@@ -10,7 +10,7 @@ use std::{
         unix::process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -24,6 +24,30 @@ mod windows;
 pub use windows::Terminal;
 
 use input::Reader;
+
+#[derive(Clone)]
+pub enum Command {
+    Toggle,
+    Taller,
+    Shorter,
+    Reset,
+    Expand,
+    New(usize, Option<u64>),
+    Select(u64),
+    Split(u64, Option<u64>),
+    Single(u64, u64),
+    Rename(u64),
+    SetName(u64, String),
+    Close(u64),
+    Interrupt(u64),
+    Restart(u64),
+    AddOutput(crate::work::OutputTarget),
+    OpenOutput(crate::work::OutputTarget),
+    OpenOutputAt(crate::work::OutputTarget, String),
+    Doctor,
+    #[cfg(unix)]
+    ToggleStartup,
+}
 
 pub const SHELL: &str = if cfg!(windows) {
     "cmd.exe"
@@ -585,7 +609,7 @@ impl Line {
     const END: &[u8] = b"\x04";
 
     /// For a program that already gets a session of its own.
-    pub fn hold(cmd: &mut Command) -> io::Result<Self> {
+    pub fn hold(cmd: &mut Process) -> io::Result<Self> {
         let (master, slave) = ends(dimensions(24, 80))?;
         let fd = slave.as_raw_fd();
         // SAFETY: all zeros is a valid value of this plain structure, which
@@ -650,11 +674,11 @@ impl Terminal {
     /// A clean shell that skips the user's startup files.
     pub fn launch(root: &Path, home: &Path, rows: u16, cols: u16) -> io::Result<Self> {
         #[cfg(target_os = "macos")]
-        let mut cmd = Command::new("/bin/zsh");
+        let mut cmd = Process::new("/bin/zsh");
         #[cfg(target_os = "macos")]
         cmd.args(["-f", "-i"]);
         #[cfg(target_os = "linux")]
-        let mut cmd = Command::new("/bin/bash");
+        let mut cmd = Process::new("/bin/bash");
         #[cfg(target_os = "linux")]
         cmd.args(["--noprofile", "--norc", "-i"]);
         let path = std::env::join_paths(helper().into_iter().chain([
@@ -700,7 +724,7 @@ impl Terminal {
     pub fn name(&self) -> &str {
         &self.name
     }
-    fn start(mut cmd: Command, name: String, rows: u16, cols: u16) -> io::Result<Self> {
+    fn start(mut cmd: Process, name: String, rows: u16, cols: u16) -> io::Result<Self> {
         let size = dimensions(rows, cols);
         let (master, slave) = ends(size)?;
         cmd.stdin(Stdio::from(slave.try_clone()?))

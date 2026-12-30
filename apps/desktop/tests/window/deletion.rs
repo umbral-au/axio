@@ -9,6 +9,7 @@ use crate::drafts::fingerprint;
 use crate::runner::press;
 use crate::saved::delete;
 use crate::work;
+use crate::{chats, turns};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -62,7 +63,7 @@ fn insert(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
 /// Sends `text` and waits for the reply. Returns the chat's session.
 async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str, access: usize) -> String {
     insert(handle, cx, text);
-    act(handle, cx, Command::Ask);
+    act(handle, cx, Command::Turns(turns::Command::Ask));
     if access > 0 {
         answer(handle, cx, access).await;
     }
@@ -83,7 +84,7 @@ async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str, access:
 /// Presses the button among the chat's tools and waits for the question, which
 /// has to be Axio's own on every system.
 async fn ask(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    act(handle, cx, Command::Manage);
+    act(handle, cx, Command::Chats(chats::Command::Manage));
     cx.update(decision::as_shipped);
     press(handle, cx, "delete-chat");
     until(handle, cx, "the question", |app| app.confirming).await;
@@ -127,7 +128,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "an earlier deletion", |_| !left.exists()).await;
     assert!(stored("sessions").is_empty());
     // Nothing is saved yet, so there is nothing to delete.
-    act(handle, cx, Command::DeleteChat);
+    act(handle, cx, Command::Chats(chats::Command::Delete));
     told(handle, cx, "nothing saved").await;
 
     // Two chats have one picture in common, and the first has another.
@@ -143,12 +144,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.remember_current(0);
         })
         .unwrap();
-    act(handle, cx, Command::NewChat);
+    act(handle, cx, Command::Chats(chats::Command::New));
     paste(handle, cx, vec![picture(png(320, 180))]);
     waiting(handle, cx, 1).await;
     let bay = send(handle, cx, "Which bay is this?", 0).await;
     assert_eq!(stored("blobs").len(), 2);
-    act(handle, cx, Command::Chat(1, 0));
+    act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
 
     // A turn that waits for an answer is at work.
     let turn = std::fs::read(&script).unwrap();
@@ -158,14 +159,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     )
     .unwrap();
     insert(handle, cx, "Make a file");
-    act(handle, cx, Command::Ask);
+    act(handle, cx, Command::Turns(turns::Command::Ask));
     until(handle, cx, "an action to review", |app| {
         app.project().chat().agent.pending_review().is_some()
     })
     .await;
-    act(handle, cx, Command::DeleteChat);
+    act(handle, cx, Command::Chats(chats::Command::Delete));
     told(handle, cx, "Stop this chat first").await;
-    act(handle, cx, Command::Stop);
+    act(handle, cx, Command::Turns(turns::Command::Stop));
     answer(handle, cx, 1).await;
     until(handle, cx, "the turn to stop", |app| {
         !app.project().chat().agent.running()
@@ -204,7 +205,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.project().matching("", false), [0, 1]);
         })
         .unwrap();
-    act(handle, cx, Command::Chat(1, 0));
+    act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
     // Long enough for a copy of the draft.
     cx.background_executor()
         .timer(Duration::from_millis(2500))
@@ -258,7 +259,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     // The chat that is left goes on, and a list of saved chats has only it.
     assert_eq!(send(handle, cx, "And now?", 0).await, bay);
-    act(handle, cx, Command::LoadSaved);
+    act(handle, cx, Command::Chats(chats::Command::LoadSaved));
     super::history::wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {

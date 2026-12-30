@@ -869,7 +869,7 @@ impl Axio {
                     "page-search",
                     "Search…",
                     Icon::Search,
-                    Command::ActivityFilter(crate::picker::Filter::All),
+                    Command::Activity(crate::activity::Command::Filter(crate::picker::Filter::All)),
                     cx,
                 )
                 .aria_label("Search and filter activity"),
@@ -891,7 +891,7 @@ impl Axio {
                     "Move draft to project…"
                 },
                 Icon::Folder,
-                Command::Pick,
+                Command::Chats(chats::Command::Pick),
                 cx,
             )
         } else {
@@ -899,7 +899,7 @@ impl Axio {
                 "show",
                 keys::hint("Show in Finder", "Show project folder"),
                 Icon::Reveal,
-                Command::Reveal,
+                Command::Chats(chats::Command::Reveal),
                 cx,
             )
         };
@@ -919,7 +919,7 @@ impl Axio {
                     "write",
                     "Save draft…",
                     Icon::Save,
-                    Command::Save,
+                    Command::Files(files::Command::Save),
                     cx,
                 )
                 .into_any_element()
@@ -982,7 +982,7 @@ impl Axio {
                                     "resume-project",
                                     label,
                                     Icon::History,
-                                    Command::Resume(e.clone()),
+                                    Command::Chats(chats::Command::Resume(e.clone())),
                                     cx,
                                 )
                                 .min_w_0()
@@ -995,7 +995,7 @@ impl Axio {
                                     "all-recent",
                                     "All recent…",
                                     Icon::Folder,
-                                    Command::RecentProjects,
+                                    Command::Chats(chats::Command::RecentProjects),
                                     cx,
                                 ))
                             })
@@ -1006,7 +1006,7 @@ impl Axio {
                             "reopen",
                             format!("Open again ({})", self.absent_projects()),
                             Icon::History,
-                            Command::Reopen,
+                            Command::Chats(chats::Command::Reopen),
                             cx,
                         ))
                     })
@@ -1017,7 +1017,7 @@ impl Axio {
                                 "keep-place",
                                 "Open where I left off…",
                                 Icon::History,
-                                Command::KeepPlace,
+                                Command::Settings(settings::Command::KeepPlace),
                                 cx,
                             ))
                         },
@@ -1059,7 +1059,7 @@ impl Axio {
                     ("file-tab", i),
                     title,
                     Icon::File,
-                    Command::File(path.clone()),
+                    Command::Files(files::Command::Open(path.clone())),
                     cx,
                 )
                 .max_w(px(174.))
@@ -1084,7 +1084,7 @@ impl Axio {
                     "close-file",
                     "Close file",
                     Icon::Close,
-                    Command::CloseFile,
+                    Command::Files(files::Command::Close),
                     cx,
                 )
                 .aria_label(format!(
@@ -1100,7 +1100,10 @@ impl Axio {
                 cx.listener(|app, _: &$key, window, cx| {
                     if let Some(target) = app.line_target() {
                         app.act(
-                            Command::EditLines(project::lines::Action::$action, target),
+                            Command::Files(files::Command::EditLines(
+                                project::lines::Action::$action,
+                                target,
+                            )),
                             window,
                             cx,
                         );
@@ -1164,10 +1167,10 @@ impl Axio {
                                     "resolve-unavailable",
                                     "Resolve…",
                                     Icon::File,
-                                    Command::ResolveUnavailable(
+                                    Command::Files(files::Command::ResolveUnavailable(
                                         self.index,
                                         self.project().active.clone().unwrap(),
-                                    ),
+                                    )),
                                     cx,
                                 )
                                 .aria_label("Recreate the missing file or discard this tab"),
@@ -1184,10 +1187,10 @@ impl Axio {
                                         "combine",
                                         "Combine separate edits",
                                         Icon::Diff,
-                                        Command::CombineEdits(
+                                        Command::Files(files::Command::CombineEdits(
                                             self.index,
                                             self.project().active.clone().unwrap(),
-                                        ),
+                                        )),
                                         cx,
                                     )
                                     .bg(SURFACE_INPUT)
@@ -1214,30 +1217,49 @@ impl Axio {
                     .border_b_1()
                     .border_color(BORDER_DEFAULT)
                     .child(if self.project().review {
-                        action("edit", "Edit", Icon::Pen, Command::Review, cx)
+                        action(
+                            "edit",
+                            "Edit",
+                            Icon::Pen,
+                            Command::Files(files::Command::Review),
+                            cx,
+                        )
                     } else {
-                        action("review", "Review", Icon::Diff, Command::Review, cx)
+                        action(
+                            "review",
+                            "Review",
+                            Icon::Diff,
+                            Command::Files(files::Command::Review),
+                            cx,
+                        )
                     })
                     .child(div().flex_1())
                     .child(action(
                         "reload-file",
                         "Reload",
                         Icon::Reload,
-                        Command::Reload,
+                        Command::Files(files::Command::Reload),
                         cx,
                     ))
                     .child(action(
                         "copy",
                         "Save copy…",
                         Icon::Copy,
-                        Command::CopyTo,
+                        Command::Files(files::Command::CopyTo),
                         cx,
                     ))
                     .when(b.dirty() && b.conflict.is_none(), |s| {
                         let glyph = show_icons.then_some(Icon::Save);
                         s.child(
-                            button_in(PRIMARY, "save", "Save", glyph, Command::Save, cx)
-                                .when(!show_icons, |s| s.px(px(4.))),
+                            button_in(
+                                PRIMARY,
+                                "save",
+                                "Save",
+                                glyph,
+                                Command::Files(files::Command::Save),
+                                cx,
+                            )
+                            .when(!show_icons, |s| s.px(px(4.))),
                         )
                     }),
             )
@@ -1293,7 +1315,7 @@ impl Axio {
                                     "add-selection",
                                     "Add selection",
                                     Icon::Chat,
-                                    Command::AddSelection,
+                                    Command::Prompt(prompt::Command::AddSelection),
                                     cx,
                                 )
                                 .aria_label("Add selected file text to the draft"),
@@ -1320,7 +1342,7 @@ impl Axio {
                                 "go-to-line",
                                 label,
                                 show_icons.then_some(Icon::Location),
-                                Command::GoToLine,
+                                Command::Files(files::Command::GoToLine),
                                 cx,
                             )
                             .aria_label(format!("Go to line and column, {at}"))
@@ -1446,16 +1468,28 @@ impl Render for Axio {
         if self.index != 0 {
             head = head
                 .child(
-                    button("manage", "", Icon::More, Command::Manage, cx)
-                        .aria_label("Chat options")
-                        .aria_expanded(self.manage)
-                        .aria_toggled(on(self.manage))
-                        .when(self.manage, |s| s.bg(SURFACE_SELECTED)),
+                    button(
+                        "manage",
+                        "",
+                        Icon::More,
+                        Command::Chats(chats::Command::Manage),
+                        cx,
+                    )
+                    .aria_label("Chat options")
+                    .aria_expanded(self.manage)
+                    .aria_toggled(on(self.manage))
+                    .when(self.manage, |s| s.bg(SURFACE_SELECTED)),
                 )
                 .when(p.work.expanded, |s| {
                     s.child(
-                        button("chat", "", Icon::Chat, Command::Draft, cx)
-                            .aria_label("Return to chat"),
+                        button(
+                            "chat",
+                            "",
+                            Icon::Chat,
+                            Command::Prompt(prompt::Command::Draft),
+                            cx,
+                        )
+                        .aria_label("Return to chat"),
                     )
                 })
                 .when(
@@ -1466,25 +1500,37 @@ impl Render for Axio {
                             "stop-head",
                             "Stop",
                             Icon::Stop,
-                            Command::Stop,
+                            Command::Turns(turns::Command::Stop),
                             cx,
                         ))
                     },
                 )
                 .child(
-                    button("files", "Files", Icon::Folder, Command::Files, cx)
-                        .aria_toggled(on(matches!(p.dock, Some(Dock::Files | Dock::Editor))))
-                        .when(matches!(p.dock, Some(Dock::Files | Dock::Editor)), |s| {
-                            s.bg(SURFACE_SELECTED)
-                        })
-                        .when(p.buffers.values().any(project::Buffer::dirty), |s| {
-                            s.child(dot(STATUS_INFO_FG))
-                        }),
+                    button(
+                        "files",
+                        "Files",
+                        Icon::Folder,
+                        Command::Files(files::Command::Toggle),
+                        cx,
+                    )
+                    .aria_toggled(on(matches!(p.dock, Some(Dock::Files | Dock::Editor))))
+                    .when(matches!(p.dock, Some(Dock::Files | Dock::Editor)), |s| {
+                        s.bg(SURFACE_SELECTED)
+                    })
+                    .when(p.buffers.values().any(project::Buffer::dirty), |s| {
+                        s.child(dot(STATUS_INFO_FG))
+                    }),
                 )
                 .child(
-                    button("changes", "Changes", Icon::Diff, Command::Changes, cx)
-                        .aria_toggled(on(p.dock == Some(Dock::Changes)))
-                        .when(p.dock == Some(Dock::Changes), |s| s.bg(SURFACE_SELECTED)),
+                    button(
+                        "changes",
+                        "Changes",
+                        Icon::Diff,
+                        Command::Changes(changes::Command::Toggle),
+                        cx,
+                    )
+                    .aria_toggled(on(p.dock == Some(Dock::Changes)))
+                    .when(p.dock == Some(Dock::Changes), |s| s.bg(SURFACE_SELECTED)),
                 );
         }
         head = head.child(
@@ -1492,7 +1538,7 @@ impl Render for Axio {
                 "terminal",
                 "Terminal",
                 Icon::Terminal,
-                Command::Terminal,
+                Command::Terminal(terminal::Command::Toggle),
                 cx,
             )
             .aria_toggled(on(p.work.panel))
@@ -1511,17 +1557,23 @@ impl Render for Axio {
                 "pin",
                 if p.chat().pinned { "Unpin" } else { "Pin" },
                 Icon::Pin,
-                Command::Pin,
+                Command::Chats(chats::Command::Pin),
                 cx,
             ))
-            .child(button("rename", "Rename", Icon::Pen, Command::Rename, cx))
+            .child(button(
+                "rename",
+                "Rename",
+                Icon::Pen,
+                Command::Chats(chats::Command::Rename),
+                cx,
+            ))
             .when(area >= px(580.) * scale && self.can_move_draft(), |s| {
                 s.child(
                     button(
                         "move-draft",
                         "Move draft…",
                         Icon::Chat,
-                        Command::MoveDraft,
+                        Command::Prompt(prompt::Command::MoveDraft),
                         cx,
                     )
                     .aria_label("Move draft to another chat"),
@@ -1532,7 +1584,7 @@ impl Render for Axio {
                     "archive",
                     "Archive",
                     Icon::Archive,
-                    Command::Archive,
+                    Command::Chats(chats::Command::Archive),
                     cx,
                 ))
             })
@@ -1546,7 +1598,7 @@ impl Render for Axio {
                             "delete-chat",
                             "Delete…",
                             Icon::Trash,
-                            Command::DeleteChat,
+                            Command::Chats(chats::Command::Delete),
                             cx,
                         )
                         .aria_label("Delete chat for good"),
@@ -1556,8 +1608,14 @@ impl Render for Axio {
             .child(div().flex_1())
             .when(p.chat().agent.session.is_some(), |s| {
                 s.child(
-                    button("copy-id", "Copy ID", Icon::Copy, Command::CopySession, cx)
-                        .aria_label("Copy session ID"),
+                    button(
+                        "copy-id",
+                        "Copy ID",
+                        Icon::Copy,
+                        Command::Chats(chats::Command::CopySession),
+                        cx,
+                    )
+                    .aria_label("Copy session ID"),
                 )
             })
             .when(p.chat().agent.session.is_none(), |s| {
@@ -1635,8 +1693,8 @@ impl Render for Axio {
         #[cfg(feature = "window-trial")]
         let page = page.on_children_prepainted(window_trial::interaction::measure_page);
         macro_rules! handle {
-            ($action:ty,$cmd:ident) => {
-                cx.listener(|app, _: &$action, window, cx| app.act(Command::$cmd, window, cx))
+            ($action:ty,$cmd:expr) => {
+                cx.listener(|app, _: &$action, window, cx| app.act($cmd, window, cx))
             };
         }
         areas::hear(question::followed(row()), cx)
@@ -1664,23 +1722,46 @@ impl Render for Axio {
                     .on_action(|_: &Redo, _, cx| editor::history(true, cx));
                 view
             })
-            .on_action(handle!(ShowTerminal, Terminal))
+            .on_action(handle!(
+                ShowTerminal,
+                Command::Terminal(terminal::Command::Toggle)
+            ))
             .on_action(cx.listener(|app, _: &AddOutput, window, cx| {
-                app.act(Command::AddOutput(app.output_target(cx)), window, cx);
+                app.act(
+                    Command::Terminal(terminal::Command::AddOutput(app.output_target(cx))),
+                    window,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|app, _: &OpenOutput, window, cx| {
-                app.act(Command::OpenOutput(app.output_target(cx)), window, cx);
+                app.act(
+                    Command::Terminal(terminal::Command::OpenOutput(app.output_target(cx))),
+                    window,
+                    cx,
+                );
             }))
-            .on_action(handle!(TallerTerminal, TallerTerminal))
-            .on_action(handle!(ShorterTerminal, ShorterTerminal))
-            .on_action(handle!(ResetTerminal, ResetTerminal))
-            .on_action(handle!(ShowFiles, Files))
-            .on_action(handle!(ShowChanges, Changes))
-            .on_action(handle!(FindChat, Search))
-            .on_action(handle!(JumpLatest, Latest))
+            .on_action(handle!(
+                TallerTerminal,
+                Command::Terminal(terminal::Command::Taller)
+            ))
+            .on_action(handle!(
+                ShorterTerminal,
+                Command::Terminal(terminal::Command::Shorter)
+            ))
+            .on_action(handle!(
+                ResetTerminal,
+                Command::Terminal(terminal::Command::Reset)
+            ))
+            .on_action(handle!(ShowFiles, Command::Files(files::Command::Toggle)))
+            .on_action(handle!(
+                ShowChanges,
+                Command::Changes(changes::Command::Toggle)
+            ))
+            .on_action(handle!(FindChat, Command::Chats(chats::Command::Search)))
+            .on_action(handle!(JumpLatest, Command::Chats(chats::Command::Latest)))
             .on_action(cx.listener(|app, _: &SubmitField, window, cx| {
                 if app.input == Some(Field::Rename) {
-                    app.act(Command::ApplyTitle, window, cx);
+                    app.act(Command::Chats(chats::Command::ApplyTitle), window, cx);
                 } else if app.input == Some(Field::Search) && !app.archived {
                     let query = app.field.text();
                     if query.trim().is_empty() {
@@ -1692,22 +1773,35 @@ impl Render for Axio {
                         rows.first().copied()
                     });
                     if let Some((i, n)) = first {
-                        app.act(Command::Chat(i, n), window, cx);
+                        app.act(Command::Chats(chats::Command::Show(i, n)), window, cx);
                     } else if app.index != 0 {
                         let query = query.trim().to_lowercase();
                         let home = group::home(&app.projects, app.index);
                         let saved = group::saved(&app.projects, home, &query, false, app.index);
                         if let Some(&(i, row)) = saved.first() {
-                            app.act(Command::Restore(i, row.id.clone()), window, cx);
+                            app.act(
+                                Command::Chats(chats::Command::Restore(i, row.id.clone())),
+                                window,
+                                cx,
+                            );
                         } else {
-                            app.act(Command::SearchSaved, window, cx);
+                            app.act(Command::Chats(chats::Command::SearchSaved), window, cx);
                         }
                     }
                 }
             }))
-            .on_action(handle!(QuickOpen, QuickOpen))
-            .on_action(handle!(SwitchWorktree, SwitchWorktree))
-            .on_action(handle!(InsertPath, InsertPath))
+            .on_action(handle!(
+                QuickOpen,
+                Command::Files(files::Command::QuickOpen)
+            ))
+            .on_action(handle!(
+                SwitchWorktree,
+                Command::Worktrees(worktrees::Command::Switch)
+            ))
+            .on_action(handle!(
+                InsertPath,
+                Command::Prompt(prompt::Command::InsertPath)
+            ))
             .on_action(cx.listener(|app, _: &PreviewProjectReplace, window, cx| {
                 app.request_replace(window, cx);
             }))
@@ -1716,15 +1810,27 @@ impl Render for Axio {
                     app.act(panel.review(), window, cx);
                 }
             }))
-            .on_action(handle!(Commands, Commands))
-            .on_action(handle!(Settings, Settings))
-            .on_action(handle!(Shortcuts, Shortcuts))
-            .on_action(handle!(NewFile, NewFile))
-            .on_action(handle!(NewFolder, NewFolder))
-            .on_action(handle!(MoveFile, MoveFile))
-            .on_action(handle!(DeleteFile, DeleteFile))
-            .on_action(handle!(NextReview, NextReview))
-            .on_action(handle!(NextUnread, NextUnread))
+            .on_action(handle!(Commands, Command::Commands))
+            .on_action(handle!(
+                Settings,
+                Command::Settings(settings::Command::Open)
+            ))
+            .on_action(handle!(Shortcuts, Command::Shortcuts))
+            .on_action(handle!(NewFile, Command::Files(files::Command::New)))
+            .on_action(handle!(
+                NewFolder,
+                Command::Files(files::Command::NewFolder)
+            ))
+            .on_action(handle!(MoveFile, Command::Files(files::Command::Move)))
+            .on_action(handle!(DeleteFile, Command::Files(files::Command::Delete)))
+            .on_action(handle!(
+                NextReview,
+                Command::Activity(crate::activity::Command::NextReview)
+            ))
+            .on_action(handle!(
+                NextUnread,
+                Command::Activity(crate::activity::Command::NextUnread)
+            ))
             .on_action(cx.listener(|app, _: &PickPrevious, window, cx| {
                 app.update_picker(-1, window, cx);
                 cx.notify();
@@ -1759,37 +1865,74 @@ impl Render for Axio {
                     .as_ref()
                     .and_then(crate::picker::Picker::selected_follow_up)
                 {
-                    app.act(Command::RemoveFollowUp(item), window, cx);
+                    app.act(
+                        Command::Prompt(prompt::Command::RemoveFollowUp(item)),
+                        window,
+                        cx,
+                    );
                 }
             }))
-            .on_action(handle!(StartChat, NewChat))
-            .on_action(handle!(CancelField, CancelField))
-            .on_action(handle!(AskAgent, Ask))
-            .on_action(handle!(StopAgent, Stop))
-            .on_action(handle!(Open, Pick))
-            .on_action(handle!(Save, Save))
-            .on_action(handle!(SaveAll, SaveAll))
-            .on_action(handle!(CloseOtherSaved, CloseOtherSaved))
-            .on_action(handle!(CopyTo, CopyTo))
-            .on_action(handle!(ActivityList, ActivityList))
-            .on_action(handle!(DraftRecovery, DraftRecovery))
-            .on_action(handle!(CloseProject, CloseProject))
-            .on_action(handle!(RemoveProject, RemoveProject))
-            .on_action(handle!(SaveDraft, SaveDraft))
-            .on_action(handle!(RecoverDraft, RecoverDraft))
-            .on_action(handle!(Recover, Recover))
-            .on_action(handle!(GoToLine, GoToLine))
-            .on_action(handle!(GoToSymbol, GoToSymbol))
-            .on_action(handle!(LocationBack, LocationBack))
-            .on_action(handle!(LocationForward, LocationForward))
-            .on_action(handle!(NextFile, NextFile))
-            .on_action(handle!(PreviousFile, PreviousFile))
-            .on_action(handle!(CloseFile, CloseFile))
-            .on_action(handle!(ReopenFile, ReopenFile))
-            .on_action(handle!(Review, Review))
-            .on_action(handle!(Reload, Reload))
-            .on_action(handle!(FocusChat, Draft))
-            .on_action(handle!(FocusFile, FocusFile))
+            .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
+            .on_action(handle!(CancelField, Command::CancelField))
+            .on_action(handle!(AskAgent, Command::Turns(turns::Command::Ask)))
+            .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
+            .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
+            .on_action(handle!(Save, Command::Files(files::Command::Save)))
+            .on_action(handle!(SaveAll, Command::Files(files::Command::SaveAll)))
+            .on_action(handle!(
+                CloseOtherSaved,
+                Command::Files(files::Command::CloseOtherSaved)
+            ))
+            .on_action(handle!(CopyTo, Command::Files(files::Command::CopyTo)))
+            .on_action(handle!(
+                ActivityList,
+                Command::Activity(crate::activity::Command::List)
+            ))
+            .on_action(handle!(
+                DraftRecovery,
+                Command::Prompt(prompt::Command::DraftRecovery)
+            ))
+            .on_action(handle!(
+                CloseProject,
+                Command::Chats(chats::Command::CloseProject)
+            ))
+            .on_action(handle!(
+                RemoveProject,
+                Command::Chats(chats::Command::RemoveProject)
+            ))
+            .on_action(handle!(
+                SaveDraft,
+                Command::Prompt(prompt::Command::SaveDraft)
+            ))
+            .on_action(handle!(
+                RecoverDraft,
+                Command::Prompt(prompt::Command::RecoverDraft)
+            ))
+            .on_action(handle!(Recover, Command::Prompt(prompt::Command::Recover)))
+            .on_action(handle!(GoToLine, Command::Files(files::Command::GoToLine)))
+            .on_action(handle!(
+                GoToSymbol,
+                Command::Files(files::Command::GoToSymbol)
+            ))
+            .on_action(handle!(
+                LocationBack,
+                Command::Files(files::Command::LocationBack)
+            ))
+            .on_action(handle!(
+                LocationForward,
+                Command::Files(files::Command::LocationForward)
+            ))
+            .on_action(handle!(NextFile, Command::Files(files::Command::Next)))
+            .on_action(handle!(
+                PreviousFile,
+                Command::Files(files::Command::Previous)
+            ))
+            .on_action(handle!(CloseFile, Command::Files(files::Command::Close)))
+            .on_action(handle!(ReopenFile, Command::Files(files::Command::Reopen)))
+            .on_action(handle!(Review, Command::Files(files::Command::Review)))
+            .on_action(handle!(Reload, Command::Files(files::Command::Reload)))
+            .on_action(handle!(FocusChat, Command::Prompt(prompt::Command::Draft)))
+            .on_action(handle!(FocusFile, Command::Files(files::Command::Focus)))
             .on_action(cx.listener(|app, _: &FocusNext, window, cx| {
                 app.act(Command::Step(true), window, cx)
             }))
@@ -1802,15 +1945,15 @@ impl Render for Axio {
             .on_action(cx.listener(|app, _: &PreviousRegion, window, cx| {
                 app.act(Command::Region(false), window, cx)
             }))
-            .on_action(handle!(Sidebar, Sidebar))
-            .on_action(handle!(Close, Close))
-            .on_action(handle!(CloseWindow, CloseWindow))
-            .on_action(handle!(Quit, CloseWindow))
-            .on_action(handle!(LargerText, LargerText))
-            .on_action(handle!(SmallerText, SmallerText))
-            .on_action(handle!(DefaultText, DefaultText))
-            .on_action(handle!(Narrower, Narrower))
-            .on_action(handle!(Wider, Wider))
+            .on_action(handle!(Sidebar, Command::Sidebar))
+            .on_action(handle!(Close, Command::Close))
+            .on_action(handle!(CloseWindow, Command::CloseWindow))
+            .on_action(handle!(Quit, Command::CloseWindow))
+            .on_action(handle!(LargerText, Command::LargerText))
+            .on_action(handle!(SmallerText, Command::SmallerText))
+            .on_action(handle!(DefaultText, Command::DefaultText))
+            .on_action(handle!(Narrower, Command::Narrower))
+            .on_action(handle!(Wider, Command::Wider))
             .when(self.sidebar, |s| {
                 s.child(self.navigation(width, viewport.height < px(600.), window, cx))
                     .child(
@@ -1955,7 +2098,7 @@ impl Axio {
                 "open-output",
                 label,
                 Icon::Location,
-                Command::OpenOutput(self.output_target(cx)),
+                Command::Terminal(terminal::Command::OpenOutput(self.output_target(cx))),
                 cx,
             )
             .aria_label("Open selected terminal location in the project editor")
@@ -1970,7 +2113,7 @@ impl Axio {
                 "add-output",
                 label,
                 Icon::Chat,
-                Command::AddOutput(self.output_target(cx)),
+                Command::Terminal(terminal::Command::AddOutput(self.output_target(cx))),
                 cx,
             )
             .aria_label("Add selected terminal output to the draft")
@@ -2002,7 +2145,7 @@ impl Axio {
                     ("shell", tab),
                     label,
                     None,
-                    Command::SelectTerminal(tab),
+                    Command::Terminal(terminal::Command::Select(tab)),
                     cx,
                 )
                 .max_w(px(110.) * self.text_size.factor())
@@ -2023,7 +2166,7 @@ impl Axio {
                     "new-terminal",
                     "+",
                     None,
-                    Command::NewTerminal(self.index, Some(id)),
+                    Command::Terminal(terminal::Command::New(self.index, Some(id))),
                     cx,
                 )
                 .aria_label("New terminal")
@@ -2035,7 +2178,7 @@ impl Axio {
                 "close-terminal",
                 "",
                 Icon::Close,
-                Command::CloseTerminal(id),
+                Command::Terminal(terminal::Command::Close(id)),
                 cx,
             )
             .aria_label("Close current terminal")
@@ -2059,7 +2202,7 @@ impl Axio {
                                 "unsplit-terminal",
                                 "Unsplit",
                                 None,
-                                Command::SingleTerminal(id, other),
+                                Command::Terminal(terminal::Command::Single(id, other)),
                                 cx,
                             )
                             .aria_label("Unsplit terminal and keep both tabs"),
@@ -2072,7 +2215,7 @@ impl Axio {
                                 "split-terminal",
                                 "Split",
                                 None,
-                                Command::SplitTerminal(id, None),
+                                Command::Terminal(terminal::Command::Split(id, None)),
                                 cx,
                             )
                             .aria_label("Split terminal with a new shell"),
@@ -2085,7 +2228,7 @@ impl Axio {
                             "rename-terminal",
                             "Rename",
                             None,
-                            Command::RenameTerminal(id),
+                            Command::Terminal(terminal::Command::Rename(id)),
                             cx,
                         )
                         .aria_label("Rename current terminal"),
@@ -2192,7 +2335,7 @@ impl Axio {
                     "int",
                     if compact { "" } else { "Interrupt" },
                     Icon::Stop,
-                    Command::Interrupt(id),
+                    Command::Terminal(terminal::Command::Interrupt(id)),
                     cx,
                 )
                 .aria_label("Interrupt the current command")
@@ -2201,23 +2344,34 @@ impl Axio {
                     "newsh",
                     if compact { "" } else { "Restart" },
                     Icon::Reload,
-                    Command::Restart(id),
+                    Command::Terminal(terminal::Command::Restart(id)),
                     cx,
                 )
                 .aria_label("Restart this shell")
             })
             .child(
-                button("max", "", Icon::Expand, Command::Expand, cx).aria_label(
-                    if self.work().expanded {
-                        "Restore split"
-                    } else {
-                        "Expand terminal"
-                    },
-                ),
+                button(
+                    "max",
+                    "",
+                    Icon::Expand,
+                    Command::Terminal(terminal::Command::Expand),
+                    cx,
+                )
+                .aria_label(if self.work().expanded {
+                    "Restore split"
+                } else {
+                    "Expand terminal"
+                }),
             )
             .child(
-                button("hide-term", "", Icon::Down, Command::Terminal, cx)
-                    .aria_label("Hide terminal"),
+                button(
+                    "hide-term",
+                    "",
+                    Icon::Down,
+                    Command::Terminal(terminal::Command::Toggle),
+                    cx,
+                )
+                .aria_label("Hide terminal"),
             );
         #[cfg(feature = "navigation-trial")]
         if shell.selected.range().is_some() {
@@ -2520,7 +2674,14 @@ impl Axio {
                 controls = controls.on_children_prepainted(runner::prompt_controls);
             }
             controls = controls.child(
-                button("insert-path", "@", None, Command::InsertPath, cx).aria_label(keys::hint(
+                button(
+                    "insert-path",
+                    "@",
+                    None,
+                    Command::Prompt(prompt::Command::InsertPath),
+                    cx,
+                )
+                .aria_label(keys::hint(
                     "Insert file path, Command Shift M",
                     "Insert file path, Control Shift M",
                 )),
@@ -2530,14 +2691,27 @@ impl Axio {
                 n => (format!("+ {n}"), format!("Add picture, {n} added")),
             };
             controls = controls.child(
-                button("add-picture", label, None, Command::AddPicture, cx).aria_label(name),
+                button(
+                    "add-picture",
+                    label,
+                    None,
+                    Command::Prompt(prompt::Command::AddPicture),
+                    cx,
+                )
+                .aria_label(name),
             );
         }
         #[cfg(feature = "voice-local")]
         if cfg!(feature = "voice-integrated") {
             controls = controls.child(
-                button("voice-mode", "Voice", Icon::Wave, Command::ToggleVoice, cx)
-                    .aria_label("Show local voice controls without recording"),
+                button(
+                    "voice-mode",
+                    "Voice",
+                    Icon::Wave,
+                    Command::Voice(voice::Command::Toggle),
+                    cx,
+                )
+                .aria_label("Show local voice controls without recording"),
             );
         }
         let can_send = p.allows_turn(agent::Mode::ReadOnly);
@@ -2558,7 +2732,7 @@ impl Axio {
                             "send-worktree",
                             label,
                             Icon::Branch,
-                            Command::SendInWorktree,
+                            Command::Worktrees(worktrees::Command::Send),
                             cx,
                         )
                         .aria_label("Send in a new worktree"),
@@ -2566,14 +2740,21 @@ impl Axio {
                 },
             )
             .child(if a.running() {
-                button_in(DANGER, "stop", "Stop", Icon::Stop, Command::Stop, cx)
+                button_in(
+                    DANGER,
+                    "stop",
+                    "Stop",
+                    Icon::Stop,
+                    Command::Turns(turns::Command::Stop),
+                    cx,
+                )
             } else if work.active_count() > 1 {
                 button_in(
                     RUNNING,
                     "running",
                     "Activity",
                     Icon::History,
-                    Command::ActivityList,
+                    Command::Activity(crate::activity::Command::List),
                     cx,
                 )
             } else if let Some(i) = work.chats.iter().position(|chat| chat.agent.running())
@@ -2584,7 +2765,7 @@ impl Axio {
                     "running",
                     "View run",
                     Icon::Chat,
-                    Command::Chat(self.index, i),
+                    Command::Chats(chats::Command::Show(self.index, i)),
                     cx,
                 )
             } else if p.chat().note.trim().is_empty() {
@@ -2601,16 +2782,22 @@ impl Axio {
                     .child(icon(Icon::Up))
                     .child("Send")
             } else {
-                button_in(PRIMARY, "send", "Send", Icon::Up, Command::Ask, cx).aria_label(
-                    if a.consent.is_some() {
-                        keys::hint("Send, Command Return", "Send, Control Enter")
-                    } else {
-                        keys::hint(
-                            "Send for confirmation, Command Return",
-                            "Send for confirmation, Control Enter",
-                        )
-                    },
+                button_in(
+                    PRIMARY,
+                    "send",
+                    "Send",
+                    Icon::Up,
+                    Command::Turns(turns::Command::Ask),
+                    cx,
                 )
+                .aria_label(if a.consent.is_some() {
+                    keys::hint("Send, Command Return", "Send, Control Enter")
+                } else {
+                    keys::hint(
+                        "Send for confirmation, Command Return",
+                        "Send for confirmation, Control Enter",
+                    )
+                })
             });
         controls
     }
@@ -2646,10 +2833,16 @@ impl Axio {
                     .access
                     .map_or("Asks when you send", agent::Mode::label);
                 status.child(
-                    button("access", label, Icon::Down, Command::Access, cx)
-                        .text_size(type_size(12.))
-                        .text_color(color)
-                        .aria_label(format!("What this chat may do, {label}")),
+                    button(
+                        "access",
+                        label,
+                        Icon::Down,
+                        Command::Turns(turns::Command::Access),
+                        cx,
+                    )
+                    .text_size(type_size(12.))
+                    .text_color(color)
+                    .aria_label(format!("What this chat may do, {label}")),
                 )
             }
         }
@@ -2683,7 +2876,13 @@ impl Axio {
         if !agent.offers_web_search() {
             return on.then(|| status.child(muted(label)));
         }
-        let search = button("web-search", label, Icon::Search, Command::WebSearch, cx);
+        let search = button(
+            "web-search",
+            label,
+            Icon::Search,
+            Command::Turns(turns::Command::WebSearch),
+            cx,
+        );
         Some(
             status.child(
                 search
@@ -2821,7 +3020,7 @@ impl Axio {
                 "allow-command",
                 if compact { "" } else { "Allow in chat…" },
                 Icon::Reload,
-                Command::AllowInChat(run, request),
+                Command::Turns(turns::Command::AllowInChat(run, request)),
                 cx,
             )
             .aria_label("Allow this command in this chat")
@@ -2845,7 +3044,11 @@ impl Axio {
                     cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
                         let held = event.is_keyboard() && !question::tapped(cx);
                         if event.click_count() == 1 && !held {
-                            app.act(Command::DecideAction(run, request, true), window, cx);
+                            app.act(
+                                Command::Turns(turns::Command::DecideAction(run, request, true)),
+                                window,
+                                cx,
+                            );
                         }
                     }),
                 )
@@ -2862,7 +3065,7 @@ impl Axio {
                 } else {
                     Icon::Diff
                 },
-                Command::ReviewAction(run, request, true),
+                Command::Turns(turns::Command::ReviewAction(run, request, true)),
                 cx,
             )
             .aria_label(review)
@@ -2874,14 +3077,23 @@ impl Axio {
             .h(px(35.))
             .px(px(5.))
             .gap(px(4.))
-            .child(button("stop", "", Icon::Stop, Command::Stop, cx).aria_label("Stop turn"))
+            .child(
+                button(
+                    "stop",
+                    "",
+                    Icon::Stop,
+                    Command::Turns(turns::Command::Stop),
+                    cx,
+                )
+                .aria_label("Stop turn"),
+            )
             .when(r.open, |s| {
                 s.child(
                     button(
                         "back-chat",
                         if compact { "" } else { "Chat" },
                         Icon::Chat,
-                        Command::ReviewAction(run, request, false),
+                        Command::Turns(turns::Command::ReviewAction(run, request, false)),
                         cx,
                     )
                     .aria_label("Back to chat"),
@@ -2893,7 +3105,7 @@ impl Axio {
                     "decline-note",
                     if compact { "" } else { "Note…" },
                     Icon::Pen,
-                    Command::DeclineNote(run, request),
+                    Command::Turns(turns::Command::DeclineNote(run, request)),
                     cx,
                 )
                 .aria_label("Decline with note"),
@@ -2902,7 +3114,7 @@ impl Axio {
                 "decline",
                 "Decline",
                 (!compact).then_some(Icon::Close),
-                Command::DecideAction(run, request, false),
+                Command::Turns(turns::Command::DecideAction(run, request, false)),
                 cx,
             ))
             .children(allow)
@@ -2985,7 +3197,7 @@ impl Axio {
                     "choose-notifications",
                     "Choose…",
                     None,
-                    Command::ChooseNotifications,
+                    Command::Activity(crate::activity::Command::ChooseNotifications),
                     cx,
                 ))
         });
@@ -3075,14 +3287,20 @@ impl Axio {
             .h(px(33.))
             .flex_shrink_0()
             .child(
-                button("finder", location, glyph, Command::Reveal, cx)
-                    .aria_label(format!(
-                        "{} · {place}",
-                        keys::hint("Show in Finder", "Show project folder")
-                    ))
-                    .text_size(type_size(12.))
-                    .min_w_0()
-                    .flex_shrink(1.),
+                button(
+                    "finder",
+                    location,
+                    glyph,
+                    Command::Chats(chats::Command::Reveal),
+                    cx,
+                )
+                .aria_label(format!(
+                    "{} · {place}",
+                    keys::hint("Show in Finder", "Show project folder")
+                ))
+                .text_size(type_size(12.))
+                .min_w_0()
+                .flex_shrink(1.),
             )
             .child(div().flex_1())
             .when(
@@ -3118,12 +3336,17 @@ impl Axio {
                     div().flex_1()
                 })
                 .child(
-                    button("agent-send", "Send to agent…", Icon::Up, Command::Ask, cx).aria_label(
-                        keys::hint(
-                            "Send draft to agent for confirmation, Command Return",
-                            "Send draft to agent for confirmation, Control Enter",
-                        ),
-                    ),
+                    button(
+                        "agent-send",
+                        "Send to agent…",
+                        Icon::Up,
+                        Command::Turns(turns::Command::Ask),
+                        cx,
+                    )
+                    .aria_label(keys::hint(
+                        "Send draft to agent for confirmation, Command Return",
+                        "Send draft to agent for confirmation, Control Enter",
+                    )),
                 )
         } else {
             context
@@ -3165,7 +3388,7 @@ impl Axio {
                                     "review-queue",
                                     format!("{count} queued"),
                                     Icon::History,
-                                    Command::FollowUps,
+                                    Command::Prompt(prompt::Command::FollowUps),
                                     cx,
                                 )
                                 .aria_label(format!(
@@ -3182,7 +3405,7 @@ impl Axio {
                                     "send-queued",
                                     if running { "Resume" } else { "Send next" },
                                     Icon::Up,
-                                    Command::SendQueued,
+                                    Command::Prompt(prompt::Command::SendQueued),
                                     cx,
                                 )
                                 .aria_label(if running {
@@ -3196,8 +3419,14 @@ impl Axio {
                             count > 0 && !p.chat().queue_paused() && !p.chat().agent.running(),
                             |s| {
                                 s.child(
-                                    button("pause-queue", "Pause", Icon::Stop, Command::Stop, cx)
-                                        .aria_label("Keep the next follow-up from sending"),
+                                    button(
+                                        "pause-queue",
+                                        "Pause",
+                                        Icon::Stop,
+                                        Command::Turns(turns::Command::Stop),
+                                        cx,
+                                    )
+                                    .aria_label("Keep the next follow-up from sending"),
                                 )
                             },
                         )
@@ -3206,15 +3435,19 @@ impl Axio {
                                 "load-next",
                                 "Load next",
                                 Icon::History,
-                                Command::NextFollowUp,
+                                Command::Prompt(prompt::Command::NextFollowUp),
                                 cx,
                             )
                             .aria_label("Load next follow-up into the draft for review")
                         } else {
-                            button("queue", "Queue", Icon::Chat, Command::QueueFollowUp, cx)
-                                .aria_label(
-                                    "Queue this follow-up to send after the turns before it",
-                                )
+                            button(
+                                "queue",
+                                "Queue",
+                                Icon::Chat,
+                                Command::Prompt(prompt::Command::QueueFollowUp),
+                                cx,
+                            )
+                            .aria_label("Queue this follow-up to send after the turns before it")
                         }),
                 )
             })

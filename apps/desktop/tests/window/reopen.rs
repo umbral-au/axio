@@ -5,6 +5,7 @@ use super::{
     interaction, list_key, pump_until, px, scripted_review,
 };
 use crate::find;
+use crate::{activity, changes, chats, files, prompt, terminal, turns};
 use gpui::{Bounds, ClipboardItem, Keystroke, MouseDownEvent, MouseUpEvent, PlatformInput};
 
 pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
@@ -214,7 +215,11 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("wave.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
             assert!(app.document.focused(w, cx));
             assert_eq!(app.document.text(), "lagoon\nx\nlagoon\n");
         })
@@ -263,7 +268,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::AddSelection, w, cx);
+            app.act(Command::Prompt(prompt::Command::AddSelection), w, cx);
             assert!(app.editor.focused(w, cx));
             assert!(!app.work().running());
         })
@@ -273,7 +278,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(draft(cx), "wave");
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::FocusFile, w, cx);
+            app.act(Command::Files(files::Command::Focus), w, cx);
             assert_eq!(app.document.raw.borrow().range(), 0..6);
         })
         .unwrap();
@@ -307,7 +312,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.document.view.update(cx, |pane, cx| {
                 pane.paste(ClipboardItem::new_string("sea\nx\nbay\n".into()), w, cx);
             });
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             assert!(app.project().review);
             assert_eq!(app.document.text(), "lagoon\nsea\nx\nlagoon\nbay\n");
             app.document.select_all();
@@ -320,7 +325,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             assert!(!app.project().review);
             assert!(app.document.raw.borrow().review_marks.is_empty());
         })
@@ -407,14 +412,12 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 settings
                     .entries
                     .iter()
-                    .any(|e| matches!(e.command, Command::DraftRecovery))
+                    .any(|e| matches!(e.command, Command::Prompt(prompt::Command::DraftRecovery)))
             );
-            assert!(
-                !settings
-                    .entries
-                    .iter()
-                    .any(|e| matches!(e.command, Command::RemoveProject | Command::Ask))
-            );
+            assert!(!settings.entries.iter().any(|e| matches!(
+                e.command,
+                Command::Chats(chats::Command::RemoveProject) | Command::Turns(turns::Command::Ask)
+            )));
             app.sidebar_width = px(386.);
             app.terminal_height = Some(px(170.));
         })
@@ -534,8 +537,8 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             );
         })
         .unwrap();
-    act(cx, Command::Changes);
-    act(cx, Command::Patch(0));
+    act(cx, Command::Changes(changes::Command::Toggle));
+    act(cx, Command::Changes(changes::Command::Patch(0)));
     let patch_target = handle
         .read_with(cx, |app, _| app.project().patch_target(app.index).unwrap())
         .unwrap();
@@ -547,7 +550,10 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             p.comment_target(app.index, 2, &row).unwrap()
         })
         .unwrap();
-    act(cx, Command::CommentLine(comment.clone()));
+    act(
+        cx,
+        Command::Changes(changes::Command::CommentLine(comment.clone())),
+    );
     let quote = "wave.txt · Untracked · added, new line 2 (snapshot)\n```\nx\n```\n";
     assert_eq!(draft(cx), quote);
     handle
@@ -566,13 +572,19 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             // In a narrow window adding a line reveals the composer. A
             // hidden patch must not respond to a delayed click.
             let before = draft(cx);
-            act(cx, Command::CommentLine(comment.clone()));
+            act(
+                cx,
+                Command::Changes(changes::Command::CommentLine(comment.clone())),
+            );
             assert_eq!(draft(cx), before);
-            act(cx, Command::Changes);
+            act(cx, Command::Changes(changes::Command::Toggle));
         }
     };
     reopen_changes(cx);
-    act(cx, Command::CommentLine(comment.clone()));
+    act(
+        cx,
+        Command::Changes(changes::Command::CommentLine(comment.clone())),
+    );
     assert_eq!(draft(cx), format!("{first}\n\n{quote}"));
     key(cx, undo);
     assert_eq!(draft(cx), first);
@@ -582,7 +594,10 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(draft(cx), "");
     eprintln!("Line feedback passed. Quoted one change twice with independent undo and no send.");
     reopen_changes(cx);
-    act(cx, Command::AddPatch(patch_target.clone()));
+    act(
+        cx,
+        Command::Changes(changes::Command::AddPatch(patch_target.clone())),
+    );
     assert_eq!(
         draft(cx),
         "wave.txt · Untracked patch (snapshot)\n```diff\n@@ -0,0 +1,3 @@\n+lagoon\n+x\n+lagoon\n```\n"
@@ -594,7 +609,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().chat().agent.history.is_empty())
         })
         .unwrap();
-    act(cx, Command::ChangedLines);
+    act(cx, Command::Changes(changes::Command::Lines));
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().entries.len(), 3);
@@ -624,9 +639,12 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!((app.document.line(), app.document.column()), (2, 1));
         })
         .unwrap();
-    act(cx, Command::CommentLine(comment));
+    act(cx, Command::Changes(changes::Command::CommentLine(comment)));
     assert_eq!(draft(cx), "");
-    act(cx, Command::AddPatch(patch_target));
+    act(
+        cx,
+        Command::Changes(changes::Command::AddPatch(patch_target)),
+    );
     assert_eq!(draft(cx), "");
     let (run, request) = handle
         .update(cx, |app, _, _| start_review(app.project_mut()))
@@ -637,7 +655,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().insert("follow-up 🪸");
         })
         .unwrap();
-    act(cx, Command::QueueFollowUp);
+    act(cx, Command::Prompt(prompt::Command::QueueFollowUp));
     assert!(draft(cx).is_empty());
     handle
         .read_with(cx, |app, _| {
@@ -652,14 +670,14 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().insert("second 🌊")
         })
         .unwrap();
-    act(cx, Command::QueueFollowUp);
+    act(cx, Command::Prompt(prompt::Command::QueueFollowUp));
     handle
         .update(cx, |app, _, _| {
             app.editor.raw.borrow_mut().insert("second (obsolete)");
         })
         .unwrap();
-    act(cx, Command::QueueFollowUp);
-    act(cx, Command::FollowUps);
+    act(cx, Command::Prompt(prompt::Command::QueueFollowUp));
+    act(cx, Command::Prompt(prompt::Command::FollowUps));
     handle
         .update(cx, |app, w, cx| {
             app.field
@@ -685,7 +703,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     key(cx, "escape");
-    act(cx, Command::FollowUps);
+    act(cx, Command::Prompt(prompt::Command::FollowUps));
     key(cx, "down");
     let stale = handle
         .read_with(cx, |app, _| {
@@ -701,7 +719,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(&*app.project().chat().follow_ups[0].text, "second 🌊");
         })
         .unwrap();
-    act(cx, Command::FollowUps);
+    act(cx, Command::Prompt(prompt::Command::FollowUps));
     act(cx, stale);
     handle
         .update(cx, |app, w, cx| {
@@ -714,7 +732,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     key(cx, "enter");
     assert_eq!(draft(cx), "second 🌊");
-    act(cx, Command::FollowUps);
+    act(cx, Command::Prompt(prompt::Command::FollowUps));
     key(cx, "enter");
     assert_eq!(draft(cx), "second 🌊");
     handle
@@ -727,7 +745,10 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().insert("");
         })
         .unwrap();
-    act(cx, Command::ActivityFilter(crate::picker::Filter::Queued));
+    act(
+        cx,
+        Command::Activity(activity::Command::Filter(crate::picker::Filter::Queued)),
+    );
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.picker.as_ref().unwrap().total, 1)
@@ -744,7 +765,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.terminal_height, None);
         })
         .unwrap();
-    act(cx, Command::NewChat);
+    act(cx, Command::Chats(chats::Command::New));
     handle
         .update(cx, |app, _, _| {
             assert!(app.project().chat().agent.pending_review().is_none());
@@ -752,7 +773,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     key(cx, crate::keys::hint("cmd-alt-a", "ctrl-alt-a"));
-    let preview = act(cx, Command::ActivityList);
+    let preview = act(cx, Command::Activity(activity::Command::List));
     handle
         .read_with(cx, |app, _| {
             let p = app.project();
@@ -760,10 +781,12 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(p.work.chats.last().unwrap().note, "keep my draft");
             let groups = crate::ui::activity::groups(&app.projects, &app.returned);
             let first = &groups[0].1[0];
-            assert!(matches!(first.cmd, Command::Chat(_, n) if n == p.selected));
+            assert!(
+                matches!(first.cmd, Command::Chats(chats::Command::Show(_, n)) if n == p.selected)
+            );
         })
         .unwrap();
-    act(cx, Command::ActivityList);
+    act(cx, Command::Activity(activity::Command::List));
     pages(handle, cx);
     assert!(preview.contains("+island"));
     let (other_run, other_request) = handle
@@ -777,7 +800,10 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     assert_ne!(run, other_run);
     use crate::picker::Filter;
-    act(cx, Command::ActivityFilter(Filter::Review));
+    act(
+        cx,
+        Command::Activity(activity::Command::Filter(Filter::Review)),
+    );
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().total, 2);
@@ -787,14 +813,20 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })
         .unwrap();
-    act(cx, Command::ActivityFilter(Filter::Unread));
+    act(
+        cx,
+        Command::Activity(activity::Command::Filter(Filter::Unread)),
+    );
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.field.text(), "other");
             assert_eq!(app.picker.as_ref().unwrap().total, 0);
         })
         .unwrap();
-    act(cx, Command::ActivityFilter(Filter::Failed));
+    act(
+        cx,
+        Command::Activity(activity::Command::Filter(Filter::Failed)),
+    );
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.field.text(), "other");
@@ -805,7 +837,10 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             );
         })
         .unwrap();
-    act(cx, Command::ActivityFilter(Filter::Running));
+    act(
+        cx,
+        Command::Activity(activity::Command::Filter(Filter::Running)),
+    );
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.field.text(), "other");
@@ -813,9 +848,12 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     key(cx, "escape");
-    act(cx, Command::NextReview);
+    act(cx, Command::Activity(activity::Command::NextReview));
     // A stale click from the other project cannot answer this request.
-    act(cx, Command::DecideAction(run, request, false));
+    act(
+        cx,
+        Command::Turns(turns::Command::DecideAction(run, request, false)),
+    );
     handle
         .read_with(cx, |app, _| {
             assert_eq!(app.index, 2);
@@ -825,11 +863,14 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(proposal.open);
         })
         .unwrap();
-    act(cx, Command::NextReview);
+    act(cx, Command::Activity(activity::Command::NextReview));
     handle
         .read_with(cx, |app, _| assert_eq!(app.index, 1))
         .unwrap();
-    let preview = act(cx, Command::ReviewAction(run, request, true));
+    let preview = act(
+        cx,
+        Command::Turns(turns::Command::ReviewAction(run, request, true)),
+    );
     assert!(preview.contains("Review changes to wave.txt") && preview.contains("+island"));
     assert!(!preview.contains("Check the proposed edit"));
     handle
@@ -845,7 +886,10 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(&d.text[d.range()], "+island", "typing reset the review");
         })
         .unwrap();
-    let chat = act(cx, Command::ReviewAction(run, request, false));
+    let chat = act(
+        cx,
+        Command::Turns(turns::Command::ReviewAction(run, request, false)),
+    );
     handle
         .read_with(cx, |app, _| {
             assert!(
@@ -855,8 +899,14 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert!(chat.contains("Check the proposed edit") && !chat.contains("+island"));
-    act(cx, Command::ReviewAction(run, request, true));
-    act(cx, Command::DecideAction(run, request, false));
+    act(
+        cx,
+        Command::Turns(turns::Command::ReviewAction(run, request, true)),
+    );
+    act(
+        cx,
+        Command::Turns(turns::Command::DecideAction(run, request, false)),
+    );
     handle
         .update(cx, |app, _, _| {
             let a = &mut app.project_mut().chat_mut().agent;
@@ -866,7 +916,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert!(draft(cx).is_empty());
-    act(cx, Command::NextFollowUp);
+    act(cx, Command::Prompt(prompt::Command::NextFollowUp));
     assert_eq!(draft(cx), "follow-up 🪸");
     handle
         .update(cx, |app, w, cx| {
@@ -892,7 +942,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!(
         "Queue passed. A scripted review stayed pending and the follow-up waited for recall."
     );
-    act(cx, Command::NextReview);
+    act(cx, Command::Activity(activity::Command::NextReview));
     // A note belongs to a particular request, never to a draft or a palette query.
     act(cx, Command::Commands);
     handle
@@ -928,11 +978,17 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().chat().agent.pending_review().is_some());
         })
         .unwrap();
-    act(cx, Command::DeclineNote(run, request));
+    act(
+        cx,
+        Command::Turns(turns::Command::DeclineNote(run, request)),
+    );
     handle
         .read_with(cx, |app, _| assert!(app.picker.is_none()))
         .unwrap();
-    act(cx, Command::DeclineNote(other_run, other_request));
+    act(
+        cx,
+        Command::Turns(turns::Command::DeclineNote(other_run, other_request)),
+    );
     let note = "Please show alternatives instead 🐚";
     for attempt in 0..3 {
         crate::runner::shipped(handle, cx, |app, w, cx| {
@@ -1153,7 +1209,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert_eq!(columns[3], columns[0]);
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::FocusFile, w, cx);
+                app.act(Command::Files(files::Command::Focus), w, cx);
             })
             .unwrap();
         handle
@@ -1172,7 +1228,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .update(cx, |app, w, cx| {
                 app.work_mut().panel = false;
                 app.work_mut().terminals = Default::default();
-                app.act(Command::FocusFile, w, cx);
+                app.act(Command::Files(files::Command::Focus), w, cx);
             })
             .unwrap();
     }
@@ -1544,7 +1600,7 @@ async fn refresh_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             );
             assert!(app.project().files.expanded("docs"));
             app.act(Command::Refresh, w, cx);
-            app.act(Command::Folder("docs".into()), w, cx);
+            app.act(Command::Files(files::Command::Folder("docs".into())), w, cx);
         })
         .unwrap();
     cx.background_executor()
@@ -1714,7 +1770,7 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
                 app.field.text().is_empty(),
                 "a different project inherited the search"
             );
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
         })
         .unwrap();
     key(cx, "f4");
@@ -1741,9 +1797,17 @@ async fn quick_switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use std::time::{Duration, Instant};
     let tabs = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("docs/tide.md".into()), w, cx);
-            app.act(Command::File("New Notes.md".into()), w, cx);
-            app.act(Command::QuickOpen, w, cx);
+            app.act(
+                Command::Files(files::Command::Open("docs/tide.md".into())),
+                w,
+                cx,
+            );
+            app.act(
+                Command::Files(files::Command::Open("New Notes.md".into())),
+                w,
+                cx,
+            );
+            app.act(Command::Files(files::Command::QuickOpen), w, cx);
             app.update_picker(1, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().selected, 1);
             app.project().tabs.clone()
@@ -1806,7 +1870,7 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let panel = handle.read_with(cx, |app, _| app.work().panel).unwrap();
     let other = handle
         .read_with(cx, |app, _| {
-            Command::Chat(app.index, app.work().chats.len() - 1)
+            Command::Chats(chats::Command::Show(app.index, app.work().chats.len() - 1))
         })
         .unwrap();
     act(cx, other);
@@ -1838,14 +1902,14 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The key that sends only brings the hidden draft back.
     list_key(handle, cx, toggle);
     interaction::draw(handle, cx);
-    act(cx, Command::Ask);
+    act(cx, Command::Turns(turns::Command::Ask));
     unchanged(cx);
     // A pane that was open under it stays open and gets the keyboard.
     if panel {
-        act(cx, Command::ActivityList);
+        act(cx, Command::Activity(activity::Command::List));
         act(cx, Command::Sidebar);
         act(cx, Command::Sidebar);
-        act(cx, Command::Terminal);
+        act(cx, Command::Terminal(terminal::Command::Toggle));
         handle
             .update(cx, |app, w, cx| {
                 assert!(!app.covered() && app.work().panel);

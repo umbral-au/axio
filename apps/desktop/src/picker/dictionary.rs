@@ -31,7 +31,7 @@ impl Picker {
                     format!("Add {shown}")
                 },
                 "",
-                Command::AddWord(word.clone()),
+                Command::Voice(voice::Command::AddWord(word.clone())),
             ));
         }
         let search = query.to_lowercase();
@@ -41,11 +41,14 @@ impl Picker {
                 self.entries.push(Entry::new(
                     format!("Remove {shown}"),
                     "",
-                    Command::RemoveWord(word.clone()),
+                    Command::Voice(voice::Command::RemoveWord(word.clone())),
                 ));
             } else if shown.to_lowercase().contains(&search) {
-                self.entries
-                    .push(Entry::new(shown, "Edit", Command::EditWord(word.clone())));
+                self.entries.push(Entry::new(
+                    shown,
+                    "Edit",
+                    Command::Voice(voice::Command::EditWord(word.clone())),
+                ));
             }
         }
         self.selected = 0;
@@ -140,13 +143,22 @@ mod tests {
         let words = ["Reef", "sea breeze = Seabreeze"].map(|w| dictionary::typed(w).unwrap());
         let mut list = Picker::dictionary(&words);
         assert_eq!(rows(&list), ["Reef", "sea breeze = Seabreeze"]);
-        assert!(matches!(list.choice(), Some(Command::EditWord(_))));
+        assert!(matches!(
+            list.choice(),
+            Some(Command::Voice(voice::Command::EditWord(_)))
+        ));
         list.search("bree");
         assert_eq!(rows(&list), ["Add bree", "sea breeze = Seabreeze"]);
-        assert!(matches!(list.choice(), Some(Command::AddWord(_))));
+        assert!(matches!(
+            list.choice(),
+            Some(Command::Voice(voice::Command::AddWord(_)))
+        ));
         list.search("sea breeze = Seabreeze");
         assert_eq!(rows(&list), ["Remove sea breeze = Seabreeze"]);
-        assert!(matches!(list.choice(), Some(Command::RemoveWord(_))));
+        assert!(matches!(
+            list.choice(),
+            Some(Command::Voice(voice::Command::RemoveWord(_)))
+        ));
         list.search("sea breeze = Sea Breeze");
         assert_eq!(rows(&list), ["Change to sea breeze = Sea Breeze"]);
         list.search("tide = ");

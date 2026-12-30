@@ -5,7 +5,7 @@ use super::pace::{Pace, Read};
 use super::{Done, Seen, carry_out, check_words, glance, look, plural, read};
 use super::{Glance, Looked, Place, Plan, Pull, State, Stop, Tools, Trouble, Words};
 use crate::editor::Editor;
-use crate::{Axio, Command, Dock, Project};
+use crate::{Axio, Command, Dock, Project, changes, turns};
 use gpui::{App, Context, Focusable, Window};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -447,7 +447,7 @@ impl Axio {
             return;
         }
         if self.project().dock != Some(Dock::Changes) {
-            self.act(Command::Changes, w, cx);
+            self.act(Command::Changes(changes::Command::Toggle), w, cx);
         }
         self.pulls.put_away();
         let folder = self.project().root.clone();
@@ -603,8 +603,10 @@ impl Axio {
             return cmd;
         }
         match cmd {
-            Command::Ask => Command::PullRequest(Action::Send),
-            Command::CancelField => Command::PullRequest(Action::Cancel),
+            Command::Turns(turns::Command::Ask) => {
+                Command::Changes(changes::Command::PullRequest(Action::Send))
+            }
+            Command::CancelField => Command::Changes(changes::Command::PullRequest(Action::Cancel)),
             cmd => cmd,
         }
     }
@@ -875,7 +877,11 @@ impl Axio {
         };
         let mut list = Vec::new();
         let mut add = |label: String, hint, action| {
-            list.push((label, hint, Command::PullRequest(action)));
+            list.push((
+                label,
+                hint,
+                Command::Changes(changes::Command::PullRequest(action)),
+            ));
         };
         if self.pulls.work(&p.root).is_some() {
             add("Stop pull request work".into(), "", Action::Stop);

@@ -86,8 +86,9 @@ pub const REPLACE: areas::Row = (
 impl areas::Act for Command {
     fn stands_for(&self, app: &Axio) -> Option<crate::Command> {
         // The text of a chat is not on screen, so Find looks through the page.
-        (*self == Command::Show && app.page.is_some() && app.picker.is_none())
-            .then_some(crate::Command::ActivityFilter(picker::Filter::All))
+        (*self == Command::Show && app.page.is_some() && app.picker.is_none()).then_some(
+            crate::Command::Activity(activity::Command::Filter(picker::Filter::All)),
+        )
     }
 
     fn rules(&self, _: &rules::Open) -> Rules {

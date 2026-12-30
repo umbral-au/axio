@@ -4,6 +4,7 @@ use super::access::{answer, until};
 use super::interaction::{click, draw, next_lines, patch_actions, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::changes::{Scope, Snapshot};
+use crate::{changes, chats, turns};
 use gpui::{AnyWindowHandle, Pixels, point, px};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -48,7 +49,7 @@ async fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, mut replies: Vec<Va
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert("go on");
-            app.act(Command::Ask, w, cx);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
             app.confirming
         })
         .unwrap();
@@ -68,7 +69,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let root = handle
         .read_with(cx, |app, _| app.project().root.clone())
         .unwrap();
-    act(handle, cx, Command::Changes);
+    act(handle, cx, Command::Changes(changes::Command::Toggle));
     until(handle, cx, "the first list", settled).await;
     handle
         .read_with(cx, |app, _| {
@@ -105,7 +106,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     let long: String = (1..=900).map(|n| format!("tide {n}\n")).collect();
     std::fs::write(root.join("long.txt"), long).unwrap();
-    act(handle, cx, Command::Compare);
+    act(handle, cx, Command::Changes(changes::Command::Compare));
     until(handle, cx, "a long file", settled).await;
     send(
         handle,
@@ -128,7 +129,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let working = "Can’t stage long.txt while an agent is working.";
             assert_eq!(why.as_deref(), Some(working));
             let page = app.project().page_target(app.index, 1).unwrap();
-            app.act(Command::PatchPage(page), w, cx);
+            app.act(Command::Changes(changes::Command::PatchPage(page)), w, cx);
             let scroll = &app.project().change_scroll;
             scroll.set_offset(point(px(0.), px(-600.)));
         })
@@ -158,7 +159,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     // A file that changes again waits until its patch is closed.
     let open = handle.read_with(cx, |app, _| row(app, "long.txt")).unwrap();
-    act(handle, cx, Command::Patch(open.unwrap()));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::Patch(open.unwrap())),
+    );
     until(handle, cx, "an open patch", settled).await;
     let command = json!({"command":"echo tide> long.txt"});
     send(
@@ -176,7 +181,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().stale);
         })
         .unwrap();
-    act(handle, cx, Command::Patch(open.unwrap()));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::Patch(open.unwrap())),
+    );
     until(handle, cx, "the newer patch", settled).await;
     handle
         .update(cx, |app, w, cx| {
@@ -187,14 +196,18 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.project_mut().stale = true;
             app.refresh_changes(w, cx);
             assert!(app.project().inspecting && !app.project().comparing);
-            app.act(Command::CompareScope(Scope::Staged), w, cx);
+            app.act(
+                Command::Changes(changes::Command::CompareScope(Scope::Staged)),
+                w,
+                cx,
+            );
             assert!(app.project().comparing);
         })
         .unwrap();
     until(handle, cx, "the staged files", settled).await;
     // It stays chosen after the pane was closed.
-    act(handle, cx, Command::Changes);
-    act(handle, cx, Command::Changes);
+    act(handle, cx, Command::Changes(changes::Command::Toggle));
+    act(handle, cx, Command::Changes(changes::Command::Toggle));
     until(handle, cx, "the same view", settled).await;
     handle
         .read_with(cx, |app, _| {
@@ -214,7 +227,7 @@ fn back_by_name(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let (project, chat) = (app.index, app.project().selected);
             let name = app.project().chat().label();
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             assert_ne!(app.project().selected, chat);
             app.act(Command::Commands, w, cx);
             app.field
@@ -240,7 +253,11 @@ async fn opened_rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
     for name in &small {
         std::fs::write(root.join(name), "tide\n").unwrap();
     }
-    act(handle, cx, Command::CompareScope(Scope::All));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::All)),
+    );
     until(handle, cx, "two long files", settled).await;
     let find = |cx: &mut AsyncApp, name: &str| {
         let file = handle.read_with(cx, |app, _| row(app, name));
@@ -251,7 +268,7 @@ async fn opened_rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
         .read_with(cx, |app, _| app.project().change_scroll.bounds())
         .unwrap();
     for (share, stays) in [(0.2, true), (0.8, false)] {
-        act(handle, cx, Command::Patch(first));
+        act(handle, cx, Command::Changes(changes::Command::Patch(first)));
         let shown = view.top() + view.size.height * share;
         let from = top(handle, cx, names[1]);
         handle
@@ -262,14 +279,14 @@ async fn opened_rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
             })
             .unwrap();
         assert!((top(handle, cx, names[1]) - shown).abs() <= px(1.));
-        act(handle, cx, Command::Patch(last));
+        act(handle, cx, Command::Changes(changes::Command::Patch(last)));
         let expected = if stays { shown } else { view.top() };
         let now = top(handle, cx, names[1]);
         assert!(
             (now - expected).abs() <= px(1.),
             "a file clicked at {shown:?} opened at {now:?}"
         );
-        act(handle, cx, Command::Patch(last));
+        act(handle, cx, Command::Changes(changes::Command::Patch(last)));
         draw(handle, cx);
     }
     for name in names.into_iter().chain(small.iter().map(String::as_str)) {
@@ -287,7 +304,11 @@ async fn long_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
         .replace("mark 1000\n", &format!("mark 1000\n{added}"))
         .replace("mark 2001\nmark 2002\n", "");
     std::fs::write(&chart, new).unwrap();
-    act(handle, cx, Command::CompareScope(Scope::Unstaged));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::Unstaged)),
+    );
     until(handle, cx, "the long change", settled).await;
     let file = handle.read_with(cx, |app, _| row(app, "chart.txt"));
     let file = file.unwrap().unwrap();
@@ -297,7 +318,7 @@ async fn long_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path)
             assert_eq!((file.added, file.removed), (451, 3));
         })
         .unwrap();
-    act(handle, cx, Command::Patch(file));
+    act(handle, cx, Command::Changes(changes::Command::Patch(file)));
     let shown = next_lines(handle, cx);
     handle
         .read_with(cx, |app, _| {
@@ -342,14 +363,18 @@ async fn stage_and_commit(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
     click(handle, cx, actions[1].center(), 1);
     confirm(handle, cx).await;
     assert_eq!(git(root, &["diff", "--name-only"]), "");
-    act(handle, cx, Command::CompareScope(Scope::Staged));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::Staged)),
+    );
     until(handle, cx, "the staged change", checked).await;
 
     std::fs::write(root.join("wide.json"), "7,".repeat(600)).unwrap();
     git(root, &["add", "wide.json"]);
-    act(handle, cx, Command::Compare);
+    act(handle, cx, Command::Changes(changes::Command::Compare));
     until(handle, cx, "both staged files", checked).await;
-    act(handle, cx, Command::CommitStaged);
+    act(handle, cx, Command::Changes(changes::Command::CommitStaged));
     let why = "Can’t commit here because wide.json has a line too long to show whole.";
     handle
         .read_with(cx, |app, _| {
@@ -361,9 +386,9 @@ async fn stage_and_commit(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
         .unwrap();
     act(handle, cx, Command::CancelField);
     git(root, &["reset", "-q", "--", "wide.json"]);
-    act(handle, cx, Command::Compare);
+    act(handle, cx, Command::Changes(changes::Command::Compare));
     until(handle, cx, "one staged file", checked).await;
-    act(handle, cx, Command::CommitStaged);
+    act(handle, cx, Command::Changes(changes::Command::CommitStaged));
     handle
         .update(cx, |app, w, cx| {
             let text = "feat: chart the reef";
@@ -382,10 +407,18 @@ async fn stage_and_commit(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
         "feat: chart the reef\n\n451\t3\tchart.txt\n"
     );
 
-    act(handle, cx, Command::CompareScope(Scope::All));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::CompareScope(Scope::All)),
+    );
     until(handle, cx, "the last list", checked).await;
     let wide = handle.read_with(cx, |app, _| row(app, "wide.json"));
-    act(handle, cx, Command::Patch(wide.unwrap().unwrap()));
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::Patch(wide.unwrap().unwrap())),
+    );
     // The reason takes the place of the button, inside the pane.
     let actions = patch_actions(handle, cx);
     handle

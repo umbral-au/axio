@@ -536,7 +536,7 @@ impl Axio {
         {
             agent.show_review(run, r.request, true);
         }
-        self.act(Command::Chat(i, n), window, cx);
+        self.act(Command::Chats(chats::Command::Show(i, n)), window, cx);
     }
 
     pub fn confirm_stop(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
