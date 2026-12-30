@@ -14,7 +14,8 @@ pub enum Flow {
     Due,
     /// It goes once the engine has listed the models that apply.
     Checking(Arc<()>),
-    /// Only the user. An earlier window left these messages.
+    /// Only the user. An earlier window left these messages, or they wanted to
+    /// stop the turn before them and it went on.
     Held,
 }
 

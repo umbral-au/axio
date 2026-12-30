@@ -262,5 +262,6 @@ be passed on, also in that case. After that it
 [offers to close anyway](../../../apps/desktop/src/closing.rs) and leaves the
 turns that this question named at work. If another one cannot be stopped by
 then, Desktop asks again. Whoever chose to stop a turn there holds back its
-queue, even if the turn had ended by itself before the answer. A log-out never
-waits for this.
+queue, even if the turn ended by itself before the answer, or ends later
+because Axio stayed open before it told anybody. A log-out never waits for
+this.
