@@ -375,7 +375,10 @@ show:
 
 ### Keep your place
 
-Scroll up to read while a reply arrives. Switch chats or projects and
+Scroll up, press the mouse button or select words to pause following a
+reply, even in the paragraph being written. If you were at the end,
+following resumes when you release the button and clear the selection.
+Scroll up even a little to keep your place instead. Switch chats or projects and
 return to the same line and selected words. Desktop keeps your place
 in memory while the project stays open. If the text changes, Desktop
 checks the words again and drops a selection it can no longer identify.
