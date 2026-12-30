@@ -1262,4 +1262,5 @@ fn classify(status: u16, fields: &Fields) -> Class {
 }
 
 #[cfg(test)]
+#[path = "../../../axio-runtime/src/provider/tests/mod.rs"]
 mod tests;

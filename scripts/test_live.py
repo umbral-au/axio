@@ -350,9 +350,9 @@ class Pricing(unittest.TestCase):
             self.assertIsNotNone(found, f"{name} in {path}")
             return int(found.group(1).replace("_", ""))
 
-        self.assertEqual(constant("crates/axio-runtime/src/provider/mod.rs", "MAX_OUTPUT_TOKENS"),
+        self.assertEqual(constant("crates/axio-providers/src/provider/mod.rs", "MAX_OUTPUT_TOKENS"),
                          live.OUTPUT_LIMIT)
-        self.assertEqual(constant("crates/axio-runtime/src/provider/anthropic.rs", "MAX_TOKENS"),
+        self.assertEqual(constant("crates/axio-providers/src/provider/anthropic.rs", "MAX_TOKENS"),
                          live.OUTPUT_LIMIT)
 
     def test_money_is_rounded_the_safe_way(self):

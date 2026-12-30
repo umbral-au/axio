@@ -181,7 +181,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     }
 }
 
-use axio_runtime::credentials::PROVIDERS as BUILT_IN;
+use axio_providers::credentials::PROVIDERS as BUILT_IN;
 
 /// The providers Axio can use: the built-in ones, then the user's
 /// endpoints in their listed order.

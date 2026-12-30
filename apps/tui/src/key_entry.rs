@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use axio_key_entry::{Edited, NO_DATA, NOT_SAVED, TIMED_OUT, UNKNOWN, edit, find, timeout};
 use axio_protocol::provider::Provider;
-use axio_runtime::credentials;
+use axio_providers::credentials;
 use axio_runtime::places::Places;
 use axio_term::Event;
 

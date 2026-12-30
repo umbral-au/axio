@@ -12,8 +12,8 @@ use std::cell::RefMut;
 use std::time::{Duration, Instant};
 
 use axio_core::{Entry, History, Item, Measure, Prompt, Request, Stop, Stream, Turn, summary};
+use axio_providers::provider::{Reason, Retry};
 use axio_runtime::Runtime;
-use axio_runtime::provider::{Reason, Retry};
 use axio_runtime::session::{Checkpoint, Writer};
 use axio_runtime::usage::{self, Spent};
 
@@ -398,7 +398,7 @@ impl<'t> Automatic<'t> {
             return sent;
         }
         let status = match failure {
-            axio_runtime::provider::Failure::Status { status, .. } => status,
+            axio_providers::provider::Failure::Status { status, .. } => status,
             _ => 200,
         };
         (hooks.retry)(&Retry {

@@ -11,6 +11,7 @@ axio-core = { path = "../../crates/axio-core" }
 axio-engine = { path = "../../crates/axio-engine" }
 axio-key-entry = { path = "../../crates/axio-key-entry" }
 axio-protocol = { path = "../../crates/axio-protocol" }
+axio-providers = { path = "../../crates/axio-providers" }
 axio-runtime = { path = "../../crates/axio-runtime" }
 axio-settings = { path = "../../crates/axio-settings" }
 axio-term = { path = "../../crates/axio-term" }

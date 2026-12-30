@@ -23,6 +23,7 @@ dependencies = [
  "axio-engine",
  "axio-key-entry",
  "axio-protocol",
+ "axio-providers",
  "axio-runtime",
  "axio-settings",
  "axio-term",
@@ -66,6 +67,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
  "axio-protocol",
+ "axio-providers",
  "axio-runtime",
  "axio-settings",
  "serde_json",
@@ -138,7 +140,7 @@ name = "axio-protocol"
 version = "0.1.0-alpha.3"
 
 [[package]]
-name = "axio-runtime"
+name = "axio-providers"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-anthropic",
@@ -147,11 +149,28 @@ dependencies = [
  "axio-models",
  "axio-openai",
  "axio-protocol",
+ "axio-runtime",
+ "base64",
+ "libc",
+ "ring",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-runtime"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "axio-io",
+ "axio-models",
+ "axio-protocol",
  "base64",
  "libc",
  "regex-lite",
- "ring",
- "security-framework",
  "serde",
  "serde_json",
  "sha2",
@@ -165,6 +184,7 @@ dependencies = [
  "axio-core",
  "axio-io",
  "axio-protocol",
+ "axio-providers",
  "axio-runtime",
  "serde_json",
  "sha2",
@@ -189,6 +209,7 @@ dependencies = [
  "axio-engine",
  "axio-key-entry",
  "axio-protocol",
+ "axio-providers",
  "axio-runtime",
  "axio-settings",
  "axio-term",

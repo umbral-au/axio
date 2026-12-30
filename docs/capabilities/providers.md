@@ -1132,7 +1132,7 @@ router is set out in
   3. Two processes saving credentials for different providers at once
      both persist.
 - **Verification.** Unit test; manual check
-- **Stage.** 07 · **Status.** Partially implemented. `crates/axio-runtime/src/credentials.rs` tests file permissions, locking and native names. ChatGPT grants use an encrypted snapshot and a separate key in that store.
+- **Stage.** 07 · **Status.** Partially implemented. `crates/axio-providers/src/credentials.rs` tests file permissions, locking and native names. ChatGPT grants use an encrypted snapshot and a separate key in that store.
   `concurrent_chatgpt_sessions_rotate_expiring_credentials_once` in
   `crates/axio-runtime/src/provider/tests/plan.rs` checks private writes
   and refusal of damaged snapshots. In the same file,

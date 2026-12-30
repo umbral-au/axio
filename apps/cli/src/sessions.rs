@@ -30,7 +30,7 @@ fn output_redactor() -> Result<Redactor, String> {
         .into_iter()
         .filter_map(|name| std::env::var(name).ok())
         .collect();
-    for provider in axio_runtime::credentials::PROVIDERS {
+    for provider in axio_providers::credentials::PROVIDERS {
         if let Some(value) = crate::saved::get(provider)? {
             values.push(value);
         }

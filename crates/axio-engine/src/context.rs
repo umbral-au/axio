@@ -6,10 +6,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use axio_core::Picture;
+use axio_providers::provider::SEARCHES;
 use axio_runtime::Runtime;
 use axio_runtime::environment::{self, Git, Head, Snapshot, Status, Unread};
 use axio_runtime::files::Seen;
-use axio_runtime::provider::SEARCHES;
 use axio_runtime::session::{self, Branch, Listed, Writer};
 use axio_settings::instructions::{self, Instructions, Limits, Places, Skip, Source};
 

@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 axio-core = { path = "../axio-core" }
 axio-protocol = { path = "../axio-protocol" }
+axio-providers = { path = "../axio-providers" }
 axio-runtime = { path = "../axio-runtime" }
 axio-settings = { path = "../axio-settings" }
 serde_json = "1"

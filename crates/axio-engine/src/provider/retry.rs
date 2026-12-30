@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use axio_runtime::provider::{Reason, Retry};
+use axio_providers::provider::{Reason, Retry};
 
 /// The line for a wait, such as `Rate limited by openai (status 429) ·
 /// retrying in 8 s (attempt 2 of 4)`, or `The reply from anthropic ended
@@ -45,7 +45,7 @@ pub fn retrying(name: &str, retry: &Retry, left: Option<Duration>, status: bool)
 
 #[cfg(test)]
 mod tests {
-    use axio_runtime::provider::{Class, Failure};
+    use axio_providers::provider::{Class, Failure};
     use axio_runtime::{Kind, Phase};
 
     use super::*;

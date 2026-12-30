@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn a_failure_is_told_in_the_tools_words_unless_they_name_a_command() {
-        let engine = include_str!("../../../crates/axio-runtime/src/provider/chatgpt/mod.rs");
+        let engine = include_str!("../../../crates/axio-providers/src/provider/chatgpt/mod.rs");
         for (said, shared, producer, shown) in [
             (
                 "ChatGPT plan access was not granted. Check your account and workspace permissions.",

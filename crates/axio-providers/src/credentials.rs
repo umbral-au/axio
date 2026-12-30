@@ -24,6 +24,7 @@ mod keychain;
 mod windows;
 
 #[cfg(test)]
+#[path = "../../axio-runtime/src/credentials/tests.rs"]
 mod tests;
 
 /// The providers that can have a saved key.

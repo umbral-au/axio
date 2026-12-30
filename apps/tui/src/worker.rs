@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use axio_core::permission::{Decision, Rule, Rules};
 use axio_core::{Batch, Entry, Event, Item, Kind, Measure, Prompt, Stop, StopToken, Tool, Turn};
+use axio_providers::provider::Retry;
 use axio_runtime::background::Processes;
 use axio_runtime::files::mention::{self, Spec};
 use axio_runtime::files::walk::Stopped;
@@ -23,7 +24,6 @@ use axio_runtime::files::{
 };
 use axio_runtime::outputs::Outputs;
 use axio_runtime::pictures;
-use axio_runtime::provider::Retry;
 use axio_runtime::reasoning::Level;
 use axio_runtime::session::{
     Branch, CommandChanges, FileEdit, Point, Store, TurnChanges, UndoRecord, Writer,

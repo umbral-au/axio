@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use axio_runtime::credentials::Store;
+use axio_providers::credentials::Store;
 use axio_term::{Event, Key, KeyCode, Modifiers};
 
 use super::{Entry, PROVIDERS, Progress};

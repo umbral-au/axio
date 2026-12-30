@@ -11,8 +11,9 @@
 use std::path::Path;
 
 use axio_io::storage;
+use axio_providers::provider;
 use axio_runtime::places::{self, Places};
-use axio_runtime::{background, files, outputs, provider, reasoning, shell, tasks};
+use axio_runtime::{background, files, outputs, reasoning, shell, tasks};
 
 use crate::settings::{Entry, Found, Layer, Scope, Settings, Trust};
 

@@ -274,7 +274,7 @@ class AreaTests(unittest.TestCase):
     def test_risky_changes_need_a_mac(self):
         for path in (
             "crates/axio-protocol/src/token.rs", "crates/axio-protocol/src/tool.rs",
-            "crates/axio-runtime/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
+            "crates/axio-providers/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
             "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",
             ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
@@ -432,7 +432,7 @@ class AreaTests(unittest.TestCase):
         found = changes.mac_code("HEAD", ROOT)
         # Built only on a Mac, for a Mac among others, and the other way round.
         for path in ("apps/desktop/src/editor.rs", "apps/desktop/src/keys.rs", "apps/cli/src/auth/chatgpt.rs",
-                     "crates/axio-runtime/Cargo.toml"):
+                     "crates/axio-providers/Cargo.toml"):
             self.assertIn(path, found)
         self.assertNotIn("crates/axio-engine/src/usage.rs", found)
 

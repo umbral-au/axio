@@ -3,7 +3,7 @@
 //! what is known of its window, prices and reasoning levels and whether its
 //! key is missing.
 
-use axio_runtime::credentials::PROVIDERS as BUILT_IN;
+use axio_providers::credentials::PROVIDERS as BUILT_IN;
 use axio_runtime::models::Model;
 use axio_runtime::reasoning::Level;
 use axio_settings::settings::Endpoint;

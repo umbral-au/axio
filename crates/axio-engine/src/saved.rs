@@ -1,9 +1,9 @@
 //! Provider credentials are scoped to this installation's data directory.
 //! Tests use disposable storage and never touch the user's keychain.
 
-use axio_runtime::credentials;
+use axio_providers::credentials;
+use axio_providers::provider::chatgpt::Store as PlanStore;
 use axio_runtime::places::Places;
-use axio_runtime::provider::chatgpt::Store as PlanStore;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 

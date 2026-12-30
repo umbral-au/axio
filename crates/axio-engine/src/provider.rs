@@ -35,14 +35,14 @@ pub(crate) use axio_protocol::provider::{
 };
 use axio_protocol::provider::{CHATGPT as PROVIDER_CHATGPT, GO as PROVIDER_GO, GO_KEY};
 use axio_protocol::words;
-use axio_runtime::Runtime;
-use axio_runtime::models::{self, Catalogue, Model};
-use axio_runtime::provider::anthropic::{self, Messages};
-use axio_runtime::provider::chat::Chat;
-use axio_runtime::provider::{
+use axio_providers::provider::anthropic::{self, Messages};
+use axio_providers::provider::chat::Chat;
+use axio_providers::provider::{
     Class, Failure, KEY_VARIABLE, Key, MAX_OUTPUT_TOKENS, PLAN_UNSUPPORTED, Responses, Retry,
     SEARCHES, check_endpoint,
 };
+use axio_runtime::Runtime;
+use axio_runtime::models::{self, Catalogue, Model};
 use axio_runtime::reasoning::{self, Applied, Level};
 use axio_runtime::shell::Environment;
 use axio_runtime::usage::{Spent, Usage};
