@@ -161,7 +161,7 @@ impl From<&str> for Allowed {
 // The canonical path of a folder that is named by it, as the turn's process
 // writes that: without the prefix it has on Windows. A name through a link is
 // none, and neither is one that Windows reads as another without the prefix.
-fn real(folder: &str) -> Option<PathBuf> {
+pub(super) fn real(folder: &str) -> Option<PathBuf> {
     let real = Path::new(folder).canonicalize().ok()?;
     let name = without_prefix(real.to_str()?);
     (Path::new(&name) == Path::new(folder)).then_some(real)
@@ -432,19 +432,4 @@ impl Review {
             }),
         })
     }
-}
-
-// Only the long name can say the dot at the end, so the short one leads to the
-// other folder.
-#[cfg(windows)]
-#[test]
-fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
-    let data = crate::project::fixture();
-    let root = data.canonicalize().unwrap();
-    for name in ["reef", "reef."] {
-        std::fs::create_dir(root.join(name)).unwrap();
-        let folder = without_prefix(root.join(name).to_str().unwrap());
-        assert_eq!(real(&folder).is_some(), name == "reef", "{folder}");
-    }
-    std::fs::remove_dir(root.join("reef.")).unwrap();
 }
