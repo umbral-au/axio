@@ -10,6 +10,7 @@
 use std::fmt;
 
 use axio_core::{History, Picture, PictureFormat};
+use base64::{Engine, engine::general_purpose::STANDARD};
 
 use crate::files::{Digest, digest};
 use crate::session::{self, Keep, Store};
@@ -74,6 +75,11 @@ pub fn read(bytes: &[u8]) -> Result<Picture, Problem> {
         height,
         bytes: Some(bytes.into()),
     })
+}
+
+/// The file of a picture in base64, or `None` while it is left out.
+pub fn encoded(picture: &Picture) -> Option<String> {
+    picture.bytes.as_deref().map(|bytes| STANDARD.encode(bytes))
 }
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";

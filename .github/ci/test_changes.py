@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -172,15 +173,11 @@ class AreaTests(unittest.TestCase):
 
     def test_risky_changes_need_a_mac(self):
         for path in (
-            "crates/axio-core/src/permission.rs", "desktop/src/question.rs",
-            "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/files/undo.rs",
-            "desktop/src/saved/delete.rs", "crates/axio-runtime/src/credentials/file.rs",
-            "src/auth/chatgpt.rs", "desktop/src/api_key.rs",
-            "crates/axio-runtime/src/process/unix.rs", "desktop/src/terminal.rs",
-            ".github/workflows/release.yml", ".github/ci/changes.py", "scripts/release.py",
-            "scripts/sign.py", "desktop/build.sh", "desktop/dictation/src/model.rs",
-            "desktop/src/local/output.rs", "crates/axio-agents/src/agent.rs",
-            "crates/axio-runtime/src/folders.rs", "crates/axio-runtime/src/lib.rs",
+            "crates/axio-runtime/src/credentials/file.rs", "src/auth/chatgpt.rs",
+            "desktop/src/api_key.rs", "crates/axio-runtime/src/process/unix.rs",
+            "desktop/src/terminal.rs", "desktop/src/local/output.rs",
+            ".github/workflows/release.yml", "scripts/release.py", "scripts/sign.py",
+            "desktop/build.sh", "desktop/build.rs", "desktop/check.sh",
         ):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas("src/usage.rs", path))
@@ -191,6 +188,30 @@ class AreaTests(unittest.TestCase):
 
     def test_a_deleted_risky_file_counts(self):
         self.assertTrue(changes.areas([change("src/auth.rs", "D")], set(), ())["mac"])
+
+    def test_other_risky_changes_wait_for_the_merge(self):
+        for path, area in (
+            ("crates/axio-core/src/permission.rs", "approvals and questions"),
+            ("desktop/src/question.rs", "approvals and questions"),
+            ("crates/axio-runtime/src/session/delete.rs", "deleting and overwriting"),
+            ("crates/axio-runtime/src/files/undo.rs", "deleting and overwriting"),
+            ("desktop/dictation/src/model.rs", "deleting and overwriting"),
+            ("crates/axio-agents/src/agent.rs", "agents and running work"),
+        ):
+            with self.subTest(path=path):
+                self.assertNotIn("mac", self.areas(path))
+                self.assertIn("mac", self.areas(path, mac=[path]))
+                self.assertEqual(changes.later([change("src/usage.rs"), change(path)]),
+                                 f"`{path}` belongs to {area}, so read that run on the Mac.")
+        for path in ("src/usage.rs", "crates/axio-agents/src/tests/turn.rs"):
+            self.assertEqual(changes.later([change(path)]), "")
+
+    def test_tests_of_risky_code_wait_for_the_merge(self):
+        # Also where they have code for the Mac.
+        for path in ("crates/axio-runtime/src/process/unix/tests.rs", "desktop/src/terminal/tests.rs",
+                     "scripts/test_release.py", "tests/cli/agent.rs"):
+            with self.subTest(path=path):
+                self.assertNotIn("mac", self.areas(path, mac=[path]))
 
     def test_mac_code_needs_a_mac(self):
         for path in ("desktop/src/TextView.m", "desktop/src/LocalSpeech.swift",
@@ -210,7 +231,7 @@ class AreaTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertLessEqual({"desktop", "variants"}, self.areas("docs/guide.md", path))
         # Risky code and code for the Mac need a Mac, not the other variant.
-        for path in ("desktop/src/question.rs", "desktop/src/TextView.m", "src/auth.rs"):
+        for path in ("desktop/src/terminal.rs", "desktop/src/TextView.m", "src/auth.rs"):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas(path))
                 self.assertNotIn("variants", self.areas(path))
@@ -219,6 +240,27 @@ class AreaTests(unittest.TestCase):
         self.assertEqual(self.areas(".github/ci/dependencies.py"),
                          {"engine", "desktop", "variants"} | self.areas(".github/ci/verdict.py"))
 
+    def test_a_new_window_trial_needs_desktop_alone(self):
+        # Its code, its place among the others and the script that starts it.
+        self.assertEqual(self.areas("desktop/tests/window/pictures.rs",
+                                    "desktop/tests/window/trial.rs",
+                                    "desktop/tests/window/trials.py"), {"desktop"})
+
+    def test_the_script_of_the_voice_trial_needs_the_second_variant(self):
+        files, _ = repository()
+        script = re.search(r"(?m)^ +python3 -B (tests/window/\w*voice\w*\.py) ",
+                           files["desktop/check.sh"])[1]
+        used = [f"desktop/{script}"]
+        # Whatever it uses of its own folder counts too.
+        for path in used:
+            for name in re.findall(r"(?m)^\s*(?:from|import) (\w+)", files[path]):
+                module = f"desktop/tests/window/{name}.py"
+                if module in files and module not in used:
+                    used.append(module)
+        for path in used:
+            with self.subTest(path=path):
+                self.assertEqual(self.areas(path), {"desktop", "variants"})
+
     def test_an_unknown_path_needs_everything(self):
         for path in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "new/file.rs", "src.rs",
                      "desktop/Cargo.lock", "desktop/Info.plist", "desktop/new/file.rs",
@@ -226,18 +268,25 @@ class AreaTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.areas("docs/guide.md", path), EVERYTHING)
 
+    def test_a_manifest_needs_a_mac_wherever_it_is(self):
+        self.assertEqual(self.areas("crates/axio-core/Cargo.toml"), {"engine", "mac"})
+        self.assertEqual(self.areas("desktop/dictation/Cargo.toml"), EVERYTHING)
+
     def test_the_desktop_checks_check_themselves(self):
-        for path in (".github/workflows/desktop.yml", ".github/ci/linux_packages.sh",
-                     "desktop/check.sh", "desktop/package.py"):
+        for path in ("desktop/check.sh", "desktop/package.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path), EVERYTHING)
+        # The Mac runs these after the merge.
+        for path in (".github/workflows/desktop.yml", ".github/ci/linux_packages.sh"):
+            with self.subTest(path=path):
+                self.assertEqual(self.areas(path), EVERYTHING - {"mac"})
         # Both variants get their verdict from the same script.
-        self.assertEqual(self.areas(".github/ci/verdict.py"), EVERYTHING - {"variants"})
+        self.assertEqual(self.areas(".github/ci/verdict.py"), {"engine", "desktop"})
         self.assertNotIn("variants", self.areas("desktop/src/project.rs", "src/auth.rs"))
-        # These only call the Desktop workflow. They are risky all the same.
+        # These only call the Desktop workflow.
         for path in (".github/workflows/ci.yml", ".github/workflows/full.yml"):
             with self.subTest(path=path):
-                self.assertEqual(self.areas(path), {"engine", "mac"})
+                self.assertEqual(self.areas(path), {"engine"})
 
     def test_a_label_adds_and_never_removes(self):
         for path in ("src/usage.rs", "desktop/src/theme.rs", "docs/guide.md"):
@@ -254,7 +303,8 @@ class AreaTests(unittest.TestCase):
         listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
                                 capture_output=True).stdout.decode().split("\0")
         for start in (*changes.KNOWN, *changes.DESKTOP, *changes.SHARED, *changes.VARIANTS,
-                      *(path for paths in changes.RISKY.values() for path in paths)):
+                      *(path for risky in (changes.RISKY, changes.LATER)
+                        for paths in risky.values() for path in paths)):
             with self.subTest(start=start):
                 self.assertTrue(any(path.startswith(start) for path in listed))
 
@@ -438,7 +488,15 @@ class GitTests(unittest.TestCase):
         self.assertIn("- **Engine:** not needed.", summary)
         self.assertIn("- **Desktop:** `desktop/src/theme.rs`", summary)
         self.assertIn("- **Its second variant and voice trial:** not needed.", summary)
-        self.assertIn("- **Mac:** not needed.", summary)
+        self.assertIn("- **Mac:** after the merge.", summary)
+        self.assertTrue(summary.endswith("Everything runs after the merge.\n"), summary)
+
+    def test_the_summary_says_when_to_read_the_mac_after_the_merge(self):
+        env = self.repo.pull_request(lambda r: r.write("desktop/src/ask.rs", "pub fn g() {}\n"))
+        output, summary = self.classified(env)
+        self.assertEqual(output, DESKTOP)
+        self.assertIn("Everything runs after the merge. `desktop/src/ask.rs` belongs to approvals "
+                      "and questions, so read that run on the Mac.\n", summary)
 
     def test_an_empty_change_runs_full_ci(self):
         env = self.repo.pull_request(lambda r: None)
@@ -493,6 +551,12 @@ class GitTests(unittest.TestCase):
             repo.write("src/lib.rs", gate)
             repo.base = repo.commit()
             env = repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
+            self.assertEqual(self.classified(env)[0], ENGINE_MAC)
+        with self.subTest("a file is removed"):
+            repo = self.repo = Repository(self)
+            repo.write("src/tide.rs", gate)
+            repo.base = repo.commit()
+            env = repo.pull_request(lambda r: r.git("rm", "-q", "src/tide.rs"))
             self.assertEqual(self.classified(env)[0], ENGINE_MAC)
 
     def test_the_full_label_runs_everything_even_for_documentation(self):
@@ -593,6 +657,16 @@ class MarkdownReadTests(unittest.TestCase):
         step = workflow.split("- name: Check repository privacy", 1)[1].split("- name:", 1)[0]
         self.assertNotIn("if:", step)
         self.assertIn("python3 -B -m unittest discover -s .github/ci", step)
+
+    def test_made_up_markdown_is_never_a_file_of_this_repository(self):
+        listed = repository()[1]
+        real = {Path(path).name.lower() for path in listed if path.lower().endswith(".md")}
+        for path in changes.MADE_UP:
+            text = (ROOT / path).read_text(encoding="utf-8")
+            named = {name.lower() for name in re.findall(r"[\w. -]*\.md\b", text, re.IGNORECASE)}
+            self.assertTrue(named)
+            self.assertEqual(named & real, set())
+            self.assertNotIn(".md", named)
 
     def test_no_skipped_rust_or_python_source_reads_markdown(self):
         # A documentation-only change skips the build and tests only while

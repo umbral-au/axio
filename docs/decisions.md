@@ -670,7 +670,7 @@ side. Everything else runs after the merge, while nobody waits. A release
 needs everything green on exactly its commit. This replaces what
 [decision 27](#27--pull-request-and-release-checks) says about when checks
 run and about macOS. Linux and Windows stay the required checks, and
-`gate` joins them once hosted runs have proven it.
+`gate` has been required with them since 30 December 2026.
 
 - **Why.** Pull requests waited up to 25 minutes, mostly for work that
   their change could not affect or that ran one after the other. Meanwhile
@@ -697,15 +697,19 @@ run and about macOS. Linux and Windows stay the required checks, and
   classification asked for. It is red if a job on Linux or Windows failed,
   was cancelled, is missing or was wrongly skipped, and without a clear
   classification. A Mac can be hard to get, so the gate names its checks
-  and does not wait for them. Whoever merges risky code or code for the Mac
+  and does not wait for them. Whoever merges a change that needs a Mac
   reads its engine and app tests first, or the same checks run on another
   Mac at the same commit. A release needs all of them.
-- **The Mac before a merge.** Only for approvals and questions, deleting
-  and overwriting, sign-in and keys, processes, workflows and release
-  scripts, for code that a Mac builds differently, and for any path on no
-  list. The label `full` adds everything. No label removes a check. Someone
-  can also run the same checks on a Mac at the same commit and say so in
-  the pull request. The window trials on the Mac may come after the merge.
+- **The Mac before a merge.** Only where a Mac may do something in its own
+  way: sign-in and keys, processes, the release, manifests and lockfiles,
+  files with code for the Mac, and any path on no list. Tests do not count.
+  Approvals, deleting and ordinary workflows wait for the run after the
+  merge. That asks for a Mac in 43 of 60 merges instead of 52, and in 14 of
+  the newest 26 instead of 20. Since 20 December it would have let no fault
+  of the app through, only one trial that failed by its own timing. The
+  label `full` adds everything. No label removes a check. Someone can also
+  run the same checks on a Mac at the same commit and say so in the pull
+  request. The window trials on the Mac may come after the merge.
 - **Dependencies built once.** On Linux and Windows the run after a merge
   saves the outside packages that it built for Desktop, and pull requests
   start from them. Axio's own packages are taken out before saving and
@@ -718,8 +722,10 @@ run and about macOS. Linux and Windows stay the required checks, and
   run after a merge, the daily run, the rehearsal and the release build
   everything new.
 - **Risk that stays.** A fault that only a Mac shows can reach `main` with
-  an ordinary change. The run after the merge finds it, and repairing
-  `main` comes before other work. A release cannot be drafted with it.
+  an ordinary change, such as another timing or text size in shared code.
+  The run after the merge finds it, and repairing `main` comes before other
+  work. A red Mac there stops merges of Desktop changes until it is
+  repaired. A release cannot be drafted with it.
   The same holds for a fault that only the second variant shows, and for an
   engine change that breaks Desktop's window trials, which run the engine
   as a program.
