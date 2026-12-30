@@ -125,7 +125,8 @@ CLASSIFIER = {".github/ci/changes.py", ".github/ci/test_changes.py"}
 RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py",
                  "scripts/sign.py", "scripts/test_sign.py"}
 # These run in the privacy step, so on documentation-only changes too.
-GUIDE_TESTS = {".github/ci/test_public_docs.py", ".github/ci/test_install.py"}
+GUIDE_TESTS = {".github/ci/test_public_docs.py", ".github/ci/test_install.py",
+               ".github/ci/test_references.py"}
 # This writes Markdown of its own into a scratch folder and reads only that.
 MADE_UP = {"desktop/tests/window/trials.py"}
 
