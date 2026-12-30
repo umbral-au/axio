@@ -7,8 +7,6 @@ impl Axio {
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.keys()
-        } else if picker.inserting_path() {
-            "Picker DraftPicker"
         } else {
             "Picker"
         }
@@ -22,10 +20,6 @@ impl Axio {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
-        } else if picker.inserting_path() {
-            "Insert file path"
-        } else if picker.files {
-            "Quick open"
         } else {
             "Commands"
         };
@@ -35,9 +29,6 @@ impl Axio {
     pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
         let own = picker.list().and_then(|list| list.count(picker, self));
         match picker.total {
-            _ if picker.pending_open.is_some() && picker.inserting_path() => {
-                "Inserting when ready…".to_owned()
-            }
             _ if matches!(
                 picker.pending_open,
                 Some((_, crate::picker::Pending::Replace))
@@ -65,13 +56,6 @@ impl Axio {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
             "No available worktrees for this repository."
-        } else if picker.files
-            && picker.position.is_some()
-            && self.field.text().trim().starts_with(':')
-        {
-            "Open a file first, or enter a file name before the line number."
-        } else if picker.files && picker.entries.is_empty() {
-            "No visible project files found."
         } else {
             "Try a shorter search or clear the field."
         }
@@ -81,8 +65,6 @@ impl Axio {
     fn picker_returns(picker: &crate::picker::Picker) -> Option<&'static str> {
         if let Some(list) = picker.list() {
             list.returns()
-        } else if picker.inserting_path() {
-            Some("↵  Insert name only")
         } else {
             Some("↵  Open")
         }
@@ -121,8 +103,6 @@ impl Axio {
             | Command::Worktrees(worktrees::Command::ReviewRemoval(at)) = &e.command
             {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
-            } else if picker.files {
-                e.label.rsplit_once('/').unwrap_or(("", e.label.as_str()))
             } else {
                 ("", e.label.as_str())
             };
@@ -150,11 +130,6 @@ impl Axio {
                 e.hint.to_owned()
             };
             let selected = picker.selected == n;
-            let hint = match picker.position {
-                Some((line, 1)) if selected => format!("Line {line}"),
-                Some((line, column)) if selected => format!("Line {line}, Col {column}"),
-                _ => hint,
-            };
             let list = picker.list().filter(|_| selected);
             let hint = list.and_then(|list| list.selected_hint()).unwrap_or(hint);
             let glyph = match e.command {
@@ -216,7 +191,7 @@ impl Axio {
             Some(list) => list.add(place, to, self, cx),
             None => to,
         };
-        let lists_files = picker.files || picker.list().is_some_and(|list| list.lists_files());
+        let lists_files = picker.list().is_some_and(|list| list.lists_files());
         let (other, shortcut, cmd) = if lists_files {
             (
                 "Commands",
