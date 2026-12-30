@@ -206,7 +206,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 
     // A failure sends nothing. The user may start the agent all the same.
-    run_in_each(handle, cx, "sleep 2; echo last words; exit 3").await;
+    // No later command is a part of this one, or its list would offer to stop
+    // running it first.
+    run_in_each(handle, cx, "sleep 3; echo last words; exit 3").await;
     let prompt = "Count the gulls";
     let made = send(handle, cx, &root, prompt).await;
     under_way(handle, cx).await;
