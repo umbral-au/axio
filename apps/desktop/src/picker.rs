@@ -964,7 +964,7 @@ impl Axio {
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
             && (picker.list().is_some_and(|list| list.waits(&picker.rows))
-                || (!picker.moved && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
+                || (!picker.moved() && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
         {
             picker.pending_open = Some((self.field.revision(), Pending::Choice));
             cx.notify();

@@ -82,9 +82,17 @@ pub trait List: Any {
             hint: entry.hint.as_str().into(),
         }
     }
+    /// What the selected row shows in place of its hint.
+    fn selected_hint(&self) -> Option<String> {
+        None
+    }
     /// Whether a button leads from here to Quick open.
     fn leads_on(&self) -> bool {
         true
+    }
+    /// Whether it lists files itself, so that the button leads to Commands.
+    fn lists_files(&self) -> bool {
+        false
     }
     /// Gives `to` back with what the list adds there.
     fn add(&self, _: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
@@ -109,6 +117,18 @@ impl Rows {
     /// Whether nobody has typed or moved to a row since the list opened.
     pub fn untouched(&self) -> bool {
         !self.moved && self.query.as_deref().is_none_or(str::is_empty)
+    }
+
+    /// Whether a person went to a row since these rows were shown.
+    pub fn moved(&self) -> bool {
+        self.moved
+    }
+
+    /// Stays on the row a person went to, now that there are other rows.
+    pub fn keep(&mut self, row: usize) {
+        self.selected = row;
+        self.moved = true;
+        self.scroll.scroll_to_item(row);
     }
 
     /// What the selected row runs.

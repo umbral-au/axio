@@ -155,6 +155,8 @@ impl Axio {
                 Some((line, column)) if selected => format!("Line {line}, Col {column}"),
                 _ => hint,
             };
+            let list = picker.list().filter(|_| selected);
+            let hint = list.and_then(|list| list.selected_hint()).unwrap_or(hint);
             let glyph = match e.command {
                 Command::ResetLayout => Icon::Reload,
                 Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
@@ -214,7 +216,8 @@ impl Axio {
             Some(list) => list.add(place, to, self, cx),
             None => to,
         };
-        let (other, shortcut, cmd) = if picker.files {
+        let lists_files = picker.files || picker.list().is_some_and(|list| list.lists_files());
+        let (other, shortcut, cmd) = if lists_files {
             (
                 "Commands",
                 keys::hint("⇧⌘P", "Ctrl+Shift+P"),

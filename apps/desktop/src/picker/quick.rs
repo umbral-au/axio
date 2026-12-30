@@ -11,7 +11,7 @@ impl Picker {
             .matches
             .get(self.selected)
             .copied()
-            .filter(|_| self.moved);
+            .filter(|_| self.moved());
         self.query = None;
         let previous = self.file_query.take();
         let had_position = self.position.is_some();
@@ -27,9 +27,7 @@ impl Picker {
                 self.matches[ROW_LIMIT - 1] = index;
             }
             if let Some(row) = self.matches.iter().position(|i| *i == index) {
-                self.selected = row;
-                self.moved = true;
-                self.scroll.scroll_to_item(row);
+                self.keep(row);
             }
         }
     }
