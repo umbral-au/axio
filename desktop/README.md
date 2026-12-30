@@ -588,8 +588,8 @@ Choose **Open where I left off…** on the start screen or in Settings.
 After you confirm, each launch opens the projects you had open, in the
 same order and with the same one on screen. Each returns to its open
 saved chat, tabs, layout and unsent drafts. The other chats you had open
-are listed in the sidebar as you left them, with how the last turn ended
-here and a dot if you had not read it. Click one to open it. There is
+are listed in the sidebar as you left them. A mark and a word show how the
+last turn ended here until you have read it. Click one to open it. There is
 nothing to set up per project. It is off until you choose it.
 
 If you close Axio while this is off and would lose drafts or edits in a
@@ -2069,30 +2069,49 @@ recovery off, loading removes the queue copy and keeps the text in memory.
 
 ## Check on a running turn
 
+A chat has one state, with the same mark and word in the sidebar, in
+**Activity** and in Commands. If several are true, the first in this list
+shows, and a screen reader hears them all:
+
+| State | Mark | Meaning |
+| --- | --- | --- |
+| **Needs you** | filled circle | An agent waits for your answer |
+| **Failed**, **Errors** or **Blocked** | square | How the last turn ended, and you have not seen it |
+| **Done**, **Stopped** or **Declined** | filled circle | The same for a turn with no problem to solve |
+| **New** | filled circle | Something else you have not seen, such as a queued message that was not sent |
+| **Can’t tell** | empty circle | Another version of Axio ran the turn, so this one cannot read it. Or Axio could not check whether the turn has ended |
+| **Running** | filled circle | An agent is at work |
+| **Waiting** | empty circle | The next queued message goes once the folder is free |
+| **Draft** or **2 queued** | none | Your own words that are not sent |
+
+Once you have seen how a turn ended, a finished one shows nothing. Any
+other keeps its word in grey, without a mark.
+
 Open **Activity** (⇧⌘A) to see the latest agent turn in each open,
-unarchived chat across this window. Pending reviews appear first,
-followed by other running turns and unread results. The sidebar counts
-waiting reviews even in collapsed projects. Press ⌥⌘A (Ctrl+Alt+A)
+unarchived chat across this window. The chats are in the order of the table
+above, so those that need you appear first. The sidebar shows the
+most urgent count, also for collapsed projects. Press ⌥⌘A (Ctrl+Alt+A)
 to cycle directly through pending proposals. This only opens a preview.
 Approving or declining still takes a separate action. Filter by **Running**,
-**Needs review**, **Unread**, **Failed** or **Queued**, or use the
+**Needs you**, **Unread**, **Failed** or **Queued**, or use the
 Activity commands in the command palette. Running includes turns
-waiting for review. Failed shows chats whose latest turn failed, was
-blocked or finished with errors, even after you read the result.
+waiting for review, but none that Axio can’t read. Failed shows chats
+whose latest turn failed, was blocked or finished with errors, even after
+you read the result.
 Stopping a turn or declining a request keeps it out of Failed.
 Search for a phrase in the project name or chat title, then press Return
 to open that chat. Changing filters keeps your search. The list stays
-in order as statuses update. It
-shows elapsed time and marks a turn that needs your review. Other running
-turns show how long they have been quiet after 15 seconds without an
-engine event. A quiet turn may still be working.
+in order as statuses update. It shows elapsed time and what a running
+turn does. After 15 seconds without an engine event it also shows how
+long the turn has been quiet. A quiet turn may still be working.
 Press ⌥⌘U (Ctrl+Alt+U) to jump to the next unread reply, including
 in a collapsed project. Returning to the chat clears its unread mark.
 Stop still asks for confirmation and checks the selected turn.
 
 The window title counts chats with unread results or pending reviews
 without including names or text. A collapsed project also shows how
-many unread turns failed or were blocked. When the window is inactive,
+many unread turns failed or were blocked, and how many messages its other
+chats have queued. When the window is inactive,
 Axio asks the desktop to draw attention to new reviews and unread
 results. The signal depends on your window manager. Switch off **Signal
 background reviews and replies** in Settings to keep

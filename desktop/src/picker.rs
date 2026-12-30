@@ -33,8 +33,8 @@ impl Filter {
     pub fn includes(self, chat: &project::Chat) -> bool {
         match self {
             Self::All => true,
-            Self::Running => chat.agent.running(),
-            Self::Review => chat.agent.pending_review().is_some(),
+            Self::Running => state::turn(chat).is_some_and(state::State::works),
+            Self::Review => state::turn(chat) == Some(state::State::NeedsYou),
             Self::Unread => chat.unread,
             Self::Failed => chat.failed(),
             Self::Queued => !chat.follow_ups.is_empty(),
@@ -242,14 +242,8 @@ impl Picker {
     }
 
     fn activity(projects: &[Project], returned: &[meanwhile::Returned]) -> Self {
-        let order = |chat: &project::Chat| {
-            (
-                chat.agent.pending_review().is_none(),
-                !chat.agent.running(),
-                !chat.unread,
-                std::cmp::Reverse(chat.agent.latest_id),
-            )
-        };
+        let order =
+            |chat: &project::Chat| (state::rank(chat), std::cmp::Reverse(chat.agent.latest_id));
         let mut rows = Vec::new();
         for turn in returned {
             let label = format!("{} · {}", turn.project(), turn.chat.label());
@@ -355,11 +349,7 @@ impl Picker {
                 "",
                 ActivityFilter(Filter::Running),
             ),
-            (
-                "Activity: waiting for review",
-                "",
-                ActivityFilter(Filter::Review),
-            ),
+            ("Activity: needs you", "", ActivityFilter(Filter::Review)),
             (
                 "Activity: unread replies",
                 "",
@@ -2154,6 +2144,29 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_cannot_be_read_is_not_among_the_running_ones() {
+        use crate::{agent::Mode, state::tests::at_work};
+        let data = project::fixture();
+        let folder = project::fixture();
+        let mut projects = vec![Project::default(), Project::open(&folder).unwrap()];
+        let (other, _a) = at_work(&data, None, false);
+        let (asks, _b) = at_work(&data, Some(Mode::Review), true);
+        let (runs, _c) = at_work(&data, Some(Mode::ReadOnly), false);
+        projects[1].work.chats = vec![runs, other, asks];
+        let mut list = Picker::activity(&projects, &[]);
+        let places = |list: &Picker| -> Vec<_> {
+            let places = list.matches.iter().map(|&i| match list.entries[i].command {
+                Command::Chat(_, n) => n,
+                _ => unreachable!(),
+            });
+            places.collect()
+        };
+        assert_eq!(places(&list), [2, 1, 0], "not the order of the states");
+        list.filter_activity(Filter::Running, &projects, &[]);
+        assert_eq!(places(&list), [2, 0]);
+    }
+
+    #[test]
     fn activity_filters_preserve_the_query_and_target_as_other_replies_arrive() {
         let folder = project::fixture();
         let mut projects = vec![Project::default(), Project::open(&folder).unwrap()];
@@ -2242,6 +2255,9 @@ mod tests {
             )
             .unwrap();
         let mut picker = Picker::activity(&projects, &[]);
+        // A reply that is new comes before a turn that is still at work.
+        assert!(matches!(picker.choice(), Some(Command::Chat(2, 0))));
+        picker.step(true);
         assert!(matches!(picker.choice(), Some(Command::Chat(1, 1))));
         picker.search("health");
         assert_eq!(picker.total, 2);

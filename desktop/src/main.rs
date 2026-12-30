@@ -43,6 +43,7 @@ mod sign_in;
 #[cfg(feature = "voice-local")]
 mod speech;
 mod speech_model;
+mod state;
 mod symbols;
 mod syntax;
 mod terminal;
@@ -1486,7 +1487,7 @@ impl Axio {
         // This announcement can cut off the one for the review that caused it.
         let review = self.project().chat().agent.pending_review().is_some();
         self.voice_message(if review {
-            format!("An agent action needs review. {lost}")
+            format!("An agent needs you. {lost}")
         } else {
             lost.into()
         });

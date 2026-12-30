@@ -329,7 +329,8 @@ impl Review {
     }
 }
 
-/// Every word that `Answer::label` has.
+/// Every word that `Answer::label` has. The list of open projects keeps them
+/// in its file, and `state` turns them into what the window shows.
 pub const LABELS: [&str; 7] = [
     "Done", "Errors", "Stopped", "Declined", "Blocked", "Unknown", "Failed",
 ];
@@ -539,7 +540,9 @@ impl Answer {
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
         let kind = v["type"].as_str().ok_or(())?;
-        if self.outcome.is_some() || self.review.is_some() {
+        // Nothing follows an open question but its answer or the end of the
+        // turn, which another program can stop.
+        if self.outcome.is_some() || (self.review.is_some() && kind != "turn.ended") {
             return Err(());
         }
         // Whatever comes next, the wait the notice describes is over.
@@ -692,7 +695,7 @@ impl Answer {
                     step.held = true;
                 }
                 self.last_request = next;
-                self.status = "Needs review";
+                self.status = "Needs you";
             }
             "item.completed" if v["item"]["type"] == "tool_result" => {
                 let item = &v["item"];
@@ -780,6 +783,9 @@ impl Answer {
                 let outcome = v["outcome"].as_str().ok_or(())?;
                 self.ended = Some(outcome.to_owned());
                 self.stop = stop(&v["stop"]);
+                if self.review.take().is_some() {
+                    self.status = "Thinking";
+                }
             }
             "result" => {
                 if v["version"] != 1
@@ -842,6 +848,7 @@ impl Answer {
                 };
                 if outcome == "Turn failed" {
                     self.error = redact(error, std::env::home_dir().as_deref());
+                    self.status = outcome;
                 }
                 self.outcome = Some(outcome);
             }
@@ -1243,6 +1250,12 @@ impl Flight {
         if self.child.is_some() {
             self.error = Some(error);
             self.kill();
+            // It can read no answer from here on.
+            answer.see_answer(&self.run);
+            answer.review = None;
+            if self.stopped.is_none() {
+                answer.status = error;
+            }
         } else {
             self.error = Some(UNREADABLE);
             answer.review = None;
@@ -1399,20 +1412,49 @@ impl Agent {
     pub fn elapsed(&self) -> String {
         elapsed(self.elapsed_seconds)
     }
+    /// What the latest turn is doing or how it failed, and its time. The word
+    /// for its state stands beside this, so it is not repeated here.
     pub fn activity(&self) -> String {
-        let last = self.history.last();
-        let mut status = last.map_or("Idle", Answer::state).to_owned();
-        if self.held().is_some() && self.pending_review().is_none() {
-            status.push_str(" · waits before its next change");
-        } else if last.is_some_and(|turn| turn.notice == UNSETTLED) {
-            status.push_str(" · an action may have partly run");
+        let Some(last) = self.history.last() else {
+            return String::new();
+        };
+        let works = self.running()
+            && self.pending_review().is_none()
+            && !self.unreadable()
+            && !self.failing();
+        let mut parts = Vec::new();
+        if works || matches!(last.label(), "Failed" | "Unknown") {
+            parts.push(last.state().to_owned());
         }
+        if works && self.held().is_some() {
+            parts.push("waits before its next change".into());
+        } else if last.notice == UNSETTLED {
+            parts.push("an action may have partly run".into());
+        }
+        parts.push(self.elapsed());
         let quiet = self.elapsed_seconds.saturating_sub(self.last_update);
-        if self.running() && self.pending_review().is_none() && quiet >= 15 {
-            format!("{status} · {} · quiet {}", self.elapsed(), elapsed(quiet))
-        } else {
-            format!("{status} · {}", self.elapsed())
+        if works && quiet >= 15 {
+            parts.push(format!("quiet {}", elapsed(quiet)));
         }
+        parts.join(" · ")
+    }
+
+    /// Whether Axio cannot read the latest turn, whatever its engine does.
+    pub fn unreadable(&self) -> bool {
+        match &self.flight {
+            Some(flight) => flight.error == Some(UNREADABLE),
+            None => self.history.last().is_some_and(|a| a.status == UNREADABLE),
+        }
+    }
+
+    /// Whether the turn has failed although its engine is not gone yet.
+    pub fn failing(&self) -> bool {
+        let Some(flight) = self.flight.as_ref().filter(|f| f.stopped.is_none()) else {
+            return false;
+        };
+        let failed = |a: &Answer| a.outcome == Some("Turn failed");
+        flight.error.is_some_and(|error| error != UNREADABLE)
+            || self.history.last().is_some_and(failed)
     }
 
     pub fn running(&self) -> bool {

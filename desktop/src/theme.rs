@@ -286,6 +286,19 @@ mod tests {
             over(SURFACE_SELECTED, SURFACE_SIDEBAR_START),
         ));
         pairs.push(("neutral mark".into(), STATUS_NEUTRAL_FG, SURFACE_SUNKEN));
+        for (name, bg) in [
+            ("sidebar start", SURFACE_SIDEBAR_START),
+            ("sidebar end", SURFACE_SIDEBAR_END),
+            ("raised", SURFACE_RAISED),
+        ] {
+            let selected = over(SURFACE_SELECTED, bg);
+            pairs.push((format!("neutral mark on {name}"), STATUS_NEUTRAL_FG, bg));
+            pairs.push((
+                format!("neutral mark on selected {name}"),
+                STATUS_NEUTRAL_FG,
+                selected,
+            ));
+        }
         pairs.push(("input edge".into(), BORDER_STRONG, SURFACE_PANEL));
         pairs.push(("icon on error".into(), ICON, STATUS_DANGER_BG));
         pairs.push((

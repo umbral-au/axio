@@ -112,7 +112,7 @@ fn a_turn_picked_up_again_knows_its_chat_and_when_it_ended() {
     assert_eq!((project, continues), (data.to_path_buf(), false));
     assert_eq!(agent.session.as_deref(), Some("bay"), "before any event");
     finish(&mut agent);
-    assert_eq!(agent.activity(), "Complete · 1:00");
+    assert_eq!(agent.activity(), "1:00");
     assert!(!first.exists());
 
     let (next, engine) = left_behind(&data, Some(Mode::Review), Some("bay"), &[]);
@@ -253,6 +253,85 @@ fn a_turn_whose_engine_does_not_start_keeps_its_message_until_it_is_discarded() 
     assert!(about.contains("check the tide"));
     failed.1.discard();
     assert!(!dir.exists());
+}
+
+#[test]
+fn a_question_does_not_outlive_its_turn() {
+    use crate::state::{self, State};
+    use serde_json::json;
+    let asks = [
+        json!({"type":"turn.started","session":"local-one","version":1}),
+        json!({"type":"desktop.review","request":1,"tool":"shell","path":"","preview":"make"}),
+    ];
+    // The engine has said that its turn is over, but is not gone yet.
+    let [over, failed] = ended("failed", "provider".into(), json!({"error":"No route."}));
+    for (last, expected) in [(over.clone(), "Running"), (failed, "Failed")] {
+        let data = fixture();
+        let mut events = asks.to_vec();
+        events.push(over.clone());
+        if last["type"] == "result" {
+            events.push(last);
+        }
+        let (dir, _engine) = left_behind(&data, Some(Mode::Review), None, &events);
+        let mut chat = crate::project::Chat::default();
+        chat.agent.attach(&dir).unwrap();
+        chat.agent.catch_up(Instant::now() + Duration::from_secs(5));
+        assert!(chat.agent.running() && chat.agent.pending_review().is_none());
+        assert_ne!(chat.agent.last().status, "Needs you");
+        assert_eq!(state::turn(&chat).unwrap().word(), expected);
+        assert_eq!(chat.failed(), expected == "Failed");
+        chat.agent.quit();
+    }
+
+    // Another version of the same, with a question that no longer counts.
+    let data = fixture();
+    let (dir, _engine) = left_behind(&data, None, None, &asks);
+    let mut chat = crate::project::Chat::default();
+    chat.agent.attach(&dir).unwrap();
+    chat.agent.flight.as_mut().unwrap().started -= Duration::from_secs(65);
+    chat.agent.pump();
+    assert_eq!(state::turn(&chat), Some(State::CantTell));
+    // It never says anything, so how long it is quiet means nothing.
+    assert_eq!(chat.agent.activity(), "From another version of Axio · 1:05");
+    chat.agent.quit();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_engine_that_makes_no_sense_has_failed_before_it_is_gone() {
+    use crate::state;
+    let dir = fixture();
+    let events = "{\"type\":\"turn.started\",\"session\":\"one\",\"version\":1}\n\
+        {\"type\":\"desktop.review\",\"request\":1,\"tool\":\"shell\",\"path\":\"\",\"preview\":\"ls\"}\n";
+    let script = format!(
+        "printf %s \"$EVENTS\"; {}; echo nonsense; {}",
+        awaiting("go"),
+        awaiting("stop")
+    );
+    let mut cmd = stand_in(&dir, &script);
+    cmd.env("EVENTS", events);
+    let mut chat = crate::project::Chat::default();
+    chat.agent
+        .start(cmd, Mode::Review, String::new(), "check")
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    let wait = |chat: &mut crate::project::Chat, asks: bool| {
+        while chat.agent.pending_review().is_some() != asks {
+            assert!(Instant::now() < end, "the turn was not read");
+            chat.agent.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(&mut chat, true);
+    let run = chat.agent.flight.as_ref().unwrap().run.dir().to_owned();
+    std::fs::write(run.join("go"), "").unwrap();
+    // No step between the question and the failure says anything else.
+    wait(&mut chat, false);
+    assert!(chat.agent.running(), "the engine was already gone");
+    assert_eq!(state::turn(&chat).unwrap().word(), "Failed");
+    assert_eq!(chat.agent.last().status, INVALID);
+    finish(&mut chat.agent);
+    assert_eq!(chat.agent.last().status, INVALID);
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! launch picks them up, lists them and shows each in its chat.
 use super::*;
 use project::{Chat, Earlier};
+use state::State;
 use std::time::{Duration, Instant};
 
 // An engine that has not said anything by then is listed as it is.
@@ -70,13 +71,15 @@ pub struct Arrivals {
 fn summary<'a>(chats: impl Iterator<Item = &'a Chat>) -> String {
     let mut counts = [0; 6];
     for chat in chats {
-        let ended = chat.agent.history.last().map_or("", agent::Answer::label);
-        let kind = match ended {
-            _ if chat.agent.pending_review().is_some() => 0,
-            _ if chat.agent.running() => 1,
-            "Done" | "Errors" | "Declined" | "Blocked" => 2,
-            "Stopped" => 3,
-            "Unknown" => 5,
+        let kind = match state::turn(chat) {
+            Some(State::NeedsYou) => 0,
+            Some(State::Running) => 1,
+            Some(State::CantTell) => 5,
+            Some(State::Ended { word, .. }) => match word {
+                "Done" | "Errors" | "Declined" | "Blocked" => 2,
+                "Stopped" => 3,
+                _ => 4,
+            },
             _ => 4,
         };
         counts[kind] += 1;
@@ -387,7 +390,7 @@ mod tests {
             .into();
         assert_eq!(
             summary(turns.iter().map(|t| &t.chat)),
-            "While Axio was closed: 2 waiting for your answer, 2 still working, 1 finished, 1 did not finish."
+            "While Axio was closed: 2 waiting for your answer, 1 still working, 1 finished, 1 did not finish, 1 from another version of Axio."
         );
         assert_eq!(
             summary(turns[..1].iter().map(|t| &t.chat)),
