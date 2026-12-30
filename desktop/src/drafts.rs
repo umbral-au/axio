@@ -1,5 +1,6 @@
 // Recovery is a lease for one project and window. Chat organization uses
 // a separate opt-in and lease. Nothing here can run an agent or save a project file.
+pub(crate) use crate::digest::fingerprint;
 use crate::project::{self, Buffer, Conflict, Project};
 use crate::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use crate::secrets::{readable, sensitive, sensitive_name, sensitive_path};
@@ -54,16 +55,6 @@ pub(super) fn now() -> u64 {
 #[cfg(all(windows, feature = "window-trial"))]
 pub fn unsealed(raw: Vec<u8>) -> Vec<u8> {
     windows::protect(raw.clone(), false).unwrap_or(raw)
-}
-
-pub fn fingerprint(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write;
-    let mut out = String::with_capacity(64);
-    for b in Sha256::digest(bytes) {
-        write!(out, "{b:02x}").unwrap();
-    }
-    out
 }
 
 fn session_key(key: &str) -> bool {

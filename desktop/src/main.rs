@@ -10,6 +10,7 @@ mod conversation;
 mod decision;
 mod dictate;
 mod dictation_key;
+mod digest;
 mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
