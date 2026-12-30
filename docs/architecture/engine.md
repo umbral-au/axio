@@ -71,7 +71,7 @@ otherwise reads only the working directory.
   UTF-8 or cannot be read is left out too. The two limits are the
   settings `instructions.max_file_bytes` and
   `instructions.max_total_bytes` ([below](#settings-and-trust)).
-- **Prompt.** [The CLI](../../apps/cli/src/context.rs) sends a built-in prompt of
+- **Prompt.** [The CLI](../../crates/axio-engine/src/context.rs) sends a built-in prompt of
   under 1 KiB, in sections for the workspace, tools, safety and
   verification, then an `Instructions` section with each file under its
   name: the personal file, then project files from the root down, so
@@ -81,7 +81,7 @@ otherwise reads only the working directory.
 
 **Environment.** When a new session is created,
 [the runtime](../../crates/axio-runtime/src/environment/mod.rs) gathers
-where it works and [the CLI](../../apps/cli/src/context.rs) writes the section: the
+where it works and [the CLI](../../crates/axio-engine/src/context.rs) writes the section: the
 working directory, operating system and architecture, the shell's name,
 the local date, the model and its provider, what runs without approval
 in that host, and a Git summary. `axio ask` says that calls needing
@@ -193,7 +193,7 @@ summaries, each marked with its record's sequence number.
 
 **Automatic compaction.** Before each request of a turn, both hosts
 compare the request's context use with the model's threshold, and
-[compact first](../../apps/cli/src/compaction.rs) when it is over.
+[compact first](../../crates/axio-engine/src/compaction.rs) when it is over.
 
 - **Measure.** Core's `Measure` counts the tokens a request carries:
   the input and output the provider reported for the latest reply,
@@ -293,7 +293,7 @@ compare the request's context use with the model's threshold, and
   reported usage, so a turn that fails first still says why in one
   line; the JSON result always carries the value, estimated if need be.
   The script has no model and reports none. The worker passes context and session cost to
-  [the status row](../../apps/cli/src/interactive/status.rs) after a turn. It shows
+  [the status row](../../apps/tui/src/status.rs) after a turn. It shows
   the percentage or a token count for an unknown window. Switching
   models, changing branches or compacting clears stale context.
 - **Reporting.** The interactive session shows a row,
@@ -374,7 +374,7 @@ that an untrusted project runs no Git. On Unix, a synthetic repository
 whose configuration names an fsmonitor hook, a clean filter and a
 required process filter shows that none of them runs, a `git` inside
 the repository is never used, and a slow `git` is stopped at its
-deadline. [Section tests](../../apps/cli/src/context.rs) cover its wording, its
+deadline. [Section tests](../../crates/axio-engine/src/context.rs) cover its wording, its
 budget with every value at its limit and a repository with 10,000
 untracked files. [CLI tests](../../apps/cli/tests/cli/environment.rs) in both hosts
 check that the section reaches the loopback provider with every field
@@ -387,7 +387,7 @@ log and never in a summary request.
 
 [The runtime's settings module](../../crates/axio-runtime/src/settings/mod.rs)
 checks settings files against one schema and combines them in layers.
-[The CLI](../../apps/cli/src/settings.rs) adds the environment and flags and
+[The CLI](../../crates/axio-settings/src/lib.rs) adds the environment and flags and
 decides whether a project's files apply.
 
 **Files.** Settings are JSON objects, read with `serde_json`. The file

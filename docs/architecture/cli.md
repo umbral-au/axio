@@ -237,14 +237,14 @@ group. Windows console modes are not yet covered by a test. The
 
 ## Interactive session
 
-`axio` with no arguments opens [the session](../../apps/cli/src/interactive.rs)
+`axio` with no arguments opens [the session](../../apps/tui/src/lib.rs)
 when standard input and standard output are both terminals; otherwise
 it prints the usage, as `--help` does. It runs each prompt as a turn
 with the same engine, tools, default approval rules and session log as
 `axio ask`, and draws with `axio-term`. `TERM=dumb` is refused with a
 message pointing to `axio ask`, since plain mode has no editor yet.
 
-**Threads.** The interface thread owns the `Terminal`, [layout](../../apps/cli/src/interactive/layout.rs), renderer,
+**Threads.** The interface thread owns the `Terminal`, [layout](../../apps/tui/src/layout.rs), renderer,
 transcript, `Control` and `Decoder`, and waits on one channel. An input
 thread reads standard input into that channel, so the 50 ms Esc timer
 and the 500 ms paste pause work the same on every platform. The loop
@@ -252,7 +252,7 @@ checks for resize and resume once a second while idle. A timeout with
 no change skips layout and menu search. Input and worker messages wake
 it immediately. Changing activity, opening prompts, hidden key entry
 and exit warnings keep the 250 ms interval. Earlier decoder deadlines
-always take precedence. A [worker thread](../../apps/cli/src/interactive/worker.rs)
+always take precedence. A [worker thread](../../apps/tui/src/worker.rs)
 starts with the first prompt. It owns the file tools, whose ledger
 lasts the whole session and starts from the log's when it resumes one,
 the shell tool with its [background commands](tools.md#background-commands),
@@ -268,7 +268,7 @@ as compaction left them. A new session's log is created at the first
 prompt that can run; the first prompt of a run adds an `instructions`
 record when any file was found, and each prompt appends a prompt record
 and its turn's items and commits as `axio ask` does. The provider comes from the same
-[entry point](../../apps/cli/src/provider.rs) as for `axio ask`, without a model
+[entry point](../../crates/axio-engine/src/provider.rs) as for `axio ask`, without a model
 flag: the development script when one is named, otherwise the provider
 for the `model` setting, from `AXIO_MODEL` or a [settings
 file](engine.md#settings-and-trust), with the session id as its prompt cache key.
@@ -595,7 +595,7 @@ files), reporting files changed by shell commands as untracked without
 restoring them, keeping completed edits from interrupted turns undoable,
 and summarising intact, externally modified and command-changed files on
 resume. The
-[wording tests](../../apps/cli/src/turn/wording/tests.rs) cover each tool's
+[wording tests](../../crates/axio-engine/src/turn/wording/tests.rs) cover each tool's
 running, done and approval sentences and the numbered diff rows.
 
 ## Headless tasks
@@ -628,12 +628,12 @@ for one run. A file that was cut or left out gets one stderr
 line, such as `Skipped AGENTS.md: it links outside its folder, which an
 instruction file may not.`
 
-**Provider.** [One entry point](../../apps/cli/src/provider.rs) chooses the
+**Provider.** [One entry point](../../crates/axio-engine/src/provider.rs) chooses the
 provider for a turn, so every command that runs turns makes the same
 choice from the `model` setting and the environment.
 
 - **Script.** For development and tests, `AXIO_DEV_SCRIPT` names a
-  [script file](../../apps/cli/src/provider/script.rs) of replies, one per request
+  [script file](../../crates/axio-engine/src/provider/script.rs) of replies, one per request
   in the order the session makes them, across turns and compaction,
   made of text and reasoning deltas, tool calls, pauses and failures.
   It wins over any model. It replays the same replies whatever the
