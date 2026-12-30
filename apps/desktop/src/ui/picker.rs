@@ -45,8 +45,6 @@ impl Axio {
             purpose.title()
         } else if picker.is_dictionary() {
             "Dictation words"
-        } else if picker.terminal_name.is_some() {
-            "Rename terminal"
         } else if picker.commit {
             "Commit staged changes"
         } else if picker.task.is_some() {
@@ -101,7 +99,6 @@ impl Axio {
                 "Reading branches…".into()
             }
             _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
-            _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
             } else if self.git_check.is_some() {
@@ -140,8 +137,6 @@ impl Axio {
             }
         } else if picker.is_dictionary() {
             "Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze."
-        } else if picker.terminal_name.is_some() {
-            "Use up to 24 visible characters on one line."
         } else if picker.commit {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
@@ -404,7 +399,6 @@ impl Axio {
                 Command::Worktrees(worktrees::Command::SetUpAct(Act::Again)) => Icon::Reload,
                 Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)) => Icon::Chat,
                 Command::Worktrees(worktrees::Command::SetUpAct(_)) => Icon::Check,
-                Command::Terminal(terminal::Command::Toggle) => Icon::Terminal,
                 Command::Turns(turns::Command::WebSearch) => Icon::Search,
                 Command::Models(models::Command::Choose(_))
                 | Command::Turns(turns::Command::Access) => Icon::Chat,
@@ -424,8 +418,6 @@ impl Axio {
                 Command::Narrower | Command::Wider => Icon::Sidebar,
                 Command::Activity(crate::activity::Command::NextReview)
                 | Command::Changes(changes::Command::CompareScope(_)) => Icon::Diff,
-                Command::Terminal(terminal::Command::Taller)
-                | Command::Terminal(terminal::Command::Shorter) => Icon::Terminal,
                 Command::Sidebar => Icon::Sidebar,
                 Command::Prompt(prompt::Command::Draft) => Icon::Chat,
                 Command::Chats(chats::Command::Latest) => Icon::Down,
@@ -552,7 +544,6 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
-                                    && picker.terminal_name.is_none()
                                     && !picker.is_dictionary()
                                     && !picker.commit
                                     && picker.task.is_none()

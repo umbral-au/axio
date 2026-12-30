@@ -579,7 +579,7 @@ impl Axio {
             let Some(shell) = self.work().shell() else {
                 return;
             };
-            let text = terminal::output(shell.parser.screen());
+            let text = terminal::retained_text(shell.parser.screen());
             self.close_find();
             let reader = Editor::new(window, cx);
             #[cfg(axio_appkit)]

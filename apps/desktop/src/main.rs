@@ -323,7 +323,7 @@ struct Axio {
     terminal_focus: gpui::FocusHandle,
     terminal_height: Option<gpui::Pixels>,
     grid_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
-    grid_press: Option<ui::TerminalPress>,
+    grid_press: Option<terminal::TerminalPress>,
     grid_link: bool,
     sidebar_focus: gpui::FocusHandle,
     chat_browser: ui::Browser,
