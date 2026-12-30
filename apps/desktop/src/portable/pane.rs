@@ -8,6 +8,10 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const BASE_LINE: f32 = 20.;
 
+fn sent_top(y: usize, scale: f32) -> usize {
+    y.saturating_sub((12. * scale).round() as usize)
+}
+
 fn line_at(text: &str, i: usize) -> Range<usize> {
     let start = text[..i]
         .rmatch_indices(model::newline)
@@ -454,6 +458,17 @@ impl Pane {
         let mut rows = std::collections::VecDeque::new();
         let mut max = 0;
         let follow = d.scroll == usize::MAX;
+        let sent = if self.state.sent.take() && follow {
+            self.state
+                .messages
+                .borrow()
+                .iter()
+                .rev()
+                .find(|(_, prompt)| *prompt)
+                .map(|(range, _)| range.start)
+        } else {
+            None
+        };
         let mut anchor = anchor.filter(|_| !follow);
         let caret = d.caret;
         for (index, r) in model::lines(&d.text).enumerate() {
@@ -461,6 +476,9 @@ impl Pane {
                 continue;
             };
             let h = f32::from(line.size(self.line_height).height) as usize;
+            if sent == Some(r.start) {
+                self.state.prompt_top.set(sent_top(y, scale));
+            }
             if let Some((at, dy)) = anchor
                 && r.start <= at
                 && at <= r.end
@@ -507,6 +525,15 @@ impl Pane {
             {
                 break;
             }
+        }
+        // Keep enough scroll extent for the question to stand at the top.
+        // Manual scrolling still uses the requested offset, even before the
+        // reply fills the space below it.
+        let prompt = self.state.prompt_top.get();
+        if max >= prompt {
+            self.state.prompt_top.set(0);
+        } else {
+            max = prompt;
         }
         d.scroll = d.scroll.min(max);
         if d.unwrapped && d.mode == 1 {
@@ -917,5 +944,17 @@ impl EntityInputHandler for Pane {
                 .encode_utf16()
                 .count(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sent_top;
+    #[test]
+    fn a_sent_question_has_room_above_it_at_every_text_size() {
+        assert_eq!(sent_top(0, 1.), 0);
+        assert_eq!(sent_top(100, 0.85), 90);
+        assert_eq!(sent_top(100, 1.), 88);
+        assert_eq!(sent_top(100, 1.5), 82);
     }
 }

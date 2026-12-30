@@ -61,6 +61,7 @@ impl Axio {
                 || agent
                     .pending_review()
                     .is_some_and(|(_, review)| review.open);
+            self.transcript.events.question(agent.asks(), question);
             let latest = self.transcript.events.latest().filter(|_| {
                 !question
                     && transcript::latest_strip(f32::from(room - px(12.)), self.text_size.factor())

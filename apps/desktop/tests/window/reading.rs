@@ -314,6 +314,7 @@ New paragraph",
     selecting(handle, cx);
     #[cfg(not(axio_appkit))]
     tab_to_links(handle, cx);
+    after_sending(handle, cx);
     eprintln!(
         "Conversation reading passed. Kept the visible row and selection through chat and status changes."
     );
@@ -679,6 +680,58 @@ fn selecting(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert!(super::clicks::drawn(handle, cx, &"latest-reply".into()).is_none());
+}
+
+// Only a direct send asks the view to follow. A queued or restored turn
+// comes in through ordinary transcript updates, even in the active chat.
+fn after_sending(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let draw = |cx: &mut AsyncApp| {
+        super::clicks::draw(handle, cx);
+        handle
+            .read_with(cx, |app, _| reading(app, false).0)
+            .unwrap()
+    };
+    let turn = |cx: &mut AsyncApp, id, direct| {
+        handle
+            .update(cx, |app, _, _| {
+                app.transcript.start();
+                let agent = &mut app.project_mut().chat_mut().agent;
+                let mut answer = Answer::default();
+                answer.prompt = "How deep is the channel?".into();
+                agent.latest_id = id;
+                agent.history.push(answer);
+                if direct {
+                    app.follow_reply();
+                }
+            })
+            .unwrap();
+        draw(cx)
+    };
+    let grow = |cx: &mut AsyncApp, text: &str| {
+        handle
+            .update(cx, |app, _, _| {
+                app.project_mut()
+                    .chat_mut()
+                    .agent
+                    .history
+                    .last_mut()
+                    .unwrap()
+                    .text
+                    .push_str(text);
+            })
+            .unwrap();
+        draw(cx)
+    };
+    assert_eq!(turn(cx, 80, false), 0.);
+    assert_eq!(grow(cx, "A queued answer"), 0.);
+    let top = turn(cx, 81, true);
+    assert!(top > 0.);
+    assert_eq!(grow(cx, "At high water"), top);
+    assert!(grow(cx, &" there is more room.".repeat(600)) > top);
+    handle
+        .update(cx, |app, _, _| app.transcript.start())
+        .unwrap();
+    assert_eq!(grow(cx, " Another word."), 0.);
 }
 
 #[cfg(not(axio_appkit))]

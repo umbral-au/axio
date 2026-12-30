@@ -60,6 +60,8 @@ struct State {
     at_end: Cell<bool>,
     pressed: Cell<bool>,
     resume: Cell<bool>,
+    sent: Cell<bool>,
+    prompt_top: Cell<usize>,
     hold: Cell<bool>,
     searching: Cell<bool>,
     spans: RefCell<Vec<Span>>,
@@ -87,6 +89,10 @@ impl State {
         self.pressed.get() || d.anchor != d.caret
     }
 
+    fn chosen_since(&self, d: &Document, stamp: u64) -> bool {
+        self.pressed.get() || (d.anchor != d.caret && d.selected_at != stamp)
+    }
+
     fn follows(&self, d: &Document) -> bool {
         (self.at_end.get() || self.resume.get()) && !self.searching.get() && !self.selecting(d)
     }
@@ -109,6 +115,7 @@ impl State {
     }
 
     fn scroll_away(&self) {
+        self.sent.set(false);
         self.at_end.set(false);
         self.resume.set(false);
     }
@@ -440,6 +447,8 @@ impl Transcript {
             self.state.scroll_away();
         }
         if switched {
+            self.state.sent.set(false);
+            self.state.prompt_top.set(0);
             d.key = key.to_owned();
             d.select(0, 0);
             d.scroll = usize::MAX;
@@ -546,12 +555,19 @@ impl Transcript {
         let d = self.raw.borrow();
         self.state.follows(&d)
     }
-    pub fn follow(&self) {
+    pub fn follow(&self, sent: bool) {
+        self.state.sent.set(sent);
         self.state.resume.set(false);
         self.state.at_end.set(true);
         let mut d = self.raw.borrow_mut();
         d.top_row = None;
         d.select(0, 0);
+    }
+    pub fn selection_stamp(&self) -> u64 {
+        self.raw.borrow().selected_at
+    }
+    pub fn chosen_since(&self, stamp: u64) -> bool {
+        self.state.chosen_since(&self.raw.borrow(), stamp)
     }
     pub fn start(&self) {
         self.state.scroll_away();
@@ -569,7 +585,8 @@ impl Transcript {
         self.state.mark_copy(href);
     }
     pub fn latest(&self) {
-        self.follow();
+        self.follow(false);
+        self.state.prompt_top.set(0);
         let mut d = self.raw.borrow_mut();
         d.scroll = usize::MAX;
         d.reveal = false;
@@ -694,4 +711,22 @@ fn only_the_pressed_copy_link_changes_and_its_text_range_stays_put() {
     state.mark_copy(None);
     assert_eq!(state.copied.get(), None);
     assert_eq!(state.spans.borrow()[2].range, 19..28);
+}
+
+#[test]
+fn a_selection_after_a_click_takes_priority_over_its_result() {
+    let state = State::default();
+    let mut d = Document::default();
+    d.select(2, 5);
+    let click = d.selected_at;
+    assert!(!state.chosen_since(&d, click));
+    // Moving focus to the message box invalidates the draft stamp.
+    d.stamp += 1;
+    assert!(!state.chosen_since(&d, click));
+    d.select(4, 1);
+    assert!(state.chosen_since(&d, click));
+    d.select(1, 1);
+    assert!(!state.chosen_since(&d, click));
+    state.pressed.set(true);
+    assert!(state.chosen_since(&d, click));
 }

@@ -48,8 +48,10 @@ mod apple {
         fn axio_transcript_time(view: *mut c_void, time: *const c_char, thinking: bool);
         fn axio_transcript_copied(view: *mut c_void, href: *const c_char);
         fn axio_transcript_latest(view: *mut c_void);
+        fn axio_transcript_stamp(view: *mut c_void) -> u64;
+        fn axio_transcript_chosen_since(view: *mut c_void, stamp: u64) -> bool;
         fn axio_transcript_start(view: *mut c_void);
-        fn axio_transcript_follow(view: *mut c_void);
+        fn axio_transcript_follow(view: *mut c_void, sent: bool);
         fn axio_transcript_hold(view: *mut c_void);
         fn axio_transcript_following(view: *mut c_void) -> bool;
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
@@ -188,8 +190,16 @@ mod apple {
             unsafe { axio_transcript_following(self.raw.as_ptr()) }
         }
         /// Shows the end at the next change, wherever the view is scrolled to.
-        pub fn follow(&self) {
-            unsafe { axio_transcript_follow(self.raw.as_ptr()) }
+        pub fn follow(&self, sent: bool) {
+            unsafe { axio_transcript_follow(self.raw.as_ptr(), sent) }
+        }
+        pub fn selection_stamp(&self) -> u64 {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_stamp(self.raw.as_ptr()) }
+        }
+        pub fn chosen_since(&self, stamp: u64) -> bool {
+            // SAFETY: the view reads only its own selection on the main thread.
+            unsafe { axio_transcript_chosen_since(self.raw.as_ptr(), stamp) }
         }
         pub fn start(&self) {
             // SAFETY: this window owns the native transcript.
