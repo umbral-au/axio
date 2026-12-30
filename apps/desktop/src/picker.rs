@@ -96,8 +96,6 @@ pub struct Picker {
     destination: Option<paths::Destination>,
     pub activity: Option<Filter>,
     pub settings: bool,
-    /// What new worktrees get, to choose from.
-    pub setup: Option<setup::Chooser>,
     /// The steps of the newest set-up are shown above the list.
     pub setting_up: bool,
     pub shortcuts: bool,
@@ -513,11 +511,6 @@ impl Picker {
     }
 
     pub(crate) fn search(&mut self, query: &str) {
-        if let Some(chooser) = self.setup.take() {
-            self.search_setup(&chooser, query);
-            self.setup = Some(chooser);
-            return;
-        }
         if self.commit {
             self.entries.clear();
             self.matches.clear();
@@ -882,8 +875,6 @@ impl Axio {
                 window,
                 cx,
             )
-        } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
-            self.setup_picker(window, cx)
         } else if matches!(kind, Command::Chats(chats::Command::RecentProjects)) {
             let mut picker = Picker {
                 recent: true,
@@ -1262,8 +1253,6 @@ impl Axio {
                 (20, "New folder path")
             } else if naming.is_some() {
                 (21, "New path for this file")
-            } else if matches!(kind, Command::Worktrees(crate::worktrees::Command::SetUp)) {
-                (34, "What new worktrees get")
             } else if matches!(
                 kind,
                 Command::Settings(settings::Command::Open)

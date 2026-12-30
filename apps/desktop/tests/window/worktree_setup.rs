@@ -37,7 +37,9 @@ async fn choices(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::Worktrees(worktrees::Command::SetUp));
     until(handle, cx, "the choices", |app| {
         let list = app.picker.as_ref();
-        list.is_some_and(|p| p.setup.is_some() && p.loading.is_none())
+        list.is_some_and(|p| {
+            p.shown::<crate::picker::setup::Chooser>().is_some() && p.loading.is_none()
+        })
     })
     .await;
     draw(handle, cx);
