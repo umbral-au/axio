@@ -104,7 +104,7 @@ impl Axio {
         self.project_composer()
             && !self.project().chat().archived
             && self.input.is_none()
-            && self.picker.is_none()
+            && !self.covered()
             && !self.work().expanded
             && self.checking.is_none()
             && !self.decision_pending(window)

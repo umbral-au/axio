@@ -339,6 +339,11 @@ impl Run {
         }
     }
 
+    /// Whether anybody asked for that.
+    pub fn stopping(&self) -> bool {
+        self.file("stop").exists()
+    }
+
     /// Records that the user lets the turn work on without an app. It may
     /// then allow its own actions, if it works without asking, except in
     /// questions up to `seen`, which this window had already read.

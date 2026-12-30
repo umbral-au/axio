@@ -265,7 +265,7 @@ impl Axio {
         }
         if self.decision_pending(window) {
             Some("Another prompt opened during the model check.")
-        } else if self.picker.is_some() || self.input.is_some() {
+        } else if self.covered() || self.input.is_some() {
             Some("Something else opened during the model check.")
         } else if check.sends() && self.work().expanded {
             Some("The terminal covered the chat during the model check.")

@@ -4,7 +4,7 @@ use super::*;
 fn title(name: &str) -> String {
     match name {
         "Open" => "Open project",
-        "NextReview" => "Next pending review",
+        "NextReview" => "Next chat that needs you",
         "NextUnread" => "Next unread reply",
         "NextResult" => "Next project search result",
         "PreviousResult" => "Previous project search result",
@@ -78,6 +78,7 @@ fn scope(context: &str) -> &str {
         "DocumentFind || ProjectFind" => "Find in file, review or project",
         "FindBar || DocumentFind" => "Find in document",
         "ReplaceBar" => "Replace bar",
+        "Page" => "Page in place of the chat",
         "FollowUps" => "Follow-up picker",
         "ChatField" => "Chat field",
         "VoicePrompt" => "Voice prompt",

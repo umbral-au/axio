@@ -278,6 +278,9 @@ impl Axio {
         open.chain(self.returned.iter_mut().map(|r| &mut r.chat))
     }
     pub fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.is_some() {
+            return self.focus_surface(window, cx);
+        }
         window.focus(&self.editor.view.focus_handle(cx), cx);
         self.editor.focus_text();
     }
@@ -294,7 +297,7 @@ impl Axio {
     /// no mark.
     pub fn shows_chat(&self, window: &Window) -> bool {
         window.is_window_active()
-            && self.picker.is_none()
+            && !self.covered()
             && !self.work().expanded
             && (self.project().dock.is_none() || !self.compact(window))
     }
@@ -425,9 +428,12 @@ impl Axio {
                     if signal && !app.quiet {
                         window.request_attention();
                     }
+                    app.watch_agents(window, cx);
                     app.show_arrivals(redraw, window, cx);
-                    let busy =
-                        waits || app.expects_turns() || app.projects.iter().any(|p| p.work.busy());
+                    let busy = waits
+                        || app.expects_turns()
+                        || app.notifications_gather()
+                        || app.projects.iter().any(|p| p.work.busy());
                     app.show_waiting(window, cx);
                     if refresh {
                         app.refresh_visible(window, cx);

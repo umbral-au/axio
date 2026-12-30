@@ -488,7 +488,7 @@ impl Axio {
         if p.dock != Some(Dock::Changes)
             || typed != self.typed()
             || self.terminal_focus.is_focused(w)
-            || self.picker.is_some()
+            || self.covered()
             || self.decision_pending(w)
         {
             return;
@@ -594,7 +594,7 @@ impl Axio {
 
     /// Send and Escape belong to the form while the keyboard is in it.
     pub fn pull_key(&self, cmd: Command, w: &Window, cx: &App) -> Command {
-        if self.picker.is_some()
+        if self.covered()
             || self.input.is_some()
             || self.project().dock != Some(Dock::Changes)
             || self.pulls.form(&self.project().root).is_none()
