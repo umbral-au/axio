@@ -100,8 +100,10 @@ RISKY = {
     ),
 }
 # Files that are all about the Mac, and what marks code for it in other files. Git
-# reads the second by line. Tests do not count.
-MAC_FILES = r"\.(entitlements|h|m|plist|swift)$"
+# reads the second by line. Tests do not count. The rows of Settings hold the
+# controls of local voice, which people have on a Mac.
+MAC_FILES = (r"\.(entitlements|h|m|plist|swift)$"
+             r"|^apps/desktop/src/picker/setting_rows\.rs$")
 MAC_CODE = (r'target_os *= *"macos"|target_vendor *= *"apple"|axio_app(kit|le_voice)'
             r'|extern "C" \{')
 # These choose what gets built, so they need a Mac too.
