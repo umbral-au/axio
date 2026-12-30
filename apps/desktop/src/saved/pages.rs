@@ -86,12 +86,13 @@ pub fn list(
 }
 
 pub fn selected(exe: &Path, root: &Path, keys: &[String]) -> Result<Vec<Saved>, &'static str> {
-    selection(&|| base(exe, root), keys)
+    selection(&|| base(exe, root), keys, None)
 }
 
-pub(super) fn selection(
+pub(crate) fn selection(
     make: &dyn Fn() -> Command,
     keys: &[String],
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<Saved>, &'static str> {
     let mut rows = Vec::new();
     // The engine takes up to 128 keys at a time.
@@ -101,7 +102,7 @@ pub(super) fn selection(
             &["sessions", "--json", "--select-stdin", "--limit", "128"],
             LIST_BYTES,
             Some(&keys.join("\n")),
-            None,
+            cancel,
         )
         .map_err(|e| e.unwrap_or("Could not read organized chats. Try again."))?;
         rows.extend(selected_rows(&out, keys)?);

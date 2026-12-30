@@ -78,19 +78,17 @@ impl Listing {
     }
 
     fn read(self, exe: Option<&Path>) -> Found {
-        let page = exe.and_then(|exe| {
-            saved::listing_until(
-                &|| saved::base(exe, &self.root),
-                None,
-                0,
-                Some(&self.cancel),
-            )
-            .ok()
-        });
         // A failure in one list must not hide the other.
-        let organized = exe
-            .filter(|_| !self.cancel.load(Ordering::Relaxed))
-            .and_then(|exe| saved::selected(exe, &self.root, &self.keys).ok());
+        let (page, organized) = if let Some(exe) = exe {
+            let command = || saved::base(exe, &self.root);
+            let cancel = Some(self.cancel.as_ref());
+            (
+                saved::listing_until(&command, None, 0, cancel).ok(),
+                saved::selection(&command, &self.keys, cancel).ok(),
+            )
+        } else {
+            (None, None)
+        };
         Found {
             job: self,
             page,

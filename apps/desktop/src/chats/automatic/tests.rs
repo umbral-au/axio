@@ -145,3 +145,47 @@ fn an_older_listing_cannot_bring_back_a_removed_chat() {
     assert!(p.visible_saved("", false).is_empty());
     assert!(p.history.offer_retry());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_fold_during_the_pin_lookup_skips_later_batches() {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    let folder = fixture();
+    let data = fixture();
+    let exe = data.join("engine");
+    fs::write(
+        &exe,
+        r#"#!/bin/sh
+[ "$3" = --select-stdin ] || exit 0
+/bin/cat >/dev/null
+echo read >> batches
+while [ ! -f folded ]; do /bin/sleep 0.01; done
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut projects = [Project::default(), Project::open(&folder).unwrap()];
+    let mut job = Listing::begin(&mut projects, 1).unwrap();
+    job.keys = (0_u32..256)
+        .map(|n| crate::drafts::fingerprint(&n.to_be_bytes()))
+        .collect();
+    let work = thread::spawn(move || job.read(Some(&exe)));
+    let start = Instant::now();
+    while !folder.join("batches").exists() && start.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    projects[1].collapsed = true;
+    assert!(Listing::begin(&mut projects, 1).is_none());
+    fs::write(folder.join("folded"), "").unwrap();
+    assert!(!work.join().unwrap().apply(&mut projects[1]));
+    assert_eq!(
+        fs::read_to_string(folder.join("batches")).unwrap(),
+        "read\n"
+    );
+}
