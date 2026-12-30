@@ -273,8 +273,14 @@ impl Turn {
         let launch = known
             .launch(&setup)
             .map_err(|unfit| Over::failed(format!("This {} cannot be passed on.", unfit.0)))?;
-        let program = program::for_turn(launch.program, &self.project)
-            .ok_or_else(|| Over::new(Cause::NotInstalled))?;
+        let program =
+            program::find(launch.program, &self.project).map_err(|missing| match missing {
+                program::Missing::NotInstalled => Over::new(Cause::NotInstalled),
+                program::Missing::InsideProject => Over::failed(format!(
+                    "Axio cannot run {} from inside this project. Choose a program outside it.",
+                    self.agent.name
+                )),
+            })?;
         if program.path != self.agent.program {
             return Err(Over::new(Cause::ProgramChanged));
         }

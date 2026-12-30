@@ -2,7 +2,8 @@
 //! run here, one JSON object on each line. For each it finds the program on
 //! the search path and asks it, in the home folder and side by side, for its
 //! version and whether someone is signed in. It skips the project, its
-//! repository and main checkout, even along links. It reads none of the
+//! enclosing repositories and linked checkouts, even along links. At home
+//! it can use the person’s own programs. It reads none of the
 //! agents' own files, starts no conversation and signs nobody in.
 //!
 //! | Field | What it holds |
@@ -57,7 +58,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
 fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let command = agent.version_command().program;
     // Desktop names the program by its path in text.
-    let found = program::find(command, Some(project));
+    let found = program::find(command, project);
     let inside = matches!(found, Err(program::Missing::InsideProject));
     let program = found.ok().filter(|it| it.path.to_str().is_some());
     let (version, sign_in) = match &program {

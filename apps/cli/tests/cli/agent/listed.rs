@@ -180,11 +180,49 @@ fn nothing_that_the_project_brings_along_is_asked() {
 }
 
 #[test]
-fn listing_agents_skips_project_programs_even_at_home() {
+fn listing_at_home_finds_the_same_program_as_a_turn() {
     let w = Workspace::new();
-    let own = w.work().join("bin");
-    marked_program(&w, &own, "claude");
-    none_asked(&w, &own, &w.work(), &["claude"]);
+    install(&w, "claude", &[]);
+    let home = w.work();
+    let bin = home.join("bin");
+    fs::rename(w.0.join("bin"), &bin).unwrap();
+    let shown = ok(&quiet(&w, &["agents", "--json"])
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("PATH", &bin)
+        .output()
+        .unwrap());
+    let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    assert_eq!(row["program"], json!(file(&bin, "claude")));
+    assert_eq!(row["version"], "9.8.7");
+    none_asked(&w, Path::new("bin"), &home, &[]);
+}
+
+#[test]
+fn opening_a_parent_of_home_does_not_exempt_its_programs() {
+    let w = Workspace::new();
+    let home = w.work().join("home");
+    let bin = home.join("bin");
+    marked_program(&w, &bin, "claude");
+    none_asked(&w, &bin, &home, &["claude"]);
+    let mut turn = begin(
+        &w,
+        "turn-1",
+        &about(&w, "claude", "review"),
+        &[
+            ("HOME", home.to_str().unwrap()),
+            ("USERPROFILE", home.to_str().unwrap()),
+            ("PATH", bin.to_str().unwrap()),
+        ],
+    );
+    let events = turn.end();
+    assert!(!w.0.join("asked").exists());
+    assert!(
+        result(&events)["error"]
+            .as_str()
+            .unwrap()
+            .contains("inside this project")
+    );
 }
 
 #[test]
@@ -383,12 +421,96 @@ fn listing_accepts_a_short_link_outside_and_stops_at_a_long_chain() {
 
 #[cfg(unix)]
 #[test]
-fn unresolved_agent_links_count_as_inside_the_project() {
+fn a_missing_target_is_not_an_installation_and_a_loop_is_refused() {
     use std::os::unix::fs::symlink;
     let w = Workspace::new();
     let bin = w.0.join("bin");
     fs::create_dir(&bin).unwrap();
     symlink("missing", bin.join("claude")).unwrap();
     symlink("codex", bin.join("codex")).unwrap();
-    none_asked(&w, &bin, &w.0, &["claude", "codex"]);
+    none_asked(&w, &bin, &w.0, &["codex"]);
+}
+
+#[test]
+fn nested_repositories_skip_the_outer_repositorys_programs_too() {
+    let w = Workspace::new();
+    let sub = w.work().join("packages/app");
+    fs::create_dir_all(sub.join(".git")).unwrap();
+    fs::create_dir(w.work().join(".git")).unwrap();
+    let bin = w.work().join("node_modules/.bin");
+    marked_program(&w, &bin, "claude");
+    none_asked_from(&w, &sub, &bin, &w.0, &["claude"]);
+}
+
+#[test]
+fn main_and_linked_checkouts_skip_each_others_programs() {
+    let w = Workspace::new();
+    w.put("work/.git/worktrees/one/gitdir", "../../../../one/.git\n");
+    w.put("one/.git", "gitdir: ../work/.git/worktrees/one\n");
+    let two = w.0.join("two");
+    w.put("two/.git", "gitdir: ../work/.git/worktrees/two\n");
+    w.put(
+        "work/.git/worktrees/two/gitdir",
+        &format!("{}\n", two.join(".git").display()),
+    );
+    let bin = w.0.join("one/bin");
+    marked_program(&w, &bin, "claude");
+    none_asked(&w, &bin, &w.0, &["claude"]);
+    none_asked_from(&w, &two, &bin, &w.0, &["claude"]);
+    marked_program(&w, &two, "codex");
+    none_asked(&w, &two, &w.0, &["codex"]);
+}
+
+#[test]
+fn a_repository_at_home_does_not_hide_an_installed_agent() {
+    let w = Workspace::new();
+    fs::create_dir(w.0.join(".git")).unwrap();
+    install(&w, "claude", &[]);
+    let shown = ok(&quiet(&w, &["agents", "--json"])
+        .env("HOME", &w.0)
+        .env("USERPROFILE", &w.0)
+        .output()
+        .unwrap());
+    let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    assert_eq!(row["version"], "9.8.7", "{row}");
+}
+
+#[test]
+fn a_turn_explains_why_it_skipped_a_program_in_the_project() {
+    let w = Workspace::new();
+    let bin = w.work().join("bin");
+    marked_program(&w, &bin, "claude");
+    let mut turn = begin(
+        &w,
+        "turn-1",
+        &about(&w, "claude", "review"),
+        &[("PATH", bin.to_str().unwrap())],
+    );
+    let events = turn.end();
+    assert!(!w.0.join("asked").exists());
+    assert_eq!(of(&events, "agent.delivery")[0]["state"], "not_arrived");
+    let end = result(&events);
+    assert!(
+        end["error"]
+            .as_str()
+            .unwrap()
+            .contains("inside this project"),
+        "{end}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_relative_link_outside_works_from_a_windows_drive_root() {
+    let w = Workspace::new();
+    install(&w, "claude", &[]);
+    let front = w.0.join("front");
+    fs::create_dir(&front).unwrap();
+    std::os::windows::fs::symlink_file(r"..\bin\claude.cmd", front.join("claude.cmd")).unwrap();
+    let shown = ok(&quiet(&w, &["agents", "--json"])
+        .env("PATH", &front)
+        .output()
+        .unwrap());
+    let row: Value = serde_json::from_str(shown.lines().next().unwrap()).unwrap();
+    assert_eq!(row["version"], "9.8.7", "{row}");
 }

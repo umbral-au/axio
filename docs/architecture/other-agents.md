@@ -49,14 +49,18 @@ The process takes the turn's lock, opens the log and writes `turn.started`
 before it looks for the agent. It then locks the project folder alone, finds
 the [program](../../apps/cli/src/agent/program.rs) on the search path, passing over one
 that the project brings along, and refuses it if it is not the one the user
-agreed to. The search skips relative entries, the whole repository and
-a linked worktree's main checkout. It follows at most 16 links, checking
-each step. An agent link that cannot be followed counts as inside the
-project. The same search path goes to the program for its version,
-sign-in status and turn, since a launcher can look up its interpreter
-by name. On Windows Axio also disables the default current directory
-lookup. A turn may use the person's own programs if the project contains
-their whole home folder. The user's consent holds for the path that was
+agreed to. Listing and sending use the same search. Both skip empty and
+relative entries. They skip the project, every enclosing repository up to
+but excluding one that contains the home folder, and the main and linked
+checkouts of those repositories. When the opened folder is the home
+folder itself, the person's own programs there are available. Axio
+checks each step of up to 16 links and skips broken links.
+
+Launchers inherit the filtered search path for version, sign-in status
+and turn. On Windows Axio also disables the default current directory
+lookup. Axio checks the agent and the search folders, not every program
+in them. For example, if the person's own `bin/node` links into the
+project, a launcher can still run it. The user's consent holds for the path that was
 found. Axio checks where a link leads at every start. Its target can
 change outside the project, since agents update that way. The agent
 gets the user's environment without any `AXIO_*` variable and without those
@@ -154,9 +158,8 @@ run only if none of it can have run.
 
 [`axio agents --json`](../../apps/cli/src/agents.rs) writes one line for each agent that
 Axio knows: whether it can run, its version, how the user is signed in but
-never as whom, and what to do next. It skips relative search paths, programs
-in the working folder and links supplied by that folder, even when listing
-from home. An agent found only there has the state `inside_project`, so that
+never as whom, and what to do next. It uses the same search as a turn, including
+the exception for the home folder itself. An agent found only there has the state `inside_project`, so that
 nobody is told to install it. It asks only the programs themselves, in the
 home folder and for at most 10 seconds each, and reads none of their files.
 

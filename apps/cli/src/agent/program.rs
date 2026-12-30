@@ -29,21 +29,13 @@ pub(crate) struct Program {
     search: OsString,
 }
 
-/// An agreed turn can use the person's own programs when the project
-/// holds their whole home folder. Listing agents has no such agreement.
-pub(super) fn for_turn(name: &str, project: &Path) -> Option<Program> {
-    let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
-    let exclude = home.is_none_or(|home| !home.starts_with(project));
-    find(name, exclude.then_some(project)).ok()
-}
-
 pub(crate) enum Missing {
     NotInstalled,
     InsideProject,
 }
 
 /// The first executable on an absolute search path outside `project`.
-pub(crate) fn find(name: &str, project: Option<&Path>) -> Result<Program, Missing> {
+pub(crate) fn find(name: &str, project: &Path) -> Result<Program, Missing> {
     let ends: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd"]
     } else {
@@ -60,7 +52,7 @@ pub(crate) fn find(name: &str, project: Option<&Path>) -> Result<Program, Missin
             for end in ends {
                 let path = entry.join(format!("{name}{end}"));
                 let runnable = executable(&path);
-                if !runnable && !path.is_symlink() {
+                if !runnable && (!path.is_symlink() || matches!(path.try_exists(), Ok(false))) {
                     continue;
                 }
                 // An unresolved link cannot establish that the agent is outside.

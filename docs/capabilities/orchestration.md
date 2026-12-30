@@ -527,8 +527,9 @@ ORC-029 is about coding agents that are not Axio's own.
 - **Depends on.** AUT-037
 - **Acceptance.**
   1. Desktop can ask which agents can run here, and what is missing for one
-     that cannot. Listing them skips the project, its repository and
-     the main checkout, including links through them. Launchers inherit
+     that cannot. Listing and sending skip the project, enclosing
+     repositories and their linked checkouts, including links through
+     them. Opening home itself still permits the person's own programs. Launchers inherit
      the filtered search path. A dialogue starts only after a successful
      version check.
   2. A turn's record holds the agent's replies, steps, plan, questions and
@@ -563,6 +564,10 @@ ORC-029 is about coding agents that are not Axio's own.
   including `nothing_that_the_project_brings_along_is_asked`,
   `listing_filters_the_path_for_both_version_and_sign_in`,
   `a_worktree_also_skips_the_main_checkouts_programs`,
+  `nested_repositories_skip_the_outer_repositorys_programs_too`,
+  `main_and_linked_checkouts_skip_each_others_programs`,
+  `listing_at_home_finds_the_same_program_as_a_turn`,
+  `a_repository_at_home_does_not_hide_an_installed_agent`,
   `a_failed_version_command_cannot_start_a_dialogue` and
   `the_middle_of_a_link_chain_must_stay_outside_the_project`; 2 `turn.rs` with the record
   of a whole turn in `apps/cli/tests/fixtures/agent-record.jsonl`,
