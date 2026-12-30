@@ -15,7 +15,6 @@ mod paths;
 mod quick;
 #[path = "worktrees/removal.rs"]
 mod removal;
-mod setting_rows;
 #[path = "worktrees/setup.rs"]
 pub mod setup;
 mod shortcuts;
@@ -23,6 +22,7 @@ pub use list::{Back, List, Look, Place};
 pub use outline::{SymbolJump, folded};
 #[path = "worktrees/task.rs"]
 mod task;
+use shortcuts::Shortcuts;
 mod transfer;
 #[path = "worktrees/switch.rs"]
 pub mod worktrees;
@@ -88,10 +88,8 @@ pub struct Picker {
     active_file: Option<String>,
     pub files: bool,
     destination: Option<paths::Destination>,
-    pub settings: bool,
     /// The steps of the newest set-up are shown above the list.
     pub setting_up: bool,
-    pub shortcuts: bool,
     pub moving_draft: bool,
     pub creating: Option<usize>,
     pub naming: Option<files::Naming>,
@@ -609,13 +607,6 @@ impl Picker {
             search = &normalized;
         }
         let current_only = self.position.is_some() && search.is_empty();
-        let exact_title = |entry: &Entry| {
-            entry
-                .label
-                .split_once(" · ")
-                .is_some_and(|(title, _)| title.eq_ignore_ascii_case(search))
-        };
-        let exact = self.shortcuts && self.entries.iter().any(exact_title);
         let mut hits: Vec<_> = self
             .entries
             .iter()
@@ -630,11 +621,10 @@ impl Picker {
                 }
                 // Fuzzy matching across a project and a title, or a path
                 // and source text, can assemble an unrelated match.
-                let score = if exact {
-                    exact_title(e).then_some(quick::Score::default())
-                } else if let Command::Worktrees(crate::worktrees::Command::Visit(at))
-                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(at)) =
-                    &e.command
+                let score = if let Command::Worktrees(crate::worktrees::Command::Visit(at))
+                | Command::Worktrees(crate::worktrees::Command::ReviewRemoval(
+                    at,
+                )) = &e.command
                 {
                     let exact = !search.is_empty() && outline::folded(&at.row.branch) == search;
                     search
@@ -644,11 +634,6 @@ impl Picker {
                                 || (word.len() >= 4 && at.row.head.starts_with(word))
                         })
                         .then_some((u8::from(!exact), 0, false, 0))
-                } else if self.shortcuts {
-                    search
-                        .split_whitespace()
-                        .all(|word| e.searchable.contains(word))
-                        .then_some(quick::Score::default())
                 } else if self.files {
                     quick::score(&e.label, &e.searchable, search)
                 } else {
@@ -659,8 +644,7 @@ impl Picker {
             .collect();
         hits.sort_unstable();
         let total = hits.len();
-        let limit = if self.shortcuts { total } else { ROW_LIMIT };
-        let matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
+        let matches = hits.into_iter().take(ROW_LIMIT).map(|(_, i)| i).collect();
         self.show(query, matches, total);
     }
 
@@ -693,7 +677,7 @@ impl Picker {
             return list.choice(self);
         }
         // Held Return from Commands must not move a draft.
-        if self.shortcuts || (self.moving_draft && self.untouched()) {
+        if self.moving_draft && self.untouched() {
             return None;
         }
         self.command()
@@ -718,9 +702,13 @@ pub(crate) fn rank(path: &str, query: &str) -> Option<u8> {
 
 impl Axio {
     pub fn open_picker(&mut self, kind: Command, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
+        let Some(back) = self.leave_list(window, cx) else {
             return;
         };
+        if matches!(kind, Command::Shortcuts) {
+            return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
+        }
+        let Back { row, mut restore } = back;
         let jumping = matches!(kind, Command::Files(files::Command::GoToLine));
         let outline = matches!(kind, Command::Files(files::Command::GoToSymbol));
         if jumping || outline {
@@ -795,10 +783,6 @@ impl Axio {
         } else if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
             restore = Some(self.editor.view.focus_handle(cx));
             Picker::draft_targets(self.index, self.project(), self.editor.revision())
-        } else if matches!(kind, Command::Shortcuts) {
-            Picker::shortcuts()
-        } else if matches!(kind, Command::Settings(settings::Command::Open)) {
-            self.settings()
         } else if files_only {
             let destination = if inserting {
                 let Some(at) = self.path_destination() else {
@@ -1074,7 +1058,7 @@ impl Axio {
                 ));
             }
             picker.query = None;
-            for entry in self.settings().rows.entries {
+            for entry in self.setting_rows() {
                 if !picker.entries.iter().any(|e| e.label == entry.label) {
                     picker.entries.push(entry);
                 }
@@ -1108,8 +1092,6 @@ impl Axio {
             &initial,
             if matches!(kind, Command::Prompt(prompt::Command::MoveDraft)) {
                 (4, "Search chats")
-            } else if matches!(kind, Command::Shortcuts) {
-                (18, "Search keyboard shortcuts")
             } else if jumping {
                 (17, "Line and optional column")
             } else if matches!(kind, Command::Turns(turns::Command::DeclineNote(..))) {
@@ -1130,8 +1112,6 @@ impl Axio {
                 (20, "New folder path")
             } else if naming.is_some() {
                 (21, "New path for this file")
-            } else if matches!(kind, Command::Settings(settings::Command::Open)) {
-                (15, "Search settings")
             } else if files_only {
                 (7, "File name or path, optional line and column")
             } else {
@@ -1299,36 +1279,6 @@ impl Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
-        let mut list = Picker::shortcuts();
-        // The repeats of the dictation key are nothing to press.
-        assert_eq!(list.matches.len(), keys::bindings().len() - 1);
-        for entry in &list.entries {
-            assert!(!entry.label.contains("SpaceDown"));
-            assert!(!entry.hint.is_empty());
-            assert!(!entry.label.contains("::"));
-        }
-        list.search("save all");
-        assert_eq!(list.total, 1);
-        assert!(list.choice().is_none());
-        let save = &list.entries[list.matches[0]];
-        assert_eq!(save.hint, keys::hint("⌥⌘S", "Ctrl+Alt+S"));
-        for query in [
-            keys::hint("cmd-alt-s", "ctrl-alt-s"),
-            keys::hint("⌥⌘s", "Ctrl+Alt+S"),
-            "terminal find",
-            "picker enter",
-            "minus",
-        ] {
-            list.search(query);
-            assert!(list.total > 0, "{query}");
-            assert!(list.choice().is_none());
-        }
-        list.search("impossible shortcut");
-        assert!(list.matches.is_empty());
-    }
 
     #[test]
     fn go_to_line_only_accepts_positive_positions_in_the_current_file() {

@@ -44,10 +44,6 @@ impl Axio {
             "Switch Git worktree"
         } else if picker.moving_draft {
             "Move draft to another chat"
-        } else if picker.shortcuts {
-            "Keyboard shortcuts"
-        } else if picker.settings {
-            "Settings"
         } else if picker.inserting_path() {
             "Insert file path"
         } else if picker.files {
@@ -153,8 +149,6 @@ impl Axio {
     fn picker_returns(picker: &crate::picker::Picker) -> Option<&'static str> {
         if let Some(list) = picker.list() {
             list.returns()
-        } else if picker.shortcuts {
-            None
         } else if picker.inserting_path() {
             Some("↵  Insert name only")
         } else if picker.go_to.is_some() || picker.symbols.is_some() {
