@@ -689,6 +689,12 @@ required, a skipped one counts as passed, and `gate` has been required with them
   systems, on GitHub's own machines. The Mac waits in queues of its own. A
   run that has started is never cancelled, and a newer commit replaces one
   that still waits.
+- **No commit tested twice by the daily run.** Changed 30 December 2026. It
+  leaves out a commit for which one run on `main` has every job green, the
+  Mac's too. A job that was cancelled, skipped or is missing counts as not
+  tested, and without a clear answer from GitHub everything runs. On a day
+  without a merge a new machine image is therefore first met by the next
+  change or a run by hand.
 - **The engine or Desktop.** An engine change runs the engine's checks and
   a Desktop change runs Desktop's. A file that both read runs both. A test
   compares the list of those files with the paths in the code. The two
@@ -698,12 +704,20 @@ required, a skipped one counts as passed, and `gate` has been required with them
   voice code, for what builds it, for any path on no list and after the
   merge. On Linux and Windows its tests have a job of their own beside the
   others. A test finds voice code that is missing from the list.
+- **No test twice on Linux and Windows.** Changed 30 December 2026. The job
+  with local voice ran all of the app's tests, and most had just run beside
+  it. It now runs those that local voice adds or changes, 121 of 1,117 on
+  Linux and 115 of 970 on Windows. That includes tests that only look at
+  something local voice changes, such as the keymap. A test reads the code
+  and fails if one of them would be left out. It follows a call one step, not
+  through other functions of the app.
 - **One round on the Mac.** Changed 30 December 2026. The Mac ran all
   Desktop tests twice, the second time with the interface of Linux and
   Windows, which test it themselves. That took 2.8 of 10.9 minutes. The
   second round follows the rule for the second variant: it runs after a
-  merge, daily, with the label `full`, in the rehearsal and the release,
-  and in a pull request that needs a Mac and changes voice code. By hand
+  merge, daily, with the label `full`, in the release and its rehearsal,
+  and in a pull request that needs a Mac and changes voice code. It stays
+  complete, since no other run has all tests with local voice. By hand
   `./apps/desktop/check.sh` still runs both rounds. The window trials, the
   voice trial and the launch check run whenever a Mac does.
 - **One gate.** The job `gate` reports on every pull request. GitHub counts
@@ -721,13 +735,18 @@ required, a skipped one counts as passed, and `gate` has been required with them
   merge. That asks for a Mac in 43 of 60 merges instead of 52, and in 14 of
   the newest 26 instead of 20. Since 20 December it would have let no fault
   of the app through, only one trial that failed by its own timing. The
-  label `full` adds everything. No label removes a check. Someone can also
+  label `full` adds the Mac's checks at once and everything from the next push
+  on. No label removes a check. Someone can also
   run the same checks on a Mac at the same commit and say so in the pull
   request. The window trials on the Mac may come after the merge.
 - **Chosen tests by hand.** Finding an unsteady test took a full round for
   each attempt. A person can start a few tests by name on Windows or Linux
   and repeat them. No other workflow starts or reads that run, and its job
   shares no name with a check, so it can never stand in for one.
+- **No workflow for the rehearsal alone.** Changed 30 December 2026. It had
+  the same steps as the release workflow, which without a tag is a rehearsal
+  and also checks the complete set. Its only step of its own, the measurement
+  of terminal latency, moved to the performance reports.
 - **Dependencies built once.** On Linux and Windows the run after a merge
   saves the outside packages that it built for Desktop, and pull requests
   start from them. Axio's own packages are taken out before saving and

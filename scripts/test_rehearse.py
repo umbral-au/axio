@@ -516,10 +516,8 @@ class Rehearsal(unittest.TestCase):
         desktop = (rehearse.ROOT / "apps/desktop/Cargo.toml").read_text(encoding="utf-8")
         self.assertEqual(rehearse.tomllib.loads(desktop)["package"]["version"], rehearse.VERSION)
 
-    def test_hosted_rehearsal_keeps_executables_on_the_build_host(self):
-        workflow = (rehearse.ROOT / ".github/workflows/rehearse.yml").read_text(encoding="utf-8")
-        self.assertNotIn("upload-artifact", workflow)
-        self.assertNotIn("download-artifact", workflow)
+    def test_the_hosted_run_builds_each_target_once_and_from_nothing(self):
+        workflow = (rehearse.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertNotIn("actions/cache", workflow)
         self.assertIn("scripts/rehearse.py build", workflow)
         for target in rehearse.TARGETS:
