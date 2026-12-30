@@ -901,6 +901,81 @@ fn uuid() -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_stopped_turn_can_finish_writing_its_result() {
+        const CHILD: &str = "AXIO_TEST_SLOW_RESULT";
+        if let Some(data) = std::env::var_os(CHILD) {
+            struct Slow(fs::File);
+            impl Write for Slow {
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                    if serde_json::from_slice::<Value>(bytes).unwrap()["type"] == "result" {
+                        // Longer than the stop watchdog's 200 ms in unit tests.
+                        thread::sleep(Duration::from_millis(400));
+                    }
+                    self.0.write_all(bytes)?;
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> io::Result<()> {
+                    self.0.flush()
+                }
+            }
+
+            let data = Path::new(&data);
+            let (folder, agent) = Folder::open_for_agent(data, "one").unwrap();
+            let folder = Arc::new(folder);
+            let log = Log::open(&folder, &agent, data).unwrap();
+            let record = Record::new(Box::new(Slow(
+                fs::File::create(data.join("record")).unwrap(),
+            )));
+            let (turn, cancel) = axio_core::turn();
+            let token = turn.stop_token();
+            let (seen, wait) = mpsc::channel();
+            let _wake = token
+                .register(move || {
+                    let _ = seen.send(());
+                })
+                .unwrap();
+            crate::ask::desktop::watch(&folder, cancel).unwrap();
+            // Start the slow write only after the watchdog has seen Stop.
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            let task = Turn::new(folder, agent, data, data, token, log, record);
+            let code = task.finish(Over::new(Cause::Interrupted));
+            std::process::exit(code.into());
+        }
+
+        let data = std::env::temp_dir().join(format!("axio-result-{}", std::process::id()));
+        let dir = data.join("runs/one");
+        let mut folders = fs::DirBuilder::new();
+        folders.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+        folders.create(&dir).unwrap();
+        let about = serde_json::json!({"format":2, "mode":"review", "prompt":"go",
+            "message":uuid(), "agent":{"id":"codex", "kind":"codex", "name":"Example",
+            "program":data.join("unused")}});
+        fs::write(dir.join("about"), about.to_string()).unwrap();
+        fs::write(dir.join("stop"), "").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "agent::turn::tests::a_stopped_turn_can_finish_writing_its_result",
+            ])
+            .env(CHILD, &data)
+            .env("AXIO_DIR", &data)
+            .output();
+        let record = fs::read_to_string(data.join("record"));
+        fs::remove_dir_all(data).unwrap();
+        let child = child.unwrap();
+        assert_eq!(child.status.code(), Some(130), "{child:?}");
+        let record = record.unwrap();
+        let last: Value = serde_json::from_str(record.lines().last().unwrap()).unwrap();
+        assert_eq!(last["type"], "result", "{record}");
+        assert_eq!(last["outcome"], "interrupted");
+    }
+
     #[test]
     fn an_id_has_the_form_of_a_random_uuid_and_is_new_each_time() {
         let ids: std::collections::HashSet<String> = (0..1000).map(|_| super::uuid()).collect();
