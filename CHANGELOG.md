@@ -145,7 +145,7 @@ adds its entry under Unreleased.
     so that the model's own name fits.
 - Desktop stays behind the window you work in when macOS opens it in the
   background, for example with `open -g`. Not tried by hand yet
-  ([#NNN](https://github.com/umbral-au/axio/pull/NNN)).
+  ([#274](https://github.com/umbral-au/axio/pull/274)).
 - Axio no longer signals a command's old process group once everything
   in it has ended
   ([#254](https://github.com/umbral-au/axio/pull/254)).
