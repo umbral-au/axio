@@ -33,6 +33,28 @@ fn sent(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> bool {
         .unwrap()
 }
 
+// GPUI makes a key of its own from a modifier that came up again.
+fn tap(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
+    if key != "shift" {
+        down(handle, cx, key, false);
+        return up(handle, cx, key);
+    }
+    for shift in [true, false] {
+        let event = gpui::ModifiersChangedEvent {
+            modifiers: gpui::Modifiers {
+                shift,
+                ..Default::default()
+            },
+            capslock: Default::default(),
+        };
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                w.dispatch_event(gpui::PlatformInput::ModifiersChanged(event), cx);
+            })
+            .unwrap();
+    }
+}
+
 fn said(handle: WindowHandle<Axio>, cx: &AsyncApp, start: &str) {
     handle
         .read_with(cx, |app, _| {
@@ -63,6 +85,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     switch(handle, cx).await;
     unseen(handle, cx).await;
     another_app(handle, cx).await;
+    button(handle, cx).await;
     renaming(handle, cx).await;
     dictation(handle, cx).await;
     recovered(handle, cx, text).await;
@@ -90,7 +113,13 @@ fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, list: Command, row: &str)
 
 // The press that chooses from a list goes on in the message box.
 async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    for marked in [false, true] {
+    for (marked, other) in [
+        (false, None),
+        (true, None),
+        // Neither says that the first one came up.
+        (false, Some("shift")),
+        (false, Some("left")),
+    ] {
         pick(handle, cx, Command::Commands, "Focus prompt");
         down(handle, cx, SENDS, false);
         draw(handle, cx);
@@ -99,9 +128,16 @@ async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 assert!(app.picker.is_none() && app.editor.focused(w, cx));
             })
             .unwrap();
+        if let Some(other) = other {
+            tap(handle, cx, other);
+        }
+        wait(cx, 750).await;
         for _ in 0..3 {
             down(handle, cx, SENDS, marked);
-            assert!(!sent(handle, cx), "a held key sent, marked {marked}");
+            assert!(
+                !sent(handle, cx),
+                "a held key sent, marked {marked}, {other:?}"
+            );
         }
         up(handle, cx, SENDS);
         wait(cx, 150).await;
@@ -137,23 +173,25 @@ async fn switch(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 // A Compose key marks an empty text and then arrives itself.
 async fn unseen(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    handle
-        .update(cx, |app, w, cx| {
-            app.editor.view.update(cx, |view, cx| {
-                view.replace_and_mark_text_in_range(None, "", None, w, cx);
-            });
-        })
-        .unwrap();
-    down(handle, cx, "f13", false);
-    up(handle, cx, "f13");
-    down(handle, cx, "enter", false);
-    up(handle, cx, "enter");
-    assert!(!sent(handle, cx), "the end of an unseen letter sent");
-    wait(cx, 150).await;
-    down(handle, cx, "enter", false);
-    up(handle, cx, "enter");
-    assert!(sent(handle, cx), "the Return after it was lost");
-    wait(cx, 150).await;
+    for key in ["enter", SENDS] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.editor.view.update(cx, |view, cx| {
+                    view.replace_and_mark_text_in_range(None, "", None, w, cx);
+                });
+            })
+            .unwrap();
+        down(handle, cx, "f13", false);
+        up(handle, cx, "f13");
+        down(handle, cx, key, false);
+        up(handle, cx, key);
+        assert!(!sent(handle, cx), "{key} ended an unseen letter and sent");
+        wait(cx, 150).await;
+        down(handle, cx, key, false);
+        up(handle, cx, key);
+        assert!(sent(handle, cx), "the next {key} was lost");
+        wait(cx, 150).await;
+    }
 
     let mark = |cx: &mut AsyncApp, marked: Option<std::ops::Range<usize>>| {
         handle
@@ -174,13 +212,19 @@ async fn another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     if !cfg!(target_os = "linux") {
         return;
     }
-    for key in ["enter", SENDS] {
+    let back = |cx: &mut AsyncApp| {
         handle
             .update(cx, |app, w, cx| {
                 app.back_from_another_app(w, cx);
                 app.notice.settle();
             })
             .unwrap();
+    };
+    for key in ["enter", SENDS] {
+        back(cx);
+        // One that came up says nothing about Return, nor does Shift.
+        up(handle, cx, "a");
+        tap(handle, cx, "shift");
         wait(cx, 850).await;
         for _ in 0..3 {
             down(handle, cx, key, false);
@@ -193,7 +237,77 @@ async fn another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         up(handle, cx, key);
         assert!(sent(handle, cx), "the next {key} was lost");
         wait(cx, 150).await;
+
+        // X11 repeats the arrow from now on, and no longer what was held.
+        back(cx);
+        tap(handle, cx, "left");
+        wait(cx, 850).await;
+        down(handle, cx, key, false);
+        up(handle, cx, key);
+        assert!(sent(handle, cx), "{key} was lost after an arrow");
+        wait(cx, 150).await;
     }
+}
+
+// The button takes the keyboard with a press that ends beside it.
+async fn button(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::runner::drawn;
+    let at = drawn(handle, cx, &"send".into()).expect("no button to send");
+    let mouse = |cx: &mut AsyncApp, event: gpui::PlatformInput| {
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+    };
+    mouse(
+        cx,
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position: at.center(),
+            click_count: 1,
+            ..Default::default()
+        }),
+    );
+    mouse(
+        cx,
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            button: gpui::MouseButton::Left,
+            position: gpui::Point::default(),
+            click_count: 1,
+            ..Default::default()
+        }),
+    );
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.editor.focused(w, cx), "the button has no keyboard");
+        })
+        .unwrap();
+    assert!(!sent(handle, cx), "the click counted");
+    for key in ["enter", "space"] {
+        down(handle, cx, key, true);
+        up(handle, cx, key);
+        assert!(!sent(handle, cx), "a {key} that repeats sent");
+        wait(cx, 150).await;
+        if cfg!(target_os = "linux") {
+            handle
+                .update(cx, |app, w, cx| app.back_from_another_app(w, cx))
+                .unwrap();
+            wait(cx, 850).await;
+            down(handle, cx, key, false);
+            up(handle, cx, key);
+            assert!(!sent(handle, cx), "a {key} from another app sent");
+            wait(cx, 150).await;
+        }
+        down(handle, cx, key, false);
+        up(handle, cx, key);
+        assert!(sent(handle, cx), "the next {key} was lost");
+        wait(cx, 150).await;
+    }
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    draw(handle, cx);
+    wait(cx, 800).await;
 }
 
 // The field for the name is still open, but the message box has the keyboard.
@@ -310,6 +424,21 @@ async fn pictures(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
         !app.project().chat().pictures.reading()
     })
     .await;
+    wait(cx, 800).await;
+
+    // It can fail before a frame showed that it was on its way.
+    handle
+        .update(cx, |app, _, _| {
+            let places = app.project_mut().chat_mut().pictures.reserve(1);
+            app.settle_picture(&places.unwrap()[0], Err("No picture.".into()));
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    assert!(!sent(handle, cx), "the draft went without its picture");
+    act(handle, cx, Command::Dismiss);
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
     wait(cx, 800).await;
 
     let view = |cx: &mut AsyncApp| {
