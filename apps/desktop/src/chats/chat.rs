@@ -255,8 +255,10 @@ impl Chat {
     // Leaves nothing out unless the page ends with exactly those questions.
     fn repeated(&self, parts: &[crate::saved::Part]) -> Option<usize> {
         let turns = self.agent.history.get(..self.repeats)?;
+        // The page does not say which turn a message of another agent is from,
+        // and the same words can be from another turn.
         if turns.iter().any(|turn| turn.other.is_some()) {
-            return crate::saved::repeated(parts, turns);
+            return None;
         }
         let asked: Vec<_> = parts
             .iter()
