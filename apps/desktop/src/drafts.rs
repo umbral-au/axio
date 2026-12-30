@@ -31,6 +31,7 @@ pub(crate) use chats::Organization;
 mod capture;
 mod closing;
 mod controls;
+mod delete_chat;
 mod forget;
 mod panes;
 mod place;
