@@ -34,6 +34,7 @@ const HEAD: &str = "\
 const PLACES: &[&str] = &[
     "Axio",
     "Axio > AgentComposer",
+    "Axio > AgentComposer ReturnSends",
     "Axio > AgentComposer Holding",
     "Axio > AgentComposer SpaceKey",
     "Axio > AgentComposer SpaceKey SpaceDown",
@@ -70,6 +71,7 @@ const PLACES: &[&str] = &[
     "Axio > Terminal TerminalGrid",
     "Axio > TerminalReader",
     "Axio > Page",
+    "Axio > Page > SettingsSearch",
     "Axio > Picker",
     "Axio > Picker FollowUps",
     "Axio > Picker ProjectFind",

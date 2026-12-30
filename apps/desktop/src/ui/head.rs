@@ -2,6 +2,18 @@
 use super::*;
 
 impl Axio {
+    /// The button for files has a mark.
+    pub(super) fn unsaved(&self) -> bool {
+        let mut files = self.project().buffers.values();
+        files.any(project::Buffer::dirty)
+    }
+
+    /// The button for the terminal has a mark while its panel is hidden.
+    pub(super) fn shell_runs(&self) -> bool {
+        let work = self.work();
+        !work.panel && work.terminals.running()
+    }
+
     pub(super) fn head(&self, height: gpui::Pixels, cx: &mut Context<Self>) -> Div {
         row()
             .flex_shrink_0()
@@ -22,6 +34,7 @@ impl Axio {
         &self,
         open: &page::Open,
         height: gpui::Pixels,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let title = open.page.title();
@@ -39,7 +52,7 @@ impl Axio {
                         .child(title),
                 ),
             )
-            .child(match open.page {
+            .child(match &open.page {
                 Page::Activity => button(
                     "page-search",
                     "Search…",
@@ -49,7 +62,12 @@ impl Axio {
                     )),
                     cx,
                 )
-                .aria_label("Search and filter activity"),
+                .aria_label("Search and filter activity")
+                .into_any_element(),
+                Page::Settings(state) if self.picker.is_none() => {
+                    state.search_box(window, cx).into_any_element()
+                }
+                Page::Settings(_) => div().into_any_element(),
             })
             .child(
                 button("page-close", "", Icon::Close, Command::Close, cx)

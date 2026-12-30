@@ -66,9 +66,9 @@ impl Axio {
                 self.fail(e.to_string())
             } else {
                 shell.pump();
-                if submitted && matches!(self.project().dock, Some(Dock::Files | Dock::Editor)) {
-                    self.work_mut().terminals.submitted();
-                }
+                let refresh =
+                    submitted && matches!(self.project().dock, Some(Dock::Files | Dock::Editor));
+                self.work_mut().terminals.sent(input, refresh);
                 self.notice.settle();
             }
             window.focus(&self.terminal_focus, cx);
@@ -91,7 +91,10 @@ impl Axio {
             Some(shell) if shell.idle() => {
                 let engine = executable().ok().filter(|p| p.is_file());
                 match engine.and_then(|p| doctor(&p, own_data().as_deref())) {
-                    Some(typed) => self.send_keys(&typed, window, cx),
+                    Some(typed) => match self.work_mut().terminals.put_command(&typed) {
+                        Ok(()) => self.notice.settle(),
+                        Err(e) => self.fail(e.to_string()),
+                    },
                     None => self.fail("Could not find the bundled engine."),
                 }
             }

@@ -28,11 +28,13 @@ These acceptance points belong to [AUT-037](README.md).
       that holds no path or likely credential. Say when changes stay
       behind, or settings that may hold the project's own rules. Keep the prompt
       in its chat until the engine starts, and send nothing if the user
-      moved on.
+      moved on. If the destination is already open, use its current chat
+      only if it is untouched.
 - **Verification for 64.** [Task tests](../../../crates/axio-worktrees/src/task.rs)
   cover suggested names, names in use, uncommitted changes and settings
   that stay behind, also when Git is told to pass over them. [Review tests](../../../apps/desktop/src/worktrees/launch.rs)
-  check the text and when a remembered permission is dropped. The
+  check the text, when a remembered permission is dropped and which
+  chats a launch can reuse in an open folder. The
   [window trial](../../../apps/desktop/tests/window/launch.rs) runs a scripted
   engine through sending, cancelling, renaming, a name taken late, a
   missing engine, moving to another chat and a remembered permission

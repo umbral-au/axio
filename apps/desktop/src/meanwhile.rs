@@ -285,8 +285,9 @@ impl Axio {
                 app.confirming = false;
                 if stop {
                     for returned in &mut app.returned {
-                        returned.chat.agent.stop_target(turn);
+                        let _ = returned.chat.agent.stop_target(turn);
                     }
+                    app.heard();
                 }
                 cx.notify();
             });
@@ -580,15 +581,27 @@ mod tests {
             "check the tide\n{}\nnear the reef",
             "both shores ".repeat(512)
         );
-        for state in ["unknown", "not_arrived"] {
+        for (state, begun) in [
+            ("not_arrived", false),
+            ("not_arrived", true),
+            ("unknown", false),
+            ("unknown", true),
+        ] {
             let root = project::fixture();
             let data = root.join("data");
             let who = harbour();
             let start = json!({"type":"turn.started","session":"bay","version":1});
+            let starting = if begun {
+                format!("{}\n", json!({"type":"agent.starting","name":"Harbour"}))
+            } else {
+                String::new()
+            };
             let receipt = json!({"type":"agent.delivery","message":who.message,"state":state});
             let cmd = stand_in(
                 &root,
-                &format!("echo held > \"$run/lock\"; printf '%s\\n' '{start}' '{receipt}'; exit 1"),
+                &format!(
+                    "echo held > \"$run/lock\"; printf '%s\\n' '{start}' '{starting}{receipt}'; exit 1"
+                ),
             );
             let mut chat = Chat::default();
             chat.agent
@@ -635,6 +648,11 @@ mod tests {
                     "{labels}"
                 );
                 assert!(!labels.contains("Didn’t arrive."));
+                assert_eq!(
+                    labels.contains("A command of this agent may still be running."),
+                    begun,
+                    "{labels}"
+                );
             }
         }
     }
@@ -689,7 +707,7 @@ mod tests {
             let agent = &mut p.work.chats[at].agent;
             assert!(agent.running() && agent.asks().is_some());
             let run = agent.target().unwrap();
-            assert!(agent.stop_target(run) && dir.join("stop").exists());
+            assert!(agent.stop_target(run).unwrap() && dir.join("stop").exists());
             drop(engine);
             let end = Instant::now() + Duration::from_secs(5);
             while agent.running() {

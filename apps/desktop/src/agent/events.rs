@@ -80,6 +80,7 @@ impl Answer {
                     return Err(());
                 }
                 self.session = Some(session(&v).ok_or(())?);
+                self.known.begin();
                 self.status = "Thinking";
             }
             EventName::ItemDelta if v["kind"] == item::MESSAGE => {
@@ -219,7 +220,7 @@ impl Answer {
                     item["status"].as_str(),
                     Some(status::DONE | status::FAILED | status::NOT_RUN | status::INTERRUPTED)
                 ) {
-                    self.approved.remove(call);
+                    self.reported(call);
                 }
                 // A tool or command that failed can have written something.
                 let step = self.tools.iter().rev().find(|s| s.call_id == call);
@@ -275,6 +276,9 @@ impl Answer {
                     step.blocked = (!step.declined).then(|| blocked(&v, self.read_only));
                 }
             }
+            EventName::StepUsage if v["purpose"] == "turn" => {
+                self.report(Fullness::reported(&v["context"]));
+            }
             // A reply that is sent again voids its text and the calls it
             // had started, which never ran. Earlier replies stand.
             EventName::StepRetrying => {
@@ -317,7 +321,11 @@ impl Answer {
                 if v["cleanup"] == status::COMPLETE {
                     self.receipt = crate::turn_files::digest(&v["desktop_turn"]);
                 }
-                self.usage = spent(&v["usage"], &v["cost"]);
+                let mut spent = vec![spent(&v["usage"], &v["cost"])];
+                spent.extend(news::whole(&v));
+                spent.retain(|part| !part.is_empty());
+                self.usage = spent.join(" · ");
+                self.report(Fullness::reported(&v["context"]));
                 self.messages = Vec::new();
                 let error = v["error"].as_str().unwrap_or_default();
                 let refusals = v["refusals"].as_array().map_or(&[][..], Vec::as_slice);
@@ -370,7 +378,7 @@ impl Answer {
                 }
                 self.outcome = Some(outcome);
             }
-            _ => {}
+            _ => self.news(&v, kind),
         }
         Ok(())
     }

@@ -26,6 +26,16 @@ pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut Ap
     }
 }
 
+/// Watches the first children, one name for each.
+pub fn watch_each(
+    ids: &'static [&'static str],
+) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
+    move |items, _, _| {
+        let named = ids.iter().zip(items).map(|(&id, at)| (id.into(), at));
+        BUTTONS.with_borrow_mut(|all| all.extend(named));
+    }
+}
+
 pub fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
@@ -40,9 +50,19 @@ pub fn drawn(
     cx: &mut AsyncApp,
     id: &ElementId,
 ) -> Option<Bounds<Pixels>> {
+    let [at] = drawn_each(handle, cx, [id.clone()]);
+    at
+}
+
+/// Where these are in one and the same picture.
+pub fn drawn_each<const N: usize>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    ids: [ElementId; N],
+) -> [Option<Bounds<Pixels>>; N] {
     BUTTONS.take();
     draw(handle, cx);
-    BUTTONS.with_borrow(|all| all.iter().find(|(i, _)| i == id).map(|(_, at)| *at))
+    BUTTONS.with_borrow(|all| ids.map(|id| all.iter().find(|(i, _)| *i == id).map(|(_, at)| *at)))
 }
 
 fn viewport(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Size<Pixels> {
@@ -521,12 +541,24 @@ pub async fn run(
     press(handle, cx, "reopen");
     trial.saves(cx, "Show sidebar");
     trial.edit(cx);
+    let editor_focus = handle
+        .update(cx, |_, w, cx| w.focused(cx).unwrap())
+        .unwrap();
     press(handle, cx, "settings");
     list_key(handle, cx, "escape");
+    handle
+        .update(cx, |app, w, _| {
+            assert!(
+                !app.covered() && editor_focus.is_focused(w),
+                "the gear took the keyboard"
+            );
+        })
+        .unwrap();
     trial.saves(cx, "Settings");
     trial.edit(cx);
     press(handle, cx, "new");
     trial.saves(cx, "New chat");
+    super::rights::keep_chat(handle, cx).await;
     let (empty, count, added) = handle
         .read_with(cx, |app, _| {
             let p = app.project();

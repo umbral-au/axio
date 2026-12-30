@@ -3,8 +3,8 @@
 //! text is cleaned and cut before it is kept, and nothing in it is followed.
 use super::*;
 
-mod delivery;
 mod notices;
+mod why;
 
 /// How many notices, limits and names of running work are kept.
 const FEW_LINES: usize = 20;
@@ -32,6 +32,8 @@ pub struct Other {
     pub(super) id: String,
     /// Which program it is, such as `codex`.
     pub(super) kind: String,
+    /// The turn's process was about to start it.
+    pub(super) begun: bool,
     /// What the agent can do, which is all that Axio goes by.
     pub can: Can,
     pub models: Vec<Model>,
@@ -263,14 +265,6 @@ impl Other {
         };
         self.limits.iter().filter_map(near).collect()
     }
-
-    // When the last limit starts over that can be used up, if the agent said
-    // that of each. The time of another one would be wrong.
-    fn resets(&self) -> Option<u64> {
-        let full = |limit: &&Limit| limit.used.is_none_or(|used| used >= 100);
-        let resets = self.limits.iter().filter(full).map(|limit| limit.resets);
-        resets.collect::<Option<Vec<_>>>()?.into_iter().max()
-    }
 }
 
 /// Stands for an approved action that belongs to no step.
@@ -281,48 +275,7 @@ pub(super) fn loose(request: u64) -> String {
 // What the turn's process says when it could not use an answer. It then asks
 // the same again, so nobody has to hear that the first question is gone.
 const AGAIN: &str = "Axio could not use an answer, so nothing was allowed. It asks again.";
-const PARTLY: &str = "The last step may have partly run, so check Changes.";
 const NO_ROOM: &str = "The agent wrote more than Axio shows of one turn.";
-
-/// The time of day where the user is, with the day unless that is today.
-#[cfg(unix)]
-fn clock(seconds: u64) -> Option<String> {
-    let local = |seconds: u64| {
-        let at = libc::time_t::try_from(seconds).ok()?;
-        let mut parts = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // SAFETY: both pointers are valid, and `localtime_r` fills `parts`
-        // whole unless it returns null.
-        unsafe {
-            (!libc::localtime_r(&at, parts.as_mut_ptr()).is_null()).then(|| parts.assume_init())
-        }
-    };
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    let (at, now) = (local(seconds)?, local(now.ok()?.as_secs())?);
-    let time = format!("at {:02}:{:02}", at.tm_hour, at.tm_min);
-    if (at.tm_year, at.tm_yday) == (now.tm_year, now.tm_yday) {
-        return Some(time);
-    }
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    let month = MONTHS.get(usize::try_from(at.tm_mon).ok()?)?;
-    Some(format!("on {} {month} {time}", at.tm_mday))
-}
-#[cfg(not(unix))]
-fn clock(_: u64) -> Option<String> {
-    None
-}
 
 // The words of Axio's own steps for what another agent did. One that is
 // something else has the name its agent gives it.
@@ -407,6 +360,7 @@ impl Answer {
             }
             EventName::AgentStarting => {
                 self.status = "Starting";
+                self.other_mut().begun = true;
                 if self.read_only && self.other_mut().kind == "claude" {
                     self.other_mut().told(
                         "Claude Code keeps to Read only itself. Your organisation’s managed hooks can still run.".into(),
@@ -433,7 +387,11 @@ impl Answer {
                     .take(FEW_LINES)
                     .collect();
             }
-            EventName::AgentUsage => self.usage = self.other_mut().usage(v),
+            EventName::AgentUsage => {
+                let context = Fullness::read(&v["context"]["used"], &v["context"]["window"]);
+                self.report(context);
+                self.usage = self.other_mut().usage(v, context);
+            }
             EventName::AgentLimit => {
                 let limit = Limit {
                     name: line(&v["name"]),
@@ -571,6 +529,7 @@ impl Answer {
         if other.unshown == Some(request) {
             return;
         }
+        self.aside = Default::default();
         let tried = self.review.as_ref().is_some_and(Review::tried);
         let review = self.review.as_ref().and_then(|it| it.other.as_ref());
         let asked = self.questions.take().map(|asked| asked.who);
@@ -697,7 +656,7 @@ impl Answer {
         let name = called(&item["kind"]);
         let looks = matches!(name, "Read file" | "Search files" | "Web page");
         if !result.is_empty() {
-            self.approved.remove(&id.to_string());
+            self.reported(&id.to_string());
             // Anything else can have written something, whatever came of it.
             self.writes += usize::from(!looks && !matches!(result, "Declined" | "Skipped"));
         }
@@ -757,6 +716,7 @@ impl Answer {
         let before = self.approved.len();
         self.approved.retain(|call| call.parse::<u64>().is_ok());
         self.other_mut().cut |= self.approved.len() < before;
+        self.aside.0.take_if(|review| review.call().is_none());
         let declined = self.tools.iter().any(|step| step.result == "Declined");
         let ended = v["cleanup"] == status::COMPLETE;
         let outcome = match v["outcome"].as_str() {
@@ -773,7 +733,7 @@ impl Answer {
             let failure = Failure {
                 cause: line(&v["cause"]),
                 error: one_line(&self.error, LINE),
-                next: line(&v["next"]),
+                next: crate::agents::quoted_commands(&line(&v["next"])),
             };
             self.other_mut().failure = Some(failure);
         }
@@ -876,7 +836,7 @@ impl Answer {
 
 impl Other {
     // The tokens and the cost as the agent tells them, never added up.
-    fn usage(&self, v: &Value) -> String {
+    fn usage(&self, v: &Value, context: Option<Fullness>) -> String {
         let usage = serde_json::json!({
             "input_tokens": v["input"],
             "output_tokens": v["output"],
@@ -889,12 +849,8 @@ impl Other {
             }
             said.push_str(&more);
         };
-        let context = &v["context"];
-        if let (Some(used), Some(window)) = (context["used"].as_u64(), context["window"].as_u64())
-            && (1..=window).contains(&used)
-        {
-            let percent = (used as f64 / window as f64 * 100.).ceil();
-            add(format!("{percent}% of its context used"));
+        if let Some(context) = context {
+            add(format!("{}% of its context used", context.percent));
         }
         if v["cost"]["source"] == "agent"
             && let Some(usd) = money(&v["cost"]["usd"])

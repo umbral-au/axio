@@ -84,6 +84,14 @@ impl Turn {
         self.item(kind, id, item);
     }
 
+    // The rows below its last words.
+    fn below(&self) -> Vec<String> {
+        let blocks = crate::transcript::blocks(&self.chat, false);
+        let last = |b: &crate::markdown::Block| b.text().contains("The tide");
+        let at = blocks.iter().rposition(last).unwrap();
+        blocks[at + 1..].iter().map(|b| b.text()).collect()
+    }
+
     fn read(&mut self) {
         self.chat
             .agent
@@ -423,8 +431,8 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         ("too_old", "This version of Harbour is too old for Axio."),
         ("not_signed_in", "Harbour isn’t signed in."),
         ("start_timeout", "Harbour didn’t start in time."),
-        ("silent", "Harbour ended in the middle of its work."),
-        ("crashed", "Harbour ended in the middle of its work."),
+        ("silent", "The tide is out."),
+        ("crashed", "The tide is out."),
         ("protocol", "Harbour sent something Axio couldn’t read"),
         (
             "limit",
@@ -451,7 +459,7 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         assert!(
             answer
                 .cause
-                .contains("Nothing was sent. Run `harbour login`"),
+                .contains("Nothing was sent. Run “harbour login” in a terminal."),
             "{}",
             answer.cause
         );
@@ -459,6 +467,176 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         // Axio's own setup has nothing to do with it.
         assert!(!turn.shown().contains("Check setup"));
     }
+}
+
+#[test]
+fn an_agent_that_did_not_get_the_message_is_not_told_as_one_at_work() {
+    let warning = "Harbour ended in the middle of its work. The last step may have partly run";
+    let why = "Axio could not start Harbour.";
+    let next = "Check the path to Harbour.";
+    for cause in ["crashed", "silent"] {
+        for state in [Some("not_arrived"), Some("arrived"), Some("unknown"), None] {
+            let mut turn = Turn::new(Mode::Review);
+            if let Some(state) = state {
+                turn.says(json!({"type":"agent.delivery","message":SENT,"state":state}));
+            }
+            turn.end("failed", json!({"cause":cause,"error":why,"next":next}));
+            let words = &turn.answer().cause;
+            if state == Some("not_arrived") {
+                assert_eq!(words, &format!("{why} Nothing was sent. {next}"));
+            } else {
+                assert!(words.starts_with(warning), "{state:?}: {words}");
+                assert!(words.ends_with(next) && !words.contains("Nothing was sent"));
+            }
+        }
+        // The turn's process gave no reason.
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+        turn.end("failed", json!({"cause":cause}));
+        assert_eq!(
+            turn.answer().cause,
+            "Harbour ended before it got your message. Nothing was sent."
+        );
+    }
+}
+
+#[test]
+fn an_older_reason_does_not_put_an_unsent_message_in_the_middle_of_a_turn() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+    let error = "Harbour ended in the middle of the turn.";
+    turn.end("failed", json!({"cause":"crashed","error":error}));
+    assert_eq!(
+        turn.answer().cause,
+        "Harbour ended before it got your message. Nothing was sent."
+    );
+}
+
+#[test]
+fn nothing_was_sent_does_not_outlast_a_later_word() {
+    for cause in ["crashed", "limit"] {
+        for (state, unsent) in [
+            ("not_arrived", true),
+            ("unknown", false),
+            ("arrived", false),
+        ] {
+            let mut turn = Turn::new(Mode::Review);
+            for delivery in [
+                json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}),
+                json!({"type":"agent.delivery","steer":1,"state":state}),
+            ] {
+                turn.says(delivery);
+            }
+            turn.end("failed", json!({"cause":cause}));
+            let said = &turn.answer().cause;
+            assert_eq!(
+                said.contains("Nothing was sent."),
+                unsent,
+                "{state}: {said}"
+            );
+            let before = said.contains("before it got your message");
+            assert_eq!(before, unsent && cause == "crashed", "{state}: {said}");
+        }
+    }
+}
+
+const OUTLIVES: &str = "A command of this agent may still be running.";
+
+#[test]
+fn a_turn_that_ends_without_its_own_report_says_what_may_still_run() {
+    let started = || {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+        turn
+    };
+    // On Windows the system ends every command with the turn's process.
+    let said = |turn: &Turn| {
+        let said = turn.answer().cause.ends_with(OUTLIVES);
+        assert_eq!(turn.shown().matches(OUTLIVES).count(), usize::from(said));
+        said
+    };
+    let mut lost = started();
+    lost.step(1, json!({}));
+    lost.gone();
+    assert_eq!(lost.answer().status, "Incomplete reply");
+    assert!(lost.answer().cause.contains("lost touch with Harbour"));
+    assert_eq!(said(&lost), cfg!(unix));
+
+    // The user stopped it, and it did not get to its result.
+    for ended in [false, true] {
+        let mut turn = started();
+        turn.chat.agent.stop().unwrap();
+        if ended {
+            turn.says(json!({"type":"turn.ended","outcome":"interrupted","stop":null}));
+        }
+        turn.gone();
+        assert_eq!(turn.answer().status, "Stopped");
+        assert!(
+            turn.shown()
+                .contains("Axio can’t tell whether this arrived. It wasn’t sent again."),
+            "{}",
+            turn.shown(),
+        );
+        assert_eq!(turn.answer().cause, if cfg!(unix) { OUTLIVES } else { "" });
+        assert_eq!(said(&turn), cfg!(unix));
+    }
+
+    // An undelivered message cannot leave a command behind. A later word
+    // might have reached the agent, even when the first message did not.
+    for (later, may_run) in [("not_arrived", false), ("unknown", true), ("arrived", true)] {
+        let mut turn = started();
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+        turn.says(json!({"type":"agent.delivery","steer":1,"state":later}));
+        turn.gone();
+        assert_eq!(said(&turn), cfg!(unix) && may_run, "{later}");
+        assert_eq!(
+            turn.answer().cause.contains("partly run"),
+            may_run,
+            "{later}"
+        );
+    }
+
+    // What is known of the message is not lost over it.
+    for stopped in [false, true] {
+        let mut turn = started();
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"unknown"}));
+        if stopped {
+            turn.chat.agent.stop().unwrap();
+        }
+        turn.gone();
+        assert_eq!(said(&turn), cfg!(unix));
+        let unsure = "Axio can’t tell whether your message arrived. It wasn’t sent again.";
+        let lost = match stopped {
+            true => "",
+            false => {
+                "Axio lost touch with Harbour in the middle of its work. The last step may have partly run, so check Changes. "
+            }
+        };
+        if cfg!(unix) {
+            assert_eq!(turn.answer().cause, format!("{lost}{unsure} {OUTLIVES}"));
+        } else if stopped {
+            let label = "Axio can’t tell whether this arrived. It wasn’t sent again.";
+            assert!(turn.shown().contains(label), "{}", turn.shown());
+        }
+    }
+
+    // It looked for all of it itself.
+    for cleanup in ["complete", "unknown"] {
+        let mut turn = started();
+        turn.chat.agent.stop().unwrap();
+        turn.end("interrupted", json!({"cleanup":cleanup}));
+        assert!(!said(&turn), "{cleanup}: {}", turn.answer().cause);
+    }
+    // Another version of Axio may have reported it in words of its own.
+    let mut newer = started();
+    newer.write("{");
+    assert!(newer.broken());
+    newer.gone();
+    assert!(!said(&newer), "{}", newer.answer().cause);
+    // No agent was started yet.
+    let mut early = Turn::new(Mode::Review);
+    early.gone();
+    assert!(!said(&early), "{}", early.answer().cause);
 }
 
 #[test]
@@ -472,6 +650,28 @@ fn nothing_was_sent_is_said_only_with_the_proof_for_it() {
         turn.end("failed", json!({"cause":"crashed"}));
         assert!(!turn.answer().cause.contains("Nothing was sent"));
         assert!(turn.answer().cause.contains(said));
+    }
+    // A result about cleanup cannot stand in for a delivery receipt.
+    for (outcome, result) in [
+        ("completed", json!({"cleanup":"unknown"})),
+        (
+            "interrupted",
+            json!({"cause":"crashed","error":"Stopped after losing touch."}),
+        ),
+        ("failed", json!({"cause":"crashed"})),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"unknown"}));
+        turn.end(outcome, result);
+        let shown = turn.shown();
+        assert_eq!(
+            shown
+                .matches("can’t tell whether your message arrived")
+                .count()
+                + shown.matches("can’t tell whether this arrived").count(),
+            1,
+            "{shown}"
+        );
     }
     // The process died before it could say how the turn ended.
     let mut turn = Turn::new(Mode::Review);
@@ -647,7 +847,7 @@ fn a_record_that_cannot_be_right_is_not_shown_as_if_it_were() {
         assert_eq!(turn.answer().label(), "Unknown");
         // The user can still end it.
         let run = turn.chat.agent.target().unwrap();
-        assert!(turn.chat.agent.stop_target(run) && turn.dir.join("stop").exists());
+        assert!(turn.chat.agent.stop_target(run).unwrap() && turn.dir.join("stop").exists());
     }
 }
 
@@ -821,7 +1021,7 @@ printf '%s\\n' '{}' '{}'",
     while agent.running() {
         agent.pump();
         if agent.session.is_some() && agent.last().session.is_some() {
-            agent.stop_target(agent.latest_id);
+            agent.stop_target(agent.latest_id).unwrap();
         }
         assert!(Instant::now() < end);
         std::thread::sleep(Duration::from_millis(5));
@@ -1451,6 +1651,57 @@ fn not_answering_is_an_answer_of_its_own_and_blocks_nothing() {
     assert_eq!(turn.answer().status, "Complete");
 }
 
+#[cfg(unix)]
+#[test]
+fn what_the_user_wrote_stays_if_it_cannot_be_sent() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let agent = &mut turn.chat.agent;
+    let (run, _) = agent.questions().unwrap();
+    let asked = agent.questions_mut(run, 1).unwrap();
+    asked.all[0].write("the blue one".into());
+    asked.go(true).unwrap();
+    asked.choose(0);
+    let set = |mode| {
+        std::fs::set_permissions(&turn.dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o500);
+    for send in [true, false] {
+        let said = agent.reply(run, 1, send).unwrap_err();
+        assert!(said.contains("neither your answer nor a stop"), "{said}");
+        assert!(agent.questions().is_some() && agent.last().status == "Needs you");
+    }
+    set(0o700);
+    agent.reply(run, 1, true).unwrap();
+    let sent = &replied(&turn, 1).unwrap()["answers"];
+    assert_eq!(sent[0]["text"], "the blue one");
+
+    // The same try fails, and then another window answers.
+    for tries in [false, true] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(wants(1, tables()));
+        let agent = &mut turn.chat.agent;
+        let (run, _) = agent.questions().unwrap();
+        let set = |mode| {
+            std::fs::set_permissions(&turn.dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set(0o500);
+        agent.reply(run, 1, false).unwrap_err();
+        assert!(agent.unheard().is_some());
+        set(0o700);
+        let no = "{\"request\":1,\"allow\":false}\n";
+        std::fs::write(turn.dir.join("answer-1"), no).unwrap();
+        if tries {
+            agent.reply(run, 1, false).unwrap_err();
+        } else {
+            agent.pump();
+        }
+        assert!(agent.questions().is_none());
+        assert_eq!(agent.unheard(), None, "tries: {tries}");
+    }
+}
+
 #[test]
 fn a_question_goes_with_its_number_its_answer_or_its_turn() {
     let mut turn = Turn::new(Mode::Review);
@@ -1477,7 +1728,7 @@ fn a_question_goes_with_its_number_its_answer_or_its_turn() {
 
     turn.says(wants(3, tables()));
     let (run, _) = turn.chat.agent.questions().unwrap();
-    assert!(turn.chat.agent.stop_target(run));
+    assert!(turn.chat.agent.stop_target(run).unwrap());
     assert!(turn.chat.agent.asks().is_none());
 
     let mut turn = Turn::new(Mode::Review);
@@ -1889,7 +2140,7 @@ fn an_answer_that_came_too_late_says_so_also_after_a_stop() {
         turn.chat.agent.reply(run, 1, false).unwrap();
         assert!(!turn.shown().contains(late));
         if stops {
-            assert!(turn.chat.agent.stop_target(run));
+            assert!(turn.chat.agent.stop_target(run).unwrap());
         }
         turn.says(json!({"type":"request.withdrawn","request":1}));
         let shown = turn.shown();
@@ -2041,7 +2292,7 @@ fn an_action_that_the_stop_kept_from_running_is_told_as_skipped() {
         turn.says(asks(1, step.clone()));
         assert!(allow(&mut turn, false));
         let run = turn.chat.agent.target().unwrap();
-        assert!(turn.chat.agent.stop_target(run));
+        assert!(turn.chat.agent.stop_target(run).unwrap());
         // The turn's process found the stop first and passed no yes on.
         turn.says(json!({"type":"request.withdrawn","request":1}));
         turn.step(1, json!({"status":"not_run"}));
@@ -2147,7 +2398,8 @@ fn a_yes_does_not_count_when_nobody_can_tell_about_a_stop() {
     let yes = json!({"request":1,"allow":true});
     std::fs::write(turn.dir.join("answer-1"), format!("{yes}\n")).unwrap();
     turn.chat.agent.pump();
-    assert_eq!(turn.answer().status, "Stopping");
+    // It does not say that the action runs, nor that the turn stops.
+    assert_eq!(turn.answer().status, UNCHECKED);
 }
 
 #[test]
@@ -2180,6 +2432,59 @@ fn what_nobody_agreed_to_is_never_allowed_alone_when_it_comes_again() {
     turn.says(asks(7, json!({"action":"make high","actor":{"id":"h"}})));
     assert!(!alone(&mut turn));
     assert_eq!(replied(&turn, 7), None);
+}
+
+#[test]
+fn a_second_try_always_waits_for_the_user() {
+    let first = |n, root: &PathBuf| asks(n, json!({"folder":root,"repeat":true}));
+    let second = |n, root: &PathBuf| asks(n, json!({"folder":root,"repeat":true,"tried":true}));
+    for (case, mode) in [
+        ("works alone", Mode::Alone),
+        ("goes on", Mode::Alone),
+        ("allowed in the chat", Mode::Review),
+        ("allowed in the chat and works alone", Mode::Alone),
+    ] {
+        for tried in [true, false] {
+            let mut turn = Turn::new(mode);
+            let root = folder(&turn);
+            match case {
+                "goes on" => {
+                    let run = turn.chat.agent.held().unwrap();
+                    assert!(turn.chat.agent.go_on(run).unwrap());
+                    turn.read();
+                }
+                _ if mode == Mode::Alone => {
+                    turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+                }
+                _ => {}
+            }
+            let mut n = 1;
+            if case.starts_with("allowed") {
+                turn.says(first(1, &root));
+                assert!(allow(&mut turn, true));
+                n = 2;
+            }
+            let ask = if tried { second } else { first };
+            turn.says(ask(n, &root));
+            let unasked = turn.chat.agent.approve_unasked(|_| false);
+            assert_eq!(unasked, !tried, "{case}");
+            if !tried {
+                continue;
+            }
+            assert_eq!(replied(&turn, n), None, "{case}");
+            assert_eq!(turn.chat.agent.stance(), "waiting for your answer");
+            assert_eq!(turn.answer().status, "Needs you", "{case}");
+            assert!(turn.chat.waiting().review.is_some(), "{case}");
+            // The yes counts for this try, not for the next one.
+            assert!(allow(&mut turn, false), "{case}");
+            turn.says(second(n + 1, &root));
+            assert!(!turn.chat.agent.approve_unasked(|_| false), "{case}");
+            assert!(allow(&mut turn, false), "{case}");
+            // Another first try goes on as before.
+            turn.says(first(n + 2, &root));
+            assert!(turn.chat.agent.approve_unasked(|_| false), "{case}");
+        }
+    }
 }
 
 #[test]
@@ -2397,7 +2702,7 @@ fn a_no_takes_back_that_the_command_is_allowed_in_the_chat() {
         .unwrap();
         if stop {
             let run = turn.chat.agent.target().unwrap();
-            assert!(turn.chat.agent.stop_target(run));
+            assert!(turn.chat.agent.stop_target(run).unwrap());
             assert_eq!(turn.chat.agent.allowed(), None);
         }
         turn.chat.agent.pump();
@@ -2507,6 +2812,63 @@ fn a_short_name_that_windows_reads_as_another_folder_is_not_its_own() {
 }
 
 #[test]
+fn a_running_clock_does_not_redraw_the_reply_between_words() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.answer_mut().text = "The tide is rising.".into();
+    turn.answer_mut().status = "Responding";
+    turn.chat.agent.last_update = 59;
+    turn.chat.agent.elapsed_seconds = 60;
+    let before = drawn(&turn);
+    let layout = |turn: &Turn| {
+        crate::transcript::blocks(&turn.chat, false)
+            .iter()
+            .map(|b| b.line())
+            .collect::<Vec<_>>()
+    };
+    let lines = layout(&turn);
+    assert!(turn.shown().contains("Responding 1:00"));
+    assert!(!turn.shown().ends_with("\nThinking"));
+    turn.chat.agent.elapsed_seconds = 61;
+    assert!(turn.shown().ends_with("\nThinking"));
+    let waiting = drawn(&turn);
+    assert_eq!(layout(&turn), lines, "a pause added a row to the reply");
+    assert_eq!(before, waiting, "a pause rebuilt the conversation");
+    turn.chat.agent.elapsed_seconds = 62;
+    assert_eq!(drawn(&turn), waiting);
+    assert_eq!(layout(&turn), lines);
+    assert!(turn.shown().contains("Responding 1:02"));
+    turn.chat.agent.last_update = 62;
+    assert!(!turn.shown().ends_with("\nThinking"));
+    assert_eq!(layout(&turn), lines);
+    assert_eq!(drawn(&turn), before);
+    turn.chat.agent.elapsed_seconds = 70;
+    turn.answer_mut().tools.push(crate::agent::Step::default());
+    assert!(
+        !turn.shown().ends_with("\nThinking"),
+        "a step is still running"
+    );
+    turn.answer_mut().tools.clear();
+    for status in [
+        "Stopping",
+        "Waiting for approval",
+        "Running a command",
+        "Failed",
+    ] {
+        turn.answer_mut().status = status;
+        assert!(!turn.shown().ends_with("\nThinking"), "{status}");
+    }
+}
+
+fn between_words() -> Turn {
+    let mut turn = Turn::new(Mode::Review);
+    turn.item("started", 1, json!({"type":"message","text":""}));
+    turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(turn.shown().ends_with("\nThinking"));
+    turn
+}
+
+#[test]
 fn a_search_finds_a_word_to_the_agent_where_it_stands() {
     use crate::saved::{Cursor, Hit, Part, Transcript};
     let mut turn = over(|turn| {
@@ -2581,6 +2943,90 @@ fn over(happens: impl FnOnce(&mut Turn)) -> Turn {
     turn.end("completed", json!({}));
     assert!(!turn.broken() && turn.answer().recorded());
     turn
+}
+
+#[test]
+fn thinking_ends_as_soon_as_stop_is_requested() {
+    let mut turn = between_words();
+    turn.chat.agent.stop().unwrap();
+    assert!(turn.chat.agent.running());
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_on_failure_before_cleanup() {
+    let mut turn = between_words();
+    turn.says(json!({"type":"turn.ended","outcome":"failed","stop":null}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_when_the_connection_is_lost() {
+    let mut turn = between_words();
+    turn.gone();
+    assert_eq!(turn.answer().status, "Incomplete reply");
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn thinking_ends_before_the_final_receipt_arrives() {
+    let mut turn = between_words();
+    turn.says(json!({"type":"turn.ended","outcome":"completed","stop":null}));
+    turn.chat.agent.elapsed_seconds = turn.chat.agent.last_update + 3;
+    assert!(!turn.shown().ends_with("\nThinking"));
+}
+
+#[test]
+fn the_seconds_of_a_slow_start_do_not_rebuild_the_conversation() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.chat.agent.elapsed_seconds = 12;
+    let before = drawn(&turn);
+    turn.chat.agent.elapsed_seconds = 13;
+    assert!(turn.shown().contains("Starting… 13 s"));
+    assert_eq!(drawn(&turn), before);
+}
+
+#[test]
+fn the_end_of_a_turn_takes_no_row_away_below_its_reply() {
+    let count = json!({"type":"agent.usage","input":1200,"output":80,"cached":0});
+    for (counted, outcome) in [
+        (false, "completed"),
+        (true, "completed"),
+        (false, "interrupted"),
+        (true, "interrupted"),
+        (false, "failed"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.item("started", 1, json!({"type":"message","text":""}));
+        turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+        assert_eq!(turn.below(), [""]);
+        if counted {
+            turn.says(count.clone());
+        }
+        let running = turn.below();
+        assert_eq!(running.len(), 1, "{running:?}");
+        turn.end(outcome, json!({}));
+        let ended = turn.below();
+        assert_eq!(
+            ended.len(),
+            1,
+            "{counted} {outcome}: {running:?} -> {ended:?}"
+        );
+        // The next question takes its place.
+        let next = Answer {
+            prompt: "And at noon?".into(),
+            ..Default::default()
+        };
+        turn.chat.agent.history.push(next);
+        let blocks = crate::transcript::blocks(&turn.chat, false);
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.kind == Kind::Label && b.text().is_empty())
+        );
+    }
 }
 
 #[test]
@@ -2735,6 +3181,48 @@ fn a_word_to_the_agent_that_the_record_lacks_is_read_in_the_saved_chat() {
         let turn = after(&[], json!({"steers":steers}));
         assert!(!turn.answer().whole() && turn.answer().complete());
     }
+}
+
+#[test]
+fn lines_that_a_reply_had_before_its_end_dont_take_its_empty_row() {
+    let notice = json!({"type":"agent.notice","text":"Still running: make watch."});
+    let limit = json!({"type":"agent.limit","name":"5 hours","used_percent":92,"resets_at":null});
+    let plan = json!({"type":"agent.plan","steps":[{"text":"Look","state":"done"}]});
+    for (lines, outcome) in [
+        (vec![&notice], "completed"),
+        (vec![&limit], "completed"),
+        (vec![&notice, &limit], "interrupted"),
+        // Its cause and its plan come with the end and take the row.
+        (vec![&notice], "failed"),
+        (vec![&plan], "completed"),
+        (vec![&plan, &notice], "completed"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.item("started", 1, json!({"type":"message","text":""}));
+        turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"The tide"}));
+        for line in &lines {
+            turn.says((*line).clone());
+        }
+        let running = turn.below();
+        assert_eq!(running.last().unwrap(), "");
+        turn.end(outcome, json!({}));
+        let ended = turn.below();
+        let which = format!("{lines:?} {outcome}: {running:?} -> {ended:?}");
+        assert_eq!(ended.len(), running.len(), "{which}");
+    }
+}
+
+#[test]
+fn a_copy_link_names_the_turn_and_not_its_place() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.item("started", 1, json!({"type":"message","text":""}));
+    turn.says(json!({"type":"item.delta","id":1,"kind":"message","delta":"```\nebb\n```"}));
+    let id = turn.chat.agent.latest_id;
+    assert_ne!(id, 0);
+    assert_eq!(turn.links(), [format!("axio:copy/{id}")]);
+    let blocks = crate::transcript::blocks(&turn.chat, false);
+    let code = blocks.iter().find_map(|b| b.href.clone());
+    assert_eq!(code, Some(format!("axio:code/{id}/0")));
 }
 
 #[test]

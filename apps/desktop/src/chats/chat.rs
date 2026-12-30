@@ -431,7 +431,7 @@ impl Chat {
                         }
                         before += words;
                     }
-                    crate::agent::Piece::Unlisted(_) => {}
+                    crate::agent::Piece::Unlisted(_) | crate::agent::Piece::Note(_) => {}
                 }
             }
             if hidden {

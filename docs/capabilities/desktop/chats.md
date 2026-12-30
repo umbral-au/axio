@@ -25,7 +25,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   have and a search. Tests of [each](../../../apps/desktop/src/agent/tests.rs)
   [kind](../../../apps/desktop/src/agent/other/tests.rs) of turn cover what
   counts as whole, records that lack a line or miscount themselves, and a
-  search that finds a message sent while the agent worked. One with the [bundled engine](../../../apps/desktop/src/saved/tests.rs)
+  search that finds a message sent while the agent worked. One that needs a locally built
+  [bundled engine](../../../apps/desktop/src/saved/tests.rs), and is left out otherwise,
   mixes turns from Desktop with one from a terminal.
 
 - **23.** Remember the pins, archive choices and names that the user gives
@@ -64,12 +65,20 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **39.** Keep the reading position and selection in each open conversation.
       Follow changes to the reply without selecting unrelated words.
+      Show elapsed time and mark a pause below the reply.
       Keep explicit Find and navigation requests ahead of incoming text.
 - **Verification for 39.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
   checks a 120-paragraph conversation in both renderers. It switches
   chats and projects, changes status, inserts a tool step, replaces
   selected words and tests Find and Jump to latest during updates.
   Both views keep a selection in the last paragraph as it grows.
+  [Turn tests](../../../apps/desktop/src/agent/other/tests.rs) distinguish
+  a quiet reply from a running step. They check that a pause and a clock
+  tick leave the text unchanged, including during a slow start. Stop,
+  failure, disconnection and completion each clear the pause, and none of
+  them takes a row away below the last words, also with a notice or a
+  limit there. The native view test holds a selection as the clock crosses a minute and checks
+  the scroll position during pauses at the end and partway up the reply.
   The portable trial also injects a wheel event before repaint.
   [Native view tests](../../../apps/desktop/tests/TranscriptView.m) and the
   [portable tests](../../../apps/desktop/src/portable/mod.rs) check the press
@@ -80,9 +89,20 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   and checks that Find and the end of the reply hide the button. Both
   renderers check that Tab brings a link above the button. The native test
   also resizes and zooms with a selection and with Find open.
+  The after-send checks in both renderers contrast a new prompt with an
+  incoming turn, fill the view with text and scroll away. They open the
+  terminal, change the window and text size and empty a long draft. The
+  prompt keeps its place each time, also when messages from before this
+  window come above it or the oldest turn goes, and a reader who scrolled
+  away or selected words keeps theirs. Native tests also check that another
+  chat never inherits the space reserved for the reply.
   [Position tests](../../../apps/desktop/src/transcript/reading.rs) cover long
   selections, duplicate lines and combining marks. The [history trial](../../../apps/desktop/tests/window/history.rs)
   opens Find during a pending restore and checks the selected chat and focus.
+  It selects words while the last page loads and checks that only a
+  second jump clears them. The [agent trial](../../../apps/desktop/tests/window/agents.rs)
+  chooses Jump to latest reply in Commands over a pending approval and
+  checks that the question stays put and the message box stays unfocused.
 
 - **42.** Insert a project-relative file name at the prompt caret, over
       selected text or in place of an explicit `@prefix`. Accept an
@@ -122,10 +142,55 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       step was blocked, and offer to change what a **Read only** chat may
       do. Find projects, chats and settings in Commands.
 - **Verification for 70.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
-  opens a pane and lengthens the prompt with both text renderers. The
+  opens a pane and lengthens the prompt with both text renderers. It
+  checks the last line as a confirmation appears and clears, with and
+  without an error, and that the header shows all of a confirmation or
+  none of it from the smallest width up, with text at 100, 120 and 150 %.
+  [Layout tests](../../../apps/desktop/src/ui/room.rs)
+  also check short windows and offers. The
+  [turn trial](../../../apps/desktop/tests/window/other_agents.rs) checks
+  that a confirmation in a short window moves no question and leaves the
+  time it has been on screen alone.
+  [Native](../../../apps/desktop/tests/TranscriptView.m) and
+  [portable](../../../apps/desktop/src/portable/mod.rs) tests check
+  that only the pressed Copy link changes and the text stays put. The
   [interaction trial](../../../apps/desktop/tests/window/interaction.rs) measures
   the buttons with and without messages and presses the empty part of the
   prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)
   opens one long file after another. [Agent tests](../../../apps/desktop/src/agent/tests.rs)
   cover blocked steps and [command tests](../../../apps/desktop/src/picker/commands.rs) what
   Commands finds.
+
+- Send with Return from the message box, or make a new line with it if the
+  user chose that in Settings. Another key sends in both cases. Return
+  never sends while a word is being composed or ends one, while it is held
+  down, from an open list, behind a question, or right after the keyboard,
+  another chat, a recovered draft, dictated words, a picture or the name
+  of a dropped file came to the box or failed to, and does nothing in an
+  empty box. Pasted and dictated line
+  breaks stay text. No key sends or queues while a dropped file is looked
+  up, while Axio records or while words are written down. That goes on.
+  The other key sends once for each press, also when it chose something
+  from a list before, and not while a word is being composed or from the
+  field for an answer to an agent.
+- **Verification for Return.** [Unit
+  tests](../../../apps/desktop/src/prompt/send_key.rs) cover which press
+  sends, what a message waits for and the hint. [Key tests](../../../apps/desktop/src/keys/names.rs)
+  check that only the message box has it and that the names of the keys
+  come from the table of shortcuts. The [history
+  trial](../../../apps/desktop/tests/window/history.rs) sends with Return,
+  holds it down, tries it right after another chat came up or the window
+  came back, behind a question, at the end of a composed word, while a file is on its
+  way and right after its name came, and tries the setting. On Linux and
+  Windows [more presses](../../../apps/desktop/tests/window/presses.rs), in a
+  trial of their own, go on from a list, from the setting itself, from a page that closed, from
+  another app, from an accent that nobody saw, beside an open field for a
+  name and right after a draft was recovered or a picture was pasted. The [dictation
+  trial](../../../apps/desktop/tests/window/dictation.rs) does so with
+  words, from the recording on. [Text
+  tests](../../../apps/desktop/src/portable/model/tests.rs) cover the end
+  of a composed word and pasted line breaks on Linux and Windows, a [native
+  test](../../../apps/desktop/tests/TextViewUndo.m) pasted and dictated ones
+  on macOS, and [writing tests](../../../apps/desktop/src/voice/writing.rs)
+  what dictation makes of a line break. How AppKit hands Return to the
+  text on macOS has no automatic check.

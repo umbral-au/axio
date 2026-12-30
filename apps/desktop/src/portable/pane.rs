@@ -7,6 +7,13 @@ use std::{cell::RefCell, ops::Range, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
 
 const BASE_LINE: f32 = 20.;
+/// Longer than a key takes that comes with the text it ended, and shorter than
+/// the way to the next key.
+const ENDED: std::time::Duration = std::time::Duration::from_millis(100);
+
+fn sent_top(y: usize, scale: f32) -> usize {
+    y.saturating_sub((12. * scale).round() as usize)
+}
 
 fn line_at(text: &str, i: usize) -> Range<usize> {
     let start = text[..i]
@@ -73,6 +80,7 @@ pub struct Pane {
     painted_revision: u64,
     page: isize,
     goal: Option<(u64, Pixels)>,
+    settled: Option<Task<()>>,
 }
 impl Focusable for Pane {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -118,6 +126,7 @@ impl Pane {
                 painted_revision: 0,
                 page: 1,
                 goal: None,
+                settled: None,
             }
         })
     }
@@ -129,11 +138,14 @@ impl Pane {
         let k = &event.keystroke;
         let m = k.modifiers;
         let mut d = self.raw.borrow_mut();
-        if d.marked.is_some() || m.alt || m.platform {
+        d.key_down(k.key_char.as_deref());
+        let key = k.key.as_str();
+        // The message box takes Alt+Enter as a new line, like Shift+Enter.
+        let line = key == "enter" && d.mode == 3;
+        if d.marked.is_some() || m.alt && !line || m.platform {
             return;
         }
         let rev = d.revision;
-        let key = k.key.as_str();
         match key {
             "backspace" | "delete" if d.editable() => d.delete(key == "backspace", m.control),
             "enter" if d.editable() && !d.field() && !m.control => d.newline(),
@@ -202,6 +214,10 @@ impl Pane {
             .find(|r| r.range.start <= i && i <= r.range.end)?;
         Some(row.origin + caret_point(&row.line, i - row.range.start, self.line_height))
     }
+    fn link(&self, i: usize) -> Option<String> {
+        let spans = self.state.spans.borrow();
+        spans.iter().find(|s| s.range.contains(&i))?.link.clone()
+    }
     fn mouse(&mut self, e: &MouseDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         w.focus(&self.focus, cx);
         let mut d = self.raw.borrow_mut();
@@ -222,11 +238,25 @@ impl Pane {
             anchor = word.start;
             end = word.end;
         } else {
-            self.drag = Some(i);
+            // The click that brings the window back never lifts a limit.
+            let lifts = self.link(i).is_some_and(|to| to.starts_with("axio:go-on/"));
+            let skips = lifts && crate::ui::brings_to_front(e, w);
+            self.drag = (!skips).then_some(i);
         }
         d.select(anchor, end);
         drop(d);
         self.changed(false, cx);
+    }
+    // A key that ends a word comes together with its text or right after it. By
+    // the time the timer runs, it has been handed over.
+    fn composed(&mut self, was_marked: bool, cx: &mut Context<Self>) {
+        if !self.raw.borrow_mut().composed(was_marked) {
+            return;
+        }
+        self.settled = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ENDED).await;
+            let _ = this.update(cx, |this, _| this.raw.borrow_mut().ended = false);
+        }));
     }
     fn input(&self, r: Option<Range<usize>>, text: &str, typing: bool, cx: &mut Context<Self>) {
         let mut d = self.raw.borrow_mut();
@@ -444,6 +474,7 @@ impl Pane {
                 self.state.spans.borrow_mut().clear();
             }
         }
+        let grew = d.revision != self.painted_revision;
         self.painted_revision = d.revision;
         self.width = width;
         self.height = b.size.height;
@@ -454,6 +485,12 @@ impl Pane {
         let mut rows = std::collections::VecDeque::new();
         let mut max = 0;
         let follow = d.scroll == usize::MAX;
+        let sent = self.state.sent.take();
+        if sent != 0 && follow {
+            self.state.ask(sent);
+        }
+        let question = self.state.question_at();
+        let mut question_top = None;
         let mut anchor = anchor.filter(|_| !follow);
         let caret = d.caret;
         for (index, r) in model::lines(&d.text).enumerate() {
@@ -461,6 +498,9 @@ impl Pane {
                 continue;
             };
             let h = f32::from(line.size(self.line_height).height) as usize;
+            if question == Some(r.start) {
+                question_top = Some(sent_top(y, scale));
+            }
             if let Some((at, dy)) = anchor
                 && r.start <= at
                 && at <= r.end
@@ -507,6 +547,16 @@ impl Pane {
             {
                 break;
             }
+        }
+        // Keep enough scroll extent for the question to stand at the top.
+        // Manual scrolling still uses the requested offset, even before the
+        // reply fills the space below it. New words that need more end it. A
+        // smaller window or larger text can be taken back, so they don't.
+        if let Some(top) = question_top {
+            if grew && follow && max > top {
+                self.state.question.set(0);
+            }
+            max = max.max(top);
         }
         d.scroll = d.scroll.min(max);
         if d.unwrapped && d.mode == 1 {
@@ -599,6 +649,66 @@ impl Pane {
                 origin,
                 line,
             });
+        }
+        let clock = self.state.elapsed.borrow();
+        let pause = self.state.thinking.get().then_some("Thinking");
+        for (index, label) in [
+            (self.state.clock.get(), clock.as_deref()),
+            (self.state.pause.get(), pause),
+        ] {
+            let (Some(at), Some(label)) = (index.and_then(|i| self.position(i)), label) else {
+                continue;
+            };
+            let run = TextRun {
+                len: label.len(),
+                font: w.text_style().font(),
+                color: TEXT_MUTED.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line =
+                w.text_system()
+                    .shape_line(label.to_owned().into(), px(12.) * scale, &[run], None);
+            let _ = line.paint(at, self.line_height, TextAlign::Left, None, w, cx);
+        }
+        // Paint on the Copy link without changing selectable text or wraps.
+        if let Some((start, end)) = self.state.copied.get()
+            && let (Some(at), Some(to)) = (self.position(start), self.position(end))
+            && at.y == to.y
+        {
+            let width = to.x - at.x;
+            let fill_color = if selection.contains(&start) {
+                SURFACE_GRIP
+            } else {
+                SURFACE_PANEL
+            };
+            w.paint_quad(fill(
+                Bounds::new(at, size(width, self.line_height)),
+                fill_color,
+            ));
+            let run = TextRun {
+                len: "Copied".len(),
+                font: w.text_style().font(),
+                color: STATUS_SUCCESS_FG.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            // Adjacent actions are separated by three spaces.
+            let label = |size| {
+                w.text_system()
+                    .shape_line("Copied".into(), size, std::slice::from_ref(&run), None)
+            };
+            let size = px(14.) * scale;
+            let full = label(size);
+            let room = (width + px(6.) * scale).min(b.right() - at.x);
+            let label = if full.width > room {
+                label(size * (room / full.width))
+            } else {
+                full
+            };
+            let _ = label.paint(at, self.line_height, TextAlign::Left, None, w, cx);
         }
         // A hidden tab can reflow before its next draw. Remember the top
         // character even when the caret is far outside the visible rows.
@@ -705,13 +815,7 @@ impl Render for Pane {
                     let i = this.hit(e.position);
                     if this.drag.take() == Some(i)
                         && this.raw.borrow().range().is_empty()
-                        && let Some(link) = this
-                            .state
-                            .spans
-                            .borrow()
-                            .iter()
-                            .find(|s| s.range.contains(&i))
-                            .and_then(|s| s.link.clone())
+                        && let Some(link) = this.link(i)
                     {
                         this.state.events.link(link);
                     }
@@ -784,7 +888,8 @@ impl EntityInputHandler for Pane {
         d.marked.clone().map(|r| units(&d.text, r))
     }
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.raw.borrow_mut().marked = None;
+        let was = self.raw.borrow_mut().marked.take().is_some();
+        self.composed(was, cx);
         self.changed(false, cx);
     }
     fn replace_text_in_range(
@@ -794,7 +899,9 @@ impl EntityInputHandler for Pane {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let was = self.raw.borrow().marked.is_some();
         self.input(r, text, true, cx);
+        self.composed(was, cx);
     }
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.raw.borrow().mode, 0 | 3) {
@@ -816,7 +923,10 @@ impl EntityInputHandler for Pane {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rev = self.raw.borrow().revision;
+        let (rev, was) = {
+            let d = self.raw.borrow();
+            (d.revision, d.marked.is_some())
+        };
         self.input(r, text, false, cx);
         let mut d = self.raw.borrow_mut();
         if d.revision != rev && !text.is_empty() {
@@ -827,6 +937,16 @@ impl EntityInputHandler for Pane {
                 d.select(start + sel.start, start + sel.end);
             }
         }
+        // A Compose key marks nothing. Its press comes before anything else runs.
+        d.begins = text.is_empty() && !was;
+        if d.begins {
+            cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |this, _| this.raw.borrow_mut().begins = false);
+            })
+            .detach();
+        }
+        drop(d);
+        self.composed(was, cx);
     }
     fn bounds_for_range(
         &mut self,
@@ -857,5 +977,17 @@ impl EntityInputHandler for Pane {
                 .encode_utf16()
                 .count(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sent_top;
+    #[test]
+    fn a_sent_question_has_room_above_it_at_every_text_size() {
+        assert_eq!(sent_top(0, 1.), 0);
+        assert_eq!(sent_top(100, 0.85), 90);
+        assert_eq!(sent_top(100, 1.), 88);
+        assert_eq!(sent_top(100, 1.5), 82);
     }
 }

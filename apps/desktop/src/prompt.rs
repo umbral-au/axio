@@ -1,6 +1,7 @@
 //! The message box: text, pictures, paths, drafts and queued follow-ups.
 use super::*;
 use rules::{OnList, Rules};
+pub mod send_key;
 mod view;
 
 #[derive(Clone)]

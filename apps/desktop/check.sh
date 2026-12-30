@@ -101,7 +101,8 @@ filtered() {
 voice_tests=(
     voice:: local:: tables:: keys::tests:: shortcuts::
     chats::chat::tests::recall_and_search_only_use_questions_in_this_chat
-    transcript::local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs
+    settings::list::tests::
+    transcript::tests::local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs
 )
 if [[ ${1:-} == --models ]]; then
     : "${AXIO_WHISPER_CLI:?Set the local recognition executable}"
@@ -179,6 +180,7 @@ test_workspace() {
     # They need nothing of the speech engine, so it isn't built again.
     check cargo test --no-fail-fast --locked --offline -p axio-files -p axio-git -p axio-protocol \
         -p axio-worktrees
+    check cargo test --no-fail-fast --locked --offline --manifest-path=../../Cargo.toml -p axio-term
 }
 # The window trials are linted here, where the dependencies are checked anyway.
 if plain; then lint --features window-trial; fi

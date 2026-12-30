@@ -2,15 +2,16 @@
 //! goes back to the same chat, draft and panes.
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Activity,
+    Settings(Box<settings::SettingsPage>),
 }
 
 impl Page {
-    pub fn title(self) -> &'static str {
+    pub fn title(&self) -> &'static str {
         match self {
             Self::Activity => "Activity",
+            Self::Settings(_) => "Settings",
         }
     }
 }
@@ -24,6 +25,21 @@ pub struct Open {
     restore: Option<gpui::FocusHandle>,
 }
 
+impl Open {
+    pub fn restore(&self) -> Option<&gpui::FocusHandle> {
+        self.restore.as_ref()
+    }
+
+    /// What to focus again once a list over the page has closed.
+    pub fn keyboard(&self, window: &Window, cx: &App) -> Option<gpui::FocusHandle> {
+        let sections = match &self.page {
+            Page::Settings(state) => state.sections.keyboard(window, cx),
+            Page::Activity => None,
+        };
+        self.list.keyboard(window, cx).or(sections)
+    }
+}
+
 impl Axio {
     /// Whether something else is on screen in place of the chat.
     pub fn covered(&self) -> bool {
@@ -35,7 +51,11 @@ impl Axio {
         if self.confirming {
             return;
         }
-        if self.page.as_ref().is_some_and(|open| open.page == page) {
+        if self
+            .page
+            .as_ref()
+            .is_some_and(|open| std::mem::discriminant(&open.page) == std::mem::discriminant(&page))
+        {
             if self.picker.is_some() {
                 self.dismiss_picker(window, cx);
             } else {
@@ -43,10 +63,14 @@ impl Axio {
             }
             return;
         }
-        let restore = self
-            .finish_picker()
-            .or_else(|| self.file_browser.keyboard(window, cx))
-            .or_else(|| window.focused(cx));
+        let picker = self.finish_picker();
+        // Switching pages still returns to the original chat or pane.
+        let restore = match self.page.take() {
+            Some(open) => open.restore,
+            None => picker
+                .or_else(|| self.file_browser.keyboard(window, cx))
+                .or_else(|| window.focused(cx)),
+        };
         self.page = Some(Open {
             page,
             list: ui::Browser::new(cx),

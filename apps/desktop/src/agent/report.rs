@@ -44,6 +44,7 @@ impl Answer {
         matches!(self.status, "Complete" | "Finished with errors")
             && !self.refused
             && !self.stopped
+            && !self.unstopped
             && self.notice.is_empty()
     }
 

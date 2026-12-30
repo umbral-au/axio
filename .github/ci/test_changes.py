@@ -126,14 +126,14 @@ class RuleTests(unittest.TestCase):
                 changes.parse(raw)
 
 
-EVERYTHING = {"engine", "desktop", "variants", "mac", "windows"}
+EVERYTHING = {"engine", "desktop", "variants", "mac", "mac_tests", "windows"}
 # These hold some code of the variant with local voice, but far more of both. A
 # change to them waits for the merge to see that variant.
 MOSTLY_BOTH = {f"apps/desktop/{name}.rs" for name in (
     "src/changes/commands", "src/chats", "src/chats/chat", "src/files/paths", "src/keys", "src/main",
-    "src/models/list", "src/project", "src/prompt", "src/prompt/view", "src/rules", "src/settings/list",
-    "src/storage/preferences", "src/terminal/commands", "src/transcript", "src/turns", "src/ui", "src/ui/conversation", "src/ui/icons",
-    "src/work", "src/work/queue", "src/workspace", "tests/tables/compare", "tests/tables/keys",
+    "src/models/list", "src/project", "src/prompt", "src/prompt/send_key", "src/prompt/view", "src/rules", "src/settings/list",
+    "src/storage/preferences", "src/terminal/commands", "src/transcript", "src/transcript/tests", "src/turns", "src/ui", "src/ui/conversation",
+    "src/ui/icons", "src/work", "src/work/queue", "src/workspace", "tests/tables/compare", "tests/tables/keys",
     "tests/tables/labels", "tests/window/trial")}
 
 
@@ -219,7 +219,7 @@ class AreaTests(unittest.TestCase):
 
     def test_an_engine_change_needs_the_engine_on_windows_too(self):
         # None of these has any code for Windows.
-        for path in ("crates/axio-engine/src/usage.rs", "crates/axio-term/src/text.rs", "apps/cli/tests/cli/help.rs",
+        for path in ("crates/axio-engine/src/usage.rs", "crates/axio-core/src/permission.rs", "apps/cli/tests/cli/help.rs",
                      "scripts/live.py", "docs/public.json", "AGENTS.md"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"engine", "windows"})
@@ -248,6 +248,7 @@ class AreaTests(unittest.TestCase):
         self.assertEqual(changes.read_by_desktop("HEAD", ROOT), self.shared)
         self.assertGreater(len(self.shared), 5)
         self.assertIn("crates/axio-protocol/", self.shared)
+        self.assertEqual(self.areas("crates/axio-term/src/text.rs"), {"engine", "desktop", "windows"})
         for path in self.shared:
             with self.subTest(path=path):
                 # A folder is a crate that Desktop depends on.
@@ -376,7 +377,7 @@ class AreaTests(unittest.TestCase):
         # The Mac runs these after the merge.
         for path in (".github/workflows/desktop.yml", ".github/ci/linux_packages.sh"):
             with self.subTest(path=path):
-                self.assertEqual(self.areas(path), EVERYTHING - {"mac"})
+                self.assertEqual(self.areas(path), EVERYTHING - {"mac", "mac_tests"})
         # Both variants get their verdict from the same script.
         self.assertEqual(self.areas(".github/ci/verdict.py"), {"engine", "desktop", "windows"})
         self.assertNotIn("variants", self.areas("apps/desktop/src/project.rs", "apps/cli/src/auth.rs"))
@@ -396,6 +397,16 @@ class AreaTests(unittest.TestCase):
                                  {"engine", "mac", "windows"})
                 self.assertEqual(self.areas("apps/desktop/src/theme.rs", labels=labels),
                                  {"desktop", "windows"})
+
+    def test_only_a_doubt_or_the_label_asks_for_the_tests_on_a_mac(self):
+        # The window runs there before the merge. The tests run on somebody's own Mac.
+        for path in (*changes.RISKY["sign-in and keys"], *changes.RISKY["the release"],
+                     "apps/desktop/src/TextView.m", "crates/axio-core/Cargo.toml"):
+            needed = self.areas(path)
+            with self.subTest(path=path):
+                self.assertIn("mac", needed)
+                self.assertEqual("mac_tests" in needed, needed == EVERYTHING)
+                self.assertIn("mac_tests", self.areas(path, labels=["full"]))
 
     def test_every_listed_path_exists(self):
         # A renamed file must not silently leave a list.
@@ -501,7 +512,7 @@ class Repository:
 
 def answers(*needed):
     return "".join(f"{name}={'true' if name in needed else 'false'}\n"
-                   for name in ("engine", "desktop", "variants", "mac", "windows"))
+                   for name in ("engine", "desktop", "variants", "mac", "mac_tests", "windows"))
 
 
 FULL = answers(*EVERYTHING)
@@ -649,7 +660,7 @@ class GitTests(unittest.TestCase):
                 repo.base = repo.commit()
                 output, summary = self.classified(repo.pull_request(after))
                 self.assertEqual(output, answers("engine", "mac", "windows"))
-                self.assertIn("- **Mac:** `apps/cli/src/mac.rs`", summary)
+                self.assertRegex(summary, r"- \*\*Mac:\*\* `apps/cli/src/mac\.rs` .+ Its tests on a hosted one wait")
                 self.assertEqual(changes.mac_code(repo.base, repo.root), {"apps/cli/src/mac.rs"})
 
     def test_what_desktop_reads_is_found_on_both_sides_of_a_change(self):

@@ -12,7 +12,9 @@ DESKTOP = Path(__file__).resolve().parents[1]
 # The packages under crates/ that the app names. Cargo tests only those of its
 # own workspace unless they are named.
 SHARED = set(re.findall(r'(?m)^[\w-]+ = \{ path = "(?:\.\./)+crates/([\w-]+)"',
-                        (DESKTOP / "Cargo.toml").read_text("utf-8")))
+                        (DESKTOP / "Cargo.toml").read_text("utf-8"))) - {"axio-term"}
+# Only axio-term needs the root workspace for its test dependencies.
+TERM_TEST = "cargo test --no-fail-fast --locked --offline --manifest-path=../../Cargo.toml -p axio-term"
 CARGO = """#!/bin/bash
 if [[ $1 == metadata ]]; then
     printf '{"target_directory":"%s","build_directory":"%s"}' "$CARGO_TARGET_DIR" "${ELSEWHERE:-$CARGO_TARGET_DIR}"
@@ -182,8 +184,8 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual([call.split()[:2] for call in calls], [
             ["cargo", "fmt"], ["cargo", "clippy"], ["cargo", "clippy"], ["cargo", "clippy"],
-            ["build"], ["cargo", "test"], ["cargo", "test"], ["cargo", "clippy"], ["cargo", "test"],
-            ["build", "--voice-local"],
+            ["build"], ["cargo", "test"], ["cargo", "test"], ["cargo", "test"],
+            ["cargo", "clippy"], ["cargo", "test"], ["build", "--voice-local"],
         ])
         for call in calls:
             if call.startswith("cargo test"):
@@ -196,6 +198,8 @@ class CheckTests(unittest.TestCase):
             calls = [call for call in self.check(*args, system=system)[1]
                      if call.startswith("cargo ")]
             for call in calls:
+                if call == TERM_TEST:
+                    continue
                 chosen = re.findall(r" (?:-p|--package|--exclude)[ =](\S+)", call)
                 self.assertLessEqual(set(chosen), SHARED, call)
             first = calls[1]
@@ -219,6 +223,7 @@ class CheckTests(unittest.TestCase):
         self.assertTrue(SHARED)
         for system in ("Linux", "Darwin"):
             tests = [call for call in self.check(system=system)[1] if " -p " in call]
+            self.assertEqual(tests.pop(), TERM_TEST)
             self.assertEqual(len(tests), 1)
             self.assertTrue(tests[0].startswith("cargo test "))
             self.assertNotIn(" -- ", tests[0])

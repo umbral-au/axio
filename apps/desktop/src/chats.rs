@@ -46,7 +46,7 @@ pub enum Command {
     Restore(usize, String),
     Refresh,
     Manage,
-    CopyAnswer(usize),
+    CopyAnswer(u64),
     CopySession,
     Project(usize),
     CloseProject,
@@ -125,17 +125,14 @@ impl areas::Act for Command {
 
     fn ready(&self, app: &mut Axio, window: &mut Window, _: &mut Context<Axio>) -> Option<Held> {
         // Leave the question and the keyboard alone, even for the shortcut.
-        if matches!(self, Command::Latest)
-            && (app.decision_pending(window)
-                || app.asked.is_some()
-                || app
-                    .project()
-                    .chat()
-                    .agent
-                    .pending_review()
-                    .is_some_and(|(_, r)| r.open))
-        {
-            return None;
+        if matches!(self, Command::Latest) {
+            let agent = &app.project().chat().agent;
+            if app.decision_pending(window)
+                || app.transcript.events.covers_question(agent.asks())
+                || agent.pending_review().is_some_and(|(_, r)| r.open)
+            {
+                return None;
+            }
         }
         let search = (matches!(
             self,
@@ -257,6 +254,8 @@ impl Axio {
                     self.display(window, cx);
                 }
                 self.switch_to_chat(window, cx);
+                // It can stand where another empty chat stood.
+                self.send_key.came();
             }
             Command::LoadSaved(i) => {
                 let p = &self.projects[i];
@@ -297,10 +296,12 @@ impl Axio {
                 }
                 self.end_message_search();
             }
-            Command::CopyAnswer(i) => {
-                if let Some(a) = self.project().chat().agent.history.get(i) {
+            Command::CopyAnswer(turn) => {
+                let turns = &self.project().chat().agent.history;
+                if let Some(a) = turns.iter().find(|a| a.id == turn) {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(a.text.clone()));
                     self.tell("Reply copied");
+                    self.mark_copied(format!("axio:copy/{turn}"), Some(turn));
                 }
             }
             Command::CopySession => {

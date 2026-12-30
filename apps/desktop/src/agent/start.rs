@@ -173,6 +173,9 @@ impl Agent {
                 self.follow(turn.run, Some(child), turn.about, Some(0), reading);
                 if let Some(answer) = self.history.last_mut() {
                     answer.pictures = turn.pictures;
+                    if self.choice.model.is_none() {
+                        self.default = answer.model().map(str::to_owned);
+                    }
                 }
                 Ok(())
             }
@@ -270,6 +273,9 @@ impl Agent {
             written,
             goes_on: None,
             stopped: None,
+            told: false,
+            unclosed: false,
+            unheard: None,
             grace: if about.agent.is_some() {
                 OTHER_GRACE
             } else {
@@ -282,8 +288,10 @@ impl Agent {
             left: false,
         };
         self.forget_turn_files();
+        let mut known = Default::default();
         if let Some(answer) = self.history.last_mut() {
             answer.pictures = Vec::new();
+            known = answer.hand_on();
         }
         self.undelivered = false;
         self.latest_id = flight.id;
@@ -292,6 +300,7 @@ impl Agent {
         self.flight = Some(flight);
         self.stood = Stood::default();
         self.history.push(Answer {
+            id: self.latest_id,
             run: folder,
             prompt: about.prompt,
             shown: about.shown,
@@ -300,6 +309,7 @@ impl Agent {
             root: about.project,
             read_only: about.mode == Mode::ReadOnly,
             other: about.agent.map(|agent| Other::new(&agent)),
+            known,
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {

@@ -164,8 +164,15 @@ impl Axio {
         } else {
             ""
         };
-        self.hold_to_dictate(view, cx)
-            .key_context(format!("{base}{}{holding}", self.key_context()).as_str())
+        self.hear_return(self.hold_to_dictate(view, cx), cx)
+            .key_context(
+                format!(
+                    "{base}{}{holding}{}",
+                    self.key_context(),
+                    self.return_context()
+                )
+                .as_str(),
+            )
             .on_action(cx.listener(|app, _: &CancelVoice, window, cx| {
                 app.act(
                     Command::Voice(voice::Command::Input(Input::Cancel)),

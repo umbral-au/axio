@@ -8,7 +8,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **13.** For an explicitly reviewed turn, show the exact command or full
       hunk, confirm each action separately, reject stale answers and
       report individual tool outcomes. Respect existing denials. Once the
-      turn was asked to stop, run nothing on a yes, whoever gave it. Refuse
+      turn was asked to stop, run nothing on a yes, whoever gave it. If
+      another window gave one just before, never say that the action did
+      not run unless the engine reported that. If a stop cannot be passed
+      on, say that the turn still runs, keep its question, let the user try
+      again and answer nothing for them from then on. Refuse
       a hunk over 1 MiB or with characters that do not show, and give the
       model and the user each a reason they can act on. In a turn that
       works without asking, never refuse a hunk for its length. If it has
@@ -55,3 +59,16 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   keys across the cut, long lines and the limits. The
   [reading trial](../../../apps/desktop/tests/window/reading.rs) opens and closes
   the middle of a long output in both renderers.
+
+- Say above a turn which files changed since Axio's last edit and which
+  instruction files it follows, each only when it is new. Say when one of
+  the agent's own commands may have changed a file. Warn when an
+  instruction file is cut or left out. Say between the steps what a summary
+  of earlier messages did, and beside the turn's cost what the whole chat
+  has cost. Never move words that already show.
+- **Verification.** [Tests of these lines](../../../apps/desktop/src/agent/news/tests.rs)
+  cover what counts as new, turns that end early, names that look like
+  links and each result of a summary. The [agent trial](../../../apps/desktop/tests/window/agents.rs)
+  runs the bundled helper with a scripted model, changes a file between
+  two turns and opens it from the line. A summary and the cost of a chat
+  have no trial with the helper.

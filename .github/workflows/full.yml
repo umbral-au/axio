@@ -38,4 +38,5 @@ jobs:
       linux: false
       windows: false
       mac: true
+      mac_tests: true
       variants: true

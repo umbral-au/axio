@@ -511,18 +511,7 @@ impl Axio {
             let why = self.notice.problem.take().unwrap_or_default();
             return Err(format!("Created {name}, but it did not open. {why} {KEPT}"));
         }
-        // A project that was open at this path before may hold other work.
-        let project = self.project_mut();
-        let old = project.chat();
-        if !old.draft_idle()
-            || old.has_draft()
-            || !old.follow_ups.is_empty()
-            || old.agent.session.is_some()
-            || old.has_messages()
-        {
-            project.new_chat();
-        }
-        let agent = &mut project.chat_mut().agent;
+        let agent = agent_for_launch(self.project_mut());
         agent.choice = choice;
         agent.set_web_search(false);
         let _ = agent.agree(mode);
@@ -558,10 +547,60 @@ impl Axio {
     }
 }
 
+// A project that was open at this path before may hold other work.
+fn agent_for_launch(project: &mut Project) -> &mut agent::Agent {
+    let old = project.chat();
+    if !old.untouched() {
+        project.new_chat();
+    }
+    &mut project.chat_mut().agent
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use agent::Mode;
+
+    #[test]
+    fn a_worktree_launch_preserves_a_chat_the_user_set_up() {
+        type Setup = fn(&mut project::Chat);
+        let cases: [(&str, Setup); 7] = [
+            ("model", |chat| {
+                chat.agent.choice.model = Some("openai:tide".into());
+                let _ = chat.agent.chose_model(&Default::default());
+            }),
+            ("reasoning", |chat| {
+                chat.agent.choice.reasoning = Some("low");
+                let _ = chat.agent.chose_model(&Default::default());
+            }),
+            ("rights", |chat| {
+                let _ = chat.agent.agree(Mode::ReadOnly);
+            }),
+            ("web search", |chat| chat.agent.set_web_search(true)),
+            ("name", |chat| chat.custom_title = "Keep".into()),
+            ("pin", |chat| chat.pinned = true),
+            ("agent", |chat| chat.saved_agent = Some("Harbour".into())),
+        ];
+        let mut reused = Vec::new();
+        for (name, setup) in cases {
+            let mut p = Project::default();
+            setup(p.chat_mut());
+            let _ = agent_for_launch(&mut p).agree(Mode::Alone);
+            if p.selected == 0 || p.work.chats[0].agent.access == Some(Mode::Alone) {
+                reused.push(name);
+            }
+        }
+        assert!(reused.is_empty(), "reused chats with {reused:?}");
+    }
+
+    #[test]
+    fn a_worktree_launch_can_use_a_chat_with_only_inherited_settings() {
+        let mut p = Project::default();
+        let _ = p.chat_mut().agent.agree(Mode::ReadOnly);
+        p.new_chat();
+        agent_for_launch(&mut p);
+        assert_eq!((p.selected, p.work.chats.len()), (1, 2));
+    }
 
     #[test]
     fn a_remembered_choice_is_dropped_with_the_rules_it_was_made_under() {

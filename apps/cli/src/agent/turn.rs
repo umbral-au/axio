@@ -1,6 +1,8 @@
 //! One turn from its start to its result: the agent's program, the time it
 //! gets and the order in which things are made durable, sent and told.
 
+mod over;
+
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -17,6 +19,9 @@ use axio_runtime::runs::{self, Mode, POLL, Run as Folder};
 use axio_runtime::session::{Cleanup, Delivery};
 use axio_runtime::{Cancel, Config, Runtime, folders, pictures};
 use serde_json::Value;
+
+pub(super) use over::Over;
+use over::{changed, not_started};
 
 use super::asked::Asked;
 use super::events::Items;
@@ -42,27 +47,6 @@ const TICK: Duration = Duration::from_millis(25);
 
 const UNATTENDED: &str = "Axio closed before you chose to let this go on, so";
 
-/// How the agent's part of the turn ended.
-#[derive(Clone, Debug)]
-pub(super) struct Over {
-    pub(super) cause: Cause,
-    /// What there is to say beyond the cause.
-    pub(super) said: Option<String>,
-}
-
-impl Over {
-    pub(super) fn new(cause: Cause) -> Over {
-        Over { cause, said: None }
-    }
-
-    pub(super) fn failed(said: impl Into<String>) -> Over {
-        Over {
-            cause: Cause::Failed,
-            said: Some(said.into()),
-        }
-    }
-}
-
 /// A message on its way to the agent, under an id that is new for each try.
 struct Sent {
     id: String,
@@ -84,7 +68,7 @@ pub(super) struct Turn {
     known: Option<Agent>,
     project: PathBuf,
     data: PathBuf,
-    token: StopToken,
+    token: Arc<StopToken>,
     pub(super) filter: Filter,
     pub(super) record: Record,
     pub(super) log: Log,
@@ -124,6 +108,8 @@ pub(super) struct Turn {
     steer: u64,
     /// Whether it is known what came of the prompt.
     settled: bool,
+    /// The prompt did not get there, and nothing sent later may have.
+    unsent: bool,
     /// The agent is only asked to end now.
     ending: bool,
     /// The agent can act without a question, so none of its turns goes on
@@ -131,6 +117,12 @@ pub(super) struct Turn {
     unasked: bool,
     /// That was the case, so the turn is stopped.
     unattended: bool,
+}
+
+/// Asking registers an empty wake in place of the one before, so nothing may
+/// register a real one during an agent's turn: this would take it away.
+fn ended(token: &StopToken) -> bool {
+    token.register(|| {}).is_err()
 }
 
 impl Turn {
@@ -150,7 +142,7 @@ impl Turn {
             agent,
             project: project.to_owned(),
             data: data.to_owned(),
-            token,
+            token: token.into(),
             filter: Filter::new(),
             record,
             log,
@@ -175,6 +167,7 @@ impl Turn {
             sent: Vec::new(),
             steer: 1,
             settled: false,
+            unsent: false,
             ending: false,
             unasked: true,
             unattended: false,
@@ -218,7 +211,7 @@ impl Turn {
     }
 
     fn stopped(&self) -> bool {
-        self.token.register(|| {}).is_err()
+        ended(&self.token)
     }
 
     /// Whether the agent could go on by itself with nobody to hold it back.
@@ -273,83 +266,90 @@ impl Turn {
         let launch = known
             .launch(&setup)
             .map_err(|unfit| Over::failed(format!("This {} cannot be passed on.", unfit.0)))?;
-        let program =
-            program::find(launch.program, &self.project).map_err(|missing| match missing {
-                program::Missing::NotInstalled => Over::new(Cause::NotInstalled),
-                program::Missing::InsideProject => Over::failed(format!(
-                    "Axio cannot run {} from inside this project. Choose a program outside it.",
-                    self.agent.name
-                )),
-            })?;
+        let (name, command) = (&self.agent.name, launch.program);
+        let program = program::find(command, &self.project).map_err(|missing| match missing {
+            program::Missing::NotInstalled => Over::new(Cause::NotInstalled),
+            program::Missing::InsideProject => {
+                Over::failed(format!("Axio cannot run {name} from inside this project."))
+                    .then(format!("Install {name} outside this project"))
+            }
+            program::Missing::Unread => Over::failed(format!(
+                "Axio could not follow the links to `{command}`, so it did not start it."
+            ))
+            .then("Put the folder of the program itself on your search path"),
+        })?;
         if program.path != self.agent.program {
             return Err(Over::new(Cause::ProgramChanged));
         }
 
         let name = self.agent.name.clone();
-        self.tell(&record::starting(&name));
-        self.unkept().map_or(Ok(()), Err)?;
         let ready_by = Instant::now() + program::start_limit();
         let runtime = Runtime::start(Config::default())
             .map_err(|_| Over::failed("Could not start the I/O thread."))?;
         let runtime = Arc::new(runtime);
-        let spec = program::spec(&program, &launch, &self.project).grace(GRACE);
-        self.starting = true;
         self.runtime = Some(runtime.clone());
-        let starter = runtime.clone();
-        let (tell, version) = mpsc::channel();
-        let quit = Cancel::new();
-        let (project, stop) = (self.project.clone(), quit.clone());
-        thread::spawn(move || {
-            let _ = tell.send(program::version(&runtime, &program, known, &project, &stop));
-        });
-        self.checking = true;
-        let checked = self.wait_for(&version, ready_by);
-        quit.cancel();
-        let (version, left) = checked?;
-        self.checking = left != process::Cleanup::Done;
-        // If the probe ended, refusing this version leaves no process to stop.
-        self.starting = self.checking;
-        if matches!(version, Err(program::VersionError::TimedOut)) {
-            return Err(Over::new(Cause::StartTimeout));
-        }
+        let asked = runtime.clone();
+        let (program, resolved) = self
+            .query(ready_by, move |stop, over| {
+                let mut program = program;
+                let (resolved, left) = program.resolve(&asked, known, stop, over);
+                ((program, resolved), left)
+            })
+            .map_err(|over| over.before_it_was_found(&name))?;
+        resolved.map_err(|refusal| Over::failed(refusal.said).then(refusal.next))?;
+        self.tell(&record::starting(&name, &program, &self.filter));
+        self.unkept().map_or(Ok(()), Err)?;
+        let asked = runtime.clone();
+        let (program, version) = self.query(ready_by, move |stop, _| {
+            let (version, left) = program::version(&asked, &program, known, stop);
+            ((program, version), left)
+        })?;
+        let failed = match &version {
+            Err(program::VersionError::TimedOut) => return Err(Over::new(Cause::StartTimeout)),
+            Err(program::VersionError::NotStarted(error)) => return Err(not_started(&name, error)),
+            Err(program::VersionError::Changed) => return Err(changed(&name)),
+            Err(program::VersionError::NoFolder(refusal)) => {
+                return Err(Over::failed(&refusal.said).then(&refusal.next));
+            }
+            version => matches!(version, Err(program::VersionError::Failed)),
+        };
         let version = version.ok().and_then(|it| self.filter.name(&it));
         let lowest = known.lowest_version();
         // An older one may not know the options that keep the user's choice.
         let Some(read) = version.as_deref() else {
             return Err(Over {
-                cause: Cause::Protocol,
                 said: Some(format!(
                     "Axio could not read the version of {name}. It needs {lowest} or later."
                 )),
+                // An update is no help with a program that fails.
+                next: known.next_step(Cause::Crashed).filter(|_| failed),
+                ..Over::new(Cause::Protocol)
             });
         };
         if known.is_too_old(read) {
             return Err(Over {
-                cause: Cause::TooOld,
                 said: Some(format!(
                     "This is version {read}. Axio needs {lowest} or later."
                 )),
+                ..Over::new(Cause::TooOld)
             });
         }
         self.version = version;
-        if self.folder.stopping() {
-            return Err(Over::new(Cause::Interrupted));
+        let unchanged = program.unchanged();
+        self.wanted()?;
+        if !unchanged {
+            return Err(changed(&name));
         }
-        if self.alone() {
-            return Err(Over::new(Cause::Unattended));
-        }
+        let spec = program::spec(&program, &launch, &self.project).grace(GRACE);
         // The start has no limit of its own, so this thread only waits for
         // it. An agent that starts too late ends as soon as it has.
         let (tell, started) = mpsc::channel();
         self.starting = true;
         thread::spawn(move || {
-            let _ = tell.send(starter.start_dialogue(spec));
+            let _ = tell.send(runtime.start_dialogue(spec));
         });
         let started = self.wait_for(&started, ready_by)?;
-        self.dialogue = Some(started.map_err(|error| Over {
-            cause: Cause::Crashed,
-            said: Some(format!("{name} could not be started: {error}.")),
-        })?);
+        self.dialogue = Some(started.map_err(|error| not_started(&name, &error))?);
         self.strays = self.dialogue.as_ref().and_then(Strays::of);
 
         let prompt = Prompt {
@@ -362,7 +362,7 @@ impl Turn {
             earlier: self.log.earlier(),
         };
         // The agent is up by now, but it need not begin.
-        if self.folder.stopping() {
+        if self.folder.stopping() || self.stopped() {
             return Err(Over::new(Cause::Interrupted));
         }
         let mut driver = known.driver(setup);
@@ -372,6 +372,47 @@ impl Turn {
         self.take(out);
         self.send(prompt);
         Ok(ready_by)
+    }
+
+    /// Fails once the turn has to stop, also if the thread that waits for a
+    /// stop has not noticed it yet, or if nobody follows it.
+    fn wanted(&self) -> Result<(), Over> {
+        if self.folder.stopping() || self.stopped() {
+            return Err(Over::new(Cause::Interrupted));
+        }
+        match self.alone() {
+            true => Err(Over::new(Cause::Unattended)),
+            false => Ok(()),
+        }
+    }
+
+    /// Asks a program something on another thread, and ends it if the turn
+    /// ends first. An answer that comes after a stop counts for nothing, and
+    /// `query` can look for one before it asks another program.
+    fn query<T: Send + 'static>(
+        &mut self,
+        until: Instant,
+        query: impl FnOnce(&Cancel, &dyn Fn() -> bool) -> (T, process::Cleanup) + Send + 'static,
+    ) -> Result<T, Over> {
+        self.wanted()?;
+        let quit = Cancel::new();
+        let (tell, told) = mpsc::channel();
+        let (stop, before) = (quit.clone(), self.checking);
+        let (folder, token) = (self.folder.clone(), self.token.clone());
+        self.starting = true;
+        self.checking = true;
+        thread::spawn(move || {
+            let over = || folder.stopping() || ended(&token);
+            let _ = tell.send(query(&stop, &over));
+        });
+        let answer = self.wait_for(&told, until);
+        quit.cancel();
+        let (answer, left) = answer?;
+        self.checking = before || left != process::Cleanup::Done;
+        // If it ended, refusing its answer leaves no process to stop.
+        self.starting = self.checking;
+        self.wanted()?;
+        Ok(answer)
     }
 
     fn pictures(&self) -> Vec<Picture> {
@@ -588,12 +629,14 @@ impl Turn {
         };
         let sent = self.sent.remove(at);
         self.settled |= sent.is_prompt();
+        self.unsent &= state == axio_agents::Delivery::Refused;
         let state = match state {
             axio_agents::Delivery::Accepted => {
                 self.log.delivery(&sent.message, Delivery::Arrived);
                 status::ARRIVED
             }
             axio_agents::Delivery::Refused => {
+                self.unsent |= sent.is_prompt();
                 self.log.delivery(&sent.message, Delivery::NotArrived);
                 status::NOT_ARRIVED
             }
@@ -701,8 +744,10 @@ impl Turn {
         for sent in std::mem::take(&mut self.sent) {
             self.tell(&record::delivery(&sent.parcel, status::UNKNOWN));
             self.settled |= sent.is_prompt();
+            self.unsent = false;
         }
         if !self.settled {
+            self.unsent = true;
             let parcel = Parcel::Message(self.folder.message().to_owned());
             self.tell(&record::delivery(&parcel, status::NOT_ARRIVED));
         }
@@ -742,7 +787,8 @@ impl Turn {
             over.cause
         };
         let error = lost.or_else(|| self.error(&over, cleanup));
-        let next = self.known.and_then(|known| known.next_step(cause));
+        let next = || self.known.and_then(|known| known.next_step(cause));
+        let next = over.next.clone().or_else(next);
         self.record.last(record::result(&record::Result {
             turn: over.cause,
             cause,
@@ -871,6 +917,9 @@ impl Turn {
             }
             Cause::StartTimeout => format!("{name} did not answer in time after it was started."),
             Cause::Silent => format!("{name} said nothing for too long."),
+            Cause::Crashed if self.unsent => {
+                format!("{name} ended before it got your message.")
+            }
             Cause::Crashed => format!("{name} ended in the middle of the turn."),
             Cause::Protocol => format!("Axio could not understand {name}."),
             Cause::Limit => format!("{name} has reached a usage limit."),

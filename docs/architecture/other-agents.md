@@ -52,21 +52,59 @@ that the project brings along, and refuses it if it is not the one the user
 agreed to. Listing and sending use the same search. Both skip empty and
 relative entries. They skip the project, every enclosing repository up to
 but excluding one that contains the home folder, and the main and linked
-checkouts of those repositories. Axio also checks the worktree list in a
-bare repository or a separate Git directory. When the opened folder is the home
-folder itself, the person's own programs there are available. Axio
-checks each step of up to 16 links and skips broken links.
+checkouts of those repositories unless one contains the home folder. Axio
+also checks the worktree list in a bare repository or a separate Git
+directory, and finds the main checkout of a submodule. A listed worktree
+counts if its own `.git` leads back to the repository. Git keeps no note of
+the main checkout of any other separate Git directory, so only its linked
+ones are skipped there. When the opened folder is the home folder itself,
+the person's own programs there are available. Axio checks each step of up
+to 16 links and skips broken links. On Mac and Linux it tells folders apart
+by what the system says they are, not only by their names. On Windows it
+compares the paths that the system gives for them, without regard to the
+case of the letters A to Z.
 
-Launchers inherit the filtered search path for version, sign-in status
-and turn. On Windows Axio also disables the default current directory
-lookup. Axio checks the agent and the search folders, not every program
-in them. For example, if the person's own `bin/node` links into the
-project, a launcher can still run it. The user's consent holds for the path that was
-found. Axio checks where a link leads at every start. Its target can
-change outside the project, since agents update that way. The agent
-gets the user's environment without any `AXIO_*` variable and without those
-its driver names, which would tie it to an outer conversation. The 60
-seconds to answer include the version check, which has at most 10 seconds.
+Volta, asdf and mise put a [launcher](../../apps/cli/src/agent/program/launcher.rs)
+on the search path, which chooses a version by folder. Axio asks the
+manager in the home folder with its own `which` command, checks the answer
+as it checks any program, and starts the program itself. It does the same
+for `node` if npm installed the agent, and starts Node with the agent's
+script. On Windows Axio reads npm's batch file and starts what it names
+without a shell. A turn asks at most two such questions of up to 10 seconds
+each. It looks for a stop before each one and once more when the answer is
+there. If the manager names no single program that Axio can use, such as
+when the home folder has no default version, neither the list nor a turn
+starts the launcher. Both name the command that sets a default. If the
+manager did not answer in time, they say that instead. An agent that Volta
+installed starts there with the Node that it was installed with. Axio does
+not ask Volta which one that is. If such an agent needs Node, Axio refuses
+it instead of guessing. A home folder inside the project is not used for
+these questions. Any other program in a folder named `shims` looks like a
+launcher and is refused, but one of Scoop's always starts the program that
+the `.shim` file beside it names. Axio uses it if that file names one
+program and both pass the checks of any program here. A script of the
+person's own starts as it is, and Axio cannot tell which program it chooses.
+The commands that the agent runs still go through the launchers.
+
+Axio passes on the environment it was started with. What a terminal has
+already loaded from a project then also reaches the manager, Node and the
+agent. Axio itself loads nothing of that kind from the opened folder.
+
+The version and sign-in status are asked in the home folder too, or in the
+temporary folder if the home folder is inside the project. If both are,
+neither is asked and no turn starts. All of these programs inherit the
+filtered search path. On Windows Axio also disables the default current
+directory lookup. Axio checks the agent, its Node and the search folders,
+not every program in them. The user's consent holds for the path that was
+found. Axio checks where it leads at every start, once more before these two
+questions and again right before the dialogue. If it then leads to another
+file, the turn ends before the message goes out. `agent.starting` in the
+turn's record has the path that was found and the files that Axio was about
+to start. The target can change outside the project, since agents update
+that way. The agent gets the user's environment without any `AXIO_*`
+variable and without those its driver names, which would tie it to an outer
+conversation. The 60 seconds to answer include the questions to a manager
+and the version check, which has at most 10 seconds too.
 The command must succeed and print one version line for the chosen
 agent on standard output, such as `codex-cli 0.180.0` or
 `2.1.314 (Claude Code)`. A number in a diagnostic cannot start the
@@ -104,9 +142,11 @@ allowed because time ran out, a window closed or an
 answer was damaged, and Axio never passes on a lasting approval. A turn that
 works without asking decides only what no window was there for. The rest
 waits for a person, and so does what a person declined, also when another
-step asks for the same under a new number or for another reason. The turn
-goes on after a no, and only a stop ends it. In a read-only turn the process
-declines every request itself. Codex gets none, as a command that a rule
+step asks for the same under a new number or for another reason. If the
+agent has begun with an action and asks to try it again, `tried` stands in
+the question and only a person can say yes, in the window and without one.
+The turn goes on after a no, and only a stop ends it. In a read-only turn
+the process declines every request itself. Codex gets none, as a command that a rule
 allows runs outside its sandbox. In Read only, Claude Code gets no commands,
 edits, helpers or external tool servers. It also loses web search and fetch
 because a web address could carry away what it read. Claude Code enforces
@@ -146,7 +186,10 @@ second and before each end, and ends them with the turn. That can also be a
 helper that a command leaves running on purpose, such as a key agent or a
 build server. A process whose parent ended between two looks is not found. If
 this process is killed, the [watcher](tools.md#process-door-and-shell-tool) ends the
-agent and its group. A command in a group of its own can go on then.
+agent and its group. A command in a group of its own can go on then, so
+Desktop says that one may still be running if the record has no result.
+It does so once the record has `agent.starting`, and not on Windows, where
+the job ends them all.
 
 Axio cannot promise for another agent what it promises for its own tools.
 It sees only what the agent reports, so it cannot undo its changes, does not
@@ -169,8 +212,11 @@ Axio knows: whether it can run, its version, how the user is signed in but
 never as whom, and what to do next. It uses the same search as a turn, including
 the exception for the home folder itself. An agent found only in an
 excluded folder has the state `inside_project`, so nobody is told to
-install it. It asks only the programs themselves, in the
-home folder and for at most 10 seconds each, and reads none of their files.
+install it. A launcher whose program Axio cannot find has the state
+`launcher`. It asks only the programs themselves and the managers of
+launchers, in the
+home folder and for at most 10 seconds each. It reads a launcher or a script
+to see what that starts, but no file with an agent's account or settings.
 
 In the [Desktop trial](../../apps/desktop/tests/window/agent_choice.rs),
 opening the model list or choosing Check again asks the CLI for these lines

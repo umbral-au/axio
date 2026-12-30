@@ -55,7 +55,7 @@ window follows, reads it from the start and lists it in Activity with how
 it ended or what it waits for. A turn returns to its chat, or opens its
 project when chosen. The earlier messages load once its engine has let go
 of the session. The [saved page](chats.md#saved-pages-and-turns-that-came-back)
-leaves out what the turn itself shows. A folder from another version can
+leaves out a turn that the window shows whole. A folder from another version can
 be named and stopped but not answered. A window that follows a turn makes
 a damaged `desktop` file again. If two apps do that at once, only the
 later file keeps the name, so the engine sees only that app. A folder in
@@ -122,6 +122,11 @@ waits for it. So a stop that was there by then wins, also over the yes of
 a turn that decides alone, which takes its own answer file back. The
 action's result is then `not_run` with the reason `stopped`.
 
+A window that stops a turn can miss what another one answered just before.
+So it puts the open question aside and looks for an answer once the engine
+is gone. After a yes, or an answer it cannot read, the action's outcome is
+unknown. What the engine reported about the action counts more.
+
 The reply contains the
 current integer `request` and boolean `allow`. A refusal can also carry
 a `note`, one visible line of at most 1,024 UTF-8 bytes.
@@ -173,6 +178,16 @@ keeps doing so once the result arrives. Folding is state of the steps,
 set only while the view follows the end, and only the user's own click
 opens or closes a line. Only scrolling or a selection ends following. A
 change in the view's size does not, and otherwise keeps the top row.
+
+In every turn the engine says again which files changed since its last
+edit and which instruction files it follows. Desktop
+[compares both](../../../apps/desktop/src/agent/news.rs) with what the turn before
+said and shows only the difference, so a chat that was opened again says
+it once more. It compares instruction files by name and by what is missing
+of them, not by their text. A file that the turn wrote counts as unchanged
+again. Only the newest turn holds what the next one compares with. These
+lines come before the turn's first words, and what a summary did stands
+after the last item before it, so none of them moves text.
 
 Every question that Axio asks goes through `ask` in
 [decision.rs](../../../apps/desktop/src/decision.rs), and a test there finds one
@@ -239,3 +254,25 @@ Stop. If the other agent has exited or was never started, or if its group
 has been told to stop, the engine has up to 6.5 seconds from the same
 Stop to finish cleanup and write the result. On macOS and Linux a
 log-out interrupts the turn too.
+
+A chat says **Stopping** or **Stopped** only if `stop` is in the folder or
+Desktop has ended the engine itself. If the file cannot be written, Desktop
+ends an engine that it started. It can do nothing to one from an earlier
+window. The question and Stop then stay as they were, a line says that the
+turn still runs, and the queue sends nothing after it. The same line comes
+back if the file is gone and cannot be written again when the turn takes too
+long to stop. A folder that cannot be read does not count as a stop there.
+Each turn keeps [its own failure](../../../apps/desktop/src/work/unheard.rs)
+until a stop or an answer gets through to it, also one from another window, or
+it ends. The line is made from all of them. An answer that cannot be written
+stops the turn, and that can fail too. After a stop that failed, only the user
+answers, also in a turn that works without asking and for a command they
+allowed in this chat. If nobody can tell whether the engine still runs, the
+chat says that it may still be working. Closing the window stays open the
+first time a stop cannot be passed on, also in that case. After that it
+[offers to close anyway](../../../apps/desktop/src/closing.rs) and leaves the
+turns that this question named at work. If another one cannot be stopped by
+then, or its stop is gone and cannot be written again, Desktop asks again.
+Whoever chose to stop a turn there holds back its queue, even if the turn
+ended by itself before the answer, or ends later because Axio stayed open
+before it told anybody. A log-out never waits for this.

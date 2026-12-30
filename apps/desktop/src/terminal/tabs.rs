@@ -9,6 +9,8 @@ struct Tab {
     shell: Terminal,
     label: String,
     submitted: Option<Instant>,
+    /// Axio filled the prompt and no Return has gone through yet.
+    command_waiting: bool,
 }
 
 #[derive(Default)]
@@ -158,6 +160,7 @@ impl Terminals {
             label,
             shell,
             submitted: None,
+            command_waiting: false,
         }));
         self.active = slot;
     }
@@ -168,9 +171,32 @@ impl Terminals {
         self.install(0, shell);
     }
 
-    pub(super) fn submitted(&mut self) {
+    /// Leave a command at the prompt for the person to read, edit and run.
+    pub fn put_command(&mut self, command: &[u8]) -> std::io::Result<()> {
+        let tab = self.slots[self.active]
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("No terminal is open."))?;
+        tab.shell.send(command)?;
+        tab.command_waiting = true;
+        self.last_key = None;
+        tab.shell.pump();
+        Ok(())
+    }
+
+    pub(super) fn command_waiting(&self) -> bool {
+        self.slots[self.active]
+            .as_ref()
+            .is_some_and(|tab| tab.command_waiting)
+    }
+
+    pub(super) fn sent(&mut self, input: &[u8], refresh: bool) {
         if let Some(t) = &mut self.slots[self.active] {
-            t.submitted = Some(Instant::now());
+            if input == b"\r" {
+                t.command_waiting = false;
+            }
+            if refresh {
+                t.submitted = Some(Instant::now());
+            }
         }
     }
 
@@ -449,6 +475,24 @@ fn closing_four_unresponsive_shells_shares_one_timeout() {
 #[cfg(unix)]
 fn output_in_a_hidden_tab_keeps_draining_without_repainting() {
     other_shell_output(false);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_command_left_at_the_prompt_belongs_to_just_that_shell() {
+    let dir = crate::project::fixture();
+    let mut tabs = Terminals::default();
+    let shell = || Terminal::launch(&dir, &dir, 12, 80).unwrap();
+    tabs.install(0, shell());
+    let first = tabs.current().unwrap();
+    tabs.put_command(b"echo reef").unwrap();
+    tabs.install(1, shell());
+    assert!(!tabs.command_waiting());
+    tabs.sent(b"\r", false);
+    assert!(tabs.select(first));
+    assert!(tabs.command_waiting());
+    tabs.install(0, shell());
+    assert!(!tabs.command_waiting());
 }
 
 #[test]

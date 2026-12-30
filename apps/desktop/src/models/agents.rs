@@ -1,7 +1,8 @@
 //! The other coding agents that can work in a chat: programs that the user
 //! installed and signed in to. The bundled CLI looks for them and asks each
-//! for its version and its sign-in. Axio does that when the list opens,
-//! and again before sending, never as it starts.
+//! for its version and sign-in when the user opens the list, chooses
+//! Check again or tries to send without a model. A send to another
+//! agent checks that program again before starting the turn.
 use super::*;
 use crate::agent::{Mode, Who};
 mod plan;
@@ -12,6 +13,9 @@ use std::{ffi::OsString, sync::Arc};
 mod list;
 
 const ARGS: [&str; 2] = ["agents", "--json"];
+// Two launcher questions may take ten seconds each. Version and
+// sign-in then run together for up to ten more. Allow for startup and cleanup.
+const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
 const LIST_BYTES: usize = 256 * 1024;
 const MOST: usize = 32;
 /// The longest name, in bytes, that a turn's folder can hold.
@@ -127,6 +131,21 @@ pub struct Found {
     pictures: bool,
 }
 
+// The agent list and turn notices show plain text.
+pub(crate) fn quoted_commands(text: &str) -> String {
+    let mut opening = true;
+    text.chars()
+        .map(|c| {
+            if c != '`' {
+                return c;
+            }
+            let quote = if opening { '“' } else { '”' };
+            opening = !opening;
+            quote
+        })
+        .collect()
+}
+
 impl Found {
     fn read(line: &str) -> Option<Self> {
         let doc: Value = serde_json::from_str(line).ok()?;
@@ -166,8 +185,9 @@ impl Found {
             lowest: visible(&doc["lowest"]),
             next: doc["next"]
                 .as_str()
-                .filter(|s| s.len() <= 512 && !s.trim().is_empty() && !s.contains(hidden))
-                .map(str::to_owned),
+                .filter(|s| s.len() <= 512 && !s.contains(hidden))
+                .filter(|s| s.chars().any(|c| c != '`' && !c.is_whitespace()))
+                .map(quoted_commands),
         })
     }
 
@@ -282,10 +302,7 @@ pub(super) fn look(
     if let Some(path) = path {
         cmd.env("PATH", path);
     }
-    // Two launcher questions may take ten seconds each. Version and
-    // sign-in then run together for up to ten more. Allow for startup too.
-    let timeout = std::time::Duration::from_secs(45);
-    let text = saved::run_for(cmd, &ARGS, LIST_BYTES, None, None, timeout)
+    let text = saved::run_for(cmd, &ARGS, LIST_BYTES, None, None, LIST_TIMEOUT)
         .map_err(|e| e.unwrap_or("Axio could not look for other agents."))?;
     parse(&text)
 }
@@ -422,8 +439,9 @@ impl Axio {
         let sent = self.launch_shell(false)
             && self
                 .work_mut()
-                .shell_mut()
-                .is_some_and(|shell| shell.send(typed.as_bytes()).is_ok());
+                .terminals
+                .put_command(typed.as_bytes())
+                .is_ok();
         if sent {
             self.show_terminal(window, cx);
             return self.tell(format!(

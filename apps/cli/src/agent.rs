@@ -26,7 +26,7 @@
 //! | Type | Fields |
 //! | --- | --- |
 //! | `turn.started` | `version`, `experimental` and `session`, Axio's id of the chat |
-//! | `agent.starting` | `name` |
+//! | `agent.starting` | `name`, `program`, the path on the search path that the person agreed to, and `started`, what Axio was about to start for it: the program itself, or Node and the script it runs. A stop or an error can come first |
 //! | `agent.ready` | Once: `name`, `version`, `model`, `effort`, `can` with `resume`, `steer`, `pictures`, `plan`, `effort`, `reasons`, `usage` and `read_only`, and `models`, each with `id`, `name` and `efforts` |
 //! | `agent.can` | `can` as in `agent.ready`, when it changes after that |
 //! | `item.started`, `item.delta`, `item.completed` | A `message` or `reasoning`, as in a turn of Axio's own |

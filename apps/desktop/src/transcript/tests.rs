@@ -101,6 +101,7 @@ fn a_chat_becomes_prompts_headers_and_rendered_replies() {
         ..Default::default()
     };
     let mut first = Answer::default();
+    first.id = 33;
     first.prompt = "Where?".into();
     first.text = "In **src**:\n\n```rust\nfn a() {}\n```\n\n```\nb\n```".into();
     first.status = "Complete";
@@ -125,11 +126,11 @@ fn a_chat_becomes_prompts_headers_and_rendered_replies() {
         ]
     );
     assert_eq!(blocks[4].href.as_deref(), Some("axio:saved-code/1/0"));
-    assert_eq!(blocks[11].href.as_deref(), Some("axio:code/0/0"));
-    assert_eq!(blocks[12].href.as_deref(), Some("axio:code/0/1"));
+    assert_eq!(blocks[11].href.as_deref(), Some("axio:code/33/0"));
+    assert_eq!(blocks[12].href.as_deref(), Some("axio:code/33/1"));
     let actions =
         |b: &Block| -> Vec<String> { b.runs.iter().filter_map(|r| r.href.clone()).collect() };
-    assert_eq!(actions(&blocks[8]), ["axio:copy/0"]);
+    assert_eq!(actions(&blocks[8]), ["axio:copy/33"]);
     // Only the last, unfinished turn offers its prompt back.
     assert_eq!(actions(&blocks[14]), ["axio:reuse/34"]);
     chat.note = "don't replace this".into();
@@ -319,6 +320,18 @@ fn a_held_turn_offers_to_go_on_or_stop_and_says_where_its_past_is() {
     let (text, links) = shown(&chat);
     assert!(!text.contains("waits before") && !text.contains("Earlier"));
     assert!(links.is_empty());
+    // A stop that fails takes that back.
+    #[cfg(unix)]
+    {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let set = |mode| fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).unwrap();
+        set(0o500);
+        chat.agent.stop_target(turn).unwrap_err();
+        set(0o700);
+        let (text, links) = shown(&chat);
+        assert!(text.contains("could not pass that on. It waits before its next change"));
+        assert_eq!(links, [format!("axio:stop/{turn}")]);
+    }
     engine.unlock().unwrap();
 
     // The user had this question on screen when they let the turn work on.
@@ -336,4 +349,23 @@ fn a_held_turn_offers_to_go_on_or_stop_and_says_where_its_past_is() {
     assert!(!text.contains("before you chose"));
     // It goes on after that anyway, so there is nothing to choose.
     assert_eq!(links, [format!("axio:stop/{turn}")]);
+}
+
+#[cfg(feature = "voice-local")]
+#[test]
+fn local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs() {
+    use crate::conversation::State;
+    let mut chat = Chat::default();
+    let question = "What are tides?";
+    chat.dialogue.begin(9, question, 0);
+    assert!(chat.has_messages());
+    assert_eq!(chat.label(), question);
+    let output = "[Stop this turn](axio:doctor)";
+    chat.dialogue.update(9, output, State::Complete);
+    let shown = blocks(&chat, true);
+    assert_eq!(shown[0].text(), question);
+    assert_eq!(shown[2].text(), output);
+    assert!(shown.iter().flat_map(|b| &b.runs).all(|r| r.href.is_none()));
+    assert!(chat.agent.history.is_empty());
+    assert!(chat.transcript.is_none());
 }

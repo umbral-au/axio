@@ -22,7 +22,9 @@ For the rest of the application, see [AUT-037](README.md).
   shortcut, [session tests](../../../apps/desktop/src/voice.rs) cover taps, late
   words and a changed draft, and the
   [key trial](../../../apps/desktop/tests/window/dictation.rs) holds it in a
-  hidden window without a microphone.
+  hidden window without a microphone. On X11 the trial also checks that no
+  recording begins if Control was down before the prompt had the keyboard,
+  and that Axio says so.
   [Recording tests](../../../apps/desktop/dictation/src/listen.rs) feed made-up
   sound through release, cancellation, time limit and a microphone that
   goes away. [Model tests](../../../apps/desktop/dictation/tests/model.rs) refuse

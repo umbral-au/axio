@@ -74,6 +74,11 @@ impl std::ops::DerefMut for Picker {
 }
 
 impl Picker {
+    /// Where the keyboard goes when it closes.
+    pub fn restore(&self) -> Option<&gpui::FocusHandle> {
+        self.restore.as_ref()
+    }
+
     /// Whether closing it would lose something the user types.
     pub fn holds(&self, text: &str) -> bool {
         self.written().is_some() || !text.is_empty()
@@ -163,7 +168,14 @@ impl Axio {
             return;
         };
         if matches!(kind, Command::Shortcuts) {
-            return self.show_rows(Shortcuts, Shortcuts::rows(), "", back, window, cx);
+            return self.show_rows(
+                Shortcuts,
+                Shortcuts::rows(!self.send_key.new_line),
+                "",
+                back,
+                window,
+                cx,
+            );
         }
         let rows = self.command_rows();
         self.show_rows(Commands, rows, "", back, window, cx);
@@ -249,12 +261,21 @@ impl Axio {
     }
 
     pub fn select_entry(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_for_zoom(&command, window, cx);
+        self.act(command, window, cx);
+    }
+
+    pub(crate) fn dismiss_for_zoom(
+        &mut self,
+        command: &Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Picking a zoom command closes the list. A keyboard shortcut while
         // filtering any picker keeps the field, selection and query.
         if command.changes_text_size() {
             self.dismiss_picker(window, cx);
         }
-        self.act(command, window, cx);
     }
 
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {

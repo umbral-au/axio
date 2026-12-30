@@ -2,7 +2,7 @@
 //! finishes, whether or not the chat is on screen. What the chat may do and
 //! which provider it uses were agreed before. Nothing here widens either.
 use super::*;
-use std::sync::Arc;
+use std::{io, sync::Arc};
 
 /// What starts the first follow-up of a chat.
 #[derive(Default)]
@@ -14,7 +14,8 @@ pub enum Flow {
     Due,
     /// It goes once the engine has listed the models that apply.
     Checking(Arc<()>),
-    /// Only the user. A queue was restored or the agent changed.
+    /// Only the user. The queue was restored, the agent changed or the
+    /// user tried to stop the turn before these messages and it went on.
     Held,
 }
 
@@ -106,15 +107,15 @@ impl Chat {
 
     /// Stops the turn the user confirmed. If it ended first, what they meant
     /// to stop is the queue.
-    pub fn stop_turn(&mut self, id: u64) -> Option<&'static str> {
-        if self.agent.stop_target(id) {
-            return None;
+    pub fn stop_turn(&mut self, id: u64) -> io::Result<Option<&'static str>> {
+        if self.agent.stop_target(id)? {
+            return Ok(None);
         }
-        Some(if self.pause_queue() {
+        Ok(Some(if self.pause_queue() {
             "That turn has already ended. Its queue is paused."
         } else {
             "That turn has already ended."
-        })
+        }))
     }
 
     pub fn launch(&mut self, turn: agent::Prepared) -> Result<(), agent::NotStarted> {
@@ -296,6 +297,7 @@ impl Axio {
         self.projects[i].work.chats[n].flow = Flow::Checking(token.clone());
         let root = self.projects[i].root.clone();
         let choice = self.projects[i].work.chats[n].agent.choice.clone();
+        models::list::checking_default(&mut self.projects[i], &token, Some(&choice));
         let list = cx
             .background_executor()
             .spawn(async move { models::list::listed(&root, Some(&choice)) });
@@ -315,6 +317,8 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        models::list::note_default(&mut self.projects, token, &list);
+        cx.notify();
         let found = self.projects.iter().enumerate().find_map(|(i, p)| {
             let owns = |c: &Chat| matches!(&c.flow, Flow::Checking(t) if Arc::ptr_eq(t, token));
             Some((i, p.work.chats.iter().position(owns)?))
@@ -324,7 +328,6 @@ impl Axio {
         if self.on_screen(i, n) {
             self.capture_prompt();
         }
-        cx.notify();
         if self.decision_pending(window) || !matches!(self.projects[i].next_queued(n), Next::Ready)
         {
             return self.watch_work(window, cx);

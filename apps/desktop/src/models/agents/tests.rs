@@ -221,9 +221,26 @@ mod programs {
 
     #[test]
     fn a_slow_launcher_can_finish_before_the_list_gives_up() {
+        use std::time::Duration;
+        assert!(LIST_TIMEOUT > Duration::from_secs(2 * 10 + 10));
+
+        let dir = fixture();
+        let run = |says: &str, limit| {
+            let mut cmd = saved::base(Path::new("/bin/sh"), &dir);
+            cmd.env_clear().arg("-c").arg(says).arg("made-up-axio");
+            saved::run_for(cmd, &ARGS, LIST_BYTES, None, None, limit)
+        };
         let row = line("reef", "Reef", "ready");
-        let says = format!("sleep 21; echo '{row}'");
-        assert_eq!(asked(&says).unwrap(), [found("reef", "Reef", "ready")]);
+        let text = run(
+            &format!("/bin/sleep 0.01; echo '{row}'"),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(parse(&text).unwrap(), [found("reef", "Reef", "ready")]);
+        assert_eq!(
+            run("exec /bin/sleep 2", Duration::from_millis(500)),
+            Err(Some("Axio took too long to answer."))
+        );
     }
 
     #[test]
@@ -598,6 +615,12 @@ fn the_list_gives_the_programs_next_step_even_without_a_version() {
         doc["next"] = json!(next);
         let found = Found::read(&doc.to_string()).unwrap();
         assert_eq!(found.note().as_deref(), Some(next));
+        doc["next"] =
+            json!("Run `reef set current` (version 2 or later) or `reef help` in a terminal.");
+        assert_eq!(
+            Found::read(&doc.to_string()).unwrap().note().as_deref(),
+            Some("Run “reef set current” (version 2 or later) or “reef help” in a terminal.")
+        );
         assert!(!found.can_try());
         let reason = Plan::new(&found.agent, std::slice::from_ref(&found)).unwrap_err();
         assert_eq!(reason, next);
