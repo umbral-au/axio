@@ -10,7 +10,8 @@ use crate::question::READ;
 use crate::{Axio, Command, terminal, theme::TextSize, turns};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, Context, ElementId, KeyDownEvent, KeyUpEvent, Keystroke,
-    Pixels, PlatformInput, Point, Size, Window, WindowHandle, point, px,
+    MouseButton, MouseMoveEvent, Pixels, PlatformInput, Point, Size, Window, WindowHandle, point,
+    px,
 };
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -461,7 +462,16 @@ impl Presses {
             self.closes(cx).await;
             ready(self.handle, cx).await;
             let place = self.place(cx, &id);
-            if !held {
+            if held {
+                // After a key, GPUI takes no click until the pointer moves.
+                let moved = MouseMoveEvent {
+                    position: place,
+                    pressed_button: Some(MouseButton::Left),
+                    ..Default::default()
+                };
+                send(self.handle, cx, PlatformInput::MouseMove(moved));
+                draw(self.handle, cx);
+            } else {
                 mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
             }
             mouse(self.handle, cx, place, false, 1);
