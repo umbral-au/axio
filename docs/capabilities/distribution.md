@@ -386,12 +386,16 @@ see [target architecture](../target-architecture.md#distribution).
 - **Need.** Users need to know what changed and what might break.
 - **Behaviour.** A version change produces a tagged release whose notes
   come from the maintained changelog, with breaking changes listed first.
+  Each change waits in a small file of its own until the release joins
+  them, so changes made at the same time don't collide.
 - **Scope.** All releases.
 - **Depends on.** —
 - **Acceptance.**
   1. A release cannot be tagged without a changelog entry for its
      version.
   2. Breaking changes appear in their own section.
+  3. No waiting entry is left out of a release, and each links the pull
+     request that Git names.
 - **Verification.** Unit test of the release script; manual check.
 - **Stage.** 12 · **Status.** Partially implemented. Statement 1 holds
   for the [release workflow](../alpha.md#release-a-draft), which creates
@@ -400,8 +404,16 @@ see [target architecture](../target-architecture.md#distribution).
   refuses a missing, repeated, empty or unreleased section and a
   Breaking section that is not first. See
   `test_a_missing_unreleased_repeated_or_empty_section_is_refused` in
-  `scripts/test_release.py`. Nothing yet checks that every breaking
-  change is listed under Breaking. · **Docs.** [Changelog](../../CHANGELOG.md), [Pull requests](../../CONTRIBUTING.md#pull-requests)
+  `scripts/test_release.py`. Statement 3 holds for entries in
+  [`changelog.d`](../../CONTRIBUTING.md#changelog-entries), which
+  `scripts/release.py join` moves into the section. See
+  `test_entries_join_their_parts_with_the_link_from_git`,
+  `test_a_file_without_a_pull_request_is_named_and_nothing_changes` and
+  `test_small_files_left_over_are_refused_before_any_notes` there. No
+  release has used it yet. `test_waiting_changelog_entries` in
+  `.github/ci/test_public_docs.py` checks the files on every pull request.
+  Nothing yet checks that every breaking change is listed under
+  Breaking. · **Docs.** [Changelog](../../CHANGELOG.md), [Pull requests](../../CONTRIBUTING.md#pull-requests)
 
 ## DST-020 · What changed after an update
 
