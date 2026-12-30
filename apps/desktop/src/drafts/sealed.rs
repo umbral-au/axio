@@ -3,6 +3,7 @@
 //! can stand in for them: each test seals its own.
 use super::*;
 use crate::project::{Fixture, fixture};
+use crate::storage::last_choice;
 use std::io::Write;
 
 const NOW: u64 = 1_798_620_000;

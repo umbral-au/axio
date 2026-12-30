@@ -1,6 +1,6 @@
 // One file of saved data, held by one window. It is read whole and replaced whole.
 use super::*;
-use crate::drafts::{Draft, Excluded, Layout};
+use crate::drafts::{Draft, Excluded};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Write};

@@ -5,10 +5,10 @@ pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
-use crate::storage::{Location, Store, TTL, Version, apart, last_choice, session_key};
 pub(crate) use crate::storage::{
-    dictionary, notifications, now, private, setup, speech, unfinished,
+    Layout, Panes, dictionary, notifications, now, private, setup, speech, unfinished,
 };
+use crate::storage::{Location, Store, TTL, Version, apart, layout, session_key};
 pub(crate) use axio_files::digest::fingerprint;
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
 use serde_json::{Value, json};
@@ -24,17 +24,13 @@ mod chats;
 pub use chats::Organization;
 mod controls;
 mod forget;
-mod layout;
 mod place;
-mod preferences;
 pub use place::{Keep, Left, Place, Row};
 mod queues;
 pub use queues::Queues;
-pub mod recent;
-pub(crate) use layout::Layout;
-pub use layout::Panes;
 #[cfg(test)]
 mod order;
+pub mod recent;
 #[cfg(test)]
 mod sealed;
 #[cfg(test)]
