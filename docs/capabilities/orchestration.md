@@ -616,7 +616,10 @@ ORC-029 is about coding agents that are not Axio's own.
   account, default model, parent folders and new worktree checks, `apps/desktop/src/work/turn.rs` for
   matching the chosen agent at launch and `apps/desktop/src/agent/start/tests.rs`
   for delivery and recovery. See `apps/desktop/src/closing.rs` for what
-  each agent may do when the window closes. The regular window still
+  each agent may do when the window closes. In
+  `apps/desktop/tests/window/agents.rs`, `failed_close` checks that a
+  message comes back once if saving the choice fails, a newer draft
+  stays in place and the queue stays paused. The regular window still
   offers no new turn of another agent, so statement 9 remains open
   along with statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)

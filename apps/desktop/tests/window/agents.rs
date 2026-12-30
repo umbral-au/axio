@@ -119,12 +119,103 @@ async fn leaves(handle: WindowHandle<Axio>, cx: &mut AsyncApp, choice: usize) {
     std::process::exit(0);
 }
 
+// The first turn is still waiting for an answer. Make its choice
+// impossible to save while another turn ends in the last read.
+#[cfg(unix)]
+fn failed_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::agent::{Mode, Who};
+    use crate::project::FollowUp;
+    use crate::work::queue::Flow;
+
+    let first = runs();
+    assert_eq!(first.len(), 1);
+    let keep = first[0].join("keep");
+    handle
+        .update(cx, |app, w, cx| {
+            let empty = std::mem::take(app.project_mut().chat_mut());
+            for newer in [false, true] {
+                let prompt = "Is it high tide?";
+                let who = Who {
+                    message: "0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11".into(),
+                    id: "harbour-1".into(),
+                    kind: "acp".into(),
+                    name: "Harbour".into(),
+                    program: "/opt/harbour".into(),
+                    command: Vec::new(),
+                    model: None,
+                    effort: None,
+                    anew: false,
+                };
+                let start = json!({"type":"turn.started","session":"bay","version":1});
+                let receipt =
+                    json!({"type":"agent.delivery","message":who.message,"state":"not_arrived"});
+                let mut cmd = std::process::Command::new("/bin/sh");
+                cmd.env_clear()
+                    .current_dir(&app.project().root)
+                    .env("AXIO_DIR", crate::drafts::data_dir().unwrap())
+                    .args([
+                        "-c",
+                        &format!("printf '%s\\n' '{start}' '{receipt}'; exit 1"),
+                    ]);
+                let chat = app.project_mut().chat_mut();
+                let turn = chat
+                    .agent
+                    .prepare_other(cmd, Mode::Review, who, prompt.into())
+                    .unwrap();
+                assert!(chat.launch(turn).is_ok());
+                chat.agent.ask(true);
+                chat.follow_ups
+                    .push_back(FollowUp::new("And tomorrow?", crate::drafts::now()));
+                app.display_chat(w, cx);
+                if newer {
+                    app.editor.raw.borrow_mut().insert(THOUGHT);
+                }
+                assert!(app.editor.focused(w, cx));
+                let asked = app.chats().filter_map(|c| c.agent.target()).collect();
+                let end = Instant::now() + Duration::from_secs(5);
+                // Only the last read when closing can observe this turn ending.
+                while app.project().chat().agent.running() {
+                    // Each failed attempt moves the damaged choice aside.
+                    std::fs::create_dir(&keep).unwrap();
+                    assert!(!app.finish_closing(&Default::default(), &asked, true, w, cx));
+                    assert!(!keep.exists());
+                    assert!(Instant::now() < end);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let problem = app.notice.problem.as_deref().unwrap();
+                assert!(
+                    problem.starts_with("Your choice could not be saved"),
+                    "{problem}"
+                );
+                let chat = app.project().chat();
+                assert!(matches!(chat.flow, Flow::Held));
+                assert_eq!(chat.follow_ups.len(), 1);
+                assert_eq!(&*chat.follow_ups[0].text, "And tomorrow?");
+                assert_eq!(chat.agent.history.len(), 1);
+                assert_eq!(chat.agent.history[0].prompt, prompt);
+                let expected = if newer { THOUGHT } else { prompt };
+                assert_eq!(app.editor.text(), expected);
+                assert_eq!(chat.note, expected);
+                assert!(app.editor.focused(w, cx));
+                assert_eq!(app.project_mut().chat_mut().take_back(), None);
+                *app.project_mut().chat_mut() = Default::default();
+                assert_eq!(runs(), first);
+                app.notice = Default::default();
+            }
+            *app.project_mut().chat_mut() = empty;
+            app.display_chat(w, cx);
+        })
+        .unwrap();
+}
+
 async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     open(handle, cx, "shore");
     let calls = json!([write("made.txt"), write("more.txt"), write("last.txt")]);
     send(handle, cx, "first", 2, calls).await;
     asks(handle, cx).await;
     open(handle, cx, "reef");
+    #[cfg(unix)]
+    failed_close(handle, cx);
     send(
         handle,
         cx,
@@ -159,9 +250,9 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     // An answer covers only the turns that the question named.
     handle
-        .update(cx, |app, w, _| {
+        .update(cx, |app, w, cx| {
             for keep in [false, true] {
-                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w));
+                assert!(!app.finish_closing(&Default::default(), &Default::default(), keep, w, cx));
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
         })

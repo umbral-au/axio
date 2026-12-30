@@ -226,7 +226,7 @@ impl Axio {
             }
             let _ = this.update_in(cx, |app, window, cx| {
                 if let Some((asked, keep)) = answer
-                    && app.finish_closing(&unavailable, &asked, keep, window)
+                    && app.finish_closing(&unavailable, &asked, keep, window, cx)
                 {
                     window.remove_window();
                 }
@@ -275,6 +275,7 @@ impl Axio {
         asked: &BTreeSet<u64>,
         keep: bool,
         window: &Window,
+        cx: &mut Context<Self>,
     ) -> bool {
         if self
             .projects
@@ -297,6 +298,12 @@ impl Axio {
             } else {
                 "Your choice could not be saved, so Axio stays open and your agents go on as before. Check the free disk space and the data folder."
             });
+            // A turn may have ended during the last read in keep_agents.
+            for i in 0..self.projects.len() {
+                for n in 0..self.projects[i].work.chats.len() {
+                    self.give_back(i, n, cx);
+                }
+            }
             return false;
         }
         for chat in self.chats_mut() {
