@@ -12,6 +12,8 @@ mod navigation;
 mod pages;
 mod place;
 pub mod pull_request;
+#[cfg(test)]
+mod repo;
 pub mod review;
 mod rows;
 mod run;
@@ -942,64 +944,12 @@ fn blobs(
 #[cfg(test)]
 mod tests {
     use super::made::{Dice, edited, source};
+    pub(super) use super::repo::{Repo, find, paths};
     use super::*;
     use std::fs;
     use std::process::Command;
     #[cfg(unix)]
     use std::time::Duration;
-
-    pub(super) struct Repo(pub(super) PathBuf);
-    impl Drop for Repo {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    impl Repo {
-        pub(super) fn new() -> Repo {
-            static ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-            let path = std::env::temp_dir().join(format!(
-                "axio-changes-{}-{}",
-                std::process::id(),
-                ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-            fs::create_dir(&path).unwrap();
-            let repo = Repo(path.canonicalize().unwrap());
-            repo.git(&["init", "-q", "-b", "main"]);
-            repo
-        }
-        pub(super) fn git(&self, args: &[&str]) -> String {
-            let out = git_command()
-                .current_dir(&self.0)
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .args([
-                    "-c",
-                    "user.name=Test",
-                    "-c",
-                    "user.email=test@example.invalid",
-                ])
-                .args(["-c", "commit.gpgsign=false"])
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "{args:?}: {out:?}");
-            String::from_utf8(out.stdout).unwrap().trim().to_owned()
-        }
-        pub(super) fn write(&self, name: &str, text: &str) {
-            let path = self.0.join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
-        }
-        pub(super) fn commit(&self) {
-            self.git(&["add", "-A"]);
-            self.git(&["commit", "-q", "-m", "fixture"]);
-        }
-    }
-    pub(super) fn find<'a>(snap: &'a Snapshot, path: &str) -> &'a Change {
-        snap.files.iter().find(|c| c.path == path).unwrap()
-    }
-    pub(super) fn paths(snap: &Snapshot) -> Vec<&str> {
-        snap.files.iter().map(|c| c.path.as_str()).collect()
-    }
 
     #[test]
     fn separates_index_from_worktree_even_when_the_combined_patch_is_empty() {
