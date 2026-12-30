@@ -2,7 +2,7 @@
 //! open it.
 use crate::places::reject;
 use axio_files::digest::fingerprint;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fs;
 use std::io;
 #[cfg(unix)]
@@ -10,6 +10,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) mod dictionary;
 pub(crate) mod speech;
 mod store;
 #[cfg(windows)]

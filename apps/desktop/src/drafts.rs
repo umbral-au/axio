@@ -6,7 +6,7 @@ use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
 use crate::storage::{Location, Store, TTL, Version, apart, session_key};
-pub(crate) use crate::storage::{now, private, speech};
+pub(crate) use crate::storage::{dictionary, now, private, speech};
 pub(crate) use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 mod chats;
 pub use chats::Organization;
 mod controls;
-pub mod dictionary;
 mod forget;
 mod last_choice;
 mod layout;
