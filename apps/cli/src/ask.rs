@@ -31,6 +31,7 @@ use crate::compaction::{Automatic, Context, Hooks, Progress};
 use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
+use crate::turn::end::{SHUTDOWN_GRACE, stopped};
 use crate::turn::gate::{gate, refusal};
 use crate::turn::wording::{self, Call};
 use crate::{context, report, stdio};
@@ -42,8 +43,6 @@ pub(crate) mod turn_files;
 /// How long the result line, and events held back once the turn stopped,
 /// may take to write.
 const FINISH_LIMIT: Duration = Duration::from_secs(1);
-/// How long commands may take to stop once the run is over.
-pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 struct Options {
     desktop_run: Option<String>,
@@ -805,22 +804,6 @@ impl Run {
             }
         }
         code
-    }
-}
-
-/// Why a turn stopped, for the user. `max_steps` is the turn's step limit.
-pub(crate) fn stopped(stop: Stop, provider: &Provider, max_steps: u32) -> String {
-    match stop {
-        Stop::Cancelled => "Interrupted.".into(),
-        Stop::Output => "Could not write the response.".into(),
-        Stop::Provider => provider
-            .failure()
-            .unwrap_or_else(|| "Provider failed.".into()),
-        Stop::StepLimit => format!(
-            "Reached the step limit of {max_steps} requests; the last reply still called tools."
-        ),
-        Stop::Tool => "A tool could not run.".into(),
-        Stop::Input => "Could not read the answer from Desktop.".into(),
     }
 }
 

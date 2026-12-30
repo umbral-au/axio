@@ -17,9 +17,9 @@ use axio_runtime::provider::{Reason, Retry};
 use axio_runtime::session::{Checkpoint, Writer};
 use axio_runtime::usage::{self, Spent};
 
-use crate::ask;
 use crate::context::grouped;
 use crate::provider::Provider;
+use crate::turn::end;
 
 /// The most estimated tokens compaction keeps verbatim at the end of the
 /// conversation, or for automatic compaction a quarter of the threshold
@@ -142,7 +142,7 @@ pub(crate) fn compact<'w>(
                         .into(),
                 ),
                 // The summary is one request.
-                Err(stop) => Uncompacted::Failed(ask::stopped(stop, provider, 1)),
+                Err(stop) => Uncompacted::Failed(end::stopped(stop, provider, 1)),
             };
             let unrecorded = commit(&mut session());
             let outcome = outcome.and(Err(Stop::Provider));

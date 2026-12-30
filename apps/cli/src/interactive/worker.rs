@@ -38,8 +38,8 @@ use super::undo;
 use super::wording::{self, Call, Shade};
 use crate::compaction::{self, Automatic, Hooks, Progress, Trigger, Uncompacted};
 use crate::provider::Provider;
-use crate::turn::gate;
-use crate::{ask, context, reasoning, session};
+use crate::turn::{end, gate};
+use crate::{context, reasoning, session};
 
 #[cfg(test)]
 mod tests;
@@ -444,7 +444,7 @@ impl Worker {
             .commit()
             .err()
             .map(|error| format!("Could not record the session: {error}."));
-        let lingering = self.runtime.shutdown(ask::SHUTDOWN_GRACE).is_err();
+        let lingering = self.runtime.shutdown(end::SHUTDOWN_GRACE).is_err();
         self.tools.send(Update::Closed {
             lingering,
             failure,
@@ -696,7 +696,7 @@ impl Worker {
             (Some(problem), _) => Some(format!("Could not record the session: {problem}.")),
             (None, Ok(()) | Err(Stop::Cancelled)) => None,
             (None, Err(Stop::Provider)) if overflow.is_some() => overflow,
-            (None, Err(stop)) => Some(ask::stopped(stop, provider, *max_steps)),
+            (None, Err(stop)) => Some(end::stopped(stop, provider, *max_steps)),
         };
         spent.merge(&replies);
         let line = crate::usage::brief(&replies, spent, used.as_ref());
