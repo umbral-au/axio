@@ -99,7 +99,8 @@ def tests(path, text, folder):
                 child = folder / name / "mod.rs"
             if child not in RUST:
                 continue
-            nested = tests(child, RUST[child], folder / name)
+            # A file named by #[path] looks for its own modules beside itself.
+            nested = tests(child, RUST[child], child.parent if override else folder / name)
         for test in nested:
             yield f"{name}::{test}"
 
