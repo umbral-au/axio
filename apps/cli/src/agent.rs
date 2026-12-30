@@ -26,7 +26,7 @@
 //! | Type | Fields |
 //! | --- | --- |
 //! | `turn.started` | `version`, `experimental` and `session`, Axio's id of the chat |
-//! | `agent.starting` | `name` |
+//! | `agent.starting` | `name`, `program`, the path on the search path that the person agreed to, and `started`, what Axio was about to start for it: the program itself, or Node and the script it runs. A stop or an error can come first |
 //! | `agent.ready` | Once: `name`, `version`, `model`, `effort`, `can` with `resume`, `steer`, `pictures`, `plan`, `effort`, `reasons`, `usage` and `read_only`, and `models`, each with `id`, `name` and `efforts` |
 //! | `agent.can` | `can` as in `agent.ready`, when it changes after that |
 //! | `item.started`, `item.delta`, `item.completed` | A `message` or `reasoning`, as in a turn of Axio's own |
@@ -41,7 +41,7 @@
 //! | `agent.delivery` | `message` or `steer`, and the `state` of it: `arrived`, `not_arrived` or `unknown`. Only what did not arrive may be sent again. A `steer` that none names was never read |
 //! | `agent.notice` | `text`, one short line. `axio` is true for Axio’s own notices, such as what it stopped |
 //! | `turn.ended` | `outcome` and `stop` |
-//! | `result` | The last line, as in a turn of Axio's own, with `cause` and `next` for a turn that failed, and `cleanup`: `complete`, `incomplete` or `unknown`, which is all that is said unless the end was seen. It never has `desktop_turn`, since Axio cannot undo what another program did. A `text` that is too long for the line is cut |
+//! | `result` | The last line, as in a turn of Axio's own, with `cause` and `next` for a turn that failed, and `cleanup`: `complete`, `incomplete` or `unknown`, which is all that is said unless the end was seen. `items` is the last id that an item got and `steers` the last number of a `steer`, by which a reader knows that it lacks none. It never has `desktop_turn`, since Axio cannot undo what another program did. A `text` that is too long for the line is cut |
 //!
 //! `cause` is `not_installed`, `too_old`, `not_signed_in`, `start_timeout`,
 //! `silent`, `crashed`, `protocol`, `limit`, `conversation_lost`,

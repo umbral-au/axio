@@ -1,6 +1,8 @@
 //! What the chat's log holds and when, how the next turn goes on from it,
 //! and what came of each message.
 
+use std::slice;
+
 use super::super::super::runs::{UNNOTICED, put_private};
 use super::*;
 
@@ -256,6 +258,55 @@ fn a_crash_between_sending_and_a_receipt_leaves_it_open() {
     );
     assert_eq!(prompted(&w), "Prompt of turn-2");
     assert_eq!(states(&records(&w)), ["sending", "sending", "arrived"]);
+}
+
+#[test]
+fn a_message_that_is_sent_again_is_another_turn_in_the_log() {
+    let w = Workspace::new();
+    let mut script = claude::greet();
+    script.extend([
+        claude::prompt(),
+        json!({"mark": "up"}),
+        json!({"await": "never"}),
+    ]);
+    let mut turn = launch(&w, "claude", "review", &script);
+    marked(&w, "up");
+    // The prompt's own record says it, so a crash before the first step
+    // leaves no turn without its folder.
+    let first = json!({"text": "Tidy up", "run": "turn-1"});
+    assert_eq!(bodies(&records(&w), "prompt"), slice::from_ref(&first));
+    turn.child.kill().unwrap();
+    let events = turn.end();
+    gone(&w);
+
+    let mut script = claude::reopen("default");
+    script.extend([claude::text("m", "Tidied."), claude::done()]);
+    install(&w, "claude", &script);
+    // The same message with the same id, in the folder of its second try.
+    let mut again = about(&w, "claude", "review");
+    again["session"] = events[0]["session"].clone();
+    let mut turn = begin(&w, "turn-2", &again, &[]);
+    assert_eq!(result(&turn.end())["outcome"], "completed");
+    let log = records(&w);
+    let second = json!({"text": "Tidy up", "run": "turn-2"});
+    assert_eq!(bodies(&log, "prompt"), [first, second]);
+    let sent = bodies(&log, "delivery").into_iter();
+    let sent: Vec<Value> = sent.map(|it| it["message"].clone()).collect();
+    assert_eq!(sent, [MESSAGE; 3]);
+
+    let id = events[0]["session"].as_str().unwrap();
+    let page = ["sessions", "export", id, "--json", "--page", "latest"];
+    let page = object(&super::super::super::sessions::run(&w, &page));
+    let parts = page["parts"].as_array().unwrap().iter();
+    let turns: Vec<_> = parts.map(|it| (&it["kind"], &it["turn"])).collect();
+    assert_eq!(
+        json!(turns),
+        json!([
+            ["question", "turn-1"],
+            ["question", "turn-2"],
+            ["reply", "turn-2"],
+        ])
+    );
 }
 
 #[test]
