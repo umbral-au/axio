@@ -110,6 +110,9 @@ struct AfterPage {
     up: Option<Instant>,
     /// The key that closed the page has been down ever since.
     held: bool,
+    /// When the window changed places with another one, until Return goes down
+    /// or comes up. It may have been down there already.
+    switched: Option<Instant>,
 }
 
 impl gpui::Global for AfterPage {}
@@ -122,12 +125,19 @@ impl AfterPage {
         }
     }
 
+    fn began_elsewhere(&mut self, at: Instant) {
+        let switched = self.switched.take();
+        self.held |= switched.is_some_and(|since| at - since < question::LOST);
+    }
+
     fn pressed(&mut self, at: Instant) {
         self.follow(at);
+        self.began_elsewhere(at);
         self.down = true;
     }
 
     fn released(&mut self, at: Instant) {
+        self.began_elsewhere(at);
         self.down = false;
         self.up = Some(at);
     }
@@ -135,6 +145,12 @@ impl AfterPage {
     fn closed(&mut self, at: Instant) {
         self.closed = Some(at);
         self.held = self.down;
+    }
+
+    // Another app can get the release, so nothing is known to be down.
+    fn switched(&mut self, at: Instant) {
+        (self.down, self.held) = (false, false);
+        self.switched = Some(at);
     }
 
     fn allows(&mut self, at: Instant) -> bool {
@@ -157,6 +173,12 @@ pub fn send_released(cx: &mut App) {
 }
 
 impl Axio {
+    /// The window came to the front or went behind another one.
+    pub(crate) fn keys_start_again(&mut self, cx: &mut Context<Self>) {
+        cx.default_global::<AfterPage>().switched(Instant::now());
+        self.settings_start_again(cx);
+    }
+
     pub(crate) fn ask_from_key(
         &mut self,
         _: &AskAgent,
@@ -208,6 +230,35 @@ mod tests {
     }
 
     #[test]
+    fn a_key_held_while_the_window_was_behind_another_cannot_send_the_draft() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // Down when the page closed, or only since the other window.
+        for ours in [true, false] {
+            // X11 can insert a release before each repeat.
+            for releases in [false, true] {
+                let mut key = AfterPage::default();
+                if ours {
+                    key.pressed(at(0));
+                }
+                key.closed(at(0));
+                key.switched(at(1000));
+                key.switched(at(5000));
+                for ms in (5030..6000).step_by(30) {
+                    if releases {
+                        key.released(at(ms));
+                    }
+                    key.pressed(at(ms));
+                    assert!(!key.allows(at(ms)), "{ours} {releases} sent after {ms}");
+                }
+                key.released(at(6000));
+                key.pressed(at(6200));
+                assert!(key.allows(at(6200)), "a new press did nothing");
+            }
+        }
+    }
+
+    #[test]
     fn the_menu_sends_without_waiting_for_a_key() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
@@ -227,5 +278,20 @@ mod tests {
         assert!(!menu.allows(at(9900)), "the key is still down");
         menu.released(at(9950));
         assert!(menu.allows(at(10_100)), "the menu waited for another key");
+
+        // The key came up in another app, before the page closed or after.
+        for page_first in [true, false] {
+            let mut menu = AfterPage::default();
+            menu.pressed(at(0));
+            if page_first {
+                menu.closed(at(0));
+            }
+            menu.switched(at(1000));
+            menu.switched(at(5000));
+            if !page_first {
+                menu.closed(at(5100));
+            }
+            assert!(menu.allows(at(5800)), "the menu waited for a lost release");
+        }
     }
 }

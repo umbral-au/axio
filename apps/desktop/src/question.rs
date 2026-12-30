@@ -18,7 +18,7 @@ pub(crate) const TAP: Duration = Duration::from_millis(400);
 /// macOS and Windows never wait this long before a key repeats, so a press that
 /// comes later is a new one, and the release went to a dialog of the system.
 /// Linux can wait longer, and shows Axio's own dialogs.
-const LOST: Duration = Duration::from_secs(3);
+pub(crate) const LOST: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
 pub struct Card {
