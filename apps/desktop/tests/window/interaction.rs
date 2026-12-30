@@ -162,6 +162,23 @@ fn typing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::thread::sleep(crate::question::READ);
     list_key(handle, cx, "enter");
     assert_eq!(answered(&mut answer), Some(None));
+    // Nor does what somebody pastes, although a shortcut can take that key.
+    let bound = |_: &mut Axio, w: &mut gpui::Window, _: &mut gpui::Context<Axio>| {
+        w.bindings_for_action(&crate::Paste).len()
+    };
+    assert_ne!(handle.update(cx, bound).unwrap(), 0);
+    for key in ["x", "cmd-v", "ctrl-v", "backspace", "shift-enter"] {
+        let answers = vec![("Save from clipboard", 1)];
+        let mut answer = question(handle, cx, "Cancel", title, detail, answers);
+        draw(handle, cx);
+        for key in ["tab", key, "enter"] {
+            list_key(handle, cx, key);
+            assert!(answered(&mut answer).is_none(), "{key} answered");
+        }
+        std::thread::sleep(crate::question::READ);
+        list_key(handle, cx, "enter");
+        assert_eq!(answered(&mut answer), Some(None), "after {key}");
+    }
 }
 
 pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {

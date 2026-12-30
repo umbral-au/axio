@@ -3,8 +3,9 @@
 use super::{FocusNext, FocusPrevious, question, theme::*};
 use gpui::{
     App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke,
-    MouseButton, MouseDownEvent, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse,
-    Render, RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
+    Modifiers, MouseButton, MouseDownEvent, Pixels, PromptButton, PromptHandle, PromptLevel,
+    PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*,
+    px, rgba,
 };
 use std::time::{Duration, Instant};
 
@@ -110,10 +111,17 @@ fn meant(event: &ClickEvent, shown: Duration) -> bool {
     event.is_keyboard() || (event.click_count() == 1 && shown >= question::READ)
 }
 
-/// Whether the key writes something, other than Space.
+/// Whether a key belongs to somebody who still writes elsewhere. Those that
+/// move, scroll and answer are for the question. Every other one is not, and
+/// neither is a shortcut, which can paste.
 fn writes(key: &Keystroke) -> bool {
-    let held = key.modifiers;
-    key.key.chars().count() == 1 && !(held.control || held.platform || held.function)
+    let shift = Modifiers::shift();
+    match key.key.as_str() {
+        "tab" => key.modifiers != shift && key.modifiers.modified(),
+        "enter" | "space" | "escape" | "up" | "down" | "left" | "right" | "pageup" | "pagedown"
+        | "home" | "end" => key.modifiers.modified(),
+        _ => true,
+    }
 }
 
 struct Decision {
@@ -358,7 +366,10 @@ impl Render for Decision {
                     // A question can open after a look at the disk, in the middle
                     // of a word. A Tab from there chose no button.
                     view.go_astray(window, cx);
-                    cx.stop_propagation();
+                    // The system may still want a shortcut, such as ⌘H.
+                    if !(key.modifiers.platform || key.modifiers.control) {
+                        cx.stop_propagation();
+                    }
                     return;
                 }
                 if key.modifiers != Default::default() {
@@ -426,9 +437,26 @@ mod tests {
     }
 
     #[test]
-    fn only_a_key_that_writes_something_counts_as_typing() {
+    fn every_key_that_is_not_for_the_question_counts_as_writing() {
         let writes = |key| writes(&Keystroke::parse(key).unwrap());
-        for key in ["x", "shift-x", "7", "é", "alt-q"] {
+        for key in [
+            "x",
+            "shift-x",
+            "7",
+            "é",
+            "alt-q",
+            "cmd-v",
+            "ctrl-v",
+            "cmd-z",
+            "backspace",
+            "shift-left",
+            "shift-down",
+            "shift-space",
+            "shift-enter",
+            "cmd-enter",
+            "ctrl-tab",
+            "f5",
+        ] {
             assert!(writes(key), "{key}");
         }
         for key in [
@@ -437,8 +465,14 @@ mod tests {
             "tab",
             "shift-tab",
             "escape",
+            "up",
+            "down",
+            "left",
+            "right",
+            "pageup",
             "pagedown",
-            "ctrl-c",
+            "home",
+            "end",
         ] {
             assert!(!writes(key), "{key}");
         }
