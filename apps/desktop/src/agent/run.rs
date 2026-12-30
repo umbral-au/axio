@@ -1,12 +1,12 @@
 // The private folder of one turn. The engine's `runs` module says what each
 // file is for. Everything the app learns about a turn comes from here, so a
 // turn reads the same whether or not this app started it.
-use super::valid_decline_note;
 use crate::{disk, pictures::Picture};
 use axio_protocol::answer::exact;
 use axio_protocol::folder::{
     self as names, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, STEER_PREFIX,
 };
+use axio_protocol::review_text;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -170,10 +170,26 @@ impl Run {
         Ok(!self.may_be_stopping())
     }
 
-    /// The answer to question `request` in at most `limit` bytes, if there is
-    /// one: a yes or a no. The turn's process allows nothing for anything else
-    /// in its place, so that is none.
+    /// The answer to question `request`, if there is one: a yes or a no. The
+    /// turn's process allows nothing for anything else in its place, so that is
+    /// none.
     pub fn answered(&self, request: u64, limit: usize) -> io::Result<Option<bool>> {
+        let Some(reply) = self.reply(request, limit)? else {
+            return Ok(None);
+        };
+        let mut no = json!({"request":request,"allow":false});
+        // The process also refuses a note with a secret in it and asks again.
+        if let Some(note) = reply["note"].as_str().filter(|it| review_text::note(it)) {
+            no["note"] = note.into();
+        }
+        let yes = reply == json!({"request":request,"allow":true});
+        Ok((yes || reply == no).then_some(yes))
+    }
+
+    /// What was replied to question `request`, whatever it says, if it is one
+    /// line of at most `limit` bytes that says nothing twice. The turn's
+    /// process takes nothing else.
+    pub fn reply(&self, request: u64, limit: usize) -> io::Result<Option<Value>> {
         let mut bytes = Vec::new();
         let read = disk::read(&self.file(&format!("{ANSWER_PREFIX}{request}")))
             .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes));
@@ -182,15 +198,8 @@ impl Run {
             read => read?,
         };
         let reply: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-        if bytes.len() > limit || !exact(&bytes, &reply.to_string()) {
-            return Ok(None);
-        }
-        let mut no = json!({"request":request,"allow":false});
-        if let Some(note) = reply["note"].as_str().filter(|it| valid_decline_note(it)) {
-            no["note"] = note.into();
-        }
-        let yes = reply == json!({"request":request,"allow":true});
-        Ok((yes || reply == no).then_some(yes))
+        let whole = bytes.len() <= limit && exact(&bytes, &reply.to_string());
+        Ok((whole && reply["request"] == request).then_some(reply))
     }
 
     /// Hands the agent at work a word from the user, under the next number
