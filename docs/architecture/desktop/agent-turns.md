@@ -246,21 +246,21 @@ way. Closing this gap needs commands to run in a sandbox.
 A click on Stop ends the turn at once.
 [Desktop](../../../apps/desktop/src/turns/stop.rs) notes since when Stop has
 been offered for which turn. A click counts 700 ms later at the earliest,
-because Stop takes the place of Send. If the system counts it as one of
-several fast clicks, the first of them must have been on the Stop of the same
-turn in the same place. A click on Send counts as long after the turn on screen
-is over, and Desktop says so if it does not. Once one of several fast clicks
-was on Stop, also of a turn that is stopping already, those after it press no
-button that takes its place. A click that began before another window came to
-the front no longer counts. The one that brings the window back does. Its
-700 ms run on behind another window, since the turn and not the window decides
-what Stop would end. If another turn runs by then, that click stops nothing. A
-click has the count of its own press. If the right button goes down before the
-left one comes up, the system counts anew, and a click that goes on from Stop
-would look like the first. A click leaves the keyboard where it is. If that was
-on Stop itself, `leave_stop` takes it to the message box, or to the window's own
-container if the chat is not on screen, and never to an open file or the
-terminal.
+because Stop takes the place of Send. Of several quick clicks one counts only if
+the first was already on the Stop of the same turn in the same place. A click on
+Send counts as long after the turn on screen is over, and Desktop says so if it
+does not. Once one of several quick clicks was on Stop, also of a turn that is
+stopping already, those after it press no button, answer no request and choose
+no row of a list that takes its place. A click that began before another window
+came to the front no longer counts. The one that brings the window back does.
+Its 700 ms run on behind another window, since the turn and not the window
+decides what Stop would end. If another turn runs by then, that click stops
+nothing. A click has the count of its own press. If the right button goes down
+before the left one comes up, the system counts anew, and a click that goes on
+from Stop would look like the first. A click leaves the keyboard where it is. If
+that was on Stop itself, `leave_stop` takes it to the message box, or to the
+window's own container if the chat is not on screen, and never to an open file
+or the terminal.
 
 Everything else asks first and then checks the turn ID again: the shortcut, the
 menu, a key on the button, **Stop** in a conversation, a spoken request and a
@@ -281,9 +281,9 @@ do nothing. The next one counts.
 
 Each press of the period uses up the release before it, whatever else is held,
 because X11 can send one such pair in two parts and the next ones without a
-release. Axio measures the 100 ms when it
-handles the keys, not with the time of X11. If a pair comes in two parts and Axio
-is stuck for more than 100 ms right between them, the held key still counts as new.
+release. Axio measures the 100 ms when it handles the keys, not with the time of
+X11. If a pair comes in two parts and Axio is stuck for more than 100 ms right
+between them, the held key still counts as new.
 
 Stop puts a file named `stop` in the turn's folder. The engine ends its commands, saves the
 session and writes its result. It does the same if the folder is deleted,

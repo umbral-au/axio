@@ -704,16 +704,32 @@ async fn wrong_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     clean(handle, cx, Some(turn)).await;
 }
 
+/// Goes on clicking after one click. The right button makes the system count anew
+/// when the left one comes up.
+async fn click_on(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: gpui::Point<gpui::Pixels>) {
+    for count in [2, 3] {
+        click(handle, cx, at, count);
+    }
+    mouse(handle, cx, at, true, 4);
+    right_down(handle, cx, at);
+    mouse(handle, cx, at, false, 1);
+    wait(cx, 30).await;
+}
+
+fn too_early(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> gpui::Point<gpui::Pixels> {
+    let at = drawn(handle, cx, &"stop".into()).unwrap().center();
+    click(handle, cx, at, 1);
+    told(handle, cx, "Click Stop again to stop this turn.");
+    at
+}
+
 // A request comes up where Stop was for somebody who clicked there too early and
-// goes on clicking. The right button makes the system count anew when the left one
-// comes up.
+// goes on clicking.
 async fn clicks_on_a_card(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let mut turn = begins(handle, cx).await;
     let run = is(handle, cx, target).unwrap();
     for (number, asks) in [(1, false), (2, true)] {
-        let at = drawn(handle, cx, &"stop".into()).unwrap().center();
-        click(handle, cx, at, 1);
-        told(handle, cx, "Click Stop again to stop this turn.");
+        let at = too_early(handle, cx);
         turn.says(if asks {
             question(number)
         } else {
@@ -732,13 +748,7 @@ async fn clicks_on_a_card(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         ready(handle, cx).await;
         let button = drawn(handle, cx, &button).expect("no button to answer with");
         assert!(button.contains(&at), "{button:?} is not at {at:?}");
-        for count in [2, 3] {
-            click(handle, cx, at, count);
-        }
-        mouse(handle, cx, at, true, 4);
-        right_down(handle, cx, at);
-        mouse(handle, cx, at, false, 1);
-        wait(cx, 30).await;
+        click_on(handle, cx, at).await;
         let waits = is(handle, cx, asked(Some(number)));
         assert!(
             waits && turn.answer(number).is_none(),
@@ -749,6 +759,38 @@ async fn clicks_on_a_card(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         until(handle, cx, "the answer", asked(None)).await;
         assert!(turn.answer(number).is_some(), "the click did not answer");
     }
+    clean(handle, cx, Some(turn)).await;
+}
+
+// So does a list, whose rows can send too. In a low window it reaches down there.
+async fn clicks_on_a_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    write(handle, cx, DRAFT).await;
+    let turn = begins(handle, cx).await;
+    too_early(handle, cx);
+    let title = "Queue follow-up in this chat";
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Commands, w, cx);
+            app.field.set(title, (12, "Commands"), title.len(), "", cx);
+            app.update_picker(0, w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    let row = is(handle, cx, |app| {
+        let list = app.picker.as_ref().unwrap();
+        assert_eq!(list.matches.len(), 1);
+        list.scroll.bounds_for_item(0).unwrap().center()
+    });
+    click_on(handle, cx, row).await;
+    is(handle, cx, |app| {
+        assert!(queued(app) == 0 && app.picker.is_some(), "it chose the row");
+    });
+    click(handle, cx, row, 1);
+    assert_eq!(
+        is(handle, cx, queued),
+        1,
+        "the click did not choose the row"
+    );
     clean(handle, cx, Some(turn)).await;
 }
 
@@ -965,6 +1007,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     keyboard(handle, cx).await;
     wrong_clicks(handle, cx).await;
     clicks_on_a_card(handle, cx).await;
+    clicks_on_a_row(handle, cx).await;
     took("clicks on a turn that is made up");
     let script = PathBuf::from(std::env::var_os("AXIO_DEV_SCRIPT").unwrap());
     act(handle, cx, Command::Chats(chats::Command::New));
