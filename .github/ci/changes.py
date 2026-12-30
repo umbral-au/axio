@@ -71,7 +71,7 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh", ".gith
 # overwrite, start or end something and holds those that a Mac can check later.
 RISKY = {
     "turn controls and review actions": (
-        "apps/desktop/src/ui/turn.rs",
+        "apps/desktop/src/ui/buttons.rs", "apps/desktop/src/ui/turn.rs",
         # Their checks say what waits while somebody speaks.
         "apps/desktop/src/changes/commands.rs", "apps/desktop/src/prompt.rs", "apps/desktop/src/turns.rs",
         "apps/desktop/src/voice/",
