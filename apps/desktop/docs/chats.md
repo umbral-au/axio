@@ -400,8 +400,8 @@ background and Find stays with the conversation you were reading.
 While you read a chat, confirmations appear in its header and clear at
 your next action. One that doesn’t fit there, such as a long sentence in
 a narrow window or with large text, gets its own row above the message
-box. Errors stay above the message box until you choose **Dismiss**. With
-a question open, messages keep their own space beside the message box.
+box. Errors stay above the message box until you choose **Dismiss**. A
+confirmation in the header leaves an open question where it is.
 
 ## Move a draft to another chat
 

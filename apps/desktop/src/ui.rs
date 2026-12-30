@@ -94,6 +94,27 @@ impl Render for Axio {
         };
         let composer =
             chat_visible && self.index != 0 && !self.work().expanded && self.page.is_none();
+        // First, so that a confirmation in the header takes no room from a
+        // question. A question or a plan that shows leaves the header its height.
+        let near = composer && self.picker.is_none();
+        // The link that was pressed shows a copy, so its text takes no room.
+        let linked = self.notice.copied.is_some();
+        let heading = if rows.notice && !linked {
+            let rest = Rows {
+                notice: false,
+                ..rows
+            };
+            let fit = Fit::new(viewport.height, self.work().panel, false, prompt.1, rest);
+            let marks = usize::from(self.unsaved()) + usize::from(self.shell_runs());
+            self.heading(space, fit.head, marks, window)
+        } else {
+            None
+        };
+        let above = rows.in_heading(
+            near && self.project().chat().has_messages(),
+            self.notice.offers,
+            heading.is_some() || linked,
+        );
         let card = self.question(chat_width, cx).filter(|(_, height)| {
             let rows = Rows {
                 question: *height,
@@ -111,26 +132,6 @@ impl Render for Axio {
         self.show_words(form.is_some(), window, cx);
         rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
-        let near = composer && self.picker.is_none();
-        // The link that was pressed shows a copy, so its text takes no room.
-        let linked = self.notice.copied.is_some();
-        let heading = if rows.notice && !linked {
-            let rest = Rows {
-                notice: false,
-                ..rows
-            };
-            let fit = Fit::new(viewport.height, self.work().panel, false, prompt.1, rest);
-            let marks = usize::from(self.unsaved()) + usize::from(self.shell_runs());
-            self.heading(space, fit.head, marks, window)
-        } else {
-            None
-        };
-        let above = rows.in_heading(
-            near && self.project().chat().has_messages(),
-            self.project().chat().agent.asks().is_some() || self.decision_pending(window),
-            self.notice.offers,
-            heading.is_some() || linked,
-        );
         // A question needs the room more, and so does the conversation.
         let plan = self
             .plan()

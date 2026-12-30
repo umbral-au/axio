@@ -119,17 +119,9 @@ impl Heading {
 }
 
 impl Rows {
-    // Keep a pending question's layout intact, including when its full
-    // text can only be read in the review. Offers have their own button.
-    // So does a confirmation that the header would cut off.
-    pub(super) fn in_heading(
-        &mut self,
-        reading: bool,
-        pending: bool,
-        offer: bool,
-        whole: bool,
-    ) -> bool {
-        let above = self.notice && reading && !pending && !offer && whole;
+    // Offers have a button of their own, and the header cuts nothing off.
+    pub(super) fn in_heading(&mut self, reading: bool, offer: bool, whole: bool) -> bool {
+        let above = self.notice && reading && !offer && whole;
         if above {
             self.notice = false;
         }
@@ -619,19 +611,20 @@ fn short_status_messages_take_no_space_from_a_conversation() {
                 notice: true,
                 ..rows
             };
-            assert!(with_status.in_heading(true, false, false, true));
+            assert!(with_status.in_heading(true, false, true));
             assert_eq!(layout(with_status), layout(rows));
-            for (reading, pending, offer, whole) in [
-                (false, false, false, true),
-                (true, true, false, true),
-                (true, false, true, true),
-                (true, false, false, false),
+            let room = |rows| Fit::question_room(height, false, px(30.), rows);
+            assert_eq!(room(with_status), room(rows));
+            for (reading, offer, whole) in [
+                (false, false, true),
+                (true, true, true),
+                (true, false, false),
             ] {
                 let mut reserved = Rows {
                     notice: true,
                     ..rows
                 };
-                assert!(!reserved.in_heading(reading, pending, offer, whole));
+                assert!(!reserved.in_heading(reading, offer, whole));
                 assert!(reserved.notice);
             }
         }

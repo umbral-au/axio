@@ -100,7 +100,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   without an error, and that the header shows all of a confirmation or
   none of it from the smallest width up, with text at 100, 120 and 150 %.
   [Layout tests](../../../apps/desktop/src/ui/room.rs)
-  also check short windows, pending questions and offers.
+  also check short windows and offers. The
+  [turn trial](../../../apps/desktop/tests/window/other_agents.rs) checks
+  that a confirmation in a short window moves no question and leaves the
+  time it has been on screen alone.
   [Native](../../../apps/desktop/tests/TranscriptView.m) and
   [portable](../../../apps/desktop/src/portable/mod.rs) tests check
   that only the pressed Copy link changes and the text stays put. The
