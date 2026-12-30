@@ -55,8 +55,22 @@ impl Axio {
                 )
                 .child(muted(self.start_hint()))
         } else {
+            let agent = &p.chat().agent;
+            let question = card.is_some()
+                || form.is_some()
+                || agent
+                    .pending_review()
+                    .is_some_and(|(_, review)| review.open);
+            let latest = self.transcript.events.latest().filter(|_| {
+                !question
+                    && transcript::latest_strip(f32::from(room - px(12.)), self.text_size.factor())
+                        > 0
+                    && self.find.surface.is_none()
+                    && !self.decision_pending(window)
+            });
             // Return follows the link that Tab has selected in here.
             column()
+                .relative()
                 .key_context("Transcript")
                 .w_full()
                 .mb(px(8.))
@@ -70,6 +84,48 @@ impl Axio {
                     app.transcript.activate();
                 }))
                 .child(self.transcript.view.clone())
+                .when_some(latest, |s, new| {
+                    let status = if agent.asks().is_some() {
+                        Some("Needs you")
+                    } else {
+                        new.then_some("New below")
+                    };
+                    // Mask only the lower edge. Reflow here would move the
+                    // scroll limit that decides whether to show the button.
+                    s.child(
+                        row()
+                            .absolute()
+                            .bottom_0()
+                            .w_full()
+                            .justify_end()
+                            .bg(SURFACE_PANEL)
+                            .block_mouse_except_scroll()
+                            .pr(px(16.))
+                            .gap(px(8.))
+                            .when_some(status, |s, label| {
+                                s.child(
+                                    muted(label)
+                                        .id("latest-status")
+                                        .role(Role::Status)
+                                        .aria_label(label),
+                                )
+                            })
+                            .child(
+                                button(
+                                    "latest-reply",
+                                    "Latest",
+                                    Icon::Down,
+                                    Command::Chats(chats::Command::Latest),
+                                    cx,
+                                )
+                                .bg(SURFACE_RAISED)
+                                .aria_label("Jump to latest reply")
+                                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
+                                    w.prevent_default()
+                                }),
+                            ),
+                    )
+                })
         };
         let label = project_label(&self.projects, self.index);
         let compared = match &p.changes.snapshot {
@@ -115,12 +171,19 @@ impl Axio {
             )
             .children(self.web_status(self.narrow_prompt(window), cx))
             .child(self.access_status(cx));
+        // The box has an edge of 1 and 6 of room around its text view.
+        let left = px(7. + editor::TEXT_LEFT);
         #[cfg(not(feature = "voice-local"))]
-        let context = self.dictation_row(context, cx);
+        let context = self.dictation_row(context, left, cx);
         #[cfg(feature = "voice-local")]
-        let context = self.conversation_row(context, cx);
+        let send = self.voice_controls && self.agent_draft_ready() && !work::scripted();
         #[cfg(feature = "voice-local")]
-        let context = if self.voice_controls && self.agent_draft_ready() && !work::scripted() {
+        let context = {
+            let beside = send && !self.compact_prompt(window);
+            self.conversation_row(context, if beside { px(0.) } else { left }, cx)
+        };
+        #[cfg(feature = "voice-local")]
+        let context = if send {
             // An eligible draft is idle, so a voice message is what `context` shows.
             let feedback = self.voice_message.is_some();
             row()
@@ -158,6 +221,8 @@ impl Axio {
             .w_full()
             .h(editor_height)
             .child(self.editor.view.clone());
+        #[cfg(feature = "navigation-trial")]
+        let prompt = prompt.on_children_prepainted(runner::watch("draft".into()));
         let prompt = self.voice_prompt(prompt, cx);
         let prompt = prompt.when(self.project_composer(), |p| self.file_drop_target(p, cx));
         let composer = input(6., self.editor.focused(window, cx))

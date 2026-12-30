@@ -16,8 +16,7 @@ pub(super) struct Resolution {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum FileAction {
-    Keep,
+pub(super) enum FileAction {
     Save,
     Discard,
     Recreate,
@@ -25,37 +24,35 @@ enum FileAction {
 }
 
 impl FileAction {
-    fn button(self) -> PromptButton {
+    fn label(self) -> &'static str {
         match self {
-            Self::Keep => PromptButton::cancel("Keep open"),
-            Self::Review => PromptButton::new("Review changes"),
-            Self::Save => PromptButton::new("Save and close"),
-            Self::Discard => PromptButton::new("Discard and close"),
-            Self::Recreate => PromptButton::new("Recreate file"),
+            Self::Review => "Review changes",
+            Self::Save => "Save and close",
+            Self::Discard => "Discard and close",
+            Self::Recreate => "Recreate file",
         }
     }
 }
 
-// On macOS Return uses the first button, Space the last non-cancel button.
-fn actions(conflict: Option<&project::Conflict>) -> [FileAction; 3] {
+/// What the question offers beside keeping the file open.
+fn actions(conflict: Option<&project::Conflict>) -> [FileAction; 2] {
     use FileAction::*;
     let primary = match conflict {
         None => Save,
         Some(project::Conflict::Changed(_)) => Review,
         Some(project::Conflict::Unavailable) => Recreate,
     };
-    [Keep, Discard, primary]
+    [Discard, primary]
 }
 
 #[test]
-fn discard_is_neither_the_default_nor_the_initial_space_action() {
+fn discard_is_never_the_last_button() {
     for conflict in [
         None,
         Some(project::Conflict::Changed("disk".into())),
         Some(project::Conflict::Unavailable),
     ] {
         let choices = actions(conflict.as_ref());
-        assert_eq!(choices[0], FileAction::Keep);
         assert!(choices.contains(&FileAction::Discard));
         assert_ne!(choices.last(), Some(&FileAction::Discard));
     }
@@ -106,7 +103,7 @@ impl Axio {
     ) -> Option<Resolution> {
         let (file, buffer) = resolution_target(self.project(), self.decision_pending(window))?;
         // Closing Find may have detached the focused field. Give the
-        // native prompt a live responder to return to on cancellation.
+        // question a live one to return to on cancellation.
         self.focus_surface(window, cx);
         Some(Resolution {
             file,
@@ -121,7 +118,6 @@ impl Axio {
             return;
         };
         let file = &target.file;
-        let buttons = actions(target.buffer.conflict.as_ref()).map(FileAction::button);
         let (title, detail) = match target.buffer.conflict {
             Some(project::Conflict::Unavailable) => (
                 format!("Resolve unavailable file “{file}”?"),
@@ -136,10 +132,11 @@ impl Axio {
                 "Discard closes this tab and loses its unsaved edits.",
             ),
         };
-        let answer = window.prompt(PromptLevel::Warning, &title, Some(detail), &buttons, cx);
+        let answers = actions(target.buffer.conflict.as_ref()).map(|it| (it.label(), it));
+        let answer = decision::ask_or("Keep open", &title, detail, answers.into(), window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let choice = answer.await.ok();
+            let choice = answer.await;
             let _ = this.update_in(cx, move |app, window, cx| {
                 app.confirming = false;
                 app.finish_file_resolution(target, choice, window, cx);
@@ -152,16 +149,11 @@ impl Axio {
     pub(super) fn finish_file_resolution(
         &mut self,
         target: Resolution,
-        choice: Option<usize>,
+        choice: Option<FileAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(action) = choice
-            .and_then(|i| actions(target.buffer.conflict.as_ref()).get(i).copied())
-            .filter(|a| *a != FileAction::Keep)
-        else {
-            return;
-        };
+        let Some(action) = choice else { return };
         self.capture();
         if self.index != target.owner
             || self.document.revision() != target.revision

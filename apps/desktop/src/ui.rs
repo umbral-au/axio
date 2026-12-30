@@ -37,7 +37,7 @@ use page::Page;
 pub(crate) use theme::*;
 
 // Nobody reads a question in a window behind another one.
-fn in_front(window: &Window) -> bool {
+pub(crate) fn in_front(window: &Window) -> bool {
     #[cfg(feature = "window-trial")]
     // A trial's window is hidden, so it says which case it plays.
     let front = |_: &Window| window_trial::interaction::FRONT.get();
@@ -128,7 +128,9 @@ impl Render for Axio {
                 }
                 fits.then_some(open)
             });
-        let whole = composer && self.picker.is_none() && in_front(window);
+        // Nobody reads it under a question of Axio's own either.
+        let whole =
+            composer && self.picker.is_none() && !window.has_active_prompt() && in_front(window);
         let asked = self.project().chat().agent.pending_review();
         let asked = asked
             .filter(|(_, r)| whole && (r.open || card.is_some()))

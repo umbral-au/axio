@@ -553,9 +553,10 @@ plain output and the machine interface predictable.
 
 ### 48 · Measure the experience
 
-The manual rehearsal can measure first frame and key echo both idle
-and streaming on Linux and macOS. Collect streaming results on the
-next hosted rehearsal. Static editors skip unchanged layout and menu
+[Performance reports](performance.md#terminal-latency-of-a-prebuilt-binary)
+can measure first frame and key echo both idle
+and streaming on Linux and macOS when started by hand. Collect streaming
+results on the next such run. Static editors skip unchanged layout and menu
 searches. Terminal layout now lives separately from event handling. The
 [hosted rehearsal](performance.md#ledger)
 met the idle echo target on both Unix hosts. Repeat the macOS first

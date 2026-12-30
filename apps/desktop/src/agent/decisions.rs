@@ -198,6 +198,16 @@ impl Agent {
         mode == Mode::Alone && std::mem::take(&mut self.web)
     }
 
+    /// What the next turn may do, to tell whether it changed.
+    pub fn rights(&self) -> Rights {
+        Rights {
+            access: self.access,
+            consent: self.consent.clone(),
+            web: self.web,
+            allowed: self.allowed.clone(),
+        }
+    }
+
     /// Whether the running turn may search the web, or else the next one.
     pub fn web_search(&self) -> bool {
         self.flight.as_ref().map_or(self.web, |f| f.web)

@@ -1,11 +1,12 @@
 //! Hold the dictation key in a hidden window. The sound, the words and the
 //! speech model are made up, and no microphone or connection is opened.
 use super::list_key;
+use super::navigation::clicks::drawn;
 use crate::speech_model::Status;
 use crate::voice::{Effect, Mode};
 use crate::{Axio, Command, VoiceMessage, chats, voice};
 use dictation::Ended;
-use gpui::{AnyWindowHandle, AsyncApp, Keystroke, WindowHandle};
+use gpui::{AnyWindowHandle, AsyncApp, Keystroke, WindowHandle, px};
 use std::time::Duration;
 
 async fn until(
@@ -110,10 +111,18 @@ async fn first_time(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "offer", |app| app.voice.active.is_none()).await;
     key(handle, cx, "ctrl-space", false);
     handle
-        .update(cx, |app, w, cx| {
+        .read_with(cx, |app, _| {
             assert!(matches!(app.voice_message, Some(VoiceMessage::Model)));
             assert_eq!(app.speech.model.status(), Status::Missing(None));
             assert_eq!(app.model_action(), (Some("Download"), true));
+        })
+        .unwrap();
+    // What it says starts under the text of the draft.
+    let left = |cx: &mut AsyncApp, id: &'static str| drawn(handle, cx, &id.into()).unwrap().left();
+    let text = left(cx, "draft") + px(crate::editor::TEXT_LEFT);
+    assert_eq!(left(cx, "voice-feedback"), text);
+    handle
+        .update(cx, |app, w, cx| {
             app.act(Command::Voice(voice::Command::FetchModel(true)), w, cx);
         })
         .unwrap();

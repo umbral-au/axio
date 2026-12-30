@@ -6,7 +6,7 @@ use super::interaction::draw;
 use super::pictures::{act, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::changes::pull_request::{Action, says};
-use crate::runner::{press, shipped};
+use crate::runner::press;
 use crate::{activity, changes, chats, terminal, turns};
 use gpui::Focusable;
 use std::path::{Path, PathBuf};
@@ -261,14 +261,16 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // In the released app the question is Axio's own too, and the keyboard is
     // on the button that does nothing.
     for key in ["space", "enter"] {
-        shipped(handle, cx, |app, w, cx| {
-            app.act(
-                Command::Changes(changes::Command::PullRequest(Action::Send)),
-                w,
-                cx,
-            );
-            assert!(app.confirming && w.has_active_prompt());
-        });
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(
+                    Command::Changes(changes::Command::PullRequest(Action::Send)),
+                    w,
+                    cx,
+                );
+                assert!(app.confirming && w.has_active_prompt());
+            })
+            .unwrap();
         draw(handle, cx);
         list_key(handle, cx, key);
         until(handle, cx, "no to be taken", |app| !app.confirming).await;
