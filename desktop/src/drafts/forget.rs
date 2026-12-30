@@ -256,7 +256,9 @@ impl Axio {
                 // No list of saved chats is read, which could still have it.
                 app.confirming = true;
                 app.project_mut().loading = true;
-                Some((app.project().root.clone(), taken))
+                let root = app.project().root.clone();
+                app.show_next_chat(window, cx);
+                Some((root, taken))
             });
             let Ok(Some((root, taken))) = taken else {
                 return;

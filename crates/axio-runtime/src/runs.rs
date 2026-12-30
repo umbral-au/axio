@@ -4,9 +4,15 @@
 //! Desktop makes `runs/ID` in the data folder and then starts the engine,
 //! which refuses a folder that others can open. It holds:
 //!
-//! - `about`: what to do, as JSON. [`FORMAT`] says how to read the folder.
+//! - `about`: what to do, as JSON: `mode`, `prompt`, `pictures`, `project`,
+//!   `session`, `used` and `started`. `format` says how to read the folder:
+//!   [`FORMAT`] for a turn of Axio's own agent, [`AGENT_FORMAT`] for one of
+//!   another agent, which `agent` then describes.
+//!   `needs`, if it is there, names what else a reader has to know, or it
+//!   may only name the turn and stop it. No turn asks for anything yet.
 //!   `web_search` is `true` when the user switched the provider's search on
-//!   for the chat, which a turn that works without asking never has.
+//!   for the chat, which a turn that works without asking never has. Another
+//!   agent's turn does not have it.
 //! - `picture-N`: the prompt's pictures, from 1. `about` lists the
 //!   digest and size of each in the same order.
 //! - `record` and `errors`: the engine's standard output and error, which
@@ -16,21 +22,60 @@
 //!   empty until it is first held, which tells a turn that has yet to
 //!   start from one that ended. When it cannot be opened or tried, nobody
 //!   can tell, so the turn has not ended and its folder stays.
-//! - `desktop`: held, shared, by each Desktop that follows the turn.
-//! - `keep`: the user chose to let the turn work on as they quit. Without
-//!   it, a turn whose Desktop is gone makes no change of its own, so a
-//!   crash is not a choice. The next Desktop to follow the turn removes it.
+//! - `desktop`: held, shared, by each Desktop that follows the turn. The turn
+//!   holds it alone while it allows something itself.
+//! - `keep`: the user chose to let the turn work on as they quit. A crash is
+//!   not a choice, so without it nothing goes on changing files once every
+//!   Desktop is gone: a turn of Axio's own waits at its next change, and one
+//!   of an agent that acts without asking [ends](Run::abandoned). The next
+//!   Desktop to follow the turn removes it.
 //! - `answer-N`: the answer to question N, the first one that is given.
+//! - `steer-N`: a word from the user to another agent at work, from 1:
+//!   `{"steer":N,"message":"UUID","text":"…"}` and a line break. It gets its
+//!   name once it is whole and is never replaced, since one that cannot be
+//!   read counts as not arrived. Axio's own turns have none.
 //! - `stop`: asks the turn to stop. A turn whose folder is deleted stops too.
 //!
 //! The file tools stay out of the whole `runs` folder. A command the user
 //! let run can still write there, as it can write any of the user's files.
+//!
+//! # Turns of another agent
+//!
+//! The process that runs such a turn holds the folder and drives the other
+//! agent, a separate program. No command does this yet. `about` then has
+//! `message`, the UUID the prompt keeps wherever it waits and however often it
+//! is tried, and `agent`:
+//!
+//! ```json
+//! {"id":"example-1","kind":"acp","name":"Example agent",
+//!  "program":"/opt/example/bin/example-agent",
+//!  "command":["example-agent","--stdio"],"model":"…","effort":"…","anew":true}
+//! ```
+//!
+//! - `id` is the agent the user chose, and the chat belongs to it, whatever
+//!   its name becomes. `claude` and `codex` are the ids of the two that Axio
+//!   knows, and nothing else has them.
+//! - `kind` is `claude`, `codex`, or `acp` for any program that speaks the
+//!   Agent Client Protocol. Axio finds the first two by name on `PATH`. Only
+//!   `acp` has a `command`: the program and its arguments, as the user
+//!   entered them.
+//! - `program` is the file the user agreed to run, as an absolute path. If
+//!   the search leads to another one now, the turn is refused.
+//! - Without `model` or `effort` the agent uses its own default.
+//! - `anew` is `true` once the user agreed to a new conversation because the
+//!   agent lost the old one. It then starts with the chat's earlier text.
+//! - The agent's own id for the conversation is not here but in the session
+//!   log, which `session` names, so the two cannot be mixed up.
+//!
+//! The number is what protects these turns from an Axio that does not know
+//! of them. It names such a turn and can stop it, but it takes over no such
+//! folder, answers none of its questions and does not delete it while its
+//! lock is held.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axio_core::Picture;
@@ -38,18 +83,26 @@ use serde_json::Value;
 
 use crate::pictures;
 use crate::places::Places;
+use crate::session::feature;
 use crate::session::storage::{self, Access};
 
-/// The layout of the folder this version reads.
+/// The layout of the folder of a turn that Axio's own agent runs.
 pub const FORMAT: u64 = 1;
+/// The layout of the folder of a turn that another agent runs.
+pub const AGENT_FORMAT: u64 = 2;
 /// How often a turn looks for an answer or a request to stop.
 pub const POLL: Duration = Duration::from_millis(100);
 
 /// Room for the longest prompt with every byte escaped.
 const ABOUT_LIMIT: u64 = 1024 * 1024;
-/// Reading a lock takes a moment. Only another engine holds it longer.
-const LOCK_TRIES: u32 = 100;
+const ANOTHER_VERSION: &str =
+    "a different version of Axio made this turn, so this one cannot run it";
 const KEEP_LIMIT: u64 = 64;
+/// The longest name of an agent, a model or a level, in bytes.
+const NAME_LIMIT: usize = 100;
+/// The most parts of a command the user entered, and the longest part.
+const COMMAND_PARTS: usize = 64;
+const PART_LIMIT: usize = 4096;
 /// Far longer than an engine takes to start.
 const START: Duration = Duration::from_secs(60);
 
@@ -124,18 +177,128 @@ impl Kept {
     }
 }
 
+/// The other agent a turn is for, and what the user chose for it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Agent {
+    /// The chat belongs to this id.
+    pub id: String,
+    /// `claude`, `codex` or `acp`.
+    pub kind: String,
+    pub name: String,
+    /// The file the user agreed to run.
+    pub program: PathBuf,
+    /// The program and its arguments, only for `acp`.
+    pub command: Vec<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Start a new conversation in place of the one the agent lost.
+    pub anew: bool,
+}
+
+impl Agent {
+    /// Reads what `about` says, or `None` unless all of it can be used.
+    fn read(value: &Value) -> Option<Agent> {
+        let text = |value: &Value| {
+            let text = value.as_str()?;
+            let fits = !text.trim().is_empty()
+                && text.len() <= NAME_LIMIT
+                && !text.starts_with('-')
+                && !text.contains(char::is_control);
+            fits.then(|| text.to_owned())
+        };
+        // Left out means the agent's own.
+        let chosen = |value: &Value| match value {
+            Value::Null => Some(None),
+            value => text(value).map(Some),
+        };
+        let (id, kind) = (value["id"].as_str()?, value["kind"].as_str()?);
+        let known = |name: &str| matches!(name, "claude" | "codex");
+        if !storage::valid_id(id) || id != kind && (known(id) || known(kind)) {
+            return None;
+        }
+        let program = PathBuf::from(value["program"].as_str()?);
+        if !program.is_absolute() {
+            return None;
+        }
+        let command = match (kind, &value["command"]) {
+            ("claude" | "codex", Value::Null) => Vec::new(),
+            ("acp", Value::Array(parts)) if (1..=COMMAND_PARTS).contains(&parts.len()) => {
+                let part = |part: &Value| {
+                    let part = part.as_str()?;
+                    (part.len() <= PART_LIMIT && !part.contains('\0')).then(|| part.to_owned())
+                };
+                parts.iter().map(part).collect::<Option<Vec<_>>>()?
+            }
+            _ => return None,
+        };
+        if command
+            .first()
+            .is_some_and(|program| program.trim().is_empty())
+        {
+            return None;
+        }
+        Some(Agent {
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            name: text(&value["name"])?,
+            program,
+            command,
+            model: chosen(&value["model"])?,
+            effort: chosen(&value["effort"])?,
+            anew: match &value["anew"] {
+                Value::Null => false,
+                value => value.as_bool()?,
+            },
+        })
+    }
+}
+
+/// Whether this version knows all that `about` asks its reader to know.
+fn understood(about: &Value) -> bool {
+    match &about["needs"] {
+        Value::Null => true,
+        Value::Array(needs) => needs.iter().all(|need| need.as_str().is_some_and(feature)),
+        _ => false,
+    }
+}
+
+/// The id of a message, in the usual form of a UUID.
+fn message(value: &Value) -> Option<String> {
+    let id = value.as_str().filter(|id| id.len() == 36)?;
+    id.bytes()
+        .enumerate()
+        .all(|(at, byte)| match at {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+        .then(|| id.to_owned())
+}
+
+/// A word from the user to an agent at work.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Steer {
+    pub message: String,
+    pub text: String,
+}
+
 /// The folder of a turn this process runs, with its lock.
 pub struct Run {
     dir: PathBuf,
     mode: Mode,
+    message: String,
     prompt: String,
     pictures: Vec<Picture>,
     web_search: bool,
+    session: Option<String>,
     _lock: File,
 }
 
-fn refuse(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message)
+fn refuse(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+fn incomplete() -> io::Error {
+    refuse("the turn's folder is not complete")
 }
 
 /// Checks that `path` is a real folder that only the user can open.
@@ -154,14 +317,15 @@ fn folder(path: &Path) -> io::Result<()> {
 }
 
 /// At most `limit` bytes of a file only the user can change, or `None`
-/// when it does not exist.
+/// when it does not exist. An [`InvalidInput`](io::ErrorKind::InvalidInput)
+/// is about the file itself, and any other error may be about them all.
 fn read(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
     let file = match storage::open(path, Access::Read) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    storage::private(path, &file.metadata()?)?;
+    storage::private(path, &file.metadata()?).map_err(|error| refuse(error.to_string()))?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
@@ -179,7 +343,7 @@ fn shown(dir: &Path, listed: &Value) -> io::Result<Vec<Picture>> {
     let listed = listed
         .as_array()
         .filter(|listed| listed.len() <= pictures::EACH_PROMPT)
-        .ok_or_else(|| refuse("the turn's folder is not complete"))?;
+        .ok_or_else(incomplete)?;
     let changed = || refuse("a picture of this turn is missing or damaged");
     let mut found = Vec::with_capacity(listed.len());
     for (index, entry) in listed.iter().enumerate() {
@@ -198,28 +362,52 @@ fn shown(dir: &Path, listed: &Value) -> io::Result<Vec<Picture>> {
 
 /// Takes the lock of a folder no engine has used.
 fn lock(path: &Path) -> io::Result<File> {
-    let used = || refuse("this turn has already run");
     let mut file = storage::open(path, Access::Lock)?;
-    for _ in 0..LOCK_TRIES {
-        match file.try_lock() {
-            Ok(()) => {
-                if file.metadata()?.len() > 0 {
-                    return Err(used());
-                }
-                file.write_all(b"held\n")?;
-                return Ok(file);
-            }
-            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
-            Err(TryLockError::Error(error)) => return Err(error),
-        }
+    // Only another engine holds it for longer than a moment.
+    if !storage::hold(|| file.try_lock())? || file.metadata()?.len() > 0 {
+        return Err(refuse("this turn has already run"));
     }
-    Err(used())
+    file.write_all(b"held\n")?;
+    Ok(file)
 }
 
 impl Run {
-    /// Takes over the folder that Desktop made for the turn `id` in the
-    /// data folder `data`.
+    /// Takes over the folder that Desktop made for the turn `id` of Axio's
+    /// own agent in the data folder `data`.
     pub fn open(data: &Path, id: &str) -> io::Result<Run> {
+        let (dir, about) = Run::find(data, id)?;
+        if about["format"] == AGENT_FORMAT
+            && let Some(agent) = Agent::read(&about["agent"])
+        {
+            return Err(refuse(format!("this turn is for {}", agent.name)));
+        }
+        if about["format"] != FORMAT || !understood(&about) {
+            return Err(refuse(ANOTHER_VERSION));
+        }
+        // No Axio writes this. The prompt was not meant for Axio's own model.
+        if !about["agent"].is_null() {
+            return Err(incomplete());
+        }
+        Run::take(dir, &about)
+    }
+
+    /// Takes over the folder of a turn that another agent runs.
+    pub fn open_for_agent(data: &Path, id: &str) -> io::Result<(Run, Agent)> {
+        let (dir, about) = Run::find(data, id)?;
+        if about["format"] == FORMAT {
+            return Err(refuse("this turn is for Axio's own agent"));
+        }
+        if about["format"] != AGENT_FORMAT || !understood(&about) {
+            return Err(refuse(ANOTHER_VERSION));
+        }
+        let agent = Agent::read(&about["agent"])
+            .filter(|_| about["web_search"].is_null() && message(&about["message"]).is_some())
+            .ok_or_else(incomplete)?;
+        Ok((Run::take(dir, &about)?, agent))
+    }
+
+    /// The turn's folder and what its `about` says.
+    fn find(data: &Path, id: &str) -> io::Result<(PathBuf, Value)> {
         if !storage::valid_id(id) {
             return Err(refuse("the turn's id is not valid"));
         }
@@ -228,44 +416,48 @@ impl Run {
         let dir = runs.join(id);
         folder(&runs)?;
         folder(&dir)?;
-        let about = read(&dir.join("about"), ABOUT_LIMIT)?
-            .ok_or_else(|| refuse("the turn's folder is not complete"))?;
-        let about: Value = serde_json::from_slice(&about)
-            .map_err(|_| refuse("the turn's folder is not complete"))?;
-        if about["format"] != FORMAT {
-            return Err(refuse(
-                "a different version of Axio made this turn, so this one cannot run it",
-            ));
-        }
+        let about = read(&dir.join("about"), ABOUT_LIMIT)?.ok_or_else(incomplete)?;
+        let about = serde_json::from_slice(&about).map_err(|_| incomplete())?;
+        Ok((dir, about))
+    }
+
+    fn take(dir: PathBuf, about: &Value) -> io::Result<Run> {
         let mode = match about["mode"].as_str() {
             Some("read") => Mode::Read,
             Some("review") => Mode::Review,
             Some("alone") => Mode::Alone,
-            _ => return Err(refuse("the turn's folder is not complete")),
+            _ => return Err(incomplete()),
         };
         let web_search = match &about["web_search"] {
             Value::Null => false,
             Value::Bool(on) => *on,
-            _ => return Err(refuse("the turn's folder is not complete")),
+            _ => return Err(incomplete()),
         };
         if web_search && mode == Mode::Alone {
             return Err(refuse(
                 "a turn that works without asking cannot search the web",
             ));
         }
-        let prompt = about["prompt"]
-            .as_str()
-            .ok_or_else(|| refuse("the turn's folder is not complete"))?
-            .to_owned();
-        let pictures = shown(&dir, &about["pictures"])?;
+        let prompt = about["prompt"].as_str().ok_or_else(incomplete)?.to_owned();
+        // Before anything slow, or a window that attaches now could take
+        // the turn for one that never started.
+        let lock = lock(&dir.join("lock"))?;
         Ok(Run {
-            _lock: lock(&dir.join("lock"))?,
+            _lock: lock,
+            pictures: shown(&dir, &about["pictures"])?,
             dir,
             mode,
+            message: message(&about["message"]).unwrap_or_default(),
             prompt,
-            pictures,
             web_search,
+            session: about["session"].as_str().map(str::to_owned),
         })
+    }
+
+    /// The turn's id, which names its folder.
+    pub fn id(&self) -> &str {
+        let name = self.dir.file_name();
+        name.and_then(OsStr::to_str).unwrap_or_default()
     }
 
     pub fn mode(&self) -> Mode {
@@ -276,6 +468,11 @@ impl Run {
         &self.prompt
     }
 
+    /// The prompt's id, which is empty in a turn of Axio's own agent.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     /// The prompt's pictures with their files.
     pub fn pictures(&self) -> &[Picture] {
         &self.pictures
@@ -284,6 +481,12 @@ impl Run {
     /// Whether the user switched web search on for the chat.
     pub fn web_search(&self) -> bool {
         self.web_search
+    }
+
+    /// The session the turn continues, for a turn of another agent. Axio's
+    /// own agent gets it as an argument.
+    pub fn session(&self) -> Option<&str> {
+        self.session.as_deref()
     }
 
     /// Whether the turn has to stop, because someone asked for that or
@@ -305,13 +508,35 @@ impl Run {
         file.try_lock().is_err()
     }
 
+    /// Whether the turn is left to itself: no Desktop follows it, and none
+    /// said what is to become of it, with `keep` or with `stop`. When that
+    /// cannot be told, the answer is yes, so an agent that nobody could hold
+    /// back does not go on.
+    pub fn abandoned(&self) -> bool {
+        // A Desktop that leaves says so before it lets go of its place, and one
+        // that comes waits for the place before it removes `keep`. So this
+        // holds it until the end.
+        let place = storage::open(&self.dir.join("desktop"), Access::Lock);
+        if let Ok(place) = &place
+            && matches!(place.try_lock(), Err(TryLockError::WouldBlock))
+        {
+            return false;
+        }
+        let kept = self.mode == Mode::Alone && self.kept().is_some();
+        !kept && !self.stopping()
+    }
+
     /// Whether the turn may allow the action in question `request` itself.
     /// It may only when the user chose to let it work on, no Desktop follows
     /// it, and Desktop had not shown them this question.
     pub fn decides(&self, request: u64) -> bool {
-        self.mode == Mode::Alone
-            && !self.attended()
-            && self.kept().is_some_and(|seen| seen < request)
+        self.chosen(request) && !self.attended()
+    }
+
+    /// Whether the user let the turn work on before question `request` was
+    /// shown to them.
+    fn chosen(&self, request: u64) -> bool {
+        self.mode == Mode::Alone && self.kept().is_some_and(|seen| seen < request)
     }
 
     /// The last question Desktop had seen when the user let the turn work
@@ -324,17 +549,55 @@ impl Run {
         (text == format!("{{\"seen\":{seen}}}\n")).then_some(seen)
     }
 
-    /// Allows the action in question `request`, unless it has an answer.
-    pub fn allow(&self, request: u64) -> io::Result<()> {
+    /// Allows the action in question `request` if the turn [may](Run::decides)
+    /// and it has no answer yet, and returns whether it did. A Desktop that
+    /// comes meanwhile waits until the answer is there.
+    pub fn allow(&self, request: u64) -> io::Result<bool> {
+        if !self.chosen(request) {
+            return Ok(false);
+        }
+        let Ok(place) = storage::open(&self.dir.join("desktop"), Access::Lock) else {
+            return Ok(false);
+        };
+        // One may have come and gone since.
+        if place.try_lock().is_err() || !self.chosen(request) {
+            return Ok(false);
+        }
         let path = self.dir.join(format!("answer-{request}"));
-        let mut answer = storage::open(&path, Access::New)?;
-        writeln!(answer, "{{\"request\":{request},\"allow\":true}}")
+        let mut answer = match storage::open(&path, Access::New) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+            answer => answer?,
+        };
+        writeln!(answer, "{{\"request\":{request},\"allow\":true}}")?;
+        Ok(true)
     }
 
     /// The answer to question `request`, of at most `limit` bytes, or
     /// `None` while there is none.
     pub fn answer(&self, request: u64, limit: usize) -> io::Result<Option<Vec<u8>>> {
         read(&self.dir.join(format!("answer-{request}")), limit as u64)
+    }
+
+    /// Word `number` from the user to the agent at work, or `None` while
+    /// there is none. An [`InvalidInput`](io::ErrorKind::InvalidInput) means
+    /// that this one can never be used. Any other error says nothing about it,
+    /// and the next one would have the same.
+    pub fn steer(&self, number: u64) -> io::Result<Option<Steer>> {
+        let Some(bytes) = read(&self.dir.join(format!("steer-{number}")), ABOUT_LIMIT)? else {
+            return Ok(None);
+        };
+        let unusable = || refuse("the word to the agent cannot be read");
+        let steer: Value = serde_json::from_slice(&bytes).map_err(|_| unusable())?;
+        let text = steer["text"]
+            .as_str()
+            .filter(|text| !text.trim().is_empty());
+        let text = text.ok_or_else(unusable)?.to_owned();
+        let message = message(&steer["message"]).ok_or_else(unusable)?;
+        let exact = serde_json::json!({"steer":number,"message":message,"text":text});
+        if !bytes.ends_with(b"\n") || steer != exact {
+            return Err(unusable());
+        }
+        Ok(Some(Steer { message, text }))
     }
 }
 
@@ -353,6 +616,8 @@ pub struct Sent {
     /// Whether this version can read the rest of the folder. Any version
     /// can tell whether the turn lives, and stop it.
     pub known: bool,
+    /// The name of the other agent that runs the turn, if one does.
+    pub agent: Option<String>,
     pub project: Option<String>,
     pub at: Option<SystemTime>,
     /// The session the turn continues.
@@ -397,8 +662,12 @@ fn sent(dir: &Path) -> Option<Sent> {
     let about = read(&dir.join("about"), ABOUT_LIMIT).ok()??;
     let about: Value = serde_json::from_slice(&about).ok()?;
     let at = about["started"].as_u64().map(Duration::from_millis);
+    let understood = understood(&about);
+    let agent =
+        Agent::read(&about["agent"]).filter(|_| understood && about["format"] == AGENT_FORMAT);
     Some(Sent {
-        known: about["format"] == FORMAT,
+        known: understood && about["format"] == FORMAT || agent.is_some(),
+        agent: agent.map(|agent| agent.name),
         project: about["project"].as_str().map(str::to_owned),
         session: about["session"].as_str().map(str::to_owned),
         at: at.and_then(|at| UNIX_EPOCH.checked_add(at)),
@@ -513,27 +782,5 @@ impl Seen {
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_lock_that_cannot_be_tried_says_nothing_about_its_turn() {
-        // Neither system locks these.
-        #[cfg(target_os = "linux")]
-        let odd = {
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut options = fs::OpenOptions::new();
-            options.read(true).custom_flags(libc::O_PATH);
-            options.open("/").unwrap()
-        };
-        #[cfg(target_os = "macos")]
-        let odd = File::from(std::os::fd::OwnedFd::from(io::pipe().unwrap().0));
-        let turn = Seen {
-            id: "one".into(),
-            sent: None,
-            dir: PathBuf::new(),
-        };
-        assert_eq!(turn.held(&odd), State::Unknown);
-    }
-}
+#[cfg(test)]
+mod tests;

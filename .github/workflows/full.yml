@@ -34,3 +34,4 @@ jobs:
     with:
       portable: true
       mac: true
+      variants: true

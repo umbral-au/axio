@@ -74,6 +74,10 @@ impl Axio {
             .child(div().flex_1())
             .child(muted(keys::hint("⌘O", "Ctrl+O"))),
         );
+        let reading = self
+            .folders_here()
+            .iter()
+            .any(|&i| self.projects[i].loading);
         if let Some(field) = self.input {
             top = top.child(
                 column()
@@ -107,7 +111,7 @@ impl Axio {
                                     && !self.archived
                                     && !query.is_empty(),
                                 |s| {
-                                    if self.project().loading {
+                                    if reading {
                                         s.child(muted("Reading…"))
                                     } else {
                                         s.child(
@@ -147,7 +151,7 @@ impl Axio {
                 && self.index != 0
                 && !self.archived
                 && !query.is_empty()
-                && !self.project().loading
+                && !reading
             {
                 top = top.child(
                     button(
@@ -209,6 +213,7 @@ impl Axio {
                 }),
             );
         }
+        let scale = self.text_size.factor();
         let mut items = browse::Rows::default();
         let list = column()
             .id("project-browser")
@@ -217,56 +222,52 @@ impl Axio {
             .gap(px(2.));
         let mut found = false;
         let mut first_match = !self.archived && !query.is_empty();
-        for (i, p) in self.projects.iter().enumerate().skip(1) {
-            if p.root.as_os_str().is_empty() {
-                continue;
-            }
-            let rows = p.matching(&query, self.archived);
+        let shown = (self.index, self.project().selected);
+        for home in group::homes(&self.projects) {
+            let members = group::members(&self.projects, home);
+            let member = || members.iter().map(|&i| &self.projects[i]);
+            let here = members.contains(&self.index);
+            let rows = group::rows(&self.projects, home, &query, self.archived, shown);
             let load_archives =
-                self.archived && self.index == i && p.has_archives() && query.is_empty();
-            let saved = if self.index == i {
-                p.visible_saved(&query, self.archived)
-            } else if query.is_empty() && !self.archived {
-                p.kept_chats()
-            } else {
-                Vec::new()
-            };
-            let page = (!self.archived && self.index == i)
-                .then(|| p.saved_page(&query))
-                .flatten();
+                self.archived && here && member().any(Project::has_archives) && query.is_empty();
+            let saved = group::saved(&self.projects, home, &query, self.archived, self.index);
+            let pages: Vec<_> = members
+                .iter()
+                .filter(|_| here && !self.archived)
+                .filter_map(|&i| Some((i, self.projects[i].saved_page(&query)?)))
+                .collect();
             if (!query.is_empty() || self.archived)
                 && rows.is_empty()
                 && saved.is_empty()
                 && !load_archives
-                && !page.is_some_and(|page| {
-                    page.offset != 0 || page.offset_for(saved::Direction::Older).is_some()
-                })
+                && !pages.iter().any(|(_, page)| page.paged())
             {
                 continue;
             }
             found = true;
-            let collapsed = p.collapsed && query.is_empty() && !self.archived;
+            let collapsed = self.projects[home].collapsed && query.is_empty() && !self.archived;
             // An expanded project's chats show their own.
             let mut states = if collapsed {
-                project_states(&p.work.chats)
+                project_states(member().flat_map(|p| &p.work.chats))
             } else {
                 Vec::new()
             };
-            let waiting = p.waiting_follow_ups(None);
+            let waiting: usize = member().map(|p| p.waiting_follow_ups(None)).sum();
             if collapsed && waiting > 0 {
                 states.push((format!("{waiting} waiting"), STATUS_INFO_FG));
             }
             items.push(
                 button(
-                    format!("project-{i}"),
-                    project_label(&self.projects, i),
+                    format!("project-{home}"),
+                    project_label(&self.projects, home),
                     if collapsed { Icon::Folder } else { Icon::Down },
-                    Command::Project(i),
+                    // On screen already, whichever chat of it: fold or unfold.
+                    Command::Project(if here { self.index } else { home }),
                     cx,
                 )
                 .aria_label(format!(
                     "{} · {}{}",
-                    project_label(&self.projects, i),
+                    project_label(&self.projects, home),
                     if collapsed { "collapsed" } else { "expanded" },
                     spoken(&states)
                 ))
@@ -277,24 +278,24 @@ impl Axio {
                 .when_some(states.into_iter().next(), |r, (label, color)| {
                     r.child(muted(label).text_color(color).flex_shrink_0())
                 })
-                .when(p.buffers.values().any(project::Buffer::dirty), |s| {
-                    s.child(dot(STATUS_INFO_FG))
-                }),
-                collapsed && i == self.index,
+                .when(
+                    member().any(|p| p.buffers.values().any(project::Buffer::dirty)),
+                    |s| s.child(dot(STATUS_INFO_FG)),
+                ),
+                collapsed && here,
             );
             if collapsed {
                 continue;
             }
-            if i == self.index
-                && !self.archived
-                && query.is_empty()
-                && (p.recoverable || p.drafts.is_some())
-            {
-                let label = p.drafts.as_ref().map_or("Recover workspace…", |r| r.label);
+            let p = self.project();
+            // Each folder has recovery copies of its own.
+            let own = |label: &str| in_branch(label, group::branch(&self.projects, self.index));
+            if here && !self.archived && query.is_empty() && (p.recoverable || p.drafts.is_some()) {
+                let label = own(p.drafts.as_ref().map_or("Recover workspace…", |r| r.label));
                 items.push(
                     button(
                         "project-recovery",
-                        label,
+                        label.clone(),
                         Icon::History,
                         Command::DraftRecovery,
                         cx,
@@ -304,11 +305,11 @@ impl Axio {
                     false,
                 );
             }
-            if i == self.index && !self.archived && query.is_empty() && p.queues_found {
+            if here && !self.archived && query.is_empty() && p.queues_found {
                 items.push(
                     button(
                         "project-queues",
-                        "Recover follow-ups…",
+                        own("Recover follow-ups…"),
                         Icon::History,
                         Command::FollowUpRecovery,
                         cx,
@@ -317,9 +318,12 @@ impl Axio {
                     false,
                 );
             }
-            let names = chat_names(&p.work.chats);
-            for n in rows {
+            let names: Vec<_> = member().map(|p| chat_names(&p.work.chats)).collect();
+            for (i, n) in rows {
+                let p = &self.projects[i];
                 let c = &p.work.chats[n];
+                let branch = group::branch(&self.projects, i);
+                let names = &names[members.iter().position(|&m| m == i).unwrap()];
                 let mut states = chat_states(c);
                 // Archived chats only say whether they finished.
                 states.retain(|(label, _)| !self.archived || label == "Done");
@@ -328,13 +332,13 @@ impl Axio {
                     .message_match(c, &query)
                     .map(saved::Match::summary)
                     .or_else(|| c.prompt_preview(&query));
-                let selected = i == self.index && n == p.selected;
+                let selected = (i, n) == shown;
                 // The macOS adapter drops the selected state of a button, so
                 // the name carries it too.
                 let mut heard = format!(
                     "{} {}{}{}",
                     if self.archived { "Restore" } else { "Open" },
-                    names[n],
+                    in_branch(&names[n], branch),
                     spoken(&states),
                     if selected { " · selected" } else { "" }
                 );
@@ -347,7 +351,7 @@ impl Axio {
                 }
                 let mut r = row()
                     .id(format!("session-{i}-{n}"))
-                    .h(px(if preview.is_some() { 51. } else { 32. }))
+                    .h(row_height(branch.is_some() || preview.is_some(), scale))
                     .ml(px(12.))
                     .px(px(7.))
                     .border_2()
@@ -371,9 +375,7 @@ impl Axio {
                         column()
                             .flex_1()
                             .child(div().min_w_0().truncate().child(title))
-                            .when_some(preview, |s, snippet| {
-                                s.child(muted(snippet).truncate().text_color(STATUS_INFO_FG))
-                            }),
+                            .children(second_line(branch, preview)),
                     )
                     .on_click(cx.listener(move |a, _, w, cx| a.act(Command::Chat(i, n), w, cx)));
                 if first_match {
@@ -392,10 +394,10 @@ impl Axio {
                 items.push(r, selected);
             }
             if !self.archived || load_archives || !saved.is_empty() {
-                if i == self.index && query.is_empty() {
-                    let label = if p.loading {
+                if here && query.is_empty() {
+                    let label = if member().any(|p| p.loading) {
                         "Reading saved chats…"
-                    } else if p.catalog.is_none() {
+                    } else if member().all(|p| p.catalog.is_none()) {
                         "Load saved chats"
                     } else {
                         "Refresh history"
@@ -408,12 +410,14 @@ impl Axio {
                         false,
                     );
                 }
-                if let Some(page) = page {
+                for (i, page) in pages {
                     use saved::Direction::*;
-                    let paged = page.offset != 0 || page.offset_for(Older).is_some();
+                    let branch = group::branch(&self.projects, i);
+                    let named = |label: &str| in_branch(label, branch);
+                    let paged = page.paged();
                     let replies = !page.matches.is_empty();
                     if paged || replies {
-                        let mut heading = String::from(if replies {
+                        let mut heading = named(if replies {
                             "Questions and replies"
                         } else {
                             "Saved"
@@ -425,23 +429,26 @@ impl Axio {
                                 page.offset + page.rows.len()
                             ));
                         }
-                        items.info(muted(heading).ml(px(20.)).mt(px(6.)));
+                        items.info(muted(heading).truncate().ml(px(20.)).mt(px(6.)));
                     }
                     for (direction, label, icon) in [
                         (Newer, "Newer chats", Icon::Up),
                         (Older, "Older chats", Icon::Down),
                     ] {
                         if page.offset_for(direction).is_some() {
+                            let page = Command::SavedPage(i, direction);
                             items.push(
-                                button(label, label, icon, Command::SavedPage(i, direction), cx)
+                                button(page_row(label, i), named(label), icon, page, cx)
                                     .ml(px(10.))
-                                    .aria_label(format!("{label} · saved history")),
+                                    .aria_label(format!("{} · saved history", named(label))),
                                 false,
                             );
                         }
                     }
                 }
-                for chat in saved {
+                for (i, chat) in saved {
+                    let p = &self.projects[i];
+                    let branch = group::branch(&self.projects, i);
                     let waiting = p.waiting_follow_ups(Some(&chat.key));
                     let left = p.left_open(chat);
                     let unread = left.is_some_and(|left| left.unread);
@@ -459,14 +466,15 @@ impl Axio {
                     let label = p.saved_label(chat).to_owned();
                     let excerpt = p.saved_match(&chat.id, &query).map(saved::Match::summary);
                     let mut heard = format!(
-                        "{}{label} · {state}",
+                        "{}{} · {state}",
                         if self.archived {
                             "Restore "
                         } else if p.is_pinned(chat) {
                             "Pinned · "
                         } else {
                             ""
-                        }
+                        },
+                        in_branch(&label, branch)
                     );
                     if unread {
                         heard.push_str(" · unread");
@@ -478,8 +486,8 @@ impl Axio {
                     items.push(
                         button(
                             format!("saved-{i}-{}", chat.id),
-                            // With an excerpt, the title sits above it instead.
-                            if excerpt.is_some() {
+                            // Above a second line, the title is part of that column.
+                            if branch.is_some() || excerpt.is_some() {
                                 String::new()
                             } else {
                                 label.clone()
@@ -495,13 +503,13 @@ impl Axio {
                         .aria_label(heard)
                         .ml(px(10.))
                         .when(unread, |r| r.child(dot(STATUS_INFO_FG)))
-                        .map(|r| match excerpt {
+                        .map(|r| match second_line(branch, excerpt) {
                             None => r.child(div().flex_1()),
-                            Some(excerpt) => r.h(px(51.)).child(
+                            Some(line) => r.h(row_height(true, scale)).child(
                                 column()
                                     .flex_1()
                                     .child(div().min_w_0().truncate().child(label))
-                                    .child(muted(excerpt).truncate().text_color(STATUS_INFO_FG)),
+                                    .child(line),
                             ),
                         })
                         .child(match ended {
@@ -623,6 +631,35 @@ impl Axio {
     }
 }
 
+// A row with a second line grows with the text.
+fn row_height(two_lines: bool, scale: f32) -> gpui::Pixels {
+    px(if two_lines { 51. * scale.max(1.) } else { 32. })
+}
+
+// Where a chat works if that isn't the project's own folder, then the words a
+// search found in it. The row's accessible name has the branch in full.
+fn second_line(branch: Option<&str>, preview: Option<String>) -> Option<Div> {
+    let Some(mut text) = preview else {
+        return Some(muted(branch?.to_owned()).truncate());
+    };
+    if let Some(branch) = branch {
+        text = format!("{} · {text}", group::short(branch, 16));
+    }
+    Some(muted(text).truncate().text_color(STATUS_INFO_FG))
+}
+
+fn in_branch(label: &str, branch: Option<&str>) -> String {
+    match branch {
+        Some(branch) => format!("{label} · {branch}"),
+        None => label.to_owned(),
+    }
+}
+
+// The row that turns a page of saved chats, so that focus can stay on it.
+pub(crate) fn page_row(label: &str, project: usize) -> String {
+    format!("{label}-{project}")
+}
+
 // What a chat's row says about it, most urgent first. The row has room for
 // one at the narrowest width, and its accessible name lists them all. Drafts
 // and follow-ups are private, so neither shows any of its text.
@@ -664,10 +701,12 @@ fn chat_states(chat: &project::Chat) -> Vec<(String, gpui::Rgba)> {
 
 // The same for a collapsed project. A chat waiting for review is still
 // running, but counts once.
-fn project_states(chats: &[project::Chat]) -> Vec<(String, gpui::Rgba)> {
+fn project_states<'a>(
+    chats: impl IntoIterator<Item = &'a project::Chat>,
+) -> Vec<(String, gpui::Rgba)> {
     let (mut waiting, mut running, mut queued) = (0, 0, 0);
     let (mut failed, mut unread) = (0, 0);
-    for chat in chats.iter().filter(|c| !c.archived) {
+    for chat in chats.into_iter().filter(|c| !c.archived) {
         if chat.agent.pending_review().is_some() {
             waiting += 1;
         } else if chat.agent.running() {

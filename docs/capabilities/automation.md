@@ -1046,9 +1046,10 @@ permission modes keep working names until the first terminal release.
       exclude files and review the edit count before applying. Check all
       selected drafts and files again. Keep changes in unsaved tabs with
       per-file undo and a way to reverse the latest batch.
-  47. Switch existing local Git worktrees as separate projects. Confirm
-      before opening another folder and recheck its repository, branch
-      and commit. Keep drafts, tabs and running work in their project.
+  47. Switch existing local Git worktrees, each with its own state.
+      Confirm before opening another folder and recheck its repository,
+      branch and commit. Keep drafts, tabs and running work in their
+      folder.
   48. Quote an added or removed line in the current draft with its
       comparison, file and line number. Refuse stale choices, preserve
       Undo and require a separate send.
@@ -1158,6 +1159,49 @@ permission modes keep working names until the first terminal release.
       never show it and never pass it as an argument or a variable. Offer
       it when a prompt or a finished turn lacks the key, and keep the
       draft. Say when the provider's variable comes first.
+  72. List a project and its open worktrees under one heading, in one
+      order for the screen and the keyboard. Name a worktree's chat by
+      its branch there, by project and branch in Commands, in Activity
+      and in the question about agents at work, and show the branch
+      beside the prompt before sending. Keep a row for a worktree with
+      unsaved edits, an open terminal or copies to recover. Start new
+      chats in the main folder unless asked otherwise. Only one in the
+      same folder may do what the chat on screen may, and an unused chat
+      without a row keeps no permission. Close the project with its
+      worktrees after one question, or none of them. Read the relation
+      from Git's records without starting Git, save nothing about it and
+      open no folder because of it. Without its main folder, or with
+      records that belong to another one, a worktree is a project of its
+      own. Each folder keeps its own files, terminals, drafts and one
+      writer at a time.
+- **Verification for 72.** [Group tests](../../desktop/src/group.rs) read
+  records that Git wrote, for named, detached and nested worktrees and a
+  submodule, and refuse copied, moved and altered ones and links to a
+  name with hidden characters. They cover the order of the list, unused
+  chats and what they may do, saved chats and writers in two folders.
+  [Agent tests](../../desktop/src/agent/tests.rs) let the engine write in
+  both at once. [Recovery tests](../../desktop/src/drafts/tests.rs)
+  close a group whole or not at all, without stopping the worker that
+  saves drafts, and [place tests](../../desktop/src/drafts/place/tests.rs)
+  restore one from a list that says nothing about it and know when the
+  next window is full. [Picker tests](../../desktop/src/picker.rs) cover
+  the names. The [window trial](../../desktop/tests/window/worktrees.rs)
+  walks and folds the list, starts chats in both folders, checks that no
+  permission comes back with an unused one and closes them.
+  74. Show the pull request of a project's branch and its state through the
+      person's own signed-in `gh`. Refuse a remote whose addresses for
+      reading and pushing name different repositories. Open only the page
+      of that pull request. Ask GitHub only after a click, and end open
+      questions with their project. Never read the token.
+- **Verification for 74.** [Pull request tests](../../desktop/src/changes/pull_request/tests.rs)
+  use a made-up `gh`. They cover signing out, strange and endless answers,
+  a fork and different addresses for reading and pushing. They run on
+  macOS and Linux. The tests of
+  [addresses](../../desktop/src/changes/pull_request/remote.rs) and
+  [late answers](../../desktop/src/changes/pull_request/control.rs) run on
+  Windows as well. The [window trial](../../desktop/tests/window/pull_requests.rs)
+  signs in, shows one, looks again and closes the project during a look.
+  Nothing has been tried against GitHub itself yet.
 - **Verification for 71.** [Key tests](../../desktop/src/api_key.rs) cover
   what counts as a key, where one comes from and the pipe to the helper.
   On Linux they also save and remove a made-up key with the engine, and
@@ -1226,7 +1270,9 @@ permission modes keep working names until the first terminal release.
   covers a failed model check.
 - **Verification for 63.** [Queue tests](../../desktop/src/work/queue/tests.rs)
   cover each kind of ending, edited and dropped messages, recovered
-  queues, a busy folder and a chat without a permission.
+  queues, a busy folder and a chat without a permission. They also check
+  that a message is in its turn's folder before it leaves the queue, and
+  that this folder stays until the message is back in the queue's copy.
   [Agent tests](../../desktop/src/agent/tests.rs) cover a stop that comes
   too late and a refusal hidden by a tool error. The
   [window trial](../../desktop/tests/window/access.rs) sends off screen

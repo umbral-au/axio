@@ -26,6 +26,7 @@ mod window_trial;
 #[cfg(not(axio_appkit))]
 use portable as editor;
 mod find;
+mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
@@ -298,6 +299,8 @@ enum Command {
     WebSearch,
     Choose(choice::Pick),
     NewChat,
+    // In the folder on screen, not in the project's main one.
+    NewChatHere,
     Chat(usize, usize),
     Returned(u64),
     GoOn(u64),
@@ -310,6 +313,7 @@ enum Command {
     ApplyTitle,
     Search,
     CancelField,
+    PullRequest(changes::pull_request::Action),
     LoadSaved,
     SearchSaved,
     SearchMessages,
@@ -478,6 +482,7 @@ struct Axio {
     document_search: find::Options,
     find_revision: u64,
     replacement: Option<Editor>,
+    pulls: changes::pull_request::Pulls,
     find: Option<find::Surface>,
     find_count: String,
     page_find: find::History,
@@ -763,6 +768,7 @@ impl Axio {
             app.cancel_voice();
             app.speech.model.stop();
             app.signing_in = None;
+            app.pulls.stop();
             #[cfg(feature = "voice-local")]
             app.interrupt_reply();
             app.stop_agents();
@@ -831,6 +837,7 @@ impl Axio {
             document_search: Default::default(),
             find_revision: 0,
             replacement: None,
+            pulls: Default::default(),
             find: None,
             find_count: String::new(),
             page_find: find::History::default(),
@@ -879,7 +886,7 @@ impl Axio {
         app.load_words();
         app.load_last_choice();
         let reopen = app.find_place(cx);
-        app.pick_up_turns();
+        app.pick_up_turns(cx);
         cx.background_executor()
             .spawn(async {
                 if let (Ok(exe), Ok(data)) = (work::executable(), drafts::data_dir()) {
@@ -1116,6 +1123,9 @@ impl Axio {
         self.asked = None;
         if window.is_window_active() {
             self.refresh_visible(window, cx);
+            for i in 1..self.projects.len() {
+                self.refresh_branch(i, cx);
+            }
         } else {
             self.grid_link = false;
             self.grid_press = None;
@@ -1141,6 +1151,9 @@ impl Axio {
                     p.check_recovery();
                     self.add_project(p, window, cx)
                 };
+                let home = group::home(&self.projects, self.index);
+                self.projects[home].collapsed = false;
+                self.refresh_branch(self.index, cx);
                 self.project_mut().review = false;
                 self.sidebar = true;
                 true
@@ -1622,6 +1635,7 @@ impl Axio {
                 cmd,
                 Command::Chat(..)
                     | Command::NewChat
+                    | Command::NewChatHere
                     | Command::Archive
                     | Command::DeleteChat
                     | Command::Sample
@@ -2460,6 +2474,7 @@ impl Axio {
             Command::Rename => self.show_field(Field::Rename, window, cx),
             Command::ApplyTitle => self.apply_title(window, cx),
             Command::CancelField => self.cancel_field(window, cx),
+            Command::PullRequest(action) => self.pull_request(action, window, cx),
             Command::Pin => {
                 self.project_mut().chat_mut().pinned = !self.project().chat().pinned;
                 self.remember_current(self.project().selected);
@@ -2472,6 +2487,7 @@ impl Axio {
                 self.project_mut().archive_chat();
                 if self.project().work.chats[archived].archived {
                     self.remember_current(archived);
+                    self.show_next_chat(window, cx);
                 }
                 self.switch_to_chat(window, cx);
             }
@@ -2498,19 +2514,30 @@ impl Axio {
                 }
             }
             Command::NewChat if self.index == 0 => self.pick(false, window, cx),
-            Command::NewChat => {
-                self.project_mut().new_chat();
+            Command::NewChat | Command::NewChatHere => {
+                let from = self.index;
+                let here = matches!(cmd, Command::NewChatHere);
+                self.index = group::start_chat(&mut self.projects, from, here);
+                if self.index != from {
+                    self.display(window, cx);
+                }
                 self.switch_to_chat(window, cx);
             }
-            Command::LoadSaved => self.load_saved(None, None, None, window, cx),
+            Command::LoadSaved => {
+                for i in self.folders_here() {
+                    self.load_saved(i, None, None, None, window, cx);
+                }
+            }
             Command::SavedPage(owner, direction) => {
-                if owner == self.index {
-                    self.load_saved(None, search, Some(direction), window, cx);
+                if self.folders_here().contains(&owner) {
+                    self.load_saved(owner, None, search, Some(direction), window, cx);
                 }
             }
             Command::SearchSaved => {
                 if let Some(query) = search {
-                    self.load_saved(None, Some(query), None, window, cx);
+                    for i in self.folders_here() {
+                        self.load_saved(i, None, Some(query.clone()), None, window, cx);
+                    }
                 }
             }
             Command::SearchMessages => {
@@ -2523,7 +2550,7 @@ impl Axio {
                     self.act(Command::Project(index), window, cx);
                 }
                 if index == self.index {
-                    self.load_saved(Some(id), search, None, window, cx);
+                    self.load_saved(index, Some(id), search, None, window, cx);
                 }
                 self.end_message_search();
             }
@@ -2635,11 +2662,13 @@ impl Axio {
                 }
             }
             Command::Project(i) => {
+                let home = group::home(&self.projects, i);
+                let p = &mut self.projects[home];
                 if self.index == i && i != 0 {
-                    self.project_mut().collapsed = !self.project().collapsed;
+                    p.collapsed = !p.collapsed;
                 } else {
+                    p.collapsed = false;
                     self.index = i;
-                    self.project_mut().collapsed = false;
                     reload = true
                 }
             }

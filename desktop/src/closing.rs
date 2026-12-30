@@ -166,13 +166,15 @@ impl Axio {
             } else {
                 "Close workspace"
             };
-            let mut choices = vec![PromptButton::cancel("Cancel"), PromptButton::new(accept)];
-            choices.extend(offer.map(|_| PromptButton::new("Keep and quit")));
-            window.prompt(
+            // Whether to keep the work for the next window.
+            let mut offers = vec![(None, "Cancel"), (Some(false), accept)];
+            offers.extend(offer.map(|_| (Some(true), "Keep and quit")));
+            ask::choose(
                 PromptLevel::Warning,
                 "Close this workspace?",
-                Some(detail.trim_start()),
-                &choices,
+                detail.trim_start(),
+                offers,
+                window,
                 cx,
             )
         });
@@ -186,11 +188,11 @@ impl Axio {
             if let Some(first) = first {
                 match first.await {
                     // Some may have ended while that question was open.
-                    Ok(1) => {
+                    Some(false) => {
                         let asked = this.update_in(cx, |app, w, cx| app.ask_about_agents(w, cx));
                         next = asked.ok().flatten();
                     }
-                    Ok(2) => {
+                    Some(true) => {
                         let _ = this.update_in(cx, |app, window, cx| {
                             // Closing starts over, and may ask about agents.
                             app.closing = false;
@@ -203,7 +205,7 @@ impl Axio {
                         });
                         return;
                     }
-                    _ => answer = None,
+                    None => answer = None,
                 }
             }
             if let Some((asked, reply)) = next {
@@ -299,22 +301,28 @@ impl Axio {
     fn keep_agents(&mut self, window: &Window) -> std::io::Result<()> {
         let end = Instant::now() + READING;
         let front = self.shows_chat(window).then_some(self.index);
+        let mut kept = Ok(());
+        // Another window can close meanwhile and leave a question it had
+        // shown. So nothing comes between reading a turn and its choice.
+        let mut keep = |chat: &Chat| {
+            if kept.is_ok() && chat.agent.target().is_some() {
+                kept = chat.agent.keep();
+            }
+        };
         for (i, p) in self.projects.iter_mut().enumerate() {
             for (n, chat) in p.work.chats.iter_mut().enumerate() {
                 let writes = chat.agent.writes();
                 let ended = chat.catch_up(end, (Some(i), n) == (front, p.selected), |path| {
                     work::pending_edit(&p.root, &p.buffers, &p.root.join(path))
                 });
+                keep(chat);
                 p.stale |= ended || chat.agent.writes() != writes;
             }
         }
         for turn in &mut self.returned {
             turn.catch_up(end);
+            keep(&turn.chat);
         }
-        let kept = self
-            .chats()
-            .filter(|c| c.agent.target().is_some())
-            .try_for_each(|c| c.agent.keep());
         if kept.is_err() {
             for chat in self.chats_mut() {
                 chat.agent.forget_choice();
