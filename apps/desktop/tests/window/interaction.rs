@@ -1,10 +1,41 @@
 // These trials dispatch only to the disposable workspace.
 use super::list_key;
+use crate::theme::TextSize;
 use crate::{Axio, Command, changes, chats, decision, files, find, prompt, terminal};
 use gpui::{
-    AnyWindowHandle, AsyncApp, Bounds, Pixels, PlatformInput, PromptButton, PromptLevel,
-    ScrollDelta, ScrollEvent, WindowHandle, point, px,
+    AnyWindowHandle, AsyncApp, Bounds, Pixels, PlatformInput, ScrollDelta, ScrollEvent,
+    WindowHandle, point, px,
 };
+
+/// What a question was answered with, once it was. Nothing is the button that
+/// does nothing.
+type Answer = std::pin::Pin<Box<dyn Future<Output = Option<usize>>>>;
+
+fn question(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    keep: &'static str,
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, usize)>,
+) -> Answer {
+    let ask = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+        app.focus_editor(w, cx);
+        Box::pin(decision::ask_or(keep, title, detail, answers, w, cx)) as Answer
+    };
+    handle.update(cx, ask).unwrap()
+}
+
+fn answered(answer: &mut Answer) -> Option<Option<usize>> {
+    use std::task::{Context, Poll, Waker};
+    match answer
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+    {
+        Poll::Ready(answer) => Some(answer),
+        Poll::Pending => None,
+    }
+}
 
 pub fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     AnyWindowHandle::from(handle)
@@ -14,33 +45,20 @@ pub fn draw(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let detail = "Check this proposed local edit.\n".repeat(200);
-    let alternatives: &[(&[&str], usize)] = &[
-        (&["escape"], 0),
-        (&["enter"], 0),
-        (&["space"], 0),
-        (&["tab", "enter"], 1),
-        (&["shift-tab", "space"], 2),
-        (&["tab", "tab", "tab", "enter"], 0),
-        (&["tab", "shift-tab", "space"], 0),
-        (&["tab", "pagedown", "escape"], 0),
+    let alternatives: &[(&[&str], Option<usize>)] = &[
+        (&["escape"], None),
+        (&["enter"], None),
+        (&["space"], None),
+        (&["tab", "enter"], Some(1)),
+        (&["shift-tab", "space"], Some(2)),
+        (&["tab", "tab", "tab", "enter"], None),
+        (&["tab", "shift-tab", "space"], None),
+        (&["tab", "pagedown", "escape"], None),
     ];
     for &(keys, expected) in alternatives {
-        let mut answer = handle
-            .update(cx, |app, w, cx| {
-                app.focus_editor(w, cx);
-                w.prompt(
-                    PromptLevel::Warning,
-                    "Review proposed action?",
-                    Some(&detail),
-                    &[
-                        PromptButton::cancel("Cancel"),
-                        PromptButton::new("Review"),
-                        PromptButton::new("Continue once"),
-                    ],
-                    cx,
-                )
-            })
-            .unwrap();
+        let title = "Review proposed action?";
+        let answers = vec![("Review", 1), ("Continue once", 2)];
+        let mut answer = question(handle, cx, "Cancel", title, &detail, answers);
         draw(handle, cx);
         handle
             .update(cx, |app, w, cx| {
@@ -62,7 +80,7 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         for &key in keys {
             list_key(handle, cx, key);
         }
-        assert_eq!(answer.try_recv().unwrap(), Some(expected), "keys {keys:?}");
+        assert_eq!(answered(&mut answer), Some(expected), "keys {keys:?}");
         handle
             .update(cx, |app, w, cx| {
                 assert!(!w.has_active_prompt());
@@ -77,25 +95,14 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 // A question that opens in the middle of a sentence is not answered by it.
 fn typing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    let mut answer = handle
-        .update(cx, |app, w, cx| {
-            app.focus_editor(w, cx);
-            w.prompt(
-                PromptLevel::Info,
-                "Use what was copied?",
-                Some("It opened after a look at the disk."),
-                &[
-                    PromptButton::cancel("Cancel"),
-                    PromptButton::new("Save from clipboard"),
-                ],
-                cx,
-            )
-        })
-        .unwrap();
+    let title = "Use what was copied?";
+    let detail = "It opened after a look at the disk.";
+    let answers = vec![("Save from clipboard", 1)];
+    let mut answer = question(handle, cx, "Cancel", title, detail, answers);
     draw(handle, cx);
     for key in ["shift-a", "space", "tab", "b", "enter", "tab", "c", "space"] {
         list_key(handle, cx, key);
-        assert!(answer.try_recv().unwrap().is_none(), "{key} answered");
+        assert!(answered(&mut answer).is_none(), "{key} answered");
     }
     handle
         .update(cx, |app, w, _| {
@@ -105,7 +112,7 @@ fn typing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The letters took the keyboard back to the button that does nothing.
     std::thread::sleep(crate::question::READ);
     list_key(handle, cx, "enter");
-    assert_eq!(answer.try_recv().unwrap(), Some(0));
+    assert_eq!(answered(&mut answer), Some(None));
 }
 
 pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -332,10 +339,6 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("known.txt");
         std::fs::write(&path, "known").unwrap();
-        // What discards work is Axio's own question on every system.
-        if name == "removing" {
-            cx.update(decision::as_shipped);
-        }
         handle
             .update(cx, |app, w, cx| {
                 assert!(app.open(&folder, w, cx));
@@ -350,7 +353,6 @@ pub async fn close_after_deletion(handle: WindowHandle<Axio>, cx: &mut AsyncApp)
                 assert!(w.has_active_prompt());
             })
             .unwrap();
-        cx.update(decision::everywhere);
         draw(handle, cx);
         list_key(handle, cx, "tab");
         list_key(handle, cx, "enter");
@@ -912,6 +914,7 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
     }
     assert!(saw_split, "the display must fit a split workspace");
     long_question(handle, cx);
+    long_address(handle, cx);
     eprintln!(
         "Short-window controls fit with Find, Replace, chat options, a queue, notifications and a terminal."
     );
@@ -955,22 +958,57 @@ pub fn click(
         .unwrap();
 }
 
+// Every button is inside the smallest window, below what there is to read.
+fn all_reachable(text: Bounds<Pixels>, buttons: &[Bounds<Pixels>]) {
+    for button in buttons {
+        assert!(
+            button.top() >= text.bottom()
+                && button.bottom() <= px(470.)
+                && button.left() >= px(0.)
+                && button.right() <= px(730.),
+            "clipped {button:?}"
+        );
+    }
+}
+
+// An address has no spaces to break it at, and the text can be large.
+fn long_address(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let large = |cx: &mut AsyncApp, size| {
+        handle
+            .update(cx, |app, _, cx| {
+                app.set_text_size(TextSize::read(size).unwrap());
+                cx.notify();
+            })
+            .unwrap()
+    };
+    large(cx, 150);
+    let address = format!("https://reef.example/{}", "tide".repeat(1000));
+    let answers = vec![
+        ("Sign in again", 1),
+        ("Use another account", 2),
+        ("Sign out", 3),
+    ];
+    let mut answer = question(handle, cx, "Keep waiting", "Open it?", &address, answers);
+    draw(handle, cx);
+    draw(handle, cx);
+    let (panel, buttons) = (DECISION.take(), BUTTONS.take());
+    assert_eq!((panel.len(), buttons.len()), (3, 4), "a part is missing");
+    all_reachable(panel[1], &buttons);
+    let total = SCROLL.get().1;
+    assert!(total > px(0.), "the address went on outside the window");
+    list_key(handle, cx, "end");
+    assert_eq!(SCROLL.get(), (total, total));
+    list_key(handle, cx, "escape");
+    assert_eq!(answered(&mut answer), Some(None));
+    large(cx, 100);
+    draw(handle, cx);
+}
+
 fn long_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    let mut answer = handle
-        .update(cx, |_, w, cx| {
-            w.prompt(
-                PromptLevel::Warning,
-                "Review proposed change?",
-                Some(&"Review this edit.\n".repeat(200)),
-                &[
-                    PromptButton::cancel("Keep open"),
-                    PromptButton::new("Discard and close"),
-                    PromptButton::new("Review changes"),
-                ],
-                cx,
-            )
-        })
-        .unwrap();
+    let title = "Review proposed change?";
+    let detail = "Review this edit.\n".repeat(200);
+    let answers = vec![("Discard and close", 1), ("Review changes", 2)];
+    let mut answer = question(handle, cx, "Keep open", title, &detail, answers);
     draw(handle, cx);
     draw(handle, cx);
     let panel = DECISION.take();
@@ -981,20 +1019,12 @@ fn long_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
     let buttons = BUTTONS.take();
     assert_eq!(buttons.len(), 3);
-    for button in &buttons {
-        assert!(
-            button.top() >= panel[1].bottom()
-                && button.bottom() <= px(470.)
-                && button.left() >= px(0.)
-                && button.right() <= px(730.),
-            "clipped {button:?}"
-        );
-    }
+    all_reachable(panel[1], &buttons);
     let behind = handle
         .read_with(cx, |app, _| app.grid_origin.get() + point(px(4.), px(4.)))
         .unwrap();
     click(handle, cx, behind, 1);
-    assert!(answer.try_recv().unwrap().is_none());
+    assert!(answered(&mut answer).is_none());
     handle
         .update(cx, |app, w, _| assert!(!app.terminal_focus.is_focused(w)))
         .unwrap();
@@ -1015,10 +1045,7 @@ fn long_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::thread::sleep(crate::question::READ);
     let review = BUTTONS.take()[2].center();
     click(handle, cx, review, 2);
-    assert!(
-        answer.try_recv().unwrap().is_none(),
-        "a double click answered"
-    );
+    assert!(answered(&mut answer).is_none(), "a double click answered");
     click(handle, cx, review, 1);
-    assert_eq!(answer.try_recv().unwrap(), Some(2));
+    assert_eq!(answered(&mut answer), Some(Some(2)));
 }

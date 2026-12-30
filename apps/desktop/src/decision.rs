@@ -1,42 +1,19 @@
-// Linux uses an in-window prompt, and so does `ask` everywhere. Give it its
-// own focus order so Tab cannot leave a pending decision and reach a control
-// behind it.
+//! Every question that Axio asks, drawn in the window. It has its own focus
+//! order, so Tab cannot leave a pending decision and reach a control behind it.
 use super::{FocusNext, FocusPrevious, question, theme::*};
 use gpui::{
-    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Global, Keystroke,
-    Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
-    RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke, Pixels,
+    PromptButton, PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role,
+    ScrollHandle, Window, div, prelude::*, px, rgba,
 };
 use std::time::{Duration, Instant};
-
-/// Whether every question shows in the window, not only those from `ask`.
-struct Everywhere;
-
-impl Global for Everywhere {}
-
-/// Shows every question in the window, for a system without a dialog of its
-/// own and for the window trials.
-#[cfg(any(target_os = "linux", feature = "navigation-trial"))]
-pub fn everywhere(cx: &mut App) {
-    cx.set_global(Everywhere);
-    cx.set_prompt_builder(prompt);
-}
-
-/// Leaves questions to the system again, as in the app on macOS and Windows.
-#[cfg(feature = "navigation-trial")]
-pub fn as_shipped(cx: &mut App) {
-    if cx.has_global::<Everywhere>() {
-        cx.remove_global::<Everywhere>();
-    }
-    cx.reset_prompt_builder();
-}
 
 /// The title of the latest question in a window.
 #[cfg(feature = "window-trial")]
 struct Title(String);
 
 #[cfg(feature = "window-trial")]
-impl Global for Title {}
+impl gpui::Global for Title {}
 
 /// So that a trial can tell a question from the one before it.
 #[cfg(feature = "window-trial")]
@@ -44,11 +21,10 @@ pub fn latest_title(cx: &App) -> &str {
     cx.try_global::<Title>().map_or("", |title| &title.0)
 }
 
-/// Asks something whose answer can give an agent rights, send to a provider or
-/// delete work. It always shows in the window with the keyboard on the button
-/// that does nothing, because a system's dialog can start elsewhere. On macOS,
-/// Space presses the last button. Each answer carries what it stands for, so a
-/// list that varies cannot mix them up.
+/// Asks something in the window, with the keyboard on the button that does
+/// nothing. A system's dialog can start elsewhere: on macOS, Space presses the
+/// last button. Each answer carries what it stands for, so a list that varies
+/// cannot mix them up.
 pub fn ask<T: 'static>(
     title: &str,
     detail: &str,
@@ -76,13 +52,17 @@ pub fn ask_or<T: 'static>(
     }
     cx.set_prompt_builder(prompt);
     let reply = window.prompt(PromptLevel::Info, title, Some(detail), &buttons, cx);
-    if !cx.has_global::<Everywhere>() {
-        cx.reset_prompt_builder();
-    }
-    async move { meanings.into_iter().nth(reply.await.ok()?)? }
+    cx.reset_prompt_builder();
+    async move { meant_by(reply.await.ok(), meanings) }
 }
 
-pub fn prompt(
+// The buttons vary with what a question can offer, so a number alone would
+// mean one thing here and another there.
+fn meant_by<T>(pressed: Option<usize>, meanings: Vec<Option<T>>) -> Option<T> {
+    meanings.into_iter().nth(pressed?)?
+}
+
+fn prompt(
     level: PromptLevel,
     title: &str,
     detail: Option<&str>,
@@ -369,6 +349,50 @@ impl Render for Decision {
 mod tests {
     use super::*;
     use gpui::{MouseClickEvent, MouseUpEvent};
+
+    // The system's dialog can start the keyboard on a button that does
+    // something, and it knows neither a held key nor a click that came too soon.
+    #[test]
+    fn every_question_is_asked_from_this_file() {
+        let mut around = Vec::new();
+        let mut folders = vec![std::path::PathBuf::from("src"), "tests".into()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|it| it == "rs")
+                    && !path.ends_with("decision.rs")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let text: String = text.split_whitespace().collect();
+                    let calls = text.split(".prompt(").skip(1);
+                    if calls.into_iter().any(|rest| !rest.starts_with(')'))
+                        || ["PromptLevel", "PromptButton", "prompt_builder"]
+                            .iter()
+                            .any(|name| text.contains(name))
+                    {
+                        around.push(path);
+                    }
+                }
+            }
+        }
+        around.sort();
+        assert!(around.is_empty(), "they ask the system: {around:#?}");
+    }
+
+    #[test]
+    fn an_answer_is_what_its_button_says_and_nothing_else() {
+        let offers = || vec![None, Some('a'), Some('b')];
+        assert_eq!(meant_by(Some(1), offers()), Some('a'));
+        assert_eq!(meant_by(Some(2), offers()), Some('b'));
+        // The same number, once the question had one button less.
+        let fewer = || vec![None, Some('b')];
+        assert_eq!(meant_by(Some(1), fewer()), Some('b'));
+        for nothing in [None, Some(0), Some(2)] {
+            assert_eq!(meant_by(nothing, fewer()), None);
+        }
+    }
 
     #[test]
     fn only_a_key_that_writes_something_counts_as_typing() {

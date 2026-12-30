@@ -1049,7 +1049,6 @@ fn main() -> std::process::ExitCode {
             notify::launch(cx);
             cx.bind_keys(keys::bindings());
             question::follow_keys(cx);
-            ask::draw_questions(cx);
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),
