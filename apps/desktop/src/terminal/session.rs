@@ -1056,5 +1056,4 @@ fn scroll_key(k: &Keystroke, screen: &mut vt100::Screen) -> bool {
 }
 
 #[cfg(test)]
-#[path = "tests.rs"]
 mod tests;
