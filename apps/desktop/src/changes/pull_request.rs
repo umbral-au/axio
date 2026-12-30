@@ -21,7 +21,8 @@ pub use run::{Stop, Tools};
 
 use super::own::own;
 use super::{TIME, git, line, write};
-use crate::agent::review_text;
+use axio_files::secrets::sensitive;
+use axio_protocol::review_text;
 use gh::Gh;
 use hook::{Hook, hook};
 use remote::{Remote, Repository};
@@ -75,7 +76,7 @@ impl Trouble {
     /// Adds what a program said, once it is short, plain and free of logins.
     fn quoting(start: &str, text: &str) -> Self {
         let text = clean(&without_logins(text), QUOTED);
-        if text.is_empty() || crate::drafts::sensitive("prompt", &text) {
+        if text.is_empty() || sensitive("prompt", &text) {
             return start.into();
         }
         Self::Said(format!("{start} It said: {text}"))
@@ -563,7 +564,7 @@ pub fn check_words(words: &Words) -> Result<(), &'static str> {
         Err(HIDDEN)
     } else if [&words.title, &words.text]
         .iter()
-        .any(|text| crate::drafts::sensitive("prompt", text))
+        .any(|text| sensitive("prompt", text))
     {
         Err(SECRET)
     } else {
