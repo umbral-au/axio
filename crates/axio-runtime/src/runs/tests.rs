@@ -82,6 +82,19 @@ fn earlier_takes(about: &Value) -> bool {
 }
 
 #[test]
+fn the_saved_mode_has_its_original_meaning() {
+    for (name, mode) in [
+        ("read", Mode::Read),
+        ("review", Mode::Review),
+        ("alone", Mode::Alone),
+    ] {
+        let data = Data::new();
+        data.turn("one", &json!({"format":1, "mode":name, "prompt":"Look"}));
+        assert_eq!(Run::open(&data.0, "one").unwrap().mode(), mode, "{name}");
+    }
+}
+
+#[test]
 fn a_turn_of_another_agent_is_for_its_own_process_only() {
     let data = Data::new();
     let theirs = about(example());

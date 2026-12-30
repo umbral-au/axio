@@ -285,6 +285,29 @@ fn a_declined_question_does_not_run_and_the_turn_carries_on() {
 }
 
 #[test]
+fn the_native_answer_limit_applies_to_the_whole_file() {
+    for size in [2176, 2177] {
+        let w = Workspace::new();
+        let mut turn = begin(&w, "review", json!([write()]), &["--allow", "write_file"]);
+        turn.asked(1);
+        // Both answers are valid JSON. Only their length on disk differs.
+        let yes = r#"{"request":1,"allow":true}"#;
+        let text = format!("{yes:<width$}\n", width = size - 1);
+        assert_eq!(text.len(), size);
+        answer(&turn.dir, 1, &text);
+        let events = turn.end();
+        let task = w.work().join("task.txt");
+        if size == 2176 {
+            assert_eq!(result(&events)["outcome"], "completed");
+            assert_eq!(fs::read_to_string(task).unwrap(), "green\n");
+        } else {
+            assert_eq!(result(&events)["stop"], "input");
+            assert!(!task.exists());
+        }
+    }
+}
+
+#[test]
 fn an_answer_that_is_not_exact_or_came_too_early_runs_nothing() {
     for (early, text) in [
         (true, "{\"request\":1,\"allow\":true}\n"),
