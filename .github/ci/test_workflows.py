@@ -359,7 +359,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(needs, ["classify", *gate.JOBS])
         # A new job must join the gate. Only the Mac's may be left out, since a
         # Mac can be hard to get, and the gate names those by their checks.
-        self.assertEqual(set(ci) - set(needs), {"gate", "baseline", "macos", "desktop-mac"})
+        self.assertEqual(set(ci) - set(needs), {"gate", "macos", "desktop-mac"})
         self.assertIn(f"    name: {gate.MACS['engine']}\n", ci["macos"])
         call, inner = gate.MACS["desktop"].split(" / ")
         self.assertEqual(call, "desktop-mac")
