@@ -337,6 +337,10 @@ impl Turn {
             access,
             earlier: self.log.earlier(),
         };
+        // The agent is up by now, but it need not begin.
+        if self.folder.stopping() {
+            return Err(Over::new(Cause::Interrupted));
+        }
         let mut driver = known.driver(setup);
         let mut out = Output::default();
         driver.start(&mut out);
@@ -411,6 +415,7 @@ impl Turn {
             if let Some(over) = self.over(ready_by) {
                 return over;
             }
+            let mut stop = false;
             if self.looked.elapsed() >= POLL {
                 self.looked = Instant::now();
                 if self.stopping.is_none() {
@@ -419,12 +424,14 @@ impl Turn {
                         self.look();
                         self.steer();
                     }
+                    // The thread that waits for a stop can be late.
+                    stop = self.folder.stopping();
                 }
                 // It can still start something after it was asked to stop.
                 self.follow();
             }
             self.listen(TICK);
-            if self.stopping.is_none() && (self.unattended || self.stopped()) {
+            if self.stopping.is_none() && (self.unattended || stop || self.stopped()) {
                 self.stopping = Some(Instant::now());
                 self.follow();
                 self.command(Command::Interrupt);
@@ -595,7 +602,13 @@ impl Turn {
     fn steer(&mut self) {
         while (self.settled || !self.running) && self.broken.is_none() && self.unkept().is_none() {
             let number = self.steer;
-            let steer = match self.folder.steer(number) {
+            let steer = self.folder.steer(number);
+            // After it was read, so that none goes ahead of a stop that was
+            // there first. The end of the turn tells what stayed here.
+            if self.folder.stopping() {
+                return;
+            }
+            let steer = match steer {
                 Ok(None) => return,
                 Ok(Some(steer)) => steer,
                 Err(error) if error.kind() != io::ErrorKind::InvalidInput => return,

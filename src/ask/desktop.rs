@@ -46,12 +46,26 @@ pub(super) fn claim(places: &Places, root: &Path, alone: bool) -> Result<(), Str
     }
 }
 
+/// How late the thread that waits for a stop begins, so that a test can have
+/// a stop that only the turn itself can find.
+fn late() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(millis) = std::env::var("AXIO_DEV_WATCH_LATE_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+    {
+        return Duration::from_millis(millis);
+    }
+    Duration::ZERO
+}
+
 /// Stops the turn once its folder asks for that.
 pub(crate) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result<()> {
     let folder = folder.clone();
     thread::Builder::new()
         .name("axio-stop".into())
         .spawn(move || {
+            thread::sleep(late());
             while !folder.stopping() {
                 thread::sleep(runs::POLL);
             }
@@ -80,15 +94,20 @@ enum Reply {
 /// Waits for a decision on `request`, however long it takes. Only an
 /// answer, the user's choice to let the turn work on or the end of the turn
 /// ends the wait. Anything that is not exactly an answer is none.
-fn decision(folder: &Folder, token: &StopToken, request: u64) -> Option<Reply> {
+fn decision(folder: &Folder, token: &StopToken, request: u64) -> Result<Reply, Stop> {
     loop {
         // A turn that has stopped admits no answer.
-        drop(token.register(|| {}).ok()?);
-        if let Some(bytes) = folder.answer(request, ANSWER_LIMIT).ok()? {
-            return reply(&bytes, request);
+        drop(token.register(|| {})?);
+        let answer = folder.answer(request, ANSWER_LIMIT);
+        if let Some(bytes) = answer.map_err(|_| Stop::Input)? {
+            return reply(&bytes, request).ok_or(Stop::Input);
         }
-        if folder.allow(request).ok()? {
-            return Some(Reply::Alone);
+        if folder.allow(request).map_err(|_| Stop::Input)? {
+            return Ok(Reply::Alone);
+        }
+        // The thread that waits for a stop may not have come to it yet.
+        if folder.stopping() {
+            return Err(Stop::Cancelled);
         }
         thread::sleep(runs::POLL);
     }
@@ -311,7 +330,7 @@ pub(super) fn review(
         }
     }
     host.out.line(&event).map_err(|_| Stop::Output)?;
-    let alone = match decision(&folder, host.out.token, request).ok_or(Stop::Input)? {
+    let alone = match decision(&folder, host.out.token, request)? {
         Reply::Declined(reason) => return Ok(deny(&reason)),
         Reply::Approved => false,
         Reply::Alone => true,
@@ -352,6 +371,48 @@ mod tests {
         assert_eq!(shorten(hunk, 15), ("@@\n-a\n", 2));
         assert_eq!(shorten(hunk, 5), ("@@\n", 3));
         assert_eq!(shorten("Create empty file", 32), ("Create empty file", 0));
+    }
+
+    /// Nothing sets the signal here, as when the thread that waits for the
+    /// stop has not come to it yet.
+    #[test]
+    fn a_stop_in_the_folder_wins_over_every_yes_before_anything_notices_it() {
+        let yes = "{\"request\":1,\"allow\":true}\n";
+        for (name, mode, text) in [
+            ("person", "review", yes),
+            ("window", "alone", yes),
+            ("itself", "alone", "{\"seen\":0}\n"),
+        ] {
+            let data = std::env::temp_dir().join(format!("axio-yes-{name}-{}", process::id()));
+            let dir = data.join("runs/one");
+            let mut folders = fs::DirBuilder::new();
+            folders.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+            folders.create(&dir).unwrap();
+            let put = |name: &str, text: &str| {
+                let path = dir.join(name);
+                fs::write(&path, text).unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+                }
+            };
+            let about = json!({"format":1, "mode":mode, "prompt":"go"});
+            put("about", &about.to_string());
+            put("stop", "");
+            put(if name == "itself" { "keep" } else { "answer-1" }, text);
+            let folder = Folder::open(&data, "one").unwrap();
+            let (turn, _cancel) = axio_core::turn();
+            let decided = decision(&folder, &turn.stop_token(), 1);
+            let noted = dir.join("answer-1").exists();
+            drop(folder);
+            fs::remove_dir_all(&data).unwrap();
+            assert!(matches!(decided, Err(Stop::Cancelled)), "{name}");
+            // Nobody allowed what the turn did not get to allow.
+            assert_eq!(noted, name != "itself", "{name}");
+        }
     }
 
     #[test]
