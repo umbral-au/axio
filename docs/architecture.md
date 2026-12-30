@@ -49,6 +49,10 @@ may hold a credential, and names a text by its exact bytes. It never
 starts a program and doesn't know where Axio keeps its data. Desktop uses
 it, and its tests run with the Rust versions of both workspaces.
 
+[axio-git](../crates/axio-git/src/lib.rs) compares two texts line by line
+and writes the patch that [Changes](#desktop) shows. The limits count steps
+and not time, so the same texts always give the same patch.
+
 ## Desktop
 
 [Axio Desktop](../apps/desktop/README.md) builds in a separate Cargo workspace.
