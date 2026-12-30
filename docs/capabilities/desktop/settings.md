@@ -1,0 +1,54 @@
+# Settings, accounts and shortcuts
+
+These acceptance points belong to [AUT-037](README.md). See the [shared checks](verification.md) for points 1 to 32.
+
+- **19.** Change text size between 85% and 150% while retaining editable
+      text, undo history and search queries. Resize the shell grid and
+      recover the size when restoring a saved layout.
+
+- **27.** Show a searchable, read-only list of keyboard shortcuts from this
+      build. Preserve Settings focus and filtering when switching wrapping.
+
+- **31.** Choose the model and reasoning per chat. Distinguish retry output,
+      declines, blocks, errors and stops. Show reported usage and cost.
+
+- **62.** On macOS and Linux, give agent commands and Git hooks the PATH of
+      the user's own shell when the app inherits only system folders.
+      Take no other variable, never hold up the window and never run a
+      turn with the short PATH before the shell answers. Open terminals
+      as login shells with startup files and the user's SSH agent, or as
+      clean shells by choice. Keep the app's other variables out of both,
+      and the agent out of the PATH lookup and clean shells.
+- **Verification for 62.** [Shell tests](../../../apps/desktop/src/shell/tests.rs)
+  cover startup noise, hangs, failures, unusable entries and withheld
+  variables with fake and installed shells. [Terminal tests](../../../apps/desktop/src/terminal/tests.rs)
+  check startup files, the clean shell and the bundled setup check. The
+  [window trial](../../../apps/desktop/tests/window/access.rs) runs a turn that
+  needs a tool from a startup file. The [package check](../../../apps/desktop/package.py)
+  starts the Mac app with Finder's PATH.
+
+- **68.** Keep shortcuts and menu commands working after a click removes the
+      control that was clicked. Move the keyboard to the open file, or to
+      the prompt, only when its old place is gone. Save an edited file
+      that another pane covers and name it.
+- **Verification for 68.** The [window trial](../../../apps/desktop/tests/window/clicks.rs)
+  clicks through Changes, the editor, the sidebar and a narrow window with
+  both text renderers, then saves and opens Commands by shortcut. It
+  checks that a refresh leaves the keyboard in the prompt, the terminal, a
+  picker and a button that stays. The [agent trial](../../../apps/desktop/tests/window/agents.rs)
+  does the same after Stop. A [project test](../../../apps/desktop/src/project.rs)
+  covers which file Save writes. What VoiceOver says when the keyboard
+  moves has no automated test.
+
+- **71.** Save or remove a built-in provider's API key in the window, from the
+      clipboard and only when asked. Keep it where `axio auth set` does,
+      never show it and never pass it as an argument or a variable. Offer
+      it when a prompt or a finished turn lacks the key, and keep the
+      draft. Say when the provider's variable comes first.
+- **Verification for 71.** [Key tests](../../../apps/desktop/src/api_key.rs) cover
+  what counts as a key, where one comes from and the pipe to the helper.
+  On Linux they also save and remove a made-up key with the engine, and
+  the [window trial](../../../apps/desktop/tests/window/agents.rs) does so in the
+  dialog. [Model tests](../../../apps/desktop/src/choice/tests.rs) and
+  [agent tests](../../../apps/desktop/src/agent/tests.rs) cover when Axio offers
+  it.

@@ -527,7 +527,7 @@ start it stay in the Git history.
   bookkeeping and watchdog shutdown. Windows also joins the trigger
   thread and writes its timestamp. There is no polling interval.
   The silent-provider benchmark uses draining output. Separate
-  [blocked I/O tests](architecture.md#verification) establish correctness
+  [blocked I/O tests](architecture/operations.md#verification) establish correctness
   without measuring cancellation latency on a full pipe.
 - **Idle.** Three more children wait for 30 seconds each. Sample process
   user plus kernel CPU from the parent at both ends, including the
