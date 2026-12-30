@@ -5,8 +5,9 @@ with what `changes.py` asked for. GitHub counts a skipped job as passed.
 Here a job may be skipped only if classify answered that the change does
 not need it. Without a clear answer the gate is red.
 
-It judges Linux and Windows. A Mac can be hard to get, so the gate only
-says which of its checks somebody has to read before the merge.
+It judges Linux, and Windows where the change needs it. A Mac can be hard
+to get, so the gate only says which of its checks somebody has to read
+before the merge.
 """
 
 import json
@@ -15,8 +16,9 @@ import os
 import verdict
 from changes import ANSWERS
 
-# Each job in ci.yml that the gate waits for, and the answer that asks for it.
-JOBS = {"linux": None, "windows": "engine", "desktop": "desktop"}
+# Each job in ci.yml that the gate waits for, and the answers that together ask
+# for it. The verdict of Desktop's own jobs says whether those on Windows ran.
+JOBS = {"linux": (), "windows": ("engine", "windows"), "desktop": ("desktop",)}
 # The check on a Mac that belongs to each answer. The window trials there may
 # come after the merge.
 MACS = {"engine": "check (macos-latest)", "desktop": "desktop-mac / tests (macos-latest)"}
@@ -35,7 +37,8 @@ def faults(needs, event):
                      if answers.get(name) not in ("true", "false")]
         else:
             found = [f"classify: {classify.get('result') or 'missing'}"]
-    expected = [job for job, answer in JOBS.items() if answers.get(answer) != "false"]
+    expected = [job for job, asks in JOBS.items()
+                if all(answers.get(answer) != "false" for answer in asks)]
     jobs = {name: job for name, job in needs.items() if name != "classify"}
     found += verdict.faults(jobs, expected)
     # It calls desktop.yml, which hands out a verdict of its own.
@@ -54,7 +57,7 @@ def main(env):
               f"merge, read {checks}, or the same checks run on another Mac at the same commit.")
     verdict.stop_if(faults(needs, env["GITHUB_EVENT_NAME"]))
     for name, job in needs.items():
-        print(f"{name}: {'not needed' if job['result'] == 'skipped' else 'passed'}")
+        print(f"{name}: {'after the merge' if job['result'] == 'skipped' else 'passed'}")
 
 
 if __name__ == "__main__":

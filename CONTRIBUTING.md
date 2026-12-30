@@ -143,9 +143,10 @@ sound. No check downloads the speech model. For packaging changes run
 the end. On GitHub the [Desktop workflow](.github/workflows/desktop.yml)
 runs the tests beside the window trials and packaging, in two jobs for
 each system. An ordinary pull request tests the variant that ships, on
-Linux and Windows. [Voice code](#verification) and every run after a
-merge add local voice and the voice window trial there. Changes that need
-a Mac and every run after a merge add macOS with its AppKit text views.
+Linux. [Voice code](#verification) and every run after a merge add local
+voice and the voice window trial there. Changes that need Windows or a
+Mac and every run after a merge add that system, the Mac with its AppKit
+text views.
 Each system runs the editor in a real window and opens a development
 package. Linux uses Xvfb. Packages stay on the runner and are never
 attached to the release.
@@ -160,7 +161,10 @@ not approved, ask before changing the list in
 Dependabot proposes updates once a week, for the engine and for Desktop
 in pull requests of their own. An update can bring packages that were not
 there before. Look for new names in the lockfile and get approval for
-them as for any other new package.
+them as for any other new package. Dependabot waits until a version is a
+week old, except for security updates, but may miss one that another
+package brings along. So look up the dates of all new versions, and merge
+once each is at least a week old.
 
 `just check` runs the formatting, lint and test commands from CI in
 order, with the pinned toolchain, and stops at the first failure:
@@ -252,10 +256,12 @@ Linux checks repository privacy and the CI scripts on every PR.
 | Change | Runs |
 | --- | --- |
 | Documentation only | Nothing else |
-| The engine: anything outside `desktop/` | The engine's checks on Linux and Windows |
-| Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
+| The engine: anything outside `desktop/` | The engine's checks on Linux |
+| Desktop: its sources, tests and sample | Desktop on Linux, in the variant that ships |
 | An engine file that Desktop compiles or reads | Both |
-| Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, or a file with code for the Mac | The same on a Mac too |
+| Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile | The same on Windows and a Mac too |
+| A file with code for Windows or for one kind of system, a test with code for Windows, a workflow or a CI script | The same on Windows too |
+| A file with code for the Mac | The same on a Mac too |
 | Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
@@ -263,27 +269,30 @@ The engine's checks are formatting on Linux, Clippy, workspace tests and
 offline script tests. Their [script](.github/ci/verify.py) checks
 temporary files and goes on after a failed check, so one run shows every
 fault. If the engine did not change, `check (ubuntu-latest)` says so in
-its summary and `check (windows-latest)` is skipped, which GitHub counts
-as passed.
+its summary. `check (windows-latest)` is skipped when the change does not
+need it, which GitHub counts as passed.
 
 The job `gate` reports on every PR. It is red unless each job on Linux
-and Windows that classification asked for ran and passed, and also if
+and Windows, in the engine and in Desktop, that classification asked for ran and passed, and also if
 classification itself failed. Read `gate` first: it names every job at
 fault. It does not wait for a Mac. If the change needs one, a notice names
 the checks to read before the merge.
 
-A change needs a Mac before the merge only where a Mac may do something in
-its own way: sign-in and keys, processes, the release, manifests and
-lockfiles, and files with code for the Mac. Tests do not count. Everything
-else runs on the Mac after the merge, also approvals and deleting, and the
-summary says when to read that run. If you expect a difference in shared
-code, such as timing or the size of a window, or change a workflow's job on
-the Mac, add the label `full`.
+A change needs Windows or a Mac before the merge only where that system may
+do something in its own way: sign-in and keys, processes, the release,
+manifests and lockfiles, and files with code for it. What only Unix or only
+Linux builds is code for Windows too, since Windows builds the other side.
+Tests do not count, except tests with code for Windows, which say nothing
+until Windows ran them. Everything else runs there after the merge, also
+approvals and deleting, and the summary says when to read that run. If you
+expect a difference in shared code, such as timing, line endings, paths or
+the size of a window, or change a workflow's job on the Mac, add the label
+`full`.
 
 Three tests keep the lists complete. [One](.github/ci/test_sources.py) fails
 when code that deletes, overwrites, renames, starts or ends something is
-missing from both risky lists. Add the file to `RISKY` if a Mac does it in
-its own way and to `LATER` if not, or to the test's exceptions with a
+missing from both risky lists. Add the file to `RISKY` if a Mac or Windows
+does it in its own way and to `LATER` if not, or to the test's exceptions with a
 reason. [The other](.github/ci/test_changes.py) fails
 when Desktop reads an engine file that is not listed as shared, or a
 listed file is no longer read. A third in the same file fails when code
@@ -513,13 +522,14 @@ to authentication, data access, workflow permissions or publishing.
    the merge. Rerun interrupted required jobs manually.
 3. Squash with the reviewed title. Confirm the resulting tree on
    `main` before removing the temporary branch.
-4. Read the run after the merge, also on the Mac, which many changes meet
-   there for the first time. If it is red, repair `main` or take the
-   change back before merging more into that area. A red Mac on `main`
-   stops merges of Desktop changes until it is repaired.
+4. Read the run after the merge, also on Windows and the Mac, which many
+   changes meet there for the first time. If it is red, repair `main` or
+   take the change back before merging more into that area. A red Mac or
+   Windows on `main` stops merges of Desktop changes until it is repaired.
 
 The `main` ruleset requires a pull request, squash merging, `gate` and
-the engine's checks on Linux and Windows. It refuses force pushes and
+the engine's checks on Linux and Windows, of which a skipped one counts
+as passed. It refuses force pushes and
 deletion. Release rehearsal requires the engine and Desktop on all three
 platforms on the candidate revision.
 Merging does not publish a release.

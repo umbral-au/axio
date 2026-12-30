@@ -83,7 +83,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/desktop.yml
     with:
-      portable: true
+      linux: true
+      windows: true
       mac: true
       variants: true
 
