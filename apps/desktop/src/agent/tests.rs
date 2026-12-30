@@ -3502,9 +3502,9 @@ fn web_search_ends_when_another_model_pays_for_it_in_another_way() {
         agent.set_web_search(true);
         let old = agent.choice.clone();
         agent.choice.model = after.map(str::to_owned);
-        assert_eq!(agent.search_ends(&old), ends, "{before:?} to {after:?}");
+        assert_eq!(agent.chose_model(&old), ends, "{before:?} to {after:?}");
         assert_eq!(agent.web_search(), !ends);
-        assert!(!agent.search_ends(&old), "it says so once");
+        assert!(!agent.chose_model(&old), "it says so once");
     }
 }
 
@@ -3519,9 +3519,9 @@ fn the_web_search_of_axio_ends_when_another_agent_takes_the_chat() {
             id: "reef-1".into(),
             name: "Reef agent".into(),
         });
-        assert!(agent.search_ends(&old) && !agent.web_search());
+        assert!(agent.chose_model(&old) && !agent.web_search());
         assert!(!agent.offers_web_search());
-        assert!(!agent.search_ends(&old), "it says so once");
+        assert!(!agent.chose_model(&old), "it says so once");
     }
 }
 

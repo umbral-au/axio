@@ -16,6 +16,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **23.** Remember the pins, archive choices and names that the user gives
       chats, independently of drafts and without a setting to find first.
+      **New chat** reuses an untouched chat in the destination folder.
+      Focus its prompt and put it first after pins in both the list and
+      keyboard order. Keep chats with work, pending input or settings
+      chosen there separate. Inherited choices alone allow reuse.
+      A saved transcript that arrives later must leave the new chat in view.
       As each project opens or returns, list its open chats, pins, chats
       left open, chats with recovered follow-ups waiting and the five newest
       other saved chats across its worktrees.

@@ -507,7 +507,7 @@ impl Axio {
         let choice = choice.clone();
         let label = choice.label();
         // The notice shows about 80 characters without scrolling.
-        let said = if agent.search_ends(&before) {
+        let said = if agent.chose_model(&before) {
             let ended = if choice.agent.is_some() {
                 format!("Web search is off now: Axio can’t switch it for {label}.")
             } else {
