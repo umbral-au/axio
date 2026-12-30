@@ -1,0 +1,192 @@
+Every engine call: HOME = AXIO_DIR = trial data, AXIO_DEV_SCRIPT unset, empty stdin.
+[direct model]
+shore models --json
+shore config get reasoning --json
+Nothing sent. The model choice changed during the model check.
+showing A draft "A message"
+A bay Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct access]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct web]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "read", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": true}
+remove turn 1
+showing A draft ""
+A bay Read only web=true queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct yes]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[direct yes after switch]
+shore models --json
+shore config get reasoning --json
+showing B draft "B draft"
+A reef Read only web=false queue=[] empty turns=[] draft="A message" pictures=0
+B reef Work without asking web=false queue=[] empty turns=[] draft="B draft" pictures=0
+C reef Review actions web=false queue=[] empty turns=[] draft="C draft" pictures=0
+folders left: 0
+[plain no]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+request 1 write_file wave.txt
+wrong turn and wrong request: request 1 still waiting
+answer-1 {"request":1,"allow":false}
+published: answer-1
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+folders left: 0
+[switch during press]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+request 1 write_file wave.txt
+back before ready: request 1 still waiting
+release of old press: request 1 still waiting
+behind another window: request 1 still waiting
+held return: request 1 still waiting
+answer-1 {"request":1,"allow":true}
+published: answer-1
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+folders left: 0
+[no with note]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+request 1 write_file wave.txt
+changed note: request 1 still waiting
+answer-1 {"request":1,"allow":false,"note":"Try at high tide."}
+published: answer-1
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+The note or action changed. No note was sent.
+folders left: 0
+[opened command]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+request 1 shell echo bay
+open: request 1 still waiting
+cancel confirmation: request 1 still waiting
+answer-1 {"request":1,"allow":true}
+published: answer-1
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+folders left: 0
+[unsaved edit]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+request 1 write_file wave.txt
+unsaved buffer: request 1 still waiting
+answer-1 {"request":1,"allow":false}
+published: answer-1
+remove turn 1
+showing A draft ""
+A bay Review actions web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+The request changed, or its file has unsaved edits. Nothing was approved.
+folders left: 0
+[partial change]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "alone", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+request 1 write_file wave.txt
+open: request 1 still waiting
+cancel confirmation: request 1 still waiting
+answer-1 {"request":1,"allow":true}
+published: answer-1
+remove turn 1
+showing A draft ""
+A - - web=false queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+folders left: 0
+[remember]
+shore models --json
+shore config get reasoning --json
+prepare turn 1
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 1 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": false}
+request 1 shell echo bay
+cancel permission: request 1 still waiting
+answer-1 {"request":1,"allow":true}
+request 2 shell echo bay
+answer-2 {"request":2,"allow":true}
+request 3 shell echo reef
+changed command: request 3 still waiting
+answer-3 {"request":3,"allow":false}
+published: answer-1 answer-2 answer-3
+remove turn 1
+shore models --json
+shore config get reasoning --json
+prepare turn 2
+shore --print --json --strict --model bay:green --reasoning default --desktop-run turn 2 --session A
+  about desktop errors record
+  {"format": 1, "mode": "review", "pictures": [], "prompt": "with web", "session": "A", "used": "bay:green", "web_search": true}
+request 1 shell echo bay
+same command with web: request 1 still waiting
+answer-1 {"request":1,"allow":false}
+published: answer-1
+remove turn 2
+showing A draft ""
+A bay Review actions web=true queue=[] empty turns=[("A message", "Complete"), ("with web", "Complete")] draft="" pictures=0
+B reef Read only web=false queue=[] empty turns=[] draft="B draft" pictures=0
+folders left: 0
