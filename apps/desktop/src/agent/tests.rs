@@ -2210,7 +2210,10 @@ fn each_setup_problem_names_its_own_fix() {
     }
     assert_eq!(hint("Provider failed."), None);
     // The engine's own words, whatever else the message says.
-    let provider = include_str!("../../../../crates/axio-engine/src/provider.rs");
+    let provider = concat!(
+        include_str!("../../../../crates/axio-engine/src/provider.rs"),
+        include_str!("../../../../crates/axio-engine/src/provider/explain.rs"),
+    );
     for (said, shared, producer, shown) in [
         (
             "It had searched the web, so Axio did not send the request again.",
