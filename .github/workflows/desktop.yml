@@ -5,8 +5,12 @@ name: Desktop
 on:
   workflow_call:
     inputs:
-      portable:
-        description: Check Linux and Windows
+      linux:
+        description: Check Linux
+        type: boolean
+        required: true
+      windows:
+        description: Check Windows
         type: boolean
         required: true
       mac:
@@ -39,15 +43,11 @@ defaults:
 # one could be skipped along with a job that its caller needs.
 jobs:
   tests:
-    name: tests (${{ matrix.os }})
-    if: ${{ !cancelled() && inputs.portable }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    name: tests (ubuntu-latest)
+    if: ${{ !cancelled() && inputs.linux }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    steps:
+    steps: &tests-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -153,15 +153,11 @@ jobs:
   # lists after any hardware. If a runner image drops one, the app cannot open
   # its window and the trial fails.
   window:
-    name: window (${{ matrix.os }})
-    if: ${{ !cancelled() && inputs.portable }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    name: window (ubuntu-latest)
+    if: ${{ !cancelled() && inputs.linux }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    steps:
+    steps: &window-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -208,6 +204,22 @@ jobs:
           fi
       - *strip
       - *save
+
+  # Jobs of their own, not a matrix, so that the verdict sees when one that was
+  # asked for did not run.
+  windows-tests:
+    name: tests (windows-latest)
+    if: ${{ !cancelled() && inputs.windows }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps: *tests-steps
+
+  windows-window:
+    name: window (windows-latest)
+    if: ${{ !cancelled() && inputs.windows }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps: *window-steps
 
   # The repository's settings can name another Mac for pull requests from its
   # own branches. Forks and every other run get GitHub's machine.
@@ -273,7 +285,7 @@ jobs:
   # skipped inside it, so this job fails unless every requested one passed.
   verdict:
     if: always()
-    needs: [tests, window, mac-tests, mac-window]
+    needs: [tests, window, windows-tests, windows-window, mac-tests, mac-window]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -285,5 +297,5 @@ jobs:
       - id: verdict
         env:
           NEEDS: ${{ toJSON(needs) }}
-          EXPECTED: ${{ inputs.portable && 'tests window' || '' }} ${{ inputs.mac && 'mac-tests mac-window' || '' }}
+          EXPECTED: ${{ inputs.linux && 'tests window' || '' }} ${{ inputs.windows && 'windows-tests windows-window' || '' }} ${{ inputs.mac && 'mac-tests mac-window' || '' }}
         run: python3 -B .github/ci/verdict.py

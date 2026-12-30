@@ -38,7 +38,10 @@ class GateTests(unittest.TestCase):
     def test_each_kind_of_change_passes_with_exactly_its_jobs(self):
         for answers, ran in (
             (NOTHING, ("linux",)),
-            (dict(NOTHING, engine="true"), ("linux", "windows")),
+            (dict(NOTHING, engine="true"), ("linux",)),
+            (dict(NOTHING, engine="true", windows="true"), ("linux", "windows")),
+            # Desktop's own verdict covers its jobs on Windows.
+            (dict(NOTHING, desktop="true", windows="true"), ("linux", "desktop")),
             (dict(NOTHING, desktop="true"), ("linux", "desktop")),
             (dict(NOTHING, desktop="true", variants="true"), ("linux", "desktop")),
             (EVERYTHING, JOBS),
@@ -53,7 +56,7 @@ class GateTests(unittest.TestCase):
     def test_a_mac_is_named_and_not_waited_for(self):
         engine, desktop = "check (macos-latest)", "desktop-mac / tests (macos-latest)"
         for answers, ran, named in (
-            (dict(NOTHING, engine="true", mac="true"), ("linux", "windows"), {engine}),
+            (dict(NOTHING, engine="true", mac="true"), ("linux",), {engine}),
             (dict(NOTHING, desktop="true", mac="true"), ("linux", "desktop"), {desktop}),
             (EVERYTHING, JOBS, {engine, desktop}),
             (dict(EVERYTHING, mac="false"), JOBS, set()),
@@ -72,6 +75,10 @@ class GateTests(unittest.TestCase):
                              (results({}, *JOBS, classify="skipped"), "schedule")):
             self.judge(needs, event)
             self.assertNotIn("::notice", self.printed)
+
+    def test_a_skipped_job_is_named_as_after_the_merge(self):
+        self.assertEqual(self.judge(results(dict(NOTHING, engine="true"), "linux")), "")
+        self.assertIn("linux: passed\nwindows: after the merge\n", self.printed)
 
     def test_a_job_that_did_not_pass_is_red_even_if_nobody_asked_for_it(self):
         for name in JOBS:
@@ -98,7 +105,7 @@ class GateTests(unittest.TestCase):
         self.assertIn("classify: missing", self.judge(needs))
 
     def test_an_answer_that_is_missing_or_unreadable_is_red(self):
-        for name in ("engine", "desktop", "variants", "mac"):
+        for name in ("engine", "desktop", "variants", "mac", "windows"):
             for answer in (None, "", "no", "False"):
                 answers = dict(EVERYTHING, **{name: answer})
                 if answer is None:

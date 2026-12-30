@@ -21,7 +21,7 @@ def repository():
 
 
 def is_risky(path):
-    """Whether a list in changes.py names this file, for a Mac before the merge or after it."""
+    """Whether a list in changes.py names this file, for a Mac and Windows before the merge or after it."""
     return any(path.startswith(starts) for risky in (changes.RISKY, changes.LATER)
                for starts in risky.values())
 
@@ -157,9 +157,9 @@ class SourceTests(unittest.TestCase):
     def test_risky_code_is_on_the_risky_list(self):
         files = repository()
         self.assertGreater(len(sources.calls(files)), 30)
-        self.assertEqual(unlisted(files), [], "Add each file to RISKY in changes.py if a Mac does "
-                                              "it in its own way, to LATER if not, or to EXCEPTIONS "
-                                              "here with the reason why it is not risky.")
+        self.assertEqual(unlisted(files), [], "Add each file to RISKY in changes.py if a Mac or "
+                                              "Windows does it in its own way, to LATER if not, or to "
+                                              "EXCEPTIONS here with the reason why it is not risky.")
 
     def test_a_risky_file_on_no_list_is_noticed(self):
         for call in ("fs::remove_file(path)", "Command::new(git)", "child.kill()"):
