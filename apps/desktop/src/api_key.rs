@@ -297,6 +297,7 @@ mod tests {
     #[test]
     fn the_command_line_tool_knows_the_same_providers() {
         let auth = include_str!("../../cli/src/auth.rs");
+        let entry = include_str!("../../cli/src/interactive/key_entry.rs");
         let expected = [
             ("openai", "OpenAI", "OPENAI_API_KEY"),
             ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
@@ -318,7 +319,8 @@ mod tests {
         }
         assert!(auth.contains("use axio_protocol::provider::"));
         assert!(auth.contains("for provider in &PROVIDERS"));
-        assert!(auth.contains("PROVIDERS.iter().find("));
+        assert!(entry.contains("use axio_protocol::provider::"));
+        assert!(entry.contains("PROVIDERS.iter().find("));
         assert_eq!(provider("chatgpt"), None);
     }
 

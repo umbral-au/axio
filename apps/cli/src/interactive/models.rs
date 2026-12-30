@@ -176,7 +176,7 @@ pub(super) struct Picker {
     query: String,
     current: Option<String>,
     remembered: std::collections::HashMap<String, usize>,
-    entry: Option<crate::auth::Entry>,
+    entry: Option<super::key_entry::Entry>,
     // Keep swallowing late input after a timeout or invalid paste.
     blocked: Option<&'static str>,
     pub(super) message: Option<&'static str>,
@@ -308,7 +308,7 @@ impl Picker {
     }
 
     pub(super) fn connect(&mut self, name: &str) {
-        match crate::auth::Entry::new(name) {
+        match super::key_entry::Entry::new(name) {
             Ok(entry) => self.entry = Some(entry),
             Err(message) => self.blocked = Some(message),
         }
@@ -319,7 +319,11 @@ impl Picker {
     }
 
     pub(super) fn expire(&mut self) {
-        if self.entry.as_ref().is_some_and(crate::auth::Entry::expired) {
+        if self
+            .entry
+            .as_ref()
+            .is_some_and(super::key_entry::Entry::expired)
+        {
             self.entry = None;
             self.blocked = Some("Key entry timed out. Nothing was saved.");
         }
@@ -327,7 +331,7 @@ impl Picker {
 
     /// Stop processing the current input batch when leaving hidden entry.
     pub(super) fn hidden_input(&mut self, event: axio_term::Event) -> bool {
-        use crate::auth::Progress;
+        use super::key_entry::Progress;
         if let Some(entry) = &mut self.entry {
             let progress = entry.input(event);
             if progress == Progress::Pending {
