@@ -67,7 +67,7 @@ impl Models {
         if rows.entries.len() != before {
             rows.query = None;
         }
-        sift(rows, typed, 0, ROW_LIMIT);
+        sift(rows, typed, ROW_LIMIT);
     }
 }
 
@@ -88,7 +88,7 @@ impl picker::List for Levels {
         Some(|app, _, _| {
             let typed = app.field.text();
             if let Some((_, rows)) = app.picker.as_mut().and_then(|p| p.shown_mut::<Self>()) {
-                sift(rows, &typed, 0, ROW_LIMIT);
+                sift(rows, &typed, ROW_LIMIT);
             }
         })
     }
@@ -105,9 +105,8 @@ impl picker::List for Levels {
     }
 }
 
-/// Keeps the rows that have every word, in their order, but none before `first`
-/// and only so many.
-pub(super) fn sift(rows: &mut Rows, typed: &str, first: usize, most: usize) {
+/// Keeps the rows that have every word, in their order, but only so many.
+pub(super) fn sift(rows: &mut Rows, typed: &str, most: usize) {
     let words = typed.trim().to_lowercase();
     if rows.query.as_ref() == Some(&words) {
         return;
@@ -117,7 +116,7 @@ pub(super) fn sift(rows: &mut Rows, typed: &str, first: usize, most: usize) {
             .split_whitespace()
             .all(|word| entry.searchable.contains(word))
     };
-    let hits: Vec<_> = (first..rows.entries.len())
+    let hits: Vec<_> = (0..rows.entries.len())
         .filter(|&i| fits(&rows.entries[i]))
         .collect();
     let total = hits.len();
@@ -220,7 +219,7 @@ impl Picker {
     fn choices(list: impl picker::List, entries: Vec<Entry>) -> Self {
         let mut rows = Rows::default();
         rows.entries = entries;
-        sift(&mut rows, "", 0, ROW_LIMIT);
+        sift(&mut rows, "", ROW_LIMIT);
         Self::with(list, rows)
     }
 }

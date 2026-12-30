@@ -133,6 +133,19 @@ impl Rows {
         self.moved
     }
 
+    /// Makes room for other rows. None of them gets the id of an earlier one,
+    /// or a mouse button that is down would choose what came in its place.
+    pub fn renew(&mut self) {
+        self.past += self.entries.len();
+        self.entries.clear();
+        self.query = None;
+    }
+
+    /// What the row of this entry is called on screen.
+    pub fn id(&self, entry: usize) -> usize {
+        self.past + entry
+    }
+
     /// Stays on the row a person went to, now that there are other rows.
     pub fn keep(&mut self, row: usize) {
         self.selected = row;

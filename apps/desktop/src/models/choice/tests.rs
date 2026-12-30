@@ -42,7 +42,15 @@ fn what_is_meant_for_another_agent_never_goes_to_a_model_of_axio() {
     let mut choice = other();
     assert_eq!(choice.label(), "Reef agent");
     assert_eq!(choice.on_plan(), None);
-    assert_eq!(list.lacks(&choice), None);
+    // The model needs a sign-in that isn't there.
+    let out: String = MODELS
+        .split_inclusive('\n')
+        .filter(|line| !line.contains("chatgpt:"))
+        .collect();
+    let out = Catalogue::parse(&out, r#"{"key":"reasoning","value":null}"#).unwrap();
+    let own = choose("chatgpt:gpt-tide", None);
+    assert_eq!(out.lacks(&own), Some(Lacks::SignIn));
+    assert_eq!(out.lacks(&choice), None);
     let error = list.plan(&choice).unwrap_err();
     assert!(error.contains("Reef agent") && error.contains("Nothing was sent"));
     let none = MODELS.replace("\"default\":true", "\"default\":false");

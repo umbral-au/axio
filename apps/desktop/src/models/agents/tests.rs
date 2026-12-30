@@ -12,10 +12,14 @@ pub(crate) fn whole(path: &str) -> String {
 }
 
 fn line(id: &str, name: &str, state: &str) -> Value {
+    let sign_in = match id {
+        "claude" => "claude auth login".to_owned(),
+        _ => format!("{id} login"),
+    };
     json!({
         "id": id, "kind": id, "name": name, "program": whole("/opt/reef/bin/reef"),
         "version": "2.4.1", "lowest": "2.0.0", "state": state, "account": null,
-        "plan": null, "sign_in": "reef login", "next": null,
+        "plan": null, "sign_in": sign_in, "next": null,
         "modes": ["read", "review"], "can": {"resume": true},
     })
 }
@@ -121,8 +125,25 @@ fn a_version_or_command_that_would_not_show_as_it_is_is_left_out() {
     let agent = Found::read(&doc.to_string()).unwrap();
     assert_eq!(agent.words(), "Too old");
     assert_eq!(agent.note().unwrap(), "Update it the way you installed it.");
+    // Only the words that Axio knows itself reach a terminal.
+    for (id, words) in [
+        ("codex", "codex login"),
+        ("claude", "claude auth login"),
+        ("reef", "reef login"),
+    ] {
+        doc["id"] = json!(id);
+        doc["sign_in"] = json!(words);
+        let agent = Found::read(&doc.to_string()).unwrap();
+        assert_eq!(agent.can_sign_in, id != "reef");
+        assert_eq!(agent.agent.sign_in(), Some(words).filter(|_| id != "reef"));
+    }
+    doc["id"] = json!("codex");
     for typed in [
         "",
+        "codex",
+        "codex login ",
+        "codex login; reef",
+        "claude auth login",
         "-c reef",
         " reef",
         "reef\nlogin",
@@ -132,7 +153,7 @@ fn a_version_or_command_that_would_not_show_as_it_is_is_left_out() {
     ] {
         doc["sign_in"] = json!(typed);
         let agent = Found::read(&doc.to_string()).unwrap();
-        assert_eq!(agent.sign_in, None, "{typed:?}");
+        assert!(!agent.can_sign_in, "{typed:?}");
     }
 }
 

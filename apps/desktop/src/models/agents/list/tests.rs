@@ -72,7 +72,8 @@ fn each_agent_has_its_state_and_what_can_be_done_below_axios_models() {
     let p = open(&known(&[
         found("a", "Reef", "ready"),
         found("b", "Bay", "not_installed"),
-        found("c", "Cove", "not_signed_in"),
+        found("codex", "Cove", "not_signed_in"),
+        found("c", "Creek", "not_signed_in"),
         found("d", "Dune", "too_old"),
         found("e", "Eddy", "unknown"),
         silent("f", "Fjord"),
@@ -91,6 +92,8 @@ fn each_agent_has_its_state_and_what_can_be_done_below_axios_models() {
             "[Cove|Not signed in]",
             "Sign in with Cove’s own program…",
             CHECK,
+            "[Creek|Not signed in]",
+            CHECK,
             "[Dune|Version 2.4.1 is too old]",
             CHECK,
             "[Eddy|Can’t tell]",
@@ -107,7 +110,7 @@ fn each_agent_has_its_state_and_what_can_be_done_below_axios_models() {
     ));
     assert!(matches!(
         &row(&p, "Sign in with Cove’s own program…").command,
-        Command::Models(Own::SignInAgent(name, typed)) if name == "Cove" && typed == "reef login"
+        Command::Models(Own::SignInAgent(other)) if other.id == "codex"
     ));
     assert!(matches!(
         &row(&p, "Try it anyway, Eddy").command,
@@ -219,12 +222,13 @@ fn only_the_chosen_agent_is_marked() {
 // its way to Return or to the mouse button.
 #[test]
 fn the_selection_stays_on_its_row_when_more_is_known() {
-    let bay = |state| found("b", "Bay", state);
+    let bay = |state| found("claude", "Bay", state);
     let mut p = open(&known(&[bay("not_signed_in")]));
     p.rows.keep(3);
     let sign_in = "Sign in with Bay’s own program…";
     assert_eq!(selected(&p), Some(sign_in));
-    let pressed = p.matches[3];
+    let ids = |p: &Picker| -> Vec<usize> { p.matches.iter().map(|row| p.id(*row)).collect() };
+    let before = ids(&p);
     renew(
         &mut p,
         &[found("a", "Reef", "ready"), bay("not_signed_in")],
@@ -232,7 +236,9 @@ fn the_selection_stays_on_its_row_when_more_is_known() {
     );
     assert_eq!((p.selected, selected(&p)), (4, Some(sign_in)));
     // The name of a row on screen never stands for another row.
-    assert!(p.matches.iter().all(|row| *row > pressed));
+    assert!(ids(&p).iter().all(|id| !before.contains(id)));
+    // Nor do the rows of an earlier look pile up.
+    assert_eq!(p.entries.len(), p.matches.len());
 
     // It signed in meanwhile, so there is nothing to choose there.
     renew(&mut p, &[bay("ready")], "");
@@ -253,11 +259,51 @@ fn a_search_goes_on_when_more_is_known() {
     assert!(p.matches.is_empty());
     renew(&mut p, &[found("a", "Reef", "ready")], "reef");
     assert_eq!(drawn(&p), ["[Reef|Ready · 2.4.1]", OWN_DEFAULT]);
-    // Nothing was selected before that Return could have been meant for.
+    // It came by itself, so Return waits until the user goes there.
+    assert!(p.choice().is_none());
+    p.step(true);
     assert!(p.choice().is_some());
     // A new search selects its first row, also after the chosen one went.
     renew(&mut p, &[found("a", "Reef", "too_old")], "reef");
     assert!(p.choice().is_none());
     search(&mut p, "check");
     assert!(p.choice().is_some());
+}
+
+/// A row is the same if it does the same for the same agent, whatever it says.
+#[test]
+fn a_selected_row_is_found_by_its_agent_and_what_it_does() {
+    let twins = |first, second| [found("a", "Reef", first), found("b", "Reef", second)];
+    let own = "Its own default, Reef";
+    let mut p = open(&known(&twins("ready", "ready")));
+    p.rows.keep(4);
+    // The first of the two is gone, and the other one has another name.
+    renew(&mut p, &[found("b", "Bay", "ready")], "");
+    assert_eq!(
+        (p.selected, selected(&p)),
+        (3, Some("Its own default, Bay"))
+    );
+    // The other way round, the row that stays is not the one that was meant.
+    let mut p = open(&known(&twins("ready", "ready")));
+    p.rows.keep(4);
+    assert_eq!(selected(&p), Some(own));
+    renew(&mut p, &twins("ready", "not_installed")[..1], "");
+    assert!(p.choice().is_none(), "Return would choose the other Reef");
+    // What it does changed, although the place and the agent are the same.
+    let mut p = open(&known(&twins("ready", "ready")));
+    p.rows.keep(4);
+    renew(&mut p, &twins("ready", "unknown"), "");
+    assert!(p.choice().is_none(), "it no longer says that it is ready");
+}
+
+#[test]
+fn rows_that_come_into_an_empty_list_wait_for_a_choice() {
+    let mut p = picker(Err("No list."), &Choice::default(), &Agents::default());
+    assert!(p.matches.is_empty());
+    let (list, rows) = p.shown_mut::<Everyone>().unwrap();
+    let agents = known(&[found("a", "Reef", "ready")]);
+    list.renew(rows, &Choice::default(), &agents, "");
+    assert!(p.choice().is_none());
+    p.step(true);
+    assert_eq!(selected(&p), Some("Its own default, Reef"));
 }

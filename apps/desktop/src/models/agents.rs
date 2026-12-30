@@ -13,7 +13,6 @@ const LIST_BYTES: usize = 256 * 1024;
 const MOST: usize = 32;
 /// The longest name, in bytes, that a turn's folder can hold.
 const NAME: usize = 100;
-const SIGN_IN: usize = 200;
 /// The folder of the made-up programs in a window trial.
 #[cfg(any(test, feature = "navigation-trial"))]
 const TRIAL: &str = "AXIO_TRIAL_AGENTS";
@@ -38,6 +37,18 @@ impl Other {
             id: id.to_owned(),
             name: visible(&doc["name"])?,
         })
+    }
+}
+
+impl Other {
+    /// What its own program takes to sign in. A terminal runs it, so the words
+    /// never come from what a list carries.
+    pub fn sign_in(&self) -> Option<&'static str> {
+        match self.id.as_str() {
+            "codex" => Some("codex login"),
+            "claude" => Some("claude auth login"),
+            _ => None,
+        }
     }
 }
 
@@ -73,15 +84,17 @@ pub struct Found {
     pub state: State,
     version: Option<String>,
     lowest: Option<String>,
-    /// What its own program takes to sign in, to type in a terminal.
-    pub sign_in: Option<String>,
+    /// Whether the user can sign in to it from here.
+    pub can_sign_in: bool,
 }
 
 impl Found {
     fn read(line: &str) -> Option<Self> {
         let doc: Value = serde_json::from_str(line).ok()?;
+        let agent = Other::read(&doc)?;
         Some(Self {
-            agent: Other::read(&doc)?,
+            can_sign_in: agent.sign_in().is_some() && doc["sign_in"].as_str() == agent.sign_in(),
+            agent,
             state: match doc["state"].as_str()? {
                 "ready" => State::Ready,
                 "not_installed" => State::NotInstalled,
@@ -92,14 +105,6 @@ impl Found {
             },
             version: visible(&doc["version"]),
             lowest: visible(&doc["lowest"]),
-            sign_in: doc["sign_in"]
-                .as_str()
-                .filter(|typed| {
-                    typed.len() <= SIGN_IN
-                        && typed.starts_with(|c: char| c.is_ascii_alphanumeric())
-                        && typed.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
-                })
-                .map(str::to_owned),
         })
     }
 
@@ -264,14 +269,17 @@ impl Axio {
     /// presses Return.
     pub(super) fn sign_in_agent(
         &mut self,
-        name: &str,
-        typed: &str,
+        agent: &Other,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.decision_pending(window) || !offered() {
             return;
         }
+        let Some(typed) = agent.sign_in() else {
+            return;
+        };
+        let name = &agent.name;
         // Always a new tab, where no other program can take the words for an
         // answer.
         let sent = self.launch_shell(false)
@@ -294,14 +302,13 @@ impl Axio {
             window,
             cx,
         );
-        let typed = typed.to_owned();
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let copy = copy.await.is_some();
             let _ = this.update(cx, |app, cx| {
                 app.confirming = false;
                 if copy {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(typed));
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(typed.to_owned()));
                     app.tell("Command copied.");
                 }
                 cx.notify();

@@ -10,8 +10,7 @@ pub enum Command {
     Open,
     Choose(choice::Pick),
     CheckAgents,
-    /// The agent's name and what its own program takes to sign in.
-    SignInAgent(String, String),
+    SignInAgent(agents::Other),
 }
 
 impl areas::Act for Command {
@@ -45,7 +44,7 @@ impl Axio {
             Command::Open => self.choose_model(None, window, cx),
             Command::Choose(pick) => self.choose_for_chat(pick, window, cx),
             Command::CheckAgents => self.check_agents(window, cx),
-            Command::SignInAgent(name, typed) => self.sign_in_agent(&name, &typed, window, cx),
+            Command::SignInAgent(agent) => self.sign_in_agent(&agent, window, cx),
         }
     }
 }

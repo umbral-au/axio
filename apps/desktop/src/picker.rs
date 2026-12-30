@@ -44,6 +44,8 @@ pub struct Rows {
     pub matches: Vec<usize>,
     pub selected: usize,
     moved: bool,
+    /// How many rows stood here before these, in a list that renews them all.
+    past: usize,
     pub total: usize,
     pub partial: bool,
     pub scroll: gpui::ScrollHandle,
@@ -104,7 +106,12 @@ impl Picker {
 
     pub(crate) fn step(&mut self, forward: bool) {
         let n = self.matches.len().max(1);
-        self.highlight((self.selected + if forward { 1 } else { n - 1 }) % n);
+        let next = match forward {
+            true if self.selected >= n => 0,
+            true => self.selected + 1,
+            false => self.selected + n - 1,
+        };
+        self.highlight(next % n);
     }
 
     fn highlight(&mut self, row: usize) {

@@ -98,7 +98,7 @@ impl Axio {
             };
             let cmd = e.command.clone();
             let line = row()
-                .id(("pick", *i))
+                .id(("pick", picker.id(*i)))
                 .h(px(37.))
                 .gap(px(9.))
                 .px(px(10.))

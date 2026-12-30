@@ -22,6 +22,8 @@ type Models = Result<Arc<Catalogue>, &'static str>;
 
 /// A line above a group of rows, which nobody can choose.
 pub(crate) struct Head {
+    /// Whose rows these are. Two agents can have one name.
+    id: String,
     pub name: String,
     pub state: String,
     /// Whether the state keeps the group from being used.
@@ -32,16 +34,35 @@ pub(crate) struct Head {
 pub(crate) struct Everyone {
     models: Models,
     pub heads: Vec<Head>,
-    /// The first row that counts. Those before it are from an earlier look.
-    /// They stay, so that no row gets the place of another while a mouse
-    /// button is down on it.
-    first: usize,
     /// Behind it only a model that the user typed.
     listed: usize,
-    /// The place in `heads` of the group of each row that counts.
-    groups: Vec<usize>,
+    /// For each row, the place of its head in `heads` and what it does.
+    does: Vec<(usize, Does)>,
     /// The row that was selected is gone, so Return waits for a new choice.
     lost: bool,
+}
+
+/// What a row does, by which it is found again in a later list.
+#[derive(Clone, PartialEq)]
+enum Does {
+    Model(Option<String>),
+    /// Signs in for the models of a ChatGPT plan.
+    Plan,
+    Agent,
+    Try,
+    SignIn,
+    Check,
+}
+
+impl Does {
+    fn own(entry: &Entry) -> Self {
+        match &entry.command {
+            Command::Models(crate::models::Command::Choose(Pick::Model(_, spec))) => {
+                Self::Model(spec.clone())
+            }
+            _ => Self::Plan,
+        }
+    }
 }
 
 impl List for Everyone {
@@ -148,12 +169,12 @@ impl Everyone {
         let mut list = Self {
             models,
             heads: Vec::new(),
-            first: rows.entries.len(),
             listed: 0,
-            groups: Vec::new(),
+            does: Vec::new(),
             lost: false,
         };
         list.heads.push(Head {
+            id: String::new(),
             name: "Axio".into(),
             state: String::new(),
             blocks: false,
@@ -161,7 +182,7 @@ impl Everyone {
         });
         if let Ok(models) = &list.models {
             for entry in own_models(models, choice) {
-                list.add_below(rows, entry);
+                list.add_below(rows, Does::own(&entry), entry);
             }
         }
         for found in &agents.found {
@@ -170,6 +191,7 @@ impl Everyone {
         let failed = !agents.checking && agents.problem.is_some();
         if failed || agents.checking && agents.found.is_empty() {
             list.heads.push(Head {
+                id: String::new(),
                 name: "Other agents".into(),
                 state: if failed { "Can’t tell" } else { CHECKING }.into(),
                 blocks: failed,
@@ -184,12 +206,12 @@ impl Everyone {
     }
 
     // Puts a row below the last head, whose name finds it as well.
-    fn add_below(&mut self, rows: &mut Rows, mut entry: Entry) {
+    fn add_below(&mut self, rows: &mut Rows, does: Does, mut entry: Entry) {
         let Some(head) = self.heads.last() else {
             return;
         };
         entry.searchable = format!("{} {}", entry.searchable, head.name.to_lowercase());
-        self.groups.push(self.heads.len() - 1);
+        self.does.push((self.heads.len() - 1, does));
         rows.entries.push(entry);
     }
 
@@ -201,13 +223,15 @@ impl Everyone {
 
     fn add_check(&mut self, rows: &mut Rows) {
         let command = Command::Models(crate::models::Command::CheckAgents);
-        self.add_below(rows, Entry::new(self.named(CHECK), "", command));
+        let entry = Entry::new(self.named(CHECK), "", command);
+        self.add_below(rows, Does::Check, entry);
     }
 
     fn add_agent(&mut self, rows: &mut Rows, found: &Found, choice: &Choice, agents: &Agents) {
         let name = &found.agent.name;
         let checking = agents.checking;
         self.heads.push(Head {
+            id: found.agent.id.clone(),
             name: name.clone(),
             state: if checking {
                 CHECKING.into()
@@ -226,21 +250,23 @@ impl Everyone {
             State::Ready => {
                 let hint = mark(chosen, "Its models appear after the first turn".into());
                 let entry = entry(self.named(OWN_DEFAULT), hint, pick);
-                return self.add_below(rows, entry);
+                return self.add_below(rows, Does::Agent, entry);
             }
             State::CantTell if found.can_try() => {
                 let entry = entry(self.named(TRY), mark(chosen, String::new()), pick);
-                self.add_below(rows, entry);
+                self.add_below(rows, Does::Try, entry);
             }
-            State::NotSignedIn => {
-                if let Some(typed) = &found.sign_in {
-                    let label = format!("Sign in with {name}’s own program…");
-                    let command = crate::models::Command::SignInAgent(name.clone(), typed.clone());
-                    let entry = Entry::new(label, "Opens the terminal", Command::Models(command));
-                    self.add_below(rows, entry);
-                }
+            State::NotSignedIn if found.can_sign_in => {
+                let label = format!("Sign in with {name}’s own program…");
+                let command = crate::models::Command::SignInAgent(found.agent.clone());
+                let entry = Entry::new(label, "Opens the terminal", Command::Models(command));
+                self.add_below(rows, Does::SignIn, entry);
             }
-            State::NotInstalled | State::InsideProject | State::TooOld | State::CantTell => {}
+            State::NotSignedIn
+            | State::NotInstalled
+            | State::InsideProject
+            | State::TooOld
+            | State::CantTell => {}
         }
         self.add_check(rows);
     }
@@ -250,10 +276,10 @@ impl Everyone {
         if let Ok(models) = &self.models {
             let before = rows.entries.len();
             rows.entries.truncate(self.listed);
-            self.groups.truncate(self.listed - self.first);
+            self.does.truncate(self.listed);
             if let Some(entry) = unlisted(models, typed) {
+                self.does.push((0, Does::own(&entry)));
                 rows.entries.push(entry);
-                self.groups.push(0);
             }
             // Ids that differ only in case can add or drop the row.
             if rows.entries.len() != before {
@@ -264,12 +290,12 @@ impl Everyone {
             self.lost = false;
         }
         // All of them, so that no agent is left out behind many models.
-        sift(rows, typed, self.first, usize::MAX);
+        sift(rows, typed, usize::MAX);
     }
 
     fn head_of(&self, rows: &Rows, place: usize) -> Option<usize> {
-        let row = rows.matches.get(place)?.checked_sub(self.first)?;
-        self.groups.get(row).copied()
+        let row = *rows.matches.get(place)?;
+        self.does.get(row).map(|(head, _)| *head)
     }
 
     /// The heads that stand above the match in this place, or below the last
@@ -295,21 +321,18 @@ impl Everyone {
         // Moving chose again, and so did a new search.
         let lost = self.lost && rows.selected >= rows.matches.len();
         let on = |list: &Self, rows: &Rows, place: usize| {
-            let head = &list.heads[list.head_of(rows, place)?];
-            let label = &rows.entries[rows.matches[place]].label;
-            Some((head.name.clone(), label.clone()))
+            let (head, does) = list.does.get(*rows.matches.get(place)?)?;
+            Some((list.heads[*head].id.clone(), does.clone()))
         };
         let kept = on(self, rows, rows.selected);
         let moved = rows.moved();
         let models = std::mem::replace(&mut self.models, Err(""));
-        // One that was typed is no part of what the engine told.
-        rows.entries.truncate(self.listed);
+        rows.renew();
         *self = Self::new(models, choice, agents, rows);
-        rows.query = None;
         self.search(rows, typed);
         let place =
             (0..rows.matches.len()).find(|&place| kept.is_some() && on(self, rows, place) == kept);
-        self.lost = lost || kept.is_some() && place.is_none();
+        self.lost = lost || place.is_none() && !rows.matches.is_empty();
         match place {
             Some(place) if moved => rows.keep(place),
             Some(place) => {
