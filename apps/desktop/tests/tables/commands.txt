@@ -177,6 +177,7 @@ Search: page stays; field stays
 CancelField: list closes, and nothing else; page stays; field stays
 PullRequest: click not the second of two
 LoadSaved: page stays
+ShowMore: page stays
 SearchSaved: page stays; field stays
 SearchMessages: page stays; field stays
 SavedPage: page stays; field stays

@@ -1,4 +1,7 @@
 use super::*;
+use std::rc::Rc;
+
+type Stops = Vec<(usize, gpui::FocusHandle)>;
 
 // Keep real button focus so keyboard, pointer and accessibility activation
 // all go through the same click handler. Only one row participates in Tab.
@@ -6,6 +9,8 @@ pub(crate) struct Browser {
     pub focus: gpui::FocusHandle,
     pub scroll: gpui::ScrollHandle,
     revealed: std::cell::Cell<Option<usize>>,
+    previous: std::cell::Cell<Rc<Stops>>,
+    keep: std::cell::Cell<bool>,
     requested: std::cell::Cell<Option<gpui::ElementId>>,
     hovered: std::cell::RefCell<Option<String>>,
 }
@@ -16,6 +21,8 @@ impl Browser {
             focus: cx.focus_handle(),
             scroll: gpui::ScrollHandle::new(),
             revealed: Default::default(),
+            previous: Default::default(),
+            keep: Default::default(),
             requested: Default::default(),
             hovered: Default::default(),
         }
@@ -53,9 +60,59 @@ impl Browser {
         self.hovered.borrow().as_deref() == Some(path)
     }
 
+    pub fn keep_place(&self) {
+        self.keep.set(true);
+    }
+
+    // A background read may insert rows above both the keyboard and the
+    // visible part of the list. A keyed focus handle follows the same button.
+    fn retain_place(&self, stops: &Rc<Stops>, window: &mut Window) {
+        let old = self.previous.replace(stops.clone());
+        if !self.keep.take() {
+            return;
+        }
+        if let Some(index) = self.revealed.get()
+            && let Some((_, new)) = same_row(&old, stops, index)
+        {
+            self.revealed.set(Some(new));
+        }
+        let scroll = self.scroll.clone();
+        let Some((before, after)) = same_row(&old, stops, scroll.top_item()) else {
+            return;
+        };
+        if before == after {
+            return;
+        }
+        let Some(bounds) = scroll.bounds_for_item(before) else {
+            return;
+        };
+        let inset = bounds.top() + scroll.offset().y - scroll.bounds().top();
+        scroll.scroll_to_top_of_item(after);
+        // Once the new rows have been measured, put back even the fraction
+        // of a row at the top, unless the person scrolled again.
+        if inset != px(0.) {
+            window.on_next_frame(move |window, _| {
+                if let Some(row) = scroll.bounds_for_item(after)
+                    && row.top() + scroll.offset().y == scroll.bounds().top()
+                {
+                    let mut offset = scroll.offset();
+                    offset.y += inset;
+                    scroll.set_offset(offset);
+                    window.refresh();
+                }
+            });
+        }
+    }
+
     pub fn focus_row(&self, key: impl Into<gpui::ElementId>) {
         self.requested.set(Some(key.into()));
     }
+}
+
+fn same_row<T: Eq>(old: &[(usize, T)], new: &[(usize, T)], top: usize) -> Option<(usize, usize)> {
+    let (index, key) = old.iter().find(|(i, _)| *i >= top)?;
+    let (next, _) = new.iter().find(|(_, k)| k == key)?;
+    Some((*index, *next))
 }
 
 #[derive(Default)]
@@ -104,6 +161,8 @@ impl Rows {
                 stops.push((index, focus.read(cx).clone()));
             }
         }
+        let stops = Rc::new(stops);
+        browser.retain_place(&stops, window);
         // If a refresh removed the focused row, keep keyboard navigation
         // inside this list. A refresh must never pull focus from a sibling.
         if browser.focus.contains_focused(window, cx)
@@ -169,4 +228,21 @@ impl Rows {
                 cx.stop_propagation();
             })
     }
+}
+
+#[test]
+fn saved_rows_arriving_above_the_view_keep_the_same_chat_at_the_top() {
+    let before = [(0, "one"), (1, "draft"), (3, "two"), (4, "chat")];
+    let after = [
+        (0, "one"),
+        (1, "draft"),
+        (2, "saved"),
+        (54, "two"),
+        (55, "chat"),
+    ];
+    assert_eq!(same_row(&before, &after, 4), Some((4, 55)));
+    // The first visible item may be a non-interactive heading.
+    assert_eq!(same_row(&before, &after, 2), Some((3, 54)));
+    assert_eq!(same_row(&before, &after, 0), Some((0, 0)));
+    assert_eq!(same_row(&before, &after[..2], 4), None);
 }

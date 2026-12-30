@@ -26,6 +26,7 @@ impl Axio {
                 };
                 let home = group::home(&self.projects, self.index);
                 self.projects[home].collapsed = false;
+                self.list_chats(self.index, cx);
                 self.refresh_branch(self.index, cx);
                 if changes::worktrees::lost::lost(&self.project().root) {
                     self.show_way_back(window, cx);

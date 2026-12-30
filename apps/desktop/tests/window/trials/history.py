@@ -52,6 +52,17 @@ def run(ctx):
         cwd=second, env=dict(ctx.env, AXIO_DEV_SCRIPT=str(ctx.script)), stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, check=True, timeout=15)
     before["second.jsonl"] = (ctx.data / "sessions/second.jsonl").read_bytes()
+    third = ctx.root / "third-project"
+    third.mkdir()
+    for folder in (second, third):
+        for n in range(7):
+            chat = f"{folder.name}-{n}"
+            subprocess.run([ctx.engine.resolve(), "ask", "--new-session", chat, f"Day {n}"],
+                           cwd=folder, env=dict(ctx.env, AXIO_DEV_SCRIPT=str(ctx.script)),
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=15)
+            path = ctx.data / "sessions" / f"{chat}.jsonl"
+            os.utime(path, (1700000000 + n,) * 2)
+            before[path.name] = path.read_bytes()
     resume = subprocess.run([ctx.bin_dir / app.name, "--window-trial", "-", "--test-resume-all"],
                          cwd=ctx.root, env=ctx.env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     verify(resume)

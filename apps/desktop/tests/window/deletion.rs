@@ -256,7 +256,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     // The chat that is left goes on, and a list of saved chats has only it.
     assert_eq!(send(handle, cx, "And now?", 0).await, bay);
-    act(handle, cx, Command::Chats(chats::Command::LoadSaved));
+    act(handle, cx, Command::Chats(chats::Command::LoadSaved(1)));
     super::history::wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {

@@ -22,7 +22,7 @@ impl List for Commands {
 
 impl Commands {
     /// Those that are always there, and those for any open project.
-    fn rows(project: bool) -> Rows {
+    fn rows(project: usize) -> Rows {
         let mut choices = vec![
             ("Keyboard shortcuts…", "", Command::Shortcuts),
             (
@@ -118,7 +118,7 @@ impl Commands {
                 Command::Prompt(prompt::Command::Draft),
             ),
         ];
-        if project {
+        if project != 0 {
             choices.splice(
                 0..0,
                 [
@@ -224,6 +224,11 @@ impl Commands {
                         "Search chats and prompts",
                         keys::hint("⌘K", "Ctrl+K"),
                         Command::Chats(chats::Command::Search),
+                    ),
+                    (
+                        "Refresh history",
+                        "",
+                        Command::Chats(chats::Command::LoadSaved(project)),
                     ),
                     (
                         "Toggle files",
@@ -365,7 +370,7 @@ impl Commands {
 
 impl Axio {
     pub(super) fn command_rows(&self) -> Rows {
-        let mut rows = Commands::rows(self.index != 0);
+        let mut rows = Commands::rows(self.index);
         // New chat starts in the project's main folder.
         if group::branch(&self.projects, self.index).is_some() {
             rows.entries.push(Entry::new(
@@ -561,7 +566,7 @@ impl Axio {
 #[cfg(test)]
 impl Picker {
     pub(crate) fn commands(project: bool) -> Self {
-        let mut picker = Self::with(Commands, Commands::rows(project));
+        let mut picker = Self::with(Commands, Commands::rows(usize::from(project)));
         picker.search("");
         picker
     }
@@ -626,6 +631,22 @@ mod tests {
         assert!(matches!(
             menu.choice(),
             Some(Command::Chats(chats::Command::Project(2)))
+        ));
+    }
+
+    #[test]
+    fn refresh_history_is_for_the_project_on_screen() {
+        let mut picker = Picker::commands(true);
+        picker.search("Refresh history");
+        assert!(matches!(
+            picker.choice(),
+            Some(Command::Chats(chats::Command::LoadSaved(1)))
+        ));
+        let mut scratch = Picker::commands(false);
+        scratch.search("Refresh history");
+        assert!(!matches!(
+            scratch.choice(),
+            Some(Command::Chats(chats::Command::LoadSaved(_)))
         ));
     }
 
