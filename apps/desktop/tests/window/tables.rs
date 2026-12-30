@@ -12,16 +12,23 @@ use std::time::{Duration, Instant};
 const EARLIER: &str = "An earlier message";
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    let rows = std::env::args().nth(4).is_some_and(|mode| mode == "--rows");
-    let (name, stored) = if rows {
-        ("rows.txt", include_str!("../tables/rows.txt"))
-    } else {
-        ("act.txt", include_str!("../tables/act.txt"))
-    };
-    let now = if rows {
-        lists(handle, cx).await
-    } else {
-        commands(handle, cx).await
+    let (name, stored, now) = match std::env::args().nth(4).as_deref() {
+        Some("--rows") => (
+            "rows.txt",
+            include_str!("../tables/rows.txt"),
+            commands_and_settings(handle, cx).await,
+        ),
+        Some("--lists") => (
+            "lists.txt",
+            include_str!("../tables/lists.txt"),
+            lists(handle, cx).await,
+        ),
+        Some("--act") => (
+            "act.txt",
+            include_str!("../tables/act.txt"),
+            commands(handle, cx).await,
+        ),
+        mode => panic!("{mode:?} is no table"),
     };
     // The folder of a trial is gone afterwards, so the log carries the text.
     eprintln!("--- {name}\n{now}--- end of {name}");
@@ -89,6 +96,7 @@ async fn settle(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
                     ("asks", app.confirming),
                     ("checks Git", app.git_check.is_some()),
                     ("reads a list", list.is_some_and(|p| p.loading.is_some())),
+                    ("reads models", app.checking.is_some()),
                     ("reads chats", any(|p| p.loading)),
                     ("reads files", any(|p| p.file_scan.is_some())),
                     ("reads Git", any(|p| p.comparing || p.inspecting)),
@@ -131,7 +139,7 @@ fn rows(app: &Axio) -> Vec<String> {
         .collect()
 }
 
-async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
+async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
     let open = |cx: &mut AsyncApp, prepare: Prepare| {
         let rows = handle
             .update(cx, |app, w, cx| {
@@ -203,6 +211,236 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
     out += "\n[Settings in a project, with the terminal open]\n";
     out.extend(settings.iter().map(|row| format!("{row}\n")));
     settle(handle, cx, "a list").await;
+    out
+}
+
+// ---- What each list says around its rows
+
+enum Then {
+    Act(Prepare),
+    Key(&'static str),
+    Type(&'static str),
+}
+
+fn type_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
+    list_key(handle, cx, key);
+    // The field tells its list about an edit only a moment later.
+    handle
+        .update(cx, |app, w, cx| app.update_picker(0, w, cx))
+        .unwrap();
+}
+
+async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
+    use crate::picker::{Filter, branches::Purpose};
+    use Then::{Act, Key, Type};
+    macro_rules! act {
+        ($($command:expr),+) => { &[$(Act(|app, w, cx| app.act($command, w, cx))),+] };
+    }
+    let lists: &[(&str, &[Then])] = &[
+        ("Commands", act!(Command::Commands)),
+        ("Settings", act!(Command::Settings)),
+        ("Shortcuts", act!(Command::Shortcuts)),
+        ("Notifications", act!(Command::ChooseNotifications)),
+        ("Recent projects", act!(Command::RecentProjects)),
+        ("Quick open", act!(Command::QuickOpen)),
+        ("A path for the prompt", act!(Command::InsertPath)),
+        ("Search in the project", act!(Command::ProjectSearch)),
+        (
+            "Search in the project, with a match",
+            &[
+                Act(|app, w, cx| app.act(Command::ProjectSearch, w, cx)),
+                Type("f"),
+            ],
+        ),
+        ("Worktrees to open", act!(Command::SwitchWorktree)),
+        ("Worktrees to remove", act!(Command::RemoveWorktree)),
+        ("What new worktrees get", act!(Command::SetUpWorktrees)),
+        (
+            "A new worktree: its start",
+            act!(Command::Branches(Purpose::NewTask)),
+        ),
+        (
+            "A new worktree: its name",
+            &[
+                Act(|app, w, cx| app.act(Command::Branches(Purpose::NewTask), w, cx)),
+                Key("enter"),
+            ],
+        ),
+        (
+            "A branch to compare with",
+            act!(Command::Branches(Purpose::Compare)),
+        ),
+        ("Commits", act!(Command::Branches(Purpose::History))),
+        (
+            "Changed lines",
+            act!(
+                Command::CompareScope(crate::changes::Scope::Staged),
+                Command::ChangedLines
+            ),
+        ),
+        (
+            "A commit",
+            act!(
+                Command::CompareScope(crate::changes::Scope::Staged),
+                Command::CommitStaged
+            ),
+        ),
+        ("A new file", act!(Command::NewFile)),
+        ("A new folder", act!(Command::NewFolder)),
+        ("Another name for a file", act!(Command::MoveFile)),
+        ("Dictation words", act!(Command::DictationWords)),
+        (
+            "A name for a terminal",
+            &[Act(|app, w, cx| {
+                let shell = app.work().terminals.current().unwrap();
+                app.act(Command::RenameTerminal(shell), w, cx);
+            })],
+        ),
+        ("A line to go to", act!(Command::GoToLine)),
+        ("Symbols", act!(Command::GoToSymbol)),
+        (
+            "Activity, with no turn yet",
+            act!(Command::ActivityFilter(Filter::All)),
+        ),
+        (
+            "Activity, with one queued",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Queued)
+            ),
+        ),
+        (
+            "Activity, running",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Running)
+            ),
+        ),
+        (
+            "Activity, to review",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Review)
+            ),
+        ),
+        (
+            "Activity, unread",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Unread)
+            ),
+        ),
+        (
+            "Activity, failed",
+            act!(
+                Command::QueueFollowUp,
+                Command::ActivityFilter(Filter::Failed)
+            ),
+        ),
+        (
+            "Chats for the draft, with one chat",
+            act!(Command::MoveDraft),
+        ),
+        (
+            "Chats for the draft, with two chats",
+            act!(Command::NewChat, Command::Chat(1, 0), Command::MoveDraft),
+        ),
+        ("Follow-ups, with none", act!(Command::FollowUps)),
+        (
+            "Follow-ups, with one",
+            act!(Command::QueueFollowUp, Command::FollowUps),
+        ),
+        ("Models", act!(Command::Model)),
+    ];
+    let mut out = "\
+# What each list says around its rows: its title, which keys work in its field,
+# what a screen reader calls the field, and the count. `reading` is the count
+# before the rows are there, `qq` the one after typing that. An empty list also
+# says what to do. `…` stands for a number that the rows, the keys or the engine
+# decide.
+#
+# Not in this table, as they need more than a project: the preview of edits across
+# files, the note with a No, the levels of reasoning, and the steps and choices of
+# a new worktree's set-up. They have window trials of their own.
+"
+    .to_owned();
+    handle
+        .update(cx, |app, w, cx| app.act(Command::Terminal, w, cx))
+        .unwrap();
+    for (name, steps) in lists {
+        settle(handle, cx, name).await;
+        out += &format!("\n[{name}]\n");
+        handle
+            .update(cx, |app, w, cx| {
+                afresh(app, w, cx);
+                with_files(app, w, cx);
+            })
+            .unwrap();
+        for step in *steps {
+            settle(handle, cx, name).await;
+            match step {
+                Act(act) => handle.update(cx, act).unwrap(),
+                Key(key) => list_key(handle, cx, key),
+                Type(key) => type_key(handle, cx, key),
+            }
+        }
+        let read = |app: &Axio| {
+            let list = app.picker.as_ref().expect("no list opened");
+            let empty = if list.matches.is_empty() && list.loading.is_none() {
+                format!(" / {}", app.picker_empty(list))
+            } else {
+                String::new()
+            };
+            let mut count = app.picker_count(list);
+            if count.is_empty() {
+                count = "nothing".into();
+            }
+            // The other tables hold these rows, and the engine knows the models.
+            if ["Commands", "Settings", "Shortcuts", "Models"].contains(name)
+                && let Some(end) = count.find(" of ")
+            {
+                count.replace_range(end + 4.., "…");
+            }
+            (list.loading.is_some(), count + &empty)
+        };
+        let first = handle
+            .read_with(cx, |app, _| {
+                app.picker.is_some().then(|| read(app)).filter(|r| r.0)
+            })
+            .unwrap();
+        settle(handle, cx, name).await;
+        draw(handle, cx);
+        out += &handle
+            .read_with(cx, |app, _| {
+                let list = app
+                    .picker
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("no list for {name}: {}", app.notice.text));
+                let field = app.field.raw.borrow();
+                format!(
+                    "title: {}\nkeys: {}\nfield: {}, {}\n",
+                    app.picker_title(list),
+                    Axio::picker_keys(list),
+                    crate::editor::name(field.mode),
+                    if field.field() {
+                        "one line"
+                    } else {
+                        "many lines"
+                    },
+                )
+            })
+            .unwrap();
+        if let Some((_, reading)) = first {
+            out += &format!("reading: {reading}\n");
+        }
+        let count = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| read(app).1).unwrap();
+        out += &format!("count: {}\n", count(cx));
+        for key in ["q", "q"] {
+            type_key(handle, cx, key);
+        }
+        settle(handle, cx, name).await;
+        out += &format!("qq: {}\n", count(cx));
+    }
     out
 }
 
