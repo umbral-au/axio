@@ -1377,4 +1377,33 @@ mod tests {
             assert!(added + removed <= (git.0 + git.1) * 21 / 20);
         }
     }
+
+    #[test]
+    fn a_folder_that_is_handed_in_is_in_no_list_of_new_files() {
+        let repo = Repo::new();
+        repo.write("notes.txt", "show");
+        repo.write("state/history.txt", "private");
+        let state = repo.0.join("state");
+        for scope in [Scope::All, Scope::Untracked] {
+            let snapshot = compare(&repo.0, scope, None, Some(&state)).unwrap();
+            assert_eq!(paths(&snapshot), ["notes.txt"]);
+            assert!(snapshot.omitted().is_none());
+            let snapshot = compare(&repo.0, scope, None, None).unwrap();
+            assert_eq!(paths(&snapshot), ["notes.txt", "state/history.txt"]);
+        }
+    }
+
+    #[test]
+    fn a_folder_that_git_no_longer_knows_is_refused_with_the_reason() {
+        let repo = Repo::new();
+        repo.write("reef.txt", "one\n");
+        repo.commit();
+        repo.git(&["worktree", "add", "-q", "tree"]);
+        let tree = repo.0.join("tree");
+        assert!(!link::lost(&tree) && !link::lost(&repo.0));
+        assert!(inspect(&tree).unwrap().nothing());
+        fs::remove_dir_all(repo.0.join(".git/worktrees/tree")).unwrap();
+        assert!(link::lost(&tree) && !link::lost(&repo.0));
+        assert_eq!(inspect(&tree).err(), Some(link::LOST));
+    }
 }
