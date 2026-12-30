@@ -527,6 +527,30 @@ pub async fn run(
     trial.edit(cx);
     press(handle, cx, "new");
     trial.saves(cx, "New chat");
+    let (empty, count, added) = handle
+        .read_with(cx, |app, _| {
+            let p = app.project();
+            (p.selected, p.work.chats.len(), p.chat().added)
+        })
+        .unwrap();
+    list_key(handle, cx, hint("cmd-n", "ctrl-n"));
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.project().selected, empty);
+            assert_eq!(app.work().chats.len(), count);
+            assert!(app.project().chat().added > added, "New chat did nothing");
+            assert!(app.editor.focused(w, cx) && app.editor.text().is_empty());
+            // A recording can still be waiting for its words in an empty prompt.
+            let mut here = app.target();
+            here.stamp = 1;
+            let dictate = crate::voice::Mode::Dictate;
+            app.voice.begin(dictate, here, false).unwrap();
+            app.voice.release(dictate, here, false).unwrap();
+            app.act(Command::Chats(chats::Command::New), w, cx);
+            assert_ne!(app.project().selected, here.chat);
+            app.voice.cancel();
+        })
+        .unwrap();
     trial.edit(cx);
     press(handle, cx, "manage");
     press(handle, cx, "archive");

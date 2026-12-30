@@ -39,7 +39,12 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   [Syntax tests](../../../apps/desktop/src/syntax.rs)
   check offsets in Unicode source. [AppKit tests](../../../apps/desktop/tests/TextViewUndo.m)
   check that temporary styling and wrapping preserve selection and undo.
-  For 23, the [opening tests](../../../apps/desktop/src/chats/automatic/tests.rs)
+  For 23, [chat tests](../../../apps/desktop/src/chats/choose.rs)
+  protect drafts, pictures, queues, recordings, names, turns and pending reads.
+  [Group tests](../../../apps/desktop/src/worktrees/group.rs) check the folder,
+  order and permissions. The [navigation trial](../../../apps/desktop/tests/window/clicks.rs)
+  clicks **New chat**, uses its shortcut and checks focus and pending dictation.
+  The [opening tests](../../../apps/desktop/src/chats/automatic/tests.rs)
   check that 2,000 chats wait for a worker, folded projects wait for
   expansion and late replies cannot restore a removed chat. They check
   slow reads, retry, refresh and deletion with 51 chats. [History tests](../../../apps/desktop/src/chats/history.rs)

@@ -58,8 +58,7 @@ impl std::ops::DerefMut for Chat {
     }
 }
 
-/// When a chat came to this window, counted up. Chats of one folder keep that
-/// order by their places, and this orders those of several folders.
+/// Orders chats across folders, including new chats that reuse an older slot.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Added(u64);
 

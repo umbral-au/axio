@@ -225,12 +225,16 @@ pub fn after(projects: &[Project], here: (usize, usize)) -> Vec<(usize, usize)> 
 
 /// Starts a chat in the main folder, or in the folder on screen, and says
 /// which project that is. The chat on screen sets what the new one may do.
-pub fn start_chat(projects: &mut [Project], index: usize, here: bool) -> usize {
-    let main = home(projects, index);
-    let grouped = members(projects, main).len() > 1;
-    let to = if here { index } else { main };
+pub fn start_chat(
+    projects: &mut [Project],
+    index: usize,
+    here: bool,
+    voice_chat: Option<(usize, usize)>,
+) -> usize {
+    let to = if here { index } else { home(projects, index) };
     let agent = projects[index].chat().agent.next(to == index);
-    projects[to].start_chat(grouped, agent);
+    let recording = voice_chat.and_then(|(i, n)| (i == to).then_some(n));
+    projects[to].start_chat(agent, recording);
     to
 }
 
@@ -725,14 +729,14 @@ pub(crate) mod tests {
         assert_eq!(rows(&projects, (2, 0)), [(2, 0), (1, 0)]);
         assert_eq!(self::rows(&projects, 3, "", false, (0, 0)), [(3, 0)]);
         // New chat goes to it again, and it comes first like any new one.
-        start_chat(&mut projects, 2, false);
+        start_chat(&mut projects, 2, false, None);
         assert_eq!(projects[2].work.chats.len(), 1);
         assert_eq!(rows(&projects, (2, 0)), [(2, 0), (1, 0)]);
         projects[1].work.chats[0].note.clear();
-        start_chat(&mut projects, 1, true);
+        start_chat(&mut projects, 1, true, None);
         projects[1].chat_mut().note = "check the lamp".into();
         assert_eq!(rows(&projects, (2, 0)), [(1, 0), (2, 0)]);
-        start_chat(&mut projects, 1, true);
+        start_chat(&mut projects, 1, true, None);
         assert_eq!(projects[1].work.chats.len(), 2);
         // Without its worktrees the project lists every chat, as before.
         for i in [1, 4] {
@@ -791,6 +795,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn new_chat_reuses_an_untouched_chat_in_its_folder_in_list_and_keyboard_order() {
+        let mut projects = projects();
+        for _ in 0..4 {
+            assert_eq!(start_chat(&mut projects, 3, false, None), 3);
+            assert_eq!(projects[3].work.chats.len(), 1);
+        }
+        let p = &mut projects[3];
+        p.work.chats.push(chat("newer"));
+        p.work.chats.push(chat("pinned"));
+        p.work.chats[2].pinned = true;
+        p.choose_chat(1);
+        p.collapsed = true;
+        p.work.expanded = true;
+        start_chat(&mut projects, 3, false, None);
+        let p = &projects[3];
+        assert_eq!((p.selected, p.work.chats.len()), (0, 3));
+        assert!(!p.collapsed && !p.work.expanded && p.chat().untouched());
+        assert_eq!(
+            rows(&projects, 3, "", false, (3, 0)),
+            [(3, 2), (3, 0), (3, 1)]
+        );
+        assert_eq!(after(&projects, (3, 2))[0], (3, 0));
+
+        // The other worktree and the main folder each have an empty chat.
+        projects[1].chat_mut().note = "stay here".into();
+        assert_eq!(start_chat(&mut projects, 1, true, None), 1);
+        assert_eq!(projects[1].selected, 1);
+        assert_eq!(projects[1].work.chats[0].note, "stay here");
+        assert_eq!(start_chat(&mut projects, 1, false, Some((4, 0))), 2);
+        assert_eq!(projects[2].work.chats.len(), 1);
+        assert_eq!(start_chat(&mut projects, 1, false, Some((2, 0))), 2);
+        assert_eq!(projects[2].selected, 1);
+    }
+
+    #[test]
     fn a_new_chat_may_do_what_the_one_on_screen_may_and_only_in_that_folder() {
         use crate::agent::Mode;
         let agreed = |chat: &mut crate::project::Chat, mode, provider: &str| {
@@ -814,19 +853,22 @@ pub(crate) mod tests {
         };
         let (own, model) = (Some("anthropic".to_owned()), Some("anthropic/tide".into()));
         // In the same folder it is the unused one, as the one on screen is.
-        assert_eq!(start_chat(&mut projects, 1, true), 1);
+        assert_eq!(start_chat(&mut projects, 1, true, None), 1);
         assert!(has(&projects[1]) == (0, Some(Mode::ReadOnly), own.clone(), model.clone()));
         // From a worktree to the main folder only the model goes along,
         // whatever the chats there may do.
-        assert_eq!(start_chat(&mut projects, 1, false), 2);
+        assert_eq!(start_chat(&mut projects, 1, false, None), 2);
         assert!(has(&projects[2]) == (0, None, None, model.clone()));
         projects[2].chat_mut().title = "used".into();
         projects[2].choose_chat(1);
-        assert_eq!(start_chat(&mut projects, 1, false), 2);
+        assert_eq!(start_chat(&mut projects, 1, false, None), 2);
         assert!(has(&projects[2]) == (2, None, None, model.clone()));
-        // Without a worktree each new chat is one of its own, as before.
+        // Reusing the current chat also carries over its own permissions.
         agreed(projects[3].chat_mut(), Mode::Review, "anthropic");
-        assert_eq!(start_chat(&mut projects, 3, false), 3);
+        assert_eq!(start_chat(&mut projects, 3, false, None), 3);
+        assert!(has(&projects[3]) == (0, Some(Mode::Review), own.clone(), model.clone()));
+        projects[3].chat_mut().title = "used".into();
+        assert_eq!(start_chat(&mut projects, 3, false, None), 3);
         assert!(has(&projects[3]) == (1, Some(Mode::Review), own, model));
     }
 
