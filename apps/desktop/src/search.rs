@@ -5,6 +5,7 @@ use picker::{Entry, Rows, files};
 use rules::{OnList, OnPage, Rules};
 use std::sync::Arc;
 mod list;
+pub mod replace;
 mod results;
 mod scan;
 mod view;

@@ -46,7 +46,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       exclude files and review the edit count before applying. Check all
       selected drafts and files again. Keep changes in unsaved tabs with
       per-file undo and a way to reverse the latest batch.
-- **Verification for 46.** [Replacement tests](../../../apps/desktop/src/picker/search/replace.rs)
+- **Verification for 46.** [Replacement tests](../../../apps/desktop/src/search/replace.rs)
   exercise stale and linked files, filters, Unicode, line endings and
   size limits. The [window trial](../../../apps/desktop/tests/window/project_replace.rs)
   checks keyboard and pointer input, changed previews, previous edits,
