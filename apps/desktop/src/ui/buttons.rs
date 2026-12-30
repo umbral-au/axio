@@ -72,9 +72,23 @@ pub(crate) fn button_in(
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
             }
-            app.act(cmd.clone(), window, cx)
+            app.use_button(event, cmd.clone(), window, cx)
         },
     ))
+}
+
+impl Axio {
+    /// Does what a button says, and remembers how it was used.
+    pub(super) fn use_button(
+        &mut self,
+        event: &gpui::ClickEvent,
+        cmd: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        question::used(event, cx);
+        self.act(cmd, window, cx);
+    }
 }
 
 // A small button inside a row that does something itself.

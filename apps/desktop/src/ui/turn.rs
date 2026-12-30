@@ -415,11 +415,8 @@ impl Axio {
                     cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
                         let held = event.is_keyboard() && !question::tapped(cx);
                         if event.click_count() == 1 && !held {
-                            app.act(
-                                Command::Turns(turns::Command::DecideAction(run, request, true)),
-                                window,
-                                cx,
-                            );
+                            let yes = turns::Command::DecideAction(run, request, true);
+                            app.use_button(event, Command::Turns(yes), window, cx);
                         }
                     }),
                 )

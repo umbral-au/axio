@@ -1,6 +1,6 @@
 //! A question from an agent, short enough to show whole above its buttons.
 use crate::agent::{Asks, Review};
-use gpui::{App, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
+use gpui::{App, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
 use std::time::{Duration, Instant};
 
 const COMMAND_ROWS: usize = 6;
@@ -279,7 +279,7 @@ struct Press {
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
-    // Whether the last press was a whole click, and no key since.
+    // Whether a button got a whole click, with nothing pressed since.
     clicked: bool,
 }
 
@@ -327,6 +327,12 @@ impl Press {
         let began = self.began.take().filter(|(began, _)| *began == key);
         self.tap = began.map(|(_, at)| at).filter(|began| at - *began < TAP);
     }
+
+    // A key that is still down would go on where the click takes the keyboard.
+    fn used(&mut self, click: bool, at: Instant) {
+        let down = |since: &Instant| at - *since < LOST;
+        self.clicked = click && !self.held.iter().flatten().any(down);
+    }
 }
 
 /// Sees each press before a shortcut can take it. One that opens a question
@@ -357,10 +363,16 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
             .up(&event.keystroke.key, Instant::now());
     })
     .capture_any_mouse_down(|_, _, cx| cx.default_global::<Press>().clicked = false)
-    .capture_any_mouse_up(|_, _, cx| cx.default_global::<Press>().clicked = true)
 }
 
-/// Whether a click came last, rather than a key.
+/// Remembers how a button was used, right before it does anything. A mouse that
+/// only came up somewhere has used none.
+pub fn used(event: &ClickEvent, cx: &mut App) {
+    let click = !event.is_keyboard() && event.standard_click();
+    cx.default_global::<Press>().used(click, Instant::now());
+}
+
+/// Whether the button that was used last got a whole click, rather than a key.
 pub fn clicked(cx: &App) -> bool {
     cx.try_global::<Press>().is_some_and(|press| press.clicked)
 }
@@ -694,6 +706,31 @@ mod tests {
         let mut keys = back();
         keys.down("tab", at(200));
         assert_eq!(tap(&mut keys, 900), Some(at(900)));
+    }
+
+    #[test]
+    fn only_a_whole_click_with_no_key_down_counts_as_one() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = Press::default();
+        keys.used(true, at(0));
+        assert!(keys.clicked);
+        keys.used(false, at(10));
+        assert!(!keys.clicked);
+        // It would go on in the message box.
+        keys.down("enter", at(100));
+        keys.used(true, at(200));
+        assert!(!keys.clicked);
+        keys.down("enter", at(3000));
+        keys.used(true, at(3100));
+        assert!(!keys.clicked, "it repeats");
+        keys.up("enter", at(3200));
+        keys.used(true, at(3300));
+        assert!(keys.clicked);
+        // A dialog of the system took the release.
+        keys.down("space", at(4000));
+        keys.used(true, at(4000) + LOST);
+        assert!(keys.clicked);
     }
 
     #[test]
