@@ -66,6 +66,7 @@ unsafe extern "C" {
     fn axio_mark_saved(view: *mut c_void);
     fn axio_selection(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
     fn axio_return_sends(view: *mut c_void, sends: bool);
+    fn axio_composing(view: *mut c_void) -> bool;
     fn axio_take_picture(view: *mut c_void) -> bool;
     fn axio_take_drop(view: *mut c_void, buffer: *mut u8, capacity: usize) -> usize;
     fn axio_prompt_range(view: *mut c_void, start: *mut usize, end: *mut usize) -> bool;
@@ -295,6 +296,11 @@ impl Editor {
         let (mut start, mut end) = (0, 0);
         // SAFETY: the native prompt writes byte offsets on the main thread.
         unsafe { axio_prompt_range(self.raw.as_ptr(), &mut start, &mut end) }.then_some(start..end)
+    }
+    /// Whether an input method still holds letters that aren't in the text.
+    pub fn composing(&self) -> bool {
+        // SAFETY: the view lives as long as this editor, on the main thread.
+        unsafe { axio_composing(self.raw.as_ptr()) }
     }
     /// The native text passes no key on that ended a word.
     pub fn ended_word(&self) -> bool {

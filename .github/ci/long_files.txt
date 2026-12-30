@@ -1,7 +1,7 @@
 1425 apps/cli/src/ask.rs
 1070 apps/desktop/src/TextView.m
 1096 apps/desktop/src/changes/pull_request/control.rs
-1205 apps/desktop/src/main.rs
+1202 apps/desktop/src/main.rs
 1064 apps/desktop/src/terminal/session.rs
 1253 apps/desktop/src/voice.rs
 1410 apps/desktop/src/worktrees/setup.rs

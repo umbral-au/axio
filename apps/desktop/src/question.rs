@@ -279,6 +279,10 @@ struct Press {
     // When a question began to wait for a new press, until some key went down
     // or came up. What repeats until then was down before.
     waits: Option<Instant>,
+    // The same for the message box, since the window came to the front.
+    front: Option<Instant>,
+    // Whether nobody can tell if the Return that went down last is a new press.
+    unsure: bool,
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
@@ -299,12 +303,16 @@ impl Press {
     }
 
     fn down(&mut self, key: &str, at: Instant) {
-        let waits = self.waits.take().is_some_and(|since| at - since < LOST);
+        let recent = |since: Option<Instant>| since.is_some_and(|since| at - since < LOST);
+        let waits = recent(self.waits.take());
+        self.unsure = recent(self.front.take()) && key == "enter";
         if key == "tab" {
             self.tab_repeats = Self::still_down(self.tab.replace(at), at);
         }
         let Some(key) = Self::key(key) else {
-            // A key that is held repeats no more once another goes down.
+            // A key that is held repeats no more once another goes down. If it
+            // still seems to be, a dialog of the system took the release.
+            self.held = [None; 2];
             self.last = None;
             self.returned = None;
             self.anew = false;
@@ -327,6 +335,7 @@ impl Press {
 
     fn up(&mut self, key: &str, at: Instant) {
         self.waits = None;
+        self.front = None;
         if key == "tab" {
             self.tab = None;
         }
@@ -379,6 +388,18 @@ pub fn pressed_anew(cx: &mut App) -> bool {
         return true;
     }
     press.anew
+}
+
+/// The same for the message box. Elsewhere a repeat is marked.
+pub fn came_to_front(cx: &mut App) {
+    if cfg!(target_os = "linux") {
+        cx.default_global::<Press>().front = Some(Instant::now());
+    }
+}
+
+/// Whether nobody can tell if the Return that goes down now is a new press.
+pub fn unsure(cx: &App) -> bool {
+    cx.try_global::<Press>().is_some_and(|press| press.unsure)
 }
 
 /// Whether the Tab that goes down now has been down since before.
@@ -714,6 +735,12 @@ mod tests {
         keys.up("enter", at(1220));
         keys.down("enter", at(1500));
         keys.up("enter", at(1260));
+        // A dialog of the system took the release, and the user typed since.
+        keys.down("enter", at(1600));
+        keys.down("a", at(1800));
+        keys.down("enter", at(1900));
+        assert!(keys.anew, "Return was lost after a dialog");
+        keys.up("enter", at(1910));
         // A space ends many sentences, and Return can come right after it.
         keys.down("space", at(2000));
         assert!(!keys.anew);
@@ -733,6 +760,7 @@ mod tests {
         let at = |ms: u64| start + Duration::from_millis(ms);
         let back = || Press {
             waits: Some(at(0)),
+            front: Some(at(0)),
             ..Press::default()
         };
         let tap = |keys: &mut Press, ms: u64| {
@@ -744,7 +772,9 @@ mod tests {
         for first in [30, 660, 2000] {
             let mut keys = back();
             assert_eq!(tap(&mut keys, first), None, "a repeat after {first}");
+            assert!(keys.unsure);
             assert_eq!(tap(&mut keys, first + 900), Some(at(first + 900)));
+            assert!(!keys.unsure);
         }
         // It came up, or another key ended its repeats.
         let mut keys = back();

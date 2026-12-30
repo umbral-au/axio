@@ -119,6 +119,15 @@ impl Axio {
         can
     }
 
+    /// Puts the pictures that the user pasted into the chat on screen. The next
+    /// command can come before the text says that it changed.
+    pub(crate) fn take_pasted(&mut self, cx: &mut Context<Self>) {
+        let pasted = self.editor.take_pictures(cx);
+        if !pasted.is_empty() {
+            self.add_pictures(pasted, cx);
+        }
+    }
+
     pub fn add_pictures(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
         cx.notify();
         if !self.can_add_pictures() {

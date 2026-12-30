@@ -53,7 +53,8 @@ impl Render for Axio {
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
-        self.send_key.keyboard(self.editor.focused(window, cx));
+        self.send_key
+            .keyboard(self.editor.focused(window, cx), self.waits_for_more());
         if self.shows_chat(window) {
             self.project_mut().chat_mut().unread = false;
         }
@@ -580,7 +581,7 @@ impl Render for Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
-                app.choose(window, cx);
+                app.choose_with_key(window, cx);
             }))
             .on_action(cx.listener(|app, _: &PrioritizeFollowUp, window, cx| {
                 app.update_picker(0, window, cx);
@@ -608,7 +609,7 @@ impl Render for Axio {
             }))
             .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
             .on_action(handle!(CancelField, Command::CancelField))
-            .on_action(handle!(AskAgent, Command::Turns(turns::Command::Ask)))
+            .map(|view| Self::hear_ask(view, cx))
             .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
             .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
             .on_action(handle!(Save, Command::Files(files::Command::Save)))

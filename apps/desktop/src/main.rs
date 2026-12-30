@@ -516,10 +516,7 @@ impl Axio {
                                 );
                             }
                             if is_composer {
-                                let pasted = app.editor.take_pictures(cx);
-                                if !pasted.is_empty() {
-                                    app.add_pictures(pasted, cx);
-                                }
+                                app.take_pasted(cx);
                             }
                             cx.notify();
                         })

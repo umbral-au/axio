@@ -19,20 +19,32 @@ pub struct SendKey {
     since: Cell<Option<Instant>>,
     /// Whether the box had the keyboard in the last frame.
     had: Cell<bool>,
+    /// Whether something was still on its way into the box then.
+    waited: Cell<bool>,
     /// The project and chat whose draft was put in the box last, and its
     /// `queue_version`.
     shown: RefCell<((usize, usize), Arc<()>)>,
     /// The key that goes down now is the one that sends.
     pressed: Cell<bool>,
+    /// What a shortcut does once the press itself shows that it is a new one.
+    once: Cell<Option<Once>>,
+}
+
+/// What the repeats of a held key must not do again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Once {
+    Ask,
+    Choose,
 }
 
 impl SendKey {
     /// Every frame says whether the box has the keyboard, also in a window
     /// behind others, where nobody else hears that it came. A press of a key
-    /// is looked at only after a frame that shows where the keyboard went.
-    pub fn keyboard(&self, here: bool) {
-        let had = self.had.replace(here);
-        if here && !had {
+    /// is looked at only after a frame that shows where the keyboard went, and
+    /// what became of a file or of words that were on their way.
+    pub fn keyboard(&self, here: bool, waits: bool) {
+        let (had, waited) = (self.had.replace(here), self.waited.replace(waits));
+        if here && !had || waited && !waits {
             self.came();
         }
     }
@@ -47,6 +59,15 @@ impl SendKey {
     /// press only, whichever key that is.
     fn takes(&self, press: &KeyDownEvent) -> bool {
         self.pressed.take() && press.keystroke.key == "enter"
+    }
+
+    /// What to do for this press, and whether it is a new one.
+    fn once(&self, press: &KeyDownEvent, anew: impl FnOnce() -> bool) -> Option<(Once, bool)> {
+        if press.keystroke.key != "enter" {
+            return None;
+        }
+        let what = self.once.take()?;
+        Some((what, fresh(press, anew())))
     }
 
     /// The draft of a chat goes into the box. One that wasn't there before has
@@ -151,13 +172,18 @@ impl Axio {
             return;
         }
         self.capture();
+        self.take_pasted(cx);
         let chat = self.project().chat();
         let since = self.send_key.since.get();
         let pressed = Pressed {
             composing: self.editor.prompt_range().is_none(),
             ended: self.editor.ended_word(),
             fresh: fresh(press, question::pressed_anew(cx)),
-            here: since.map_or(Duration::MAX, |since| since.elapsed()),
+            here: match since {
+                _ if question::unsure(cx) => Duration::ZERO,
+                Some(since) => since.elapsed(),
+                None => Duration::MAX,
+            },
             empty: nothing_in(chat) && self.on_its_way().is_none(),
             covered: self.covered() || self.decision_pending(window),
         };
@@ -167,11 +193,79 @@ impl Axio {
         }
         cx.stop_propagation();
         match does {
-            Does::Send => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
-            Does::TooSoon => self.say_quietly(&too_soon()),
+            Does::Send => self.send_from_box(window, cx),
+            Does::TooSoon => self.say_quietly(&too_soon(&names().send)),
             Does::Nothing | Does::Pass => {}
         }
         cx.notify();
+    }
+
+    /// Goes on everything that fills the window. The key that sends from
+    /// everywhere can be down since it chose something from a list.
+    pub(crate) fn hear_ask(view: Div, cx: &mut Context<Self>) -> Div {
+        view.on_action(cx.listener(|app, _: &AskAgent, window, cx| {
+            app.once(Once::Ask, window, cx);
+        }))
+        .capture_key_down(cx.listener(|app, press: &KeyDownEvent, window, cx| {
+            let Some((what, new)) = app.send_key.once(press, || {
+                // Only Linux leaves a repeat unmarked. Elsewhere a dialog of the
+                // system can take the release, and the next press is new.
+                !cfg!(target_os = "linux") || question::pressed_anew(cx)
+            }) else {
+                return;
+            };
+            cx.stop_propagation();
+            if !new {
+                return;
+            }
+            let why = (what == Once::Ask)
+                .then(|| {
+                    shortcut_waits(
+                        app.editor.focused(window, cx) && app.editor.composing(),
+                        question::unsure(cx),
+                    )
+                })
+                .flatten();
+            if let Some(why) = why {
+                app.say_quietly(&why);
+                cx.notify();
+            } else {
+                app.do_once(what, window, cx);
+            }
+        }))
+    }
+
+    /// Does it for a new press, or at once if it comes from a menu.
+    pub(crate) fn once(&mut self, what: Once, window: &mut Window, cx: &mut Context<Self>) {
+        // A shortcut can match a second one that means less here.
+        if self.send_key.once.get().is_none() {
+            self.send_key.once.set(Some(what));
+            // The press comes before this, and takes it.
+            cx.defer_in(window, |app, window, cx| {
+                if let Some(what) = app.send_key.once.take() {
+                    app.do_once(what, window, cx);
+                }
+            });
+        }
+        cx.propagate();
+    }
+
+    fn do_once(&mut self, what: Once, window: &mut Window, cx: &mut Context<Self>) {
+        match what {
+            Once::Ask if self.editor.focused(window, cx) => self.send_from_box(window, cx),
+            Once::Ask => self.act(crate::Command::Turns(turns::Command::Ask), window, cx),
+            Once::Choose => self.choose(window, cx),
+        }
+    }
+
+    // A field in the sidebar can still be open, such as the one for a new name.
+    // The command that sends would use that instead.
+    fn send_from_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.input.is_some() {
+            self.end_message_search();
+            self.input = None;
+        }
+        self.act(crate::Command::Turns(turns::Command::Ask), window, cx);
     }
 
     // An announcement could reach an open microphone.
@@ -192,15 +286,13 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let sends = match cmd {
-            // The local voice controls say themselves what they wait for.
-            crate::Command::Turns(turns::Command::Ask) => {
-                self.input.is_none() && self.page.is_none() && !self.local_composer()
-            }
-            crate::Command::Prompt(Command::QueueFollowUp) => true,
-            _ => false,
-        };
-        let Some(why) = self.on_its_way().filter(|_| sends && self.index != 0) else {
+        self.take_pasted(cx);
+        let sends = takes_draft(cmd, self.asks()) && self.index != 0;
+        #[cfg(axio_appkit)]
+        if sends && let Some(paths) = self.editor.take_drop() {
+            self.drop_paths(paths, window, cx);
+        }
+        let Some(why) = self.on_its_way().filter(|_| sends) else {
             return false;
         };
         if self.picker.is_some() {
@@ -209,6 +301,18 @@ impl Axio {
         self.say_quietly(why);
         cx.notify();
         true
+    }
+
+    // Whether the command that sends means the message box. The local voice
+    // controls say themselves what they wait for.
+    fn asks(&self) -> bool {
+        self.input.is_none() && self.page.is_none() && !self.local_composer()
+    }
+
+    /// Whether the draft is about to change by itself, or to stay as it is
+    /// because that failed.
+    pub(crate) fn waits_for_more(&self) -> bool {
+        self.on_its_way().is_some() || self.project().chat().pictures.reading()
     }
 
     fn on_its_way(&self) -> Option<&'static str> {
@@ -251,6 +355,17 @@ impl Axio {
     }
 }
 
+/// Whether the command sends or queues the draft. `asks` says whether the one
+/// that sends means the message box.
+fn takes_draft(cmd: &crate::Command, asks: bool) -> bool {
+    match cmd {
+        crate::Command::Turns(turns::Command::Ask) => asks,
+        crate::Command::Prompt(Command::QueueFollowUp | Command::ReusePrompt(_, true))
+        | crate::Command::Worktrees(worktrees::Command::Send) => true,
+        _ => false,
+    }
+}
+
 fn sends_from(project: usize, local_voice: bool, new_line: bool) -> bool {
     project != 0 && !local_voice && !new_line
 }
@@ -272,10 +387,18 @@ fn fresh(press: &KeyDownEvent, anew: bool) -> bool {
     anew && !press.is_held
 }
 
+/// Why the key that sends from everywhere sends nothing yet.
+fn shortcut_waits(composing: bool, unsure: bool) -> Option<String> {
+    if composing {
+        Some("Nothing sent. Finish the word that you are writing first.".into())
+    } else {
+        unsure.then(|| too_soon(&names().always))
+    }
+}
+
 /// Why a press right after the box changed sent nothing.
-fn too_soon() -> String {
-    let send = &names().send;
-    format!("Nothing sent. {send} came right after the message box changed. Press it again.")
+fn too_soon(key: &str) -> String {
+    format!("Nothing sent. {key} came right after the message box changed. Press it again.")
 }
 
 fn on_its_way(adding: bool, recording: bool, writing: bool) -> Option<&'static str> {
@@ -490,6 +613,45 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_that_is_held_down_acts_once() {
+        let key = SendKey::default();
+        let first = press("ctrl-enter", false);
+        assert_eq!(key.once(&first, || true), None, "no shortcut was seen");
+        for (is_held, anew, new) in [
+            (false, true, true),
+            (true, true, false),
+            // X11 marks no repeat.
+            (false, false, false),
+        ] {
+            key.once.set(Some(Once::Ask));
+            let press = press("ctrl-enter", is_held);
+            assert_eq!(key.once(&press, || anew), Some((Once::Ask, new)));
+            assert_eq!(key.once(&press, || anew), None, "it stayed");
+        }
+    }
+
+    #[test]
+    fn everything_that_takes_the_draft_waits_for_what_is_on_its_way() {
+        let ask = crate::Command::Turns(turns::Command::Ask);
+        assert!(takes_draft(&ask, true) && !takes_draft(&ask, false));
+        let prompt = |cmd| takes_draft(&crate::Command::Prompt(cmd), false);
+        assert!(prompt(Command::QueueFollowUp));
+        assert!(prompt(Command::ReusePrompt(1, true)), "it queues the draft");
+        assert!(!prompt(Command::ReusePrompt(1, false)));
+        let send = crate::Command::Worktrees(worktrees::Command::Send);
+        assert!(takes_draft(&send, false), "it takes the draft along");
+    }
+
+    #[test]
+    fn the_shortcut_waits_for_the_end_of_a_word() {
+        assert_eq!(shortcut_waits(false, false), None);
+        let word = shortcut_waits(true, false).unwrap();
+        assert!(word.contains("Finish the word"), "{word}");
+        let held = shortcut_waits(false, true).unwrap();
+        assert!(held.contains(keys::hint("⌘Return", "Ctrl+Enter")), "{held}");
+    }
+
+    #[test]
     fn return_does_nothing_right_after_the_keyboard_came_to_the_box() {
         for (here, does) in [
             (Duration::ZERO, Does::TooSoon),
@@ -508,7 +670,7 @@ mod tests {
             };
             assert_eq!(pressed.does(), Does::Nothing);
         }
-        let why = too_soon();
+        let why = too_soon(&names().send);
         assert!(why.contains(keys::hint("Return", "Enter")), "{why}");
     }
 
@@ -517,7 +679,7 @@ mod tests {
         let key = SendKey::default();
         let starts = |here| {
             key.since.set(None);
-            key.keyboard(here);
+            key.keyboard(here, false);
             key.since.get().is_some()
         };
         assert!(!starts(false), "another part has it");
@@ -525,6 +687,17 @@ mod tests {
         assert!(!starts(true), "it stayed");
         assert!(!starts(false), "it left");
         assert!(starts(true), "it came back");
+    }
+
+    #[test]
+    fn the_time_starts_when_nothing_is_on_its_way_any_more() {
+        let key = SendKey::default();
+        key.keyboard(true, false);
+        for (waits, starts) in [(true, false), (true, false), (false, true), (false, false)] {
+            key.since.set(None);
+            key.keyboard(true, waits);
+            assert_eq!(key.since.get().is_some(), starts, "{waits}");
+        }
     }
 
     #[test]
@@ -541,6 +714,8 @@ mod tests {
         // Two chats can hold the same words.
         assert!(starts(&key, &tide, true, false), "another chat");
         assert!(starts(&key, &tide, false, false), "a draft that was loaded");
+        let again = (1, 1, Arc::default());
+        assert!(starts(&key, &again, true, false), "the same words, loaded");
         // Whatever stands there next, the user types it here.
         assert!(!starts(&key, &tide, false, true), "a message went out");
         let queued = (1, 1, Arc::default());

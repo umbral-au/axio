@@ -686,13 +686,13 @@ void axio_mark_saved(void *view) {
     AxioTextView *text=textView(view);
     if (text.combineBase) text.combineBase=text.string;
 }
-
 void axio_return_sends(void *view, bool sends) { textView(view).returnSends=sends; }
+bool axio_composing(void *view) { return textView(view).hasMarkedText; }
 bool axio_take_picture(void *view) {
     AxioTextView *text=textView(view);
-    BOOL pasted=text.picturePasted;
+    if (!text.picturePasted) return false;
     text.picturePasted=NO;
-    return pasted;
+    return true;
 }
 
 // The foreground loop first asks for the length, then consumes the bytes.
