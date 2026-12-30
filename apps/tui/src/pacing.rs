@@ -44,7 +44,11 @@ pub(super) fn next_in_frame(
 }
 
 // The worker can have finished successfully just before the stop request.
-pub(super) fn submit_queue(outcome: Result<(), Stop>, stopping: bool, failure: Option<&str>) -> bool {
+pub(super) fn submit_queue(
+    outcome: Result<(), Stop>,
+    stopping: bool,
+    failure: Option<&str>,
+) -> bool {
     outcome.is_ok() && !stopping && failure.is_none()
 }
 
