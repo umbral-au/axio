@@ -116,13 +116,16 @@ The time of a waiting turn is when its record last grew. `--json` writes
 one object per line with `id`, `state`, `doing` (`model`, `tool`, `question`,
 `retry`, `compaction` or `end`), `tool` (one of Axio's own tools or
 `null`), `project`, `started` and `waiting_since` (RFC 3339, UTC, or
-`null`). It prints no prompt, reply, command or file name, and escapes
-control and direction characters in `project`. A turn from another version
-or with a damaged `about` has no `doing`, and neither has an `unknown`
-one. `axio runs stop ID` writes `stop` and waits up to 10 seconds for the
-lock. It exits 1 if the turn still works then or cannot be checked, or had
-already ended, and 2 for an empty ID. The command cannot answer a question
-or write `keep`.
+`null`). A [turn of another agent](#turns-of-other-agents) also has
+`agent`, its name. Its `tool` is the kind of a step, its `doing` can be
+`start` or `background`, and its `waiting_since` is `null` once more was
+written after the question. The command prints no prompt, reply, command or
+file name, and escapes control and direction characters in `project` and
+`agent`. A turn from another version or with a damaged `about` has no
+`doing`, and neither has an `unknown` one. `axio runs stop ID` writes `stop`
+and waits up to 10 seconds for the lock. It exits 1 if the turn still works
+then or cannot be checked, or had already ended, and 2 for an empty ID. The
+command cannot answer a question or write `keep`.
 
 The [desktop coordinator](../desktop/src/work.rs) checks the selected
 project, chat, session and requested mode before starting a turn. Two
@@ -628,10 +631,11 @@ Axio is being prepared to run turns of other coding agents. Each is a
 separate program that the user installed and signed in to, never a part of
 the engine. Nothing starts such a turn yet.
 
-The [log](#record-format) of a chat that another agent answers has `format`
-2. An Axio that knows only format 1 lists and shows such a chat but never
-goes on with it and never changes it. The chat belongs to the agent's `id`
-for good. `axio ask --session`, `--continue` and `/resume` refuse it and say
+The [folder](../crates/axio-runtime/src/runs.rs) of such a turn has `format`
+2 and so has the chat's [log](#record-format). An Axio that knows only format
+1 lists and shows such a chat but never goes on with it, answers none of its
+questions and changes neither file. The chat belongs to the agent's `id` for
+good. `axio ask --session`, `--continue` and `/resume` refuse it and say
 whose it is, while listing, search, export, renaming and deleting work as
 for any chat.
 
