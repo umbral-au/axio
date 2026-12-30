@@ -204,8 +204,9 @@ Desktop gives back an unsent message once, including its pictures,
 only in the window that took it from the draft. It needs proof that the
 agent never started or a matching delivery report saying the message
 did not arrive. A newer draft stays in place. A missing or conflicting
-report after the turn began leaves delivery uncertain and the queue
-paused. Desktop never retries such a message on its own. On restart
+report after the turn began leaves delivery uncertain, unless the agent
+already confirmed receipt. A later unreadable event still pauses the
+queue but cannot take back that confirmation. Desktop never retries such a message on its own. On restart
 a recorded failure to deliver appears beside the full, selectable
 message in the conversation. It leaves the draft alone.
 

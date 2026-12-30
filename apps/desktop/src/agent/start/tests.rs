@@ -95,6 +95,36 @@ mod delivery {
     }
 
     #[test]
+    fn an_unreadable_event_cannot_undo_a_delivery_receipt() {
+        for state in ["not_arrived", "arrived"] {
+            let mut chat = sent(&[
+                json!({"type":"turn.started","session":"bay","version":1}),
+                json!({"type":"agent.delivery","message":SENT,"state":state}),
+                json!({"type":"agent.delivery","message":SENT,"state":"bad"}),
+            ]);
+            let answer = chat.agent.history.last().unwrap();
+            let arrived = state == "arrived";
+            let expected = if arrived {
+                Delivery::Arrived
+            } else {
+                Delivery::Unknown
+            };
+            assert_eq!(answer.other.as_ref().unwrap().message, Some(expected));
+            assert_eq!(
+                answer
+                    .cause
+                    .contains("can’t tell whether your message arrived"),
+                !arrived
+            );
+            assert_eq!(chat.take_back(), None);
+            chat.follow_ups
+                .push_back(crate::project::FollowUp::new("And then?", 1));
+            chat.turn_ended();
+            assert!(chat.queue_paused());
+        }
+    }
+
+    #[test]
     fn only_a_message_that_surely_did_not_arrive_comes_back() {
         let ends = |state: &str| {
             let mut events = vec![json!({"type":"turn.started","session":"bay","version":1})];

@@ -150,8 +150,9 @@ impl Agent {
                     // An unreadable stream is not proof of non-delivery.
                     answer.cause = match &mut answer.other {
                         Some(other) => {
-                            if f.error.is_some()
-                                || other.message.is_none() && answer.session.is_some()
+                            if other.message != Some(Delivery::Arrived)
+                                && (f.error.is_some()
+                                    || other.message.is_none() && answer.session.is_some())
                             {
                                 other.message = Some(Delivery::Unknown);
                             }

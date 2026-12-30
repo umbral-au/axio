@@ -58,4 +58,5 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   messages and partial matches, and saving Axio’s own messages with
   an unreadable file for other agents.
   [Delivery tests](../../../apps/desktop/src/agent/start/tests.rs)
-  keep the queue paused when delivery is uncertain.
+  keep the queue paused when delivery is uncertain and preserve a
+  confirmed receipt if the next event cannot be read.
