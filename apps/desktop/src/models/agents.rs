@@ -95,6 +95,7 @@ pub enum State {
     InsideProject,
     NotSignedIn,
     TooOld,
+    Launcher,
     CantTell,
 }
 
@@ -104,6 +105,7 @@ pub struct Found {
     pub state: State,
     version: Option<String>,
     lowest: Option<String>,
+    next: Option<String>,
     /// Whether the user can sign in to it from here.
     pub can_sign_in: bool,
     kind: String,
@@ -149,10 +151,15 @@ impl Found {
                 "inside_project" => State::InsideProject,
                 "not_signed_in" => State::NotSignedIn,
                 "too_old" => State::TooOld,
+                "launcher" => State::Launcher,
                 _ => State::CantTell,
             },
             version: visible(&doc["version"]),
             lowest: visible(&doc["lowest"]),
+            next: doc["next"]
+                .as_str()
+                .filter(|s| s.len() <= 512 && !s.trim().is_empty() && !s.contains(hidden))
+                .map(str::to_owned),
         })
     }
 
@@ -166,6 +173,7 @@ impl Found {
             (State::NotSignedIn, _) => "Not signed in".into(),
             (State::TooOld, Some(version)) => format!("Version {version} is too old"),
             (State::TooOld, None) => "Too old".into(),
+            (State::Launcher, _) => "Launcher".into(),
             (State::CantTell, _) => "Can’t tell".into(),
         }
     }
@@ -210,11 +218,21 @@ impl Found {
                 format!("{needs}Update it the way you installed it.")
             }
             State::CantTell if self.can_try() => {
-                let said = format!("{name} didn’t say whether it is ready.");
+                let said = self
+                    .next
+                    .clone()
+                    .unwrap_or_else(|| format!("{name} didn’t say whether it is ready."));
                 self.limits()
                     .map_or(said.clone(), |limits| format!("{said} {limits}"))
             }
+            State::Launcher => self
+                .next
+                .clone()
+                .unwrap_or_else(|| format!("Axio couldn’t find the program that starts {name}.")),
             State::CantTell => {
+                if self.next.is_some() {
+                    return self.next.clone();
+                }
                 let needs = self.lowest.as_ref().map_or(String::new(), |lowest| {
                     format!(" and needs {lowest} or newer")
                 });

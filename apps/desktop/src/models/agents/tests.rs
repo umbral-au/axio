@@ -572,3 +572,27 @@ impl Agents {
 pub(crate) fn running_plan() -> Plan {
     Plan::new(&reef(), &looked(&[("/program", json!(here()))])).unwrap()
 }
+
+#[test]
+fn the_list_gives_the_programs_next_step_even_without_a_version() {
+    for (state, next) in [
+        (
+            "launcher",
+            "Install the Reef program instead of the launcher.",
+        ),
+        (
+            "unknown",
+            "The link to Reef could not be followed. Put its own folder on the search path.",
+        ),
+    ] {
+        let mut doc = line("reef", "Reef", state);
+        doc["version"] = Value::Null;
+        doc["program"] = Value::Null;
+        doc["next"] = json!(next);
+        let found = Found::read(&doc.to_string()).unwrap();
+        assert_eq!(found.note().as_deref(), Some(next));
+        assert!(!found.can_try());
+        let reason = Plan::new(&found.agent, std::slice::from_ref(&found)).unwrap_err();
+        assert_eq!(reason, next);
+    }
+}

@@ -42,6 +42,13 @@ impl Other {
             cause::TOO_OLD => format!("This version of {name} is too old for Axio."),
             cause::NOT_SIGNED_IN => format!("{name} isn’t signed in."),
             cause::START_TIMEOUT => format!("{name} didn’t start in time."),
+            cause::SILENT | cause::CRASHED if self.message == Some(Delivery::NotArrived) => {
+                if failure.error.is_empty() {
+                    format!("{name} could not start.")
+                } else {
+                    failure.error.clone()
+                }
+            }
             cause::SILENT | cause::CRASHED => {
                 format!("{name} ended in the middle of its work. {PARTLY}")
             }

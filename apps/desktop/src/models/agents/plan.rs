@@ -21,6 +21,9 @@ impl Plan {
         };
         let version = found.version.as_deref().unwrap_or("This version");
         match (found.state, &found.program) {
+            (State::Launcher, _) | (State::CantTell, None) => Err(found
+                .note()
+                .unwrap_or_else(|| format!("Axio couldn’t find {name}."))),
             (State::Ready | State::CantTell, Some(_)) if found.version.is_none() => {
                 Err(format!("Axio couldn’t read {name}’s version."))
             }
