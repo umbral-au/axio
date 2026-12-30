@@ -220,6 +220,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     number = presses(handle, cx, &mut turn, number).await;
     number = quick(handle, cx, &mut turn, number).await;
     number = used(handle, cx, &mut turn, number).await;
+    number = at_once(handle, cx, &mut turn, number).await;
     number = narrow(handle, target, cx, &mut turn, number).await;
     shell(handle, cx, &mut turn, number).await;
     turn.leave(handle, cx);
@@ -565,6 +566,56 @@ async fn used(
         assert_eq!(turn.answer(number), (how != "pulled away").then_some(no));
         kept.harmless(handle, cx, how).await;
         enter(handle, cx, false);
+        number += 1;
+    }
+    number
+}
+
+// Return can come before the frame after a click. That frame is drawn right
+// before the key goes on, and the message box has the keyboard only since then.
+async fn at_once(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
+    let run = run.unwrap().unwrap();
+    for asks in [false, true] {
+        handle
+            .update(cx, |app, w, cx| app.focus_editor(w, cx))
+            .unwrap();
+        turn.says(if asks {
+            question(number)
+        } else {
+            command(number)
+        });
+        until(handle, cx, "the card", asked(Some(number))).await;
+        ready(handle, cx).await;
+        let id = if asks {
+            ElementId::Name(format!("no-answer-{run}-{number}-0").into())
+        } else {
+            named("decline", run, number)
+        };
+        let at = place(handle, cx, &id);
+        // By now the message box has had the keyboard for long enough.
+        handle
+            .update(cx, |app, w, cx| assert!(app.editor.focused(w, cx)))
+            .unwrap();
+        let long = crate::question::READ + Duration::from_millis(100);
+        cx.background_executor().timer(long).await;
+        for down in [true, false] {
+            mouse(handle, cx, MouseButton::Left, at, down);
+        }
+        for down in [true, false] {
+            enter(handle, cx, down);
+        }
+        let after = format!("Return right after a click, a question: {asks}");
+        kept.writes_on(handle, cx, &after);
+        until(handle, cx, "no card", asked(None)).await;
+        let no = json!({"request":number,"allow":false});
+        assert_eq!(turn.answer(number), Some(no));
         number += 1;
     }
     number

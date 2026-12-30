@@ -141,6 +141,9 @@ impl Axio {
             self.focus_surface(window, cx);
         } else if question::clicked(cx) && self.has_chat(window) {
             self.focus_editor(window, cx);
+            // The key that comes next can be looked at before a frame tells
+            // that the keyboard is there.
+            self.send_key.came();
         } else {
             self.focus_conversation(window, cx);
         }
