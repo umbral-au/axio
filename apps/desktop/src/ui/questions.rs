@@ -422,7 +422,7 @@ impl Axio {
         match result {
             Ok(()) => {
                 self.follow_reply();
-                self.focus_editor(window, cx);
+                self.leave_card(window, cx);
             }
             Err(problem) => self.fail(problem),
         }

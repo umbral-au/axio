@@ -224,9 +224,11 @@ needs the answer, the question goes away and the conversation says so. No
 question takes the keyboard from what you type, and time never answers one.
 
 The buttons of a question go with it. If the keyboard was on one of them, it
-moves to the conversation, where the next Return sends nothing, answers nothing
-and opens no link. That is also so after you allow or decline with a key. After
-a click you go on writing in the message box.
+moves to the conversation, where the next Return sends nothing, answers nothing,
+changes no open file, runs nothing in the terminal and opens no link. That is also
+so after you allow, decline or answer with a key, or if the question went while
+you had a list or Activity open. After a click you go on writing in the message
+box.
 
 A chat that works without asking allows these actions itself. If you declined
 one, or the agent took its question back, and it asks for the same again in

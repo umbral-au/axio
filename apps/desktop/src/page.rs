@@ -24,6 +24,12 @@ pub struct Open {
     restore: Option<gpui::FocusHandle>,
 }
 
+impl Open {
+    pub fn restore(&self) -> Option<&gpui::FocusHandle> {
+        self.restore.as_ref()
+    }
+}
+
 impl Axio {
     /// Whether something else is on screen in place of the chat.
     pub fn covered(&self) -> bool {

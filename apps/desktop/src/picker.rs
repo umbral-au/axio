@@ -72,6 +72,11 @@ impl std::ops::DerefMut for Picker {
 }
 
 impl Picker {
+    /// Where the keyboard goes when it closes.
+    pub fn restore(&self) -> Option<&gpui::FocusHandle> {
+        self.restore.as_ref()
+    }
+
     /// Whether closing it would lose something the user types.
     pub fn holds(&self, text: &str) -> bool {
         self.written().is_some() || !text.is_empty()

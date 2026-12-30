@@ -123,7 +123,7 @@ impl Render for Axio {
             questions::height(it, turn::question_width(chat_width), space, scale)
         });
         self.show_words(form.is_some(), window, cx);
-        self.leave_buttons(window, cx);
+        self.follow_card(window, cx);
         rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
         // A question needs the room more, and so does the conversation.

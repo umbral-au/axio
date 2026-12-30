@@ -21,11 +21,17 @@ It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
 
 An approval or a question can go away while the keyboard is on one of its
-buttons, and the surface in use can be a draft or an open file, where the next
-Return would send or write something. So `leave_buttons` in
-[card.rs](../../../apps/desktop/src/ui/card.rs) looks at every draw whether the
-request is still there. If not, it takes the keyboard to the conversation and
-unselects a link there. A click on a button leaves this to `keep_keyboard`.
+controls, and the surface in use can be a draft or an open file, where the next
+Return would send or write something. So
+[card.rs](../../../apps/desktop/src/ui/card.rs) remembers the control that has
+the keyboard together with the request that it was for. It keeps both while a
+list, a page or a question of Axio's own is in front, which gives the keyboard
+back to that control later. `follow_card` looks at every draw whether the
+request is still the same, and `keep_keyboard` asks `lost_card` first when a
+control is gone. After a key the keyboard then goes to the conversation, where
+a link is unselected. After a whole click it goes to the message box. An
+answer to a question goes the same way. Behind a terminal that fills the
+window it goes to the window's own container, where Return does nothing.
 
 ## How a command runs
 

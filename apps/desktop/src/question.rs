@@ -279,6 +279,8 @@ struct Press {
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
+    // Whether the last press was a whole click, and no key since.
+    clicked: bool,
 }
 
 impl Global for Press {}
@@ -331,6 +333,7 @@ impl Press {
 /// may still be down when the question has the keyboard.
 pub fn follow_keys(cx: &mut App) {
     cx.intercept_keystrokes(|event, _, cx| {
+        cx.default_global::<Press>().clicked = false;
         // AppKit keeps the release to itself while Command is down.
         if cfg!(target_os = "macos") && event.keystroke.modifiers.platform {
             return;
@@ -353,6 +356,13 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
         cx.default_global::<Press>()
             .up(&event.keystroke.key, Instant::now());
     })
+    .capture_any_mouse_down(|_, _, cx| cx.default_global::<Press>().clicked = false)
+    .capture_any_mouse_up(|_, _, cx| cx.default_global::<Press>().clicked = true)
+}
+
+/// Whether a click came last, rather than a key.
+pub fn clicked(cx: &App) -> bool {
+    cx.try_global::<Press>().is_some_and(|press| press.clicked)
 }
 
 /// Whether the Tab that goes down now has been down since before.

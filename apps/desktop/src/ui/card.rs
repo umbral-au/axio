@@ -6,25 +6,46 @@ pub(crate) struct Card {
     pub(crate) choices: gpui::FocusHandle,
     /// The row of buttons, which has no Tab stop of its own.
     pub(crate) buttons: gpui::FocusHandle,
-    last: Last,
+    last: Last<gpui::FocusHandle>,
 }
+
+/// The turn and the request that it asked with.
+type Request = (u64, u64);
 
 /// What the last draw showed.
-#[derive(Default)]
-struct Last {
-    /// The turn and the request.
-    asked: Option<(u64, u64)>,
-    /// Whether a click brought the keyboard to the buttons.
-    clicked: bool,
+struct Last<Control> {
+    asked: Option<Request>,
+    /// The control of the card that has the keyboard, or gets it back once
+    /// what is in front closes, and the request that it was for.
+    on: Option<(Control, Request)>,
 }
 
-impl Last {
-    /// Whether the keyboard was among the buttons of a request that is gone.
-    /// Whoever clicked one goes on writing instead.
-    fn left(&mut self, now: Option<(u64, u64)>, among: bool, typed: bool) -> bool {
-        self.clicked &= among && !typed;
-        let last = std::mem::replace(&mut self.asked, now);
-        among && !self.clicked && last.is_some() && last != now
+impl<Control: PartialEq> Last<Control> {
+    /// Whether the keyboard is on a control of the card whose request is gone,
+    /// also if another one took its place. `on` is that control, and
+    /// `returns` tells to which one the keyboard may still come back.
+    fn left(
+        &mut self,
+        now: Option<Request>,
+        on: Option<Control>,
+        returns: impl Fn(&Control) -> bool,
+    ) -> bool {
+        let shown = std::mem::replace(&mut self.asked, now);
+        let Some(on) = on else {
+            self.on.take_if(|(control, _)| !returns(control));
+            return false;
+        };
+        let before = self.on.take_if(|(control, _)| *control == on);
+        let asked = before.map(|(_, asked)| asked).or(shown).or(now);
+        self.on = now.filter(|now| asked == Some(*now)).map(|now| (on, now));
+        asked.is_some() && self.on.is_none()
+    }
+
+    /// Whether this control was one of the card. It is gone now.
+    fn lost(&mut self, control: Option<Control>) -> bool {
+        self.on
+            .take_if(|(on, _)| control.as_ref() == Some(on))
+            .is_some()
     }
 }
 
@@ -33,7 +54,10 @@ impl Card {
         Self {
             choices: cx.focus_handle().tab_stop(true),
             buttons: cx.focus_handle(),
-            last: Last::default(),
+            last: Last {
+                asked: None,
+                on: None,
+            },
         }
     }
 }
@@ -47,7 +71,6 @@ impl Axio {
         buttons.track_focus(&self.card.buttons).on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(|app, _, window, cx| {
-                app.card.last.clicked = window.default_prevented();
                 // No button took it, so it belongs to the text around them.
                 if !window.default_prevented() {
                     window.prevent_default();
@@ -57,13 +80,46 @@ impl Axio {
         )
     }
 
-    /// The buttons go with their request. The next Return must not send a
-    /// draft or answer the request that came instead.
-    pub(super) fn leave_buttons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The controls go with their request. The next Return must not send a
+    /// draft, change a file or answer the request that came instead.
+    pub(super) fn follow_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.project().chat().agent.asks();
-        let among = self.card.buttons.contains_focused(window, cx);
-        let typed = window.last_input_was_keyboard();
-        if self.card.last.left(now, among, typed) {
+        let focused = window.focused(cx);
+        let inside = self.card.buttons.contains_focused(window, cx)
+            || self.card.choices.contains_focused(window, cx)
+            || self.answer.focused(window, cx);
+        // What is in front gives the keyboard back when it closes.
+        let front = [
+            self.picker.as_ref().and_then(|picker| picker.restore()),
+            self.page.as_ref().and_then(|page| page.restore()),
+            focused.as_ref(),
+        ];
+        let asks = window.has_active_prompt();
+        let returns = |control: &gpui::FocusHandle| asks || front.contains(&Some(control));
+        let on = focused.clone().filter(|_| inside);
+        if self.card.last.left(now, on, returns) {
+            self.leave_card(window, cx);
+        }
+    }
+
+    /// The keyboard was on something that is no longer there. Says whether
+    /// that was a control of the card, and then takes it to a safe place.
+    pub(crate) fn lost_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let lost = self.card.last.lost(window.focused(cx));
+        if lost {
+            self.leave_card(window, cx);
+        }
+        lost
+    }
+
+    /// Whoever clicks goes on writing the message. After a key the next one
+    /// must do nothing. An open file or the terminal is never the next place.
+    pub(crate) fn leave_card(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.is_some() {
+            self.focus_surface(window, cx);
+        } else if question::clicked(cx) && !self.work().expanded {
+            self.focus_editor(window, cx);
+        } else {
             self.focus_conversation(window, cx);
         }
     }
@@ -86,35 +142,67 @@ impl Axio {
 mod tests {
     use super::*;
 
+    const ONE: Option<Request> = Some((1, 4));
+    // The next request, none, and one of another turn.
+    const OTHERS: [Option<Request>; 3] = [Some((1, 5)), None, Some((2, 4))];
+
+    fn at(control: Option<char>) -> Last<char> {
+        Last {
+            asked: ONE,
+            on: control.zip(ONE),
+        }
+    }
+
     #[test]
     fn the_keyboard_leaves_the_buttons_of_a_request_that_is_gone() {
-        let (one, two) = (Some((1, 4)), Some((1, 5)));
-        let after = |clicked, now, among, typed| {
-            let mut last = Last {
-                asked: one,
-                clicked,
-            };
-            let left = last.left(now, among, typed);
-            assert_eq!(last.asked, now);
-            left
-        };
-        for now in [None, two, Some((2, 4))] {
-            assert!(after(false, now, true, true), "{now:?}");
-            // The mouse can move after the key.
-            assert!(after(false, now, true, false), "{now:?}");
-            assert!(!after(false, now, false, true), "it was elsewhere");
-            assert!(!after(true, now, true, false), "a click took it there");
-            assert!(after(true, now, true, true), "a key came after the click");
+        for now in OTHERS {
+            for before in [None, Some('a'), Some('b')] {
+                let mut last = at(before);
+                assert!(last.left(now, Some('a'), |_| false), "{before:?} {now:?}");
+                assert_eq!((last.asked, last.on), (now, None));
+            }
+            assert!(
+                !at(Some('a')).left(now, None, |_| false),
+                "it was elsewhere"
+            );
         }
-        assert!(!after(false, one, true, true), "the request is still there");
-        // The controls of a chat without a request keep the keyboard.
-        assert!(!Last::default().left(one, true, true));
-        // A click counts only as long as the keyboard stays where it went.
+        let mut last = at(None);
+        assert!(!last.left(ONE, Some('a'), |_| false), "it is still there");
+        assert_eq!(last.on, Some('a').zip(ONE));
+        // The controls of a chat without a request keep the keyboard, also
+        // when one comes.
         let mut last = Last {
-            asked: one,
-            clicked: true,
+            asked: None,
+            on: None,
         };
-        assert!(!last.left(one, false, false));
-        assert!(last.left(None, true, false));
+        assert!(!last.left(None, Some('a'), |_| false));
+        assert!(!last.left(ONE, Some('a'), |_| false));
+        assert_eq!(last.on, Some('a').zip(ONE));
+    }
+
+    #[test]
+    fn a_button_that_gets_the_keyboard_back_is_still_that_of_its_request() {
+        for now in OTHERS {
+            let mut last = at(Some('a'));
+            // A list is in front while the request goes, for a few draws.
+            for _ in 0..3 {
+                assert!(!last.left(now, None, |control| *control == 'a'));
+            }
+            let mut gone = at(Some('a'));
+            assert!(!gone.left(now, None, |control| *control == 'a'));
+            assert!(last.left(now, Some('a'), |_| false), "{now:?}");
+            assert!(!gone.lost(Some('b')) && gone.lost(Some('a')));
+            assert!(!gone.lost(Some('a')), "only once");
+        }
+    }
+
+    #[test]
+    fn a_button_chosen_later_belongs_to_the_request_it_is_for_then() {
+        let mut last = at(Some('a'));
+        let next = Some((1, 5));
+        assert!(!last.left(next, None, |_| false));
+        assert!(!last.left(next, Some('a'), |_| false));
+        assert_eq!(last.on, Some('a').zip(next));
+        assert!(!last.lost(None));
     }
 }
