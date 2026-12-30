@@ -184,6 +184,8 @@ labels! {
     "Access" [Command::Turns(turns::Command::Access)];
     "WebSearch" [Command::Turns(turns::Command::WebSearch)];
     "Choose" [Command::Models(models::Command::Choose(_))] => Command::Models(models::Command::Choose(choice::Pick::Levels));
+    "CheckAgents" [Command::Models(models::Command::CheckAgents)];
+    "SignInAgent" [Command::Models(models::Command::SignInAgent(..))] => Command::Models(models::Command::SignInAgent(String::new(), String::new()));
     "NewChat" [Command::Chats(chats::Command::New)];
     "NewChatHere" [Command::Chats(chats::Command::NewHere)];
     "Chat" [Command::Chats(chats::Command::Show(..))] => Command::Chats(chats::Command::Show(1, 1));

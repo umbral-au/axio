@@ -256,6 +256,7 @@ mod tests {
         let chosen = crate::choice::Choice {
             model: Some("openai:gpt-tide".into()),
             reasoning: Some("low"),
+            ..Default::default()
         };
         let mut p = Project::default();
         p.chat_mut().agent.choice = chosen.clone();

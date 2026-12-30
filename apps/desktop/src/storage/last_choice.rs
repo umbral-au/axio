@@ -19,40 +19,62 @@ fn open(data: &Path) -> io::Result<Option<(Store, Value)>> {
 pub(crate) fn read(data: &Path) -> io::Result<Choice> {
     match open(data)? {
         None => Ok(Choice::default()),
-        Some((_, doc)) => Choice::read(&doc).ok_or_else(reject),
+        Some((_, mut doc)) => {
+            // One that nobody can choose here is passed over. The model beside
+            // it still counts.
+            if !crate::agents::offered()
+                && let Some(doc) = doc.as_object_mut()
+            {
+                doc.remove("agent");
+            }
+            Choice::read(&doc).ok_or_else(reject)
+        }
     }
 }
 
 /// Following the CLI's settings is what happens without the file.
 pub(super) fn save(data: &Path, choice: &Choice) -> io::Result<()> {
     let dir = data.join(FILE.0).join("local");
-    if *choice == Choice::default() {
-        return match dir.join(FILE.1).try_exists()? {
-            true => Store::acquire(data, None, FILE, dir)?.erase(),
-            false => Ok(()),
-        };
+    let plain = *choice == Choice::default();
+    if plain && !dir.join(FILE.1).try_exists()? {
+        return Ok(());
     }
     let mut store = Store::acquire(data, None, FILE, dir)?;
-    // A damaged file holds nothing to keep. Reading it only says which file
-    // this one replaces.
-    let _ = store.document(CAP);
+    // A damaged file holds nothing to keep, unlike one of a newer Axio.
+    if let Err(e) = store.document(CAP)
+        && e.kind() == io::ErrorKind::Unsupported
+    {
+        return Err(e);
+    }
+    if plain {
+        return store.erase();
+    }
     let mut doc = choice.json();
     doc["project"] = json!(store.id());
     doc["version"] = json!(1);
     store.replace(&doc, CAP).map(drop)
 }
 
+/// Forgets the choice, whoever wrote it.
+pub(super) fn clear(data: &Path) -> io::Result<()> {
+    let dir = data.join(FILE.0).join("local");
+    match dir.join(FILE.1).try_exists()? {
+        true => Store::acquire(data, None, FILE, dir)?.erase(),
+        false => Ok(()),
+    }
+}
+
 impl crate::Axio {
     pub fn load_last_choice(&mut self) {
         match data_dir().and_then(|data| read(&data)) {
-            Ok(choice) => self.last_choice = choice,
+            Ok(choice) => self.agents.last = choice,
             Err(_) => self.fail("Could not read the last model you chose. Using the default."),
         }
     }
 
     /// Whether the choice is also kept for the next time Axio starts.
     pub fn remember_choice(&mut self, choice: &Choice) -> bool {
-        self.last_choice = choice.clone();
+        self.agents.last = choice.clone();
         data_dir().and_then(|data| save(&data, choice)).is_ok()
     }
 }
@@ -60,6 +82,7 @@ impl crate::Axio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::Other;
     use crate::project::fixture;
 
     #[test]
@@ -68,6 +91,7 @@ mod tests {
         let last = |model: Option<&str>, reasoning| Choice {
             model: model.map(str::to_owned),
             reasoning,
+            agent: None,
         };
         assert_eq!(read(&base).unwrap(), Choice::default());
         save(&base, &Choice::default()).unwrap();
@@ -90,13 +114,131 @@ mod tests {
         let base = fixture();
         let choice = Choice {
             model: Some("chatgpt:gpt-tide".into()),
-            reasoning: None,
+            ..Choice::default()
         };
         save(&base, &choice).unwrap();
         fs::write(base.join("desktop/model/local/last.json"), "{").unwrap();
         assert!(read(&base).is_err());
         save(&base, &choice).unwrap();
         assert_eq!(read(&base).unwrap(), choice);
+    }
+
+    #[test]
+    fn a_file_of_a_newer_axio_stays_as_it_is() {
+        let base = fixture();
+        let path = base.join("desktop/model/local/last.json");
+        let choice = Choice {
+            model: Some("chatgpt:gpt-tide".into()),
+            ..Choice::default()
+        };
+        save(&base, &choice).unwrap();
+        for (field, other) in [("version", json!(2)), ("project", json!("elsewhere"))] {
+            let mut doc: Value =
+                serde_json::from_str(&crate::storage::tests::stored(&path)).unwrap();
+            doc[field] = other;
+            let before = fs::read(&path).unwrap();
+            let newer = crate::storage::tests::store(&path, &doc.to_string());
+            assert!(read(&base).is_err());
+            assert!(save(&base, &choice).is_err(), "{field}");
+            assert!(save(&base, &Choice::default()).is_err(), "{field}");
+            assert_eq!(fs::read(&path).unwrap(), newer);
+            fs::write(&path, before).unwrap();
+        }
+        // Whoever clears the saved settings means this one as well.
+        fs::write(&path, r#"{"version":2}"#).unwrap();
+        clear(&base).unwrap();
+        assert!(!path.exists());
+        clear(&base).unwrap();
+    }
+
+    // What an Axio that knows of no other agent does with the file: it takes
+    // the two fields it knows and leaves the rest alone.
+    fn read_as_before(doc: &Value) -> (Option<&str>, Option<&str>) {
+        assert_eq!(doc["version"], 1);
+        (doc["model"].as_str(), doc["reasoning"].as_str())
+    }
+
+    #[test]
+    fn an_agent_that_cannot_be_chosen_here_is_passed_over_and_its_file_stays() {
+        let base = fixture();
+        let path = base.join("desktop/model/local/last.json");
+        let mut choice = Choice {
+            model: Some("chatgpt:gpt-tide".into()),
+            reasoning: Some("high"),
+            agent: Some(Other {
+                id: "reef-1".into(),
+                name: "Reef agent".into(),
+            }),
+        };
+        save(&base, &choice).unwrap();
+        let before = fs::read(&path).unwrap();
+        choice.agent = None;
+        assert_eq!(read(&base).unwrap(), choice);
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn another_agent_is_kept_beside_the_model_that_an_older_axio_goes_on_with() {
+        crate::agents::tests::OFFERED.set(true);
+        let base = fixture();
+        let path = base.join("desktop/model/local/last.json");
+        let stored =
+            || serde_json::from_str::<Value>(&crate::storage::tests::stored(&path)).unwrap();
+        let mut choice = Choice {
+            model: Some("chatgpt:gpt-tide".into()),
+            reasoning: Some("high"),
+            agent: None,
+        };
+        save(&base, &choice).unwrap();
+        // Axio's own agent is written as it always was.
+        let fields: Vec<_> = stored().as_object().unwrap().keys().cloned().collect();
+        assert_eq!(fields, ["model", "reasoning", "project", "version"]);
+
+        choice.agent = Some(Other {
+            id: "reef-1".into(),
+            name: "Reef agent".into(),
+        });
+        save(&base, &choice).unwrap();
+        assert_eq!(read(&base).unwrap(), choice);
+        let doc = stored();
+        assert_eq!(
+            read_as_before(&doc),
+            (Some("chatgpt:gpt-tide"), Some("high"))
+        );
+
+        // The agent alone is worth keeping too.
+        let alone = Choice {
+            agent: choice.agent.clone(),
+            ..Choice::default()
+        };
+        save(&base, &alone).unwrap();
+        assert_eq!(read(&base).unwrap(), alone);
+        assert_eq!(read_as_before(&stored()), (None, None));
+
+        // A choice made in the older one has no agent, and it is the newest.
+        choice.agent = None;
+        save(&base, &choice).unwrap();
+        assert_eq!(read(&base).unwrap(), choice);
+    }
+
+    #[test]
+    fn an_agent_that_no_list_could_hold_is_refused() {
+        let named = |id: &str, name: &str| json!({"model":null,"reasoning":null,"agent":{"id":id,"name":name}});
+        assert!(Choice::read(&named("claude", "Claude Code")).is_some());
+        for wrong in [
+            named("", "Reef"),
+            named("-reef", "Reef"),
+            named("a/b", "Reef"),
+            named(&"a".repeat(65), "Reef"),
+            named("reef", " "),
+            named("reef", "-Reef"),
+            named("reef", "Re\u{202e}ef"),
+            named("reef", "Re\nef"),
+            named("reef", &"a".repeat(101)),
+            json!({"model":null,"reasoning":null,"agent":"reef"}),
+        ] {
+            assert!(Choice::read(&wrong).is_none(), "{wrong}");
+        }
     }
 
     #[test]

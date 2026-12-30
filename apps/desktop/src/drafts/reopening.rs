@@ -174,7 +174,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        p.chat_mut().agent.choice = self.last_choice.clone();
+        p.chat_mut().agent.choice = self.agents.last.clone();
         let slot = self
             .projects
             .iter()

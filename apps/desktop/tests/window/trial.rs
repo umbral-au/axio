@@ -1,4 +1,5 @@
 pub mod access;
+pub mod agent_choice;
 pub mod agents;
 pub mod changes;
 pub mod deletion;
@@ -46,6 +47,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-history" => history::run(handle, cx).await,
             "--test-access" => access::run(handle, cx).await,
             "--test-changes" => changes::run(handle, cx).await,
+            "--test-agent-choice" => agent_choice::run(handle, cx).await,
             "--test-agents" => agents::run(handle, cx).await,
             "--test-place" => place::run(handle, cx).await,
             "--test-launch" => launch::run(handle, cx).await,

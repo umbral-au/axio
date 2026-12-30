@@ -67,17 +67,17 @@ fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
             app.capture();
             assert!(app.open(&folder, w, cx));
             assert_eq!(app.project().chat().agent.choice, chosen);
-            app.last_choice = Default::default();
+            app.agents.last = Default::default();
             app.load_last_choice();
-            assert_eq!(app.last_choice, chosen);
+            assert_eq!(app.agents.last, chosen);
             app.act(
                 Command::Settings(settings::Command::ClearPreferences),
                 w,
                 cx,
             );
-            assert_eq!(app.last_choice, Default::default());
+            assert_eq!(app.agents.last, Default::default());
             app.load_last_choice();
-            assert_eq!(app.last_choice, Default::default());
+            assert_eq!(app.agents.last, Default::default());
             app.act(Command::Chats(chats::Command::Project(from)), w, cx);
             assert_eq!(app.project().chat().agent.choice, chosen);
         })

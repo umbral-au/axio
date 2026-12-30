@@ -21,7 +21,38 @@ fn choose(model: &str, reasoning: Option<&'static str>) -> Choice {
     Choice {
         model: (!model.is_empty()).then(|| model.into()),
         reasoning,
+        agent: None,
     }
+}
+fn other() -> Choice {
+    Choice {
+        agent: Some(Other {
+            id: "reef-1".into(),
+            name: "Reef agent".into(),
+        }),
+        ..choose("chatgpt:gpt-tide", Some("high"))
+    }
+}
+
+// The model beside it is Axio's own and must not get what is meant for the
+// other agent.
+#[test]
+fn what_is_meant_for_another_agent_never_goes_to_a_model_of_axio() {
+    let list = unset();
+    let mut choice = other();
+    assert_eq!(choice.label(), "Reef agent");
+    assert_eq!(choice.on_plan(), None);
+    assert_eq!(list.lacks(&choice), None);
+    let error = list.plan(&choice).unwrap_err();
+    assert!(error.contains("Reef agent") && error.contains("Nothing was sent"));
+    let none = MODELS.replace("\"default\":true", "\"default\":false");
+    let none = Catalogue::parse(&none, r#"{"key":"reasoning","value":null}"#).unwrap();
+    choice.model = None;
+    assert!(!none.undecided(&choice) && none.plan(&choice).is_err());
+
+    // Choosing a model goes back to Axio's own agent.
+    list.select(&mut choice, Some("openai:gpt-tide".into()));
+    assert_eq!(choice, choose("openai:gpt-tide", Some("high")));
 }
 
 #[test]

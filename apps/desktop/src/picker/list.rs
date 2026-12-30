@@ -94,6 +94,15 @@ pub trait List: Any {
     fn lists_files(&self) -> bool {
         false
     }
+    /// The lines above the row in this place, or below the last one, for a list
+    /// whose rows stand in groups.
+    fn above(&self, _: &Rows, _: usize) -> Option<Div> {
+        None
+    }
+    /// How high it may grow, in pixels.
+    fn height(&self) -> f32 {
+        486.
+    }
     /// Gives `to` back with what the list adds there.
     fn add(&self, _: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
         to

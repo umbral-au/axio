@@ -279,7 +279,7 @@ impl Axio {
     // the plan or the user is in the middle of something else.
     fn signed_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let agent = &self.project().chat().agent;
-        if agent.choice.model.as_deref().is_some_and(choice::on_plan) {
+        if agent.choice.on_plan() == Some(true) {
             self.tell("Signed in to ChatGPT. Send your message when you are ready.");
         } else if self.index == 0
             || agent.running()

@@ -1,6 +1,7 @@
 //! The model and reasoning level of one chat, and what its next turn will
 //! use. The bundled CLI lists both from local settings and its bundled
 //! catalogue, so choosing never contacts a provider or starts a turn.
+use super::agents::Other;
 use axio_protocol::{model, provider};
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
@@ -22,10 +23,16 @@ const BAD: &str = "Axio's model list was not understood.";
 pub struct Choice {
     pub model: Option<String>,
     pub reasoning: Option<&'static str>,
+    /// Who works in the chat, if not Axio's own agent. The model and level
+    /// above are only for that one.
+    pub agent: Option<Other>,
 }
 
 impl Choice {
     pub fn label(&self) -> String {
+        if let Some(agent) = &self.agent {
+            return agent.name.clone();
+        }
         label(
             self.model.as_deref().unwrap_or("Default model"),
             self.reasoning,
@@ -33,13 +40,20 @@ impl Choice {
     }
 
     /// Whether the chosen model goes with the user's ChatGPT plan, or `None`
-    /// while the CLI's settings decide.
+    /// while the CLI's settings or another agent decide.
     pub fn on_plan(&self) -> Option<bool> {
-        self.model.as_deref().map(on_plan)
+        let model = self.model.as_deref().filter(|_| self.agent.is_none());
+        model.map(on_plan)
     }
 
+    /// An older Axio reads the model and the level and passes over an agent
+    /// that it does not know.
     pub fn json(&self) -> Value {
-        serde_json::json!({"model":self.model,"reasoning":self.reasoning})
+        let mut doc = serde_json::json!({"model":self.model,"reasoning":self.reasoning});
+        if let Some(agent) = &self.agent {
+            doc["agent"] = agent.json();
+        }
+        doc
     }
 
     /// `None` for anything the lists could not have offered.
@@ -52,6 +66,10 @@ impl Choice {
             reasoning: match &doc["reasoning"] {
                 Value::Null => None,
                 name => Some(level(name).ok()?),
+            },
+            agent: match &doc["agent"] {
+                Value::Null => None,
+                agent => Some(Other::read(agent)?),
             },
         })
     }
@@ -67,6 +85,7 @@ fn label(model: &str, reasoning: Option<&str>) -> String {
 /// A selection in the model or reasoning list.
 #[derive(Clone)]
 pub enum Pick {
+    Agent(Other),
     Levels,
     Model(Arc<Catalogue>, Option<String>),
     Level(Option<&'static str>),
@@ -223,6 +242,9 @@ impl Catalogue {
     /// The key or sign-in that a turn with `choice` lacks, if Axio can ask
     /// for it.
     pub fn lacks(&self, choice: &Choice) -> Option<Lacks> {
+        if choice.agent.is_some() {
+            return None;
+        }
         let spec = choice.model.as_deref().or(self.default_model())?;
         let name = provider(spec);
         if name == PLAN {
@@ -236,7 +258,7 @@ impl Catalogue {
 
     /// Whether neither the chat nor the settings name a model.
     pub fn undecided(&self, choice: &Choice) -> bool {
-        choice.model.is_none() && self.default_model().is_none()
+        choice.agent.is_none() && choice.model.is_none() && self.default_model().is_none()
     }
 
     /// The levels of the chosen model, or `None` when they are unknown.
@@ -255,6 +277,7 @@ impl Catalogue {
     /// Chooses `model` and drops a level it is not known to have, with
     /// what to say about that.
     pub fn select(&self, choice: &mut Choice, model: Option<String>) -> Option<String> {
+        choice.agent = None;
         choice.model = model;
         let level = choice.reasoning?;
         if self.levels(choice).is_some_and(|l| l.contains(&level)) {
@@ -269,6 +292,12 @@ impl Catalogue {
 
     /// What a turn with `choice` will use, or why it cannot start.
     pub fn plan(&self, choice: &Choice) -> Result<Plan, String> {
+        if let Some(agent) = &choice.agent {
+            return Err(format!(
+                "This version of Axio can't send to {} yet. Choose one of Axio's models. Nothing was sent.",
+                agent.name
+            ));
+        }
         let spec = choice
             .model
             .as_deref()

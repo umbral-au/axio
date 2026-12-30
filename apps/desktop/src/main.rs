@@ -69,7 +69,7 @@ use gpui::{
     PromptButton, PromptLevel, QuitMode, Window, WindowBounds, WindowOptions, actions, point,
     prelude::*, px, size,
 };
-use models::choice;
+use models::{agents, choice};
 use project::{Dock, Project};
 use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
@@ -252,8 +252,8 @@ struct Axio {
     place: Option<drafts::Place>,
     // Another window holds the list of open projects, or it can't be read.
     place_unavailable: bool,
-    /// What the user chose last, for the first chat of the next project.
-    last_choice: choice::Choice,
+    /// Who can work in a chat, and what the user chose last.
+    agents: agents::Agents,
     projects: Vec<Project>,
     // Turns that an earlier window started in projects not open here.
     returned: Vec<meanwhile::Returned>,
@@ -608,7 +608,7 @@ impl Axio {
                 .unwrap_or_default(),
             place: None,
             place_unavailable: false,
-            last_choice: Default::default(),
+            agents: Default::default(),
             projects: vec![Project::default()],
             returned: Vec::new(),
             arrivals: None,

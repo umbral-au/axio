@@ -24,7 +24,20 @@ impl Axio {
         }
         let model = choice.model.as_deref().unwrap_or("Default model");
         // The list and the spoken name have all of it.
-        let short = short(model);
+        let (short, heard) = match &choice.agent {
+            Some(other) => (
+                short(&other.name),
+                format!(
+                    "Agent and model for this chat, {}, its own default",
+                    other.name
+                ),
+            ),
+            None if agents::offered() => (
+                short(model),
+                format!("Agent and model for this chat, Axio, {model}"),
+            ),
+            None => (short(model), format!("Model for this chat, {model}")),
+        };
         let level = choice.reasoning.unwrap_or("Default");
         controls
             .child(
@@ -38,20 +51,22 @@ impl Axio {
                 .flex_shrink(1.)
                 .min_w_0()
                 .max_w(px(240.))
-                .aria_label(format!("Model for this chat, {model}")),
+                .aria_label(heard),
             )
-            .child(
-                button(
-                    "reasoning",
-                    format!("Reasoning: {level}"),
-                    Icon::Down,
-                    Command::Models(models::Command::Choose(crate::choice::Pick::Levels)),
-                    cx,
+            .when(choice.agent.is_none(), |s| {
+                s.child(
+                    button(
+                        "reasoning",
+                        format!("Reasoning: {level}"),
+                        Icon::Down,
+                        Command::Models(models::Command::Choose(crate::choice::Pick::Levels)),
+                        cx,
+                    )
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .aria_label(format!("Reasoning for this chat, {level}")),
                 )
-                .flex_shrink(1.)
-                .min_w_0()
-                .aria_label(format!("Reasoning for this chat, {level}")),
-            )
+            })
             .when(!used.is_empty(), |s| {
                 s.child(muted(format!("Last turn: {used}")).min_w_0().truncate())
             })

@@ -97,64 +97,69 @@ impl Axio {
                 _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();
-            results = results.child(
-                row()
-                    .id(("pick", *i))
-                    .h(px(37.))
-                    .gap(px(9.))
-                    .px(px(10.))
-                    .flex_shrink_0()
-                    .rounded(px(7.))
-                    .role(if returns.is_some() {
-                        Role::Button
-                    } else {
-                        Role::Label
-                    })
-                    .aria_label(heard.unwrap_or_else(|| format!("{} {}", e.label, hint)))
-                    .aria_selected(selected)
-                    .when(selected, |s| s.bg(SURFACE_SELECTED))
-                    .child(icon(glyph))
-                    .child(
-                        div()
+            let line = row()
+                .id(("pick", *i))
+                .h(px(37.))
+                .gap(px(9.))
+                .px(px(10.))
+                .flex_shrink_0()
+                .rounded(px(7.))
+                .role(if returns.is_some() {
+                    Role::Button
+                } else {
+                    Role::Label
+                })
+                .aria_label(heard.unwrap_or_else(|| format!("{} {}", e.label, hint)))
+                .aria_selected(selected)
+                .when(selected, |s| s.bg(SURFACE_SELECTED))
+                .child(icon(glyph))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title.to_owned()),
+                )
+                .when(!dir.is_empty(), |s| {
+                    s.child(
+                        muted(dir.to_owned())
                             .min_w_0()
+                            .max_w(px(210.))
                             .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(title.to_owned()),
-                    )
-                    .when(!dir.is_empty(), |s| {
-                        s.child(
-                            muted(dir.to_owned())
-                                .min_w_0()
-                                .max_w(px(210.))
-                                .truncate()
-                                .when(
-                                    matches!(
-                                        &e.command,
-                                        Command::Worktrees(
-                                            worktrees::Command::Visit(_)
-                                                | worktrees::Command::ReviewRemoval(_)
-                                        )
-                                    ),
-                                    |s| s.text_ellipsis_start(),
+                            .when(
+                                matches!(
+                                    &e.command,
+                                    Command::Worktrees(
+                                        worktrees::Command::Visit(_)
+                                            | worktrees::Command::ReviewRemoval(_)
+                                    )
                                 ),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .children(state.map(parts::state_mark))
-                    .child(muted(hint).flex_shrink_0())
-                    .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-                    .when(returns.is_some(), |s| {
-                        s.cursor_pointer()
-                            .hover(|s| s.bg(SURFACE_HOVER))
-                            .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
-                            .on_click(cx.listener(move |app, _, w, cx| {
-                                if app.picker.is_some() && app.field.revision() == revision {
-                                    app.select_entry(cmd.clone(), w, cx)
-                                }
-                            }))
-                    }),
-            );
+                                |s| s.text_ellipsis_start(),
+                            ),
+                    )
+                })
+                .child(div().flex_1())
+                .children(state.map(parts::state_mark))
+                .child(muted(hint).flex_shrink_0())
+                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
+                .when(returns.is_some(), |s| {
+                    s.cursor_pointer()
+                        .hover(|s| s.bg(SURFACE_HOVER))
+                        .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            if app.picker.is_some() && app.field.revision() == revision {
+                                app.select_entry(cmd.clone(), w, cx)
+                            }
+                        }))
+                });
+            // With the lines above it in the same child, each row keeps its
+            // place among those that the list scrolls to.
+            results = results.child(match list.above(picker, n) {
+                Some(above) => above.child(line).into_any_element(),
+                None => line.into_any_element(),
+            });
         }
+        results = results.children(list.above(picker, picker.matches.len()));
         let add = |place, to, cx: &mut Context<Self>| list.add(place, to, self, cx);
         let (other, shortcut, cmd) = if list.lists_files() {
             (
@@ -179,7 +184,7 @@ impl Axio {
                 column()
                     .w_full()
                     .max_w(px(640.))
-                    .max_h(px(486.))
+                    .max_h(px(list.height()))
                     .gap(px(10.))
                     .child(
                         row()
