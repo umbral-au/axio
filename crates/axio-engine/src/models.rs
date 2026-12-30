@@ -15,31 +15,31 @@ mod tests;
 
 /// One model the session can choose.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Row {
+pub struct Row {
     /// What the model setting takes: `openai:ID`, `anthropic:ID` or
     /// `NAME:ID` for an endpoint.
-    pub(crate) spec: String,
+    pub spec: String,
     /// `openai`, `anthropic` or the endpoint's name.
-    pub(crate) provider: String,
-    pub(crate) id: String,
-    pub(crate) aliases: Vec<String>,
-    pub(crate) window: Option<u64>,
+    pub provider: String,
+    pub id: String,
+    pub aliases: Vec<String>,
+    pub window: Option<u64>,
     /// Picodollars per input and output token, when both are known.
-    pub(crate) prices: Option<(u64, u64)>,
-    pub(crate) levels: Option<Vec<Level>>,
+    pub prices: Option<(u64, u64)>,
+    pub levels: Option<Vec<Level>>,
     /// Whether it is known to read pictures.
-    pub(crate) pictures: bool,
+    pub pictures: bool,
     /// Whether Axio Desktop can let it search the web.
-    pub(crate) web_search: bool,
+    pub web_search: bool,
     /// The variable its key comes from, if it takes one.
-    pub(crate) key: Option<String>,
+    pub key: Option<String>,
     /// Whether a key is present locally or no key is needed.
-    pub(crate) key_set: bool,
-    pub(crate) saved_key: bool,
+    pub key_set: bool,
+    pub saved_key: bool,
     /// Its window, prices and reasoning levels, where known.
-    pub(crate) details: String,
+    pub details: String,
     /// `local`, or the variable its key needs.
-    pub(crate) note: Option<String>,
+    pub note: Option<String>,
 }
 
 /// What a model outside the registry and the endpoints' lists shows.
@@ -49,7 +49,7 @@ const UNLISTED: &str = "unlisted";
 /// `models` from the registry for the built-in providers. `key_variable`
 /// names the variable a built-in provider's key comes from, and `set`
 /// says whether a variable is set.
-pub(crate) fn rows(
+pub fn rows(
     models: &[Model],
     endpoints: &[Endpoint],
     key_variable: &dyn Fn(&str) -> Option<&'static str>,
@@ -153,7 +153,7 @@ pub(crate) fn rows(
 
 /// Only a verified, active account supplies plan models. A failed lookup
 /// must leave API key models available and must never open a browser.
-pub(crate) fn add_plan(rows: &mut Vec<Row>) {
+pub fn add_plan(rows: &mut Vec<Row>) {
     if rows.iter().any(|row| row.provider == "chatgpt") {
         return;
     }
@@ -165,7 +165,7 @@ pub(crate) fn add_plan(rows: &mut Vec<Row>) {
     rows.extend(choices.into_iter().map(plan_row));
 }
 
-pub(crate) fn plan_row((id, label): (String, String)) -> Row {
+pub fn plan_row((id, label): (String, String)) -> Row {
     let pictures = crate::provider::plan_reads_pictures(&id);
     let web_search = crate::provider::plan_searches(&id);
     Row {
@@ -188,7 +188,7 @@ pub(crate) fn plan_row((id, label): (String, String)) -> Row {
 
 /// What a row whose key `variable` is missing says: a built-in
 /// provider's official key can also be saved with `axio auth`.
-pub(crate) fn needs(variable: &str, provider: &str) -> String {
+pub fn needs(variable: &str, provider: &str) -> String {
     if BUILT_IN.contains(&provider) && variable != crate::provider::DEV_KEY_VARIABLE {
         format!(
             "needs {variable} or {} auth set {provider}",
@@ -202,7 +202,7 @@ pub(crate) fn needs(variable: &str, provider: &str) -> String {
 /// Adds the model `spec` in use when no row lists it, such as an id
 /// named with its provider. Nothing about it is known, so it takes only
 /// the key state of another row of its provider, without reading keys.
-pub(crate) fn with_active(rows: &mut Vec<Row>, spec: &str) {
+pub fn with_active(rows: &mut Vec<Row>, spec: &str) {
     if rows.iter().any(|row| row.spec == spec) {
         return;
     }
@@ -236,7 +236,7 @@ pub(crate) fn with_active(rows: &mut Vec<Row>, spec: &str) {
 /// Puts the model in use, `active`, first, then the rows ready to use,
 /// then those that need a key, each in its listed order. An `active`
 /// model no row lists is added.
-pub(crate) fn order(rows: &mut Vec<Row>, active: Option<&str>) {
+pub fn order(rows: &mut Vec<Row>, active: Option<&str>) {
     if let Some(active) = active {
         with_active(rows, active);
     }
@@ -253,7 +253,7 @@ fn reasoning(levels: &[Level]) -> String {
 }
 
 /// The rows whose spec holds every word of `query`, ignoring case.
-pub(crate) fn filter(rows: &[Row], query: &str) -> Vec<usize> {
+pub fn filter(rows: &[Row], query: &str) -> Vec<usize> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     rows.iter()
         .enumerate()
@@ -266,7 +266,7 @@ pub(crate) fn filter(rows: &[Row], query: &str) -> Vec<usize> {
 }
 
 /// A token count as the picker shows it, such as `400K` or `1M`.
-pub(crate) fn tokens(count: u64) -> String {
+pub fn tokens(count: u64) -> String {
     match count {
         1_000_000.. => format!("{}M", trimmed(count as f64 / 1e6, 1)),
         1_000.. => format!("{}K", count / 1_000),

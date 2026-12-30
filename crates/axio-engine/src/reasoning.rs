@@ -12,7 +12,7 @@ use crate::provider::Provider;
 const DEFAULT: &str = "default";
 
 /// The values `--reasoning` and `/reasoning` take, for messages.
-pub(crate) fn choices() -> String {
+pub fn choices() -> String {
     format!(
         "{}, or {DEFAULT} for the model's own",
         reasoning::listed(&Level::ALL)
@@ -20,7 +20,7 @@ pub(crate) fn choices() -> String {
 }
 
 /// A level, or `default` for the model's own as `None`.
-pub(crate) fn parse(text: &str) -> Option<Option<Level>> {
+pub fn parse(text: &str) -> Option<Option<Level>> {
     match text {
         DEFAULT => Some(None),
         text => Level::parse(text).map(Some),
@@ -38,7 +38,7 @@ enum Origin {
 /// What the reasoning level comes to for one provider, kept where the
 /// provider itself is out of reach.
 #[derive(Clone, Debug)]
-pub(crate) struct View {
+pub struct View {
     model: String,
     origin: Origin,
     levels: Option<Vec<Level>>,
@@ -47,7 +47,7 @@ pub(crate) struct View {
 }
 
 impl View {
-    pub(crate) fn of(provider: &Provider) -> View {
+    pub fn of(provider: &Provider) -> View {
         let origin = match provider {
             Provider::Script { .. } => Origin::Script,
             Provider::Chat { endpoint, .. } => Origin::Endpoint(endpoint.clone()),
@@ -64,7 +64,7 @@ impl View {
 
     /// The view after asking for `requested`, as
     /// [`Provider::set_reasoning`] applies it.
-    pub(crate) fn with(&self, requested: Option<Level>) -> View {
+    pub fn with(&self, requested: Option<Level>) -> View {
         View {
             applied: reasoning::apply(requested, self.levels.as_deref()),
             ..self.clone()
@@ -72,7 +72,7 @@ impl View {
     }
 
     /// The level asked for, if any.
-    pub(crate) fn requested(&self) -> Option<Level> {
+    pub fn requested(&self) -> Option<Level> {
         self.applied.requested
     }
 
@@ -84,7 +84,7 @@ impl View {
 
     /// Why the level asked for is not the one sent, or `None` when it is
     /// or none was asked for.
-    pub(crate) fn notice(&self) -> Option<String> {
+    pub fn notice(&self) -> Option<String> {
         let Applied { requested, sent } = self.applied;
         let requested = requested?;
         let model = &self.model;
@@ -109,7 +109,7 @@ impl View {
     }
 
     /// The level in effect and the levels the model has, for `/reasoning`.
-    pub(crate) fn status(&self) -> String {
+    pub fn status(&self) -> String {
         let model = &self.model;
         let levels = match (&self.origin, self.levels.as_deref()) {
             (Origin::Script, _) => return "Reasoning: none. The script has no model.".into(),
@@ -150,7 +150,7 @@ impl View {
     }
 
     /// What `/reasoning LEVEL` says once it applies.
-    pub(crate) fn changed(&self) -> String {
+    pub fn changed(&self) -> String {
         if let Some(notice) = self.notice() {
             return notice;
         }
@@ -162,7 +162,7 @@ impl View {
 
     /// The result's `reasoning`: the level asked for, the level in effect
     /// and the levels the model has, each null where unknown.
-    pub(crate) fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         let name = |level: Option<Level>| level.map(Level::name);
         json!({
             "requested": name(self.applied.requested),
@@ -177,7 +177,7 @@ impl View {
 
 /// Records the level in effect before the request it first applies to,
 /// when it differs from `latest`, the branch's latest record.
-pub(crate) fn record(
+pub fn record(
     provider: &Provider,
     writer: &mut Writer,
     latest: &mut session::Reasoning,

@@ -20,6 +20,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-agents",
  "axio-core",
+ "axio-engine",
  "axio-protocol",
  "axio-runtime",
  "axio-settings",
@@ -54,6 +55,17 @@ name = "axio-core"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "axio-engine"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "axio-protocol",
+ "axio-runtime",
+ "axio-settings",
  "serde_json",
 ]
 

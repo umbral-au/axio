@@ -218,7 +218,7 @@ class AreaTests(unittest.TestCase):
 
     def test_an_engine_change_needs_the_engine_on_windows_too(self):
         # None of these has any code for Windows.
-        for path in ("apps/cli/src/usage.rs", "crates/axio-term/src/text.rs", "apps/cli/tests/cli/help.rs",
+        for path in ("crates/axio-engine/src/usage.rs", "crates/axio-term/src/text.rs", "apps/cli/tests/cli/help.rs",
                      "scripts/live.py", "docs/public.json", "AGENTS.md"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"engine", "windows"})
@@ -230,7 +230,7 @@ class AreaTests(unittest.TestCase):
                 self.assertEqual(self.areas(path, "docs/guide.md"), {"desktop", "windows"})
 
     def test_a_change_to_both_needs_both(self):
-        self.assertEqual(self.areas("apps/desktop/src/theme.rs", "apps/cli/src/usage.rs"),
+        self.assertEqual(self.areas("apps/desktop/src/theme.rs", "crates/axio-engine/src/usage.rs"),
                          {"engine", "desktop", "windows"})
 
     def test_everything_but_documentation_needs_windows(self):
@@ -281,7 +281,7 @@ class AreaTests(unittest.TestCase):
             "apps/desktop/build.sh", "apps/desktop/build.rs", "apps/desktop/check.sh",
         ):
             with self.subTest(path=path):
-                self.assertIn("mac", self.areas("apps/cli/src/usage.rs", path))
+                self.assertIn("mac", self.areas("crates/axio-engine/src/usage.rs", path))
         # Its reason names the file and the area.
         reason = changes.areas([change("apps/cli/src/auth.rs")], (), (), ())["mac"]
         self.assertIn("`apps/cli/src/auth.rs`", reason)
@@ -310,8 +310,8 @@ class AreaTests(unittest.TestCase):
                      "apps/desktop/src/Match.h", "apps/desktop/tests/window/Accessibility.m"):
             with self.subTest(path=path):
                 self.assertEqual(self.areas(path) - {"variants"}, {"desktop", "mac", "windows"})
-        self.assertIn("mac", self.areas("apps/cli/src/usage.rs", mac=["apps/cli/src/usage.rs"]))
-        self.assertNotIn("mac", self.areas("apps/cli/src/usage.rs", mac=["apps/cli/src/help.rs"]))
+        self.assertIn("mac", self.areas("crates/axio-engine/src/usage.rs", mac=["crates/axio-engine/src/usage.rs"]))
+        self.assertNotIn("mac", self.areas("crates/axio-engine/src/usage.rs", mac=["apps/cli/src/help.rs"]))
 
     def test_only_voice_and_what_builds_it_need_the_second_variant(self):
         for path in ("apps/desktop/dictation/src/listen.rs", "apps/desktop/dictation/tests/text.rs",
@@ -384,13 +384,13 @@ class AreaTests(unittest.TestCase):
                 self.assertEqual(self.areas(path), {"engine", "windows"})
 
     def test_a_label_adds_and_never_removes(self):
-        for path in ("apps/cli/src/usage.rs", "apps/desktop/src/theme.rs", "docs/guide.md"):
+        for path in ("crates/axio-engine/src/usage.rs", "apps/desktop/src/theme.rs", "docs/guide.md"):
             self.assertEqual(self.areas(path, labels=["full"]), EVERYTHING)
         for labels in ((), ["bug"], ["Full check"], ["docs"], ["skip"]):
             with self.subTest(labels=labels):
                 self.assertEqual(self.areas("docs/guide.md", labels=labels), set())
-                self.assertEqual(self.areas("apps/cli/src/usage.rs", labels=labels), {"engine", "windows"})
-                self.assertEqual(self.areas("apps/cli/src/saved.rs", labels=labels),
+                self.assertEqual(self.areas("crates/axio-engine/src/usage.rs", labels=labels), {"engine", "windows"})
+                self.assertEqual(self.areas("crates/axio-engine/src/saved.rs", labels=labels),
                                  {"engine", "mac", "windows"})
                 self.assertEqual(self.areas("apps/desktop/src/theme.rs", labels=labels),
                                  {"desktop", "windows"})
@@ -434,7 +434,7 @@ class AreaTests(unittest.TestCase):
         for path in ("apps/desktop/src/editor.rs", "apps/desktop/src/keys.rs", "apps/cli/src/auth/chatgpt.rs",
                      "crates/axio-runtime/Cargo.toml"):
             self.assertIn(path, found)
-        self.assertNotIn("apps/cli/src/usage.rs", found)
+        self.assertNotIn("crates/axio-engine/src/usage.rs", found)
 
 
 class Repository:

@@ -17,7 +17,7 @@ use crate::provider::Provider;
 
 /// A fresh session already tells the model its identity in the environment.
 /// An older log without model metadata needs an explicit note instead.
-pub(crate) fn initial_branch(provider: &Provider) -> Branch {
+pub fn initial_branch(provider: &Provider) -> Branch {
     let mut branch = Branch::default();
     branch.model = provider.spec();
     branch
@@ -25,7 +25,7 @@ pub(crate) fn initial_branch(provider: &Provider) -> Branch {
 
 /// Record a model change with the first prompt that actually uses it.
 /// The note belongs to the model-facing suffix, never the editable draft.
-pub(crate) fn record_prompt(
+pub fn record_prompt(
     provider: &Provider,
     session: &mut Writer,
     branch: &mut Branch,
@@ -93,14 +93,14 @@ const SECTIONS: [&str; 4] = ["Workspace", "Tools", "Safety", "Verification"];
 
 /// The instruction files for the working directory `root`, within the
 /// limits the settings choose.
-pub(crate) fn load(root: &Path, places: &Places, limits: Limits) -> Instructions {
+pub fn load(root: &Path, places: &Places, limits: Limits) -> Instructions {
     instructions::load(root, places, limits)
 }
 
 /// The standing instructions of every request: the built-in prompt, each
 /// instruction file under its name, closer files later, then the session's
 /// recorded `environment` section, if it has one.
-pub(crate) fn instructions(found: &Instructions, environment: Option<&str>) -> String {
+pub fn instructions(found: &Instructions, environment: Option<&str>) -> String {
     let mut text = String::from(BUILT_IN);
     if !found.files.is_empty() {
         files(&mut text, found);
@@ -160,7 +160,7 @@ const HEADLESS_PERMISSIONS: &str = "by default, reads inside the working directo
 
 /// The approval channel belongs to the current turn. A resumed session may
 /// have recorded either the interactive or the headless permission summary.
-pub(crate) fn review_instructions(found: &Instructions, environment: Option<&str>) -> String {
+pub fn review_instructions(found: &Instructions, environment: Option<&str>) -> String {
     const REVIEW: &str = "Desktop will ask the user before running a permitted foreground shell command or applying a permitted file write or edit. Deny rules still apply. Background processes are unavailable.";
     let recorded = environment.unwrap_or_default();
     for old in [HEADLESS_PERMISSIONS, PERMISSIONS] {
@@ -178,7 +178,7 @@ pub(crate) fn review_instructions(found: &Instructions, environment: Option<&str
 
 /// Added to the instructions of a turn whose chat has web search on. With a
 /// ChatGPT `plan` only Axio holds the limit, and it searches an index.
-pub(crate) fn web_search(plan: bool) -> String {
+pub fn web_search(plan: bool) -> String {
     let index = if plan {
         " The search reads saved copies of pages, which can be out of date. Opening a page counts \
          as a search, and one over the limit ends your reply unfinished."
@@ -198,7 +198,7 @@ pub(crate) fn web_search(plan: bool) -> String {
 /// Gathers the environment of a new session in `workspace` and writes its
 /// section. Git runs only in a `trusted` project. A `headless` session
 /// cannot ask for approval.
-pub(crate) fn environment(
+pub fn environment(
     workspace: &Path,
     trusted: bool,
     headless: bool,
@@ -341,7 +341,7 @@ fn shown(path: &Path) -> String {
 
 /// A path as programs write it: without the prefix Windows adds to a
 /// canonical path.
-pub(crate) fn plain(path: &str) -> String {
+pub fn plain(path: &str) -> String {
     match path.strip_prefix(r"\\?\") {
         Some(rest) if rest.starts_with(r"UNC\") => format!(r"\\{}", &rest[4..]),
         Some(rest) => rest.to_owned(),
@@ -376,7 +376,7 @@ fn cut(text: &str, limit: usize) -> String {
 }
 
 /// The files as the session lists them.
-pub(crate) fn listing(found: &Instructions) -> Vec<Listed> {
+pub fn listing(found: &Instructions) -> Vec<Listed> {
     let loaded = found.files.iter().map(|file| Listed {
         path: file.name.clone(),
         source: source(file.source).into(),
@@ -399,14 +399,14 @@ pub(crate) fn listing(found: &Instructions) -> Vec<Listed> {
     loaded.chain(skipped).collect()
 }
 
-pub(crate) fn source(source: Source) -> &'static str {
+pub fn source(source: Source) -> &'static str {
     match source {
         Source::Personal => "personal",
         Source::Project => "project",
     }
 }
 
-pub(crate) fn reason(reason: Skip) -> &'static str {
+pub fn reason(reason: Skip) -> &'static str {
     match reason {
         Skip::Link => "link",
         Skip::Total => "total",
@@ -416,7 +416,7 @@ pub(crate) fn reason(reason: Skip) -> &'static str {
 }
 
 /// One line naming the files that loaded, or `None` when none did.
-pub(crate) fn loaded(found: &Instructions) -> Option<String> {
+pub fn loaded(found: &Instructions) -> Option<String> {
     if found.files.is_empty() {
         return None;
     }
@@ -428,7 +428,7 @@ pub(crate) fn loaded(found: &Instructions) -> Option<String> {
 }
 
 /// One line for each file cut short or left out under `limits`.
-pub(crate) fn warnings(found: &Instructions, limits: Limits) -> Vec<String> {
+pub fn warnings(found: &Instructions, limits: Limits) -> Vec<String> {
     let cut = found
         .files
         .iter()
@@ -463,7 +463,7 @@ pub(crate) fn warnings(found: &Instructions, limits: Limits) -> Vec<String> {
 }
 
 /// A count with commas between groups of three digits.
-pub(crate) fn grouped(count: u64) -> String {
+pub fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {
@@ -478,17 +478,17 @@ pub(crate) fn grouped(count: u64) -> String {
 /// How much of the model's context window a request carries: the latest
 /// reply's reported input and output, or an estimate, marked as one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Context {
-    pub(crate) tokens: u64,
+pub struct Context {
+    pub tokens: u64,
     /// The model's context window, or `None` when it is unknown.
-    pub(crate) window: Option<u64>,
-    pub(crate) estimated: bool,
+    pub window: Option<u64>,
+    pub estimated: bool,
 }
 
 impl Context {
     /// The whole percentage of the window used, rounded down, or `None`
     /// for an unknown window.
-    pub(crate) fn percent(&self) -> Option<u64> {
+    pub fn percent(&self) -> Option<u64> {
         let window = self.window.filter(|window| *window > 0)?;
         Some((u128::from(self.tokens) * 100 / u128::from(window)) as u64)
     }

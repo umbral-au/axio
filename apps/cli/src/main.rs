@@ -3,6 +3,9 @@ use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
 use axio_core::Turn;
+use axio_engine::{
+    MAX_PROMPT, compaction, context, provider, reasoning, redact, saved, session, turn, usage,
+};
 use axio_protocol::review_text;
 use axio_settings::{self as settings, launcher};
 
@@ -10,28 +13,17 @@ mod agent;
 mod agents;
 mod ask;
 mod auth;
-mod compaction;
 mod config;
-mod context;
 mod doctor;
 mod flags;
 mod help;
 mod interactive;
 mod json;
 mod models;
-mod provider;
-mod reasoning;
-mod redact;
 mod runs;
-mod saved;
-mod session;
 mod sessions;
 mod speech_model;
 mod stdio;
-mod turn;
-mod usage;
-
-const MAX_PROMPT: usize = 65_536;
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);

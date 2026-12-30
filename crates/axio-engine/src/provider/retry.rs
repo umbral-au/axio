@@ -12,7 +12,7 @@ use axio_runtime::provider::{Reason, Retry};
 /// 4)` for a reply that broke off. `left` is the wait still to come,
 /// shown in whole seconds rounded up so it reads `now` only once it is
 /// over. Omit it to hide the countdown. `status` adds the failed attempt's error status.
-pub(crate) fn retrying(name: &str, retry: &Retry, left: Option<Duration>, status: bool) -> String {
+pub fn retrying(name: &str, retry: &Retry, left: Option<Duration>, status: bool) -> String {
     let cause = match retry.reason {
         Reason::RateLimit => format!("Rate limited by {name}"),
         Reason::Overloaded => format!("{name} is overloaded"),

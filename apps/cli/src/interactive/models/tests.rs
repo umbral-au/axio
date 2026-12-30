@@ -1,8 +1,11 @@
+use axio_engine::models::{Row, plan_row, rows, with_active};
 use axio_term::{Key, KeyCode};
 
 use super::{Action, Picker, resolve};
-use crate::models::rows::sample::sample;
-use crate::models::rows::{plan_row, with_active};
+
+#[path = "../../../../../crates/axio-engine/src/models/sample.rs"]
+mod sample;
+use sample::sample;
 
 #[test]
 fn resolve_takes_exact_names_unique_parts_and_named_providers() {

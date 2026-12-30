@@ -13,7 +13,7 @@ const PER_DOLLAR: u64 = 1_000_000_000_000;
 /// replies count too, and the context use the turn ended with. `None`
 /// when no reply reported usage, so a turn that failed before any reply
 /// still says why in one line.
-pub(crate) fn line(turn: &Totals, session: &Totals, context: Option<&Context>) -> Option<String> {
+pub fn line(turn: &Totals, session: &Totals, context: Option<&Context>) -> Option<String> {
     let mut line = format!("{} · {}", tokens(turn)?, cost(turn.cost()));
     if session.replies > turn.replies {
         line.push_str(&format!(" · session {}", cost(session.cost())));
@@ -28,7 +28,7 @@ pub(crate) fn line(turn: &Totals, session: &Totals, context: Option<&Context>) -
 /// known: a cost or window that is not known is left out rather than
 /// shown as unknown, and never as zero. `None` when no reply reported
 /// usage. [`details`] says what is unknown.
-pub(crate) fn brief(turn: &Totals, session: &Totals, context: Option<&Context>) -> Option<String> {
+pub fn brief(turn: &Totals, session: &Totals, context: Option<&Context>) -> Option<String> {
     let mut parts = vec![tokens(turn)?];
     if let Some(spent) = turn.cost() {
         parts.push(cost(Some(spent)));
@@ -47,11 +47,7 @@ pub(crate) fn brief(turn: &Totals, session: &Totals, context: Option<&Context>) 
 /// The latest turn's usage, the session's and the context use, one per
 /// line, saying what is unknown. `turn` is `None` after a job that was
 /// no turn, such as a compaction.
-pub(crate) fn details(
-    turn: Option<&Totals>,
-    session: &Totals,
-    context: Option<&Context>,
-) -> String {
+pub fn details(turn: Option<&Totals>, session: &Totals, context: Option<&Context>) -> String {
     let mut lines: Vec<String> = turn
         .map(|turn| format!("Turn: {}", summary(turn)))
         .into_iter()
@@ -100,7 +96,7 @@ fn summary(totals: &Totals) -> String {
 }
 
 /// A session's usage and cost in all, for the exit line.
-pub(crate) fn total(session: &Totals) -> Option<String> {
+pub fn total(session: &Totals) -> Option<String> {
     Some(format!(
         "This session used {} · {}",
         tokens(session)?,
@@ -136,7 +132,7 @@ fn tokens(totals: &Totals) -> Option<String> {
 
 /// An estimate in US dollars: four decimal places under a dollar, two
 /// from a dollar up, and a bound below a hundredth of a cent.
-pub(crate) fn cost(picodollars: Option<u64>) -> String {
+pub fn cost(picodollars: Option<u64>) -> String {
     let Some(picodollars) = picodollars else {
         return "cost unknown".into();
     };

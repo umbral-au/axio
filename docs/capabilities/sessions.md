@@ -1086,7 +1086,7 @@ Compaction content and the model's view of history are shared with
   `session_output_omits_saved_keys_and_custom_endpoint_values`,
   `a_full_export_shows_calls_with_credentials_redacted`,
   `export_chooses_the_latest_session_here_or_refuses`,
-  `export_to_a_file_never_replaces_one`) and `apps/cli/src/redact/tests.rs` ·
+  `export_to_a_file_never_replaces_one`) and `crates/axio-engine/src/redact/tests.rs` ·
   **Docs.** [Listing and export](../architecture/sessions.md#listing-and-export),
   [Roadmap 06](../roadmap.md#06--sessions)
 

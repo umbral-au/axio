@@ -11,13 +11,13 @@ const MARK: &str = "[redacted]";
 /// Shorter values are too likely to occur by chance to remove by value.
 const SHORTEST_KNOWN: usize = 8;
 
-pub(crate) struct Redactor {
+pub struct Redactor {
     /// Longest first, so a value that contains another goes whole.
     known: Vec<String>,
 }
 
 impl Redactor {
-    pub(crate) fn new(known: impl IntoIterator<Item = String>) -> Redactor {
+    pub fn new(known: impl IntoIterator<Item = String>) -> Redactor {
         let mut known: Vec<String> = known
             .into_iter()
             .filter(|value| value.trim().len() >= SHORTEST_KNOWN)
@@ -29,7 +29,7 @@ impl Redactor {
 
     /// Knows the value of every environment variable whose name marks a
     /// credential, such as `OPENAI_API_KEY` or `GITHUB_TOKEN`.
-    pub(crate) fn from_environment(extra: Vec<String>) -> Redactor {
+    pub fn from_environment(extra: Vec<String>) -> Redactor {
         let credential = |name: &str| {
             let name = name.to_ascii_uppercase();
             ["KEY", "TOKEN", "SECRET", "PASSWORD"]
@@ -44,7 +44,7 @@ impl Redactor {
         )
     }
 
-    pub(crate) fn redact(&self, text: &str) -> String {
+    pub fn redact(&self, text: &str) -> String {
         let mut text = text.to_owned();
         for value in &self.known {
             if text.contains(value.as_str()) {

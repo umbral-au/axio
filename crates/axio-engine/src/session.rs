@@ -9,13 +9,13 @@ use axio_runtime::files::{Applied, ResumeSummary};
 use axio_runtime::session::{Branch, Error, FileChange, Store, Writer};
 use axio_runtime::usage::Totals;
 
-pub(crate) mod text;
+pub mod text;
 
 use text::one_line;
 
 /// The session flags given, at most one.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) enum Choice {
+pub enum Choice {
     /// A new session with a fresh id.
     #[default]
     New,
@@ -28,7 +28,7 @@ pub(crate) enum Choice {
 }
 
 /// A session found, before anything is opened or created.
-pub(crate) enum Found {
+pub enum Found {
     New(Option<String>),
     Existing {
         store: Store,
@@ -42,23 +42,23 @@ pub(crate) enum Found {
 }
 
 /// A session recorded in another folder than this one.
-pub(crate) struct Elsewhere {
-    pub(crate) store: Store,
-    pub(crate) id: String,
+pub struct Elsewhere {
+    pub store: Store,
+    pub id: String,
     /// The folder its header records.
-    pub(crate) recorded: String,
+    pub recorded: String,
     /// This folder.
-    pub(crate) here: String,
+    pub here: String,
 }
 
 impl Elsewhere {
     /// Whether the recorded folder no longer exists, as after a move.
-    pub(crate) fn gone(&self) -> bool {
+    pub fn gone(&self) -> bool {
         !Path::new(&self.recorded).is_dir()
     }
 
     /// The one line a run that cannot ask reports, with exit code 2.
-    pub(crate) fn refusal(&self) -> String {
+    pub fn refusal(&self) -> String {
         let Self {
             id, recorded, here, ..
         } = self;
@@ -94,7 +94,7 @@ fn bound(store: Store, id: String, workspace: &str) -> Found {
 
 /// Finds the session a choice names without changing anything. An error
 /// is one line for stderr and means exit code 2.
-pub(crate) fn find(store: &Store, choice: Choice, workspace: &str) -> Result<Found, String> {
+pub fn find(store: &Store, choice: Choice, workspace: &str) -> Result<Found, String> {
     let failed = |error: Error| format!("Could not look for sessions: {error}.");
     // What is left of a deletion that was cut off. It is no reason to stop.
     let _ = store.finish_deletions();
@@ -156,18 +156,18 @@ pub(crate) fn find(store: &Store, choice: Choice, workspace: &str) -> Result<Fou
 }
 
 /// A session opened to continue.
-pub(crate) struct Opened {
-    pub(crate) id: String,
+pub struct Opened {
+    pub id: String,
     /// The active branch, with its compactions applied.
-    pub(crate) branch: Branch,
+    pub branch: Branch,
     /// The writer, or why the session opens read-only.
-    pub(crate) writer: Result<Writer, String>,
+    pub writer: Result<Writer, String>,
     /// Usage and cost over every reply the session has recorded.
-    pub(crate) spent: Totals,
+    pub spent: Totals,
     /// The environment section its header recorded, which every request
     /// of the session sends. `None` for a session recorded without one,
     /// which goes on without it.
-    pub(crate) environment: Option<String>,
+    pub environment: Option<String>,
 }
 
 /// Opens a found session to continue it. With `here`, a session recorded
@@ -177,7 +177,7 @@ pub(crate) struct Opened {
 /// never run again. A log in a newer format or with damage opens
 /// read-only, up to the damage. A chat of another agent never opens, since
 /// only that agent knows what was said. An error is one line for stderr.
-pub(crate) fn open(store: &Store, id: &str, here: Option<&str>) -> Result<Opened, String> {
+pub fn open(store: &Store, id: &str, here: Option<&str>) -> Result<Opened, String> {
     let failed = |error: Error| format!("Could not open the session: {error}.");
     if let Some(here) = here
         && let Found::Elsewhere(elsewhere) = bound(store.clone(), id.to_owned(), here)
@@ -219,7 +219,7 @@ pub(crate) fn open(store: &Store, id: &str, here: Option<&str>) -> Result<Opened
 }
 
 /// Why a chat of the agent called `name` cannot be continued here.
-pub(crate) fn belongs(name: &str) -> String {
+pub fn belongs(name: &str) -> String {
     format!(
         "This chat belongs to {}. Go on with it in Axio Desktop.",
         one_line(name)
@@ -228,7 +228,7 @@ pub(crate) fn belongs(name: &str) -> String {
 
 /// The calls of the latest turn that may have partly run, as
 /// `(call_id, name, arguments)`.
-pub(crate) fn uncertain(branch: &Branch) -> Vec<(&str, &str, &str)> {
+pub fn uncertain(branch: &Branch) -> Vec<(&str, &str, &str)> {
     branch
         .uncertain()
         .filter_map(|item| match item {
@@ -244,7 +244,7 @@ pub(crate) fn uncertain(branch: &Branch) -> Vec<(&str, &str, &str)> {
 
 /// Persists a file-tool change's prior and written bytes in `store` and
 /// appends its `file_change` record to `writer`.
-pub(crate) fn record_file_change(
+pub fn record_file_change(
     store: &Store,
     writer: &mut Writer,
     call_id: &str,
@@ -266,7 +266,7 @@ pub(crate) fn record_file_change(
 
 /// Formats `path` relative to `root` with `/` separators when inside the
 /// workspace, or as its full display path otherwise.
-pub(crate) fn display_path(root: &Path, path: &Path) -> String {
+pub fn display_path(root: &Path, path: &Path) -> String {
     match path.strip_prefix(root) {
         Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().replace('\\', "/"),
         _ => path.display().to_string(),
@@ -274,7 +274,7 @@ pub(crate) fn display_path(root: &Path, path: &Path) -> String {
 }
 
 /// Joins up to `limit` paths for user-facing notices.
-pub(crate) fn join_paths(root: &Path, paths: &[PathBuf], limit: usize) -> String {
+pub fn join_paths(root: &Path, paths: &[PathBuf], limit: usize) -> String {
     let shown: Vec<String> = paths
         .iter()
         .take(limit)
@@ -288,15 +288,15 @@ pub(crate) fn join_paths(root: &Path, paths: &[PathBuf], limit: usize) -> String
 }
 
 /// Human-readable lines for the resume file summary.
-pub(crate) struct ResumeLines {
-    pub(crate) intact: Option<String>,
-    pub(crate) outside: Option<String>,
-    pub(crate) commands: Option<String>,
+pub struct ResumeLines {
+    pub intact: Option<String>,
+    pub outside: Option<String>,
+    pub commands: Option<String>,
 }
 
 const RESUME_LIST_LIMIT: usize = 10;
 
-pub(crate) fn resume_lines(root: &Path, summary: &ResumeSummary) -> ResumeLines {
+pub fn resume_lines(root: &Path, summary: &ResumeSummary) -> ResumeLines {
     let intact = (!summary.intact.is_empty()).then(|| {
         format!(
             "Changed in this session: {}.",

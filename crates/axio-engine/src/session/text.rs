@@ -8,7 +8,7 @@ const FIRST_CHARS: usize = 200;
 
 /// The short state a row shows before the prompt, if any, or the agent the
 /// session belongs to.
-pub(crate) fn tag(summary: &Summary) -> Option<String> {
+pub fn tag(summary: &Summary) -> Option<String> {
     let state = if summary.newer() {
         "newer format"
     } else if summary.locked {
@@ -23,7 +23,7 @@ pub(crate) fn tag(summary: &Summary) -> Option<String> {
 
 /// A session's size: `1 turn`, `4 turns`, or `4+ turns` when the log goes
 /// on past the part read.
-pub(crate) fn turns(count: usize, cut: bool) -> String {
+pub fn turns(count: usize, cut: bool) -> String {
     let more = if cut { "+" } else { "" };
     let plural = if count == 1 && !cut { "" } else { "s" };
     format!("{count}{more} turn{plural}")
@@ -33,7 +33,7 @@ pub(crate) fn turns(count: usize, cut: bool) -> String {
 /// `…` when there is more. A tab becomes a space and any other control
 /// character a visible escape such as `<U+001B>`, so a row stays one line
 /// and shows what was typed.
-pub(crate) fn one_line(text: &str) -> String {
+pub fn one_line(text: &str) -> String {
     let text = text.trim_start();
     let first = text.lines().next().unwrap_or("");
     let mut out = String::new();

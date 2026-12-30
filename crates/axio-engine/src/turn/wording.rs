@@ -16,10 +16,10 @@ mod tests;
 
 /// One tool call, with the arguments the wording needs.
 #[derive(Clone, Debug)]
-pub(crate) struct Call {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) arguments: String,
+pub struct Call {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
     /// The `path` of a file call, as the model wrote it.
     path: Option<String>,
     /// The `command` of a shell call.
@@ -39,7 +39,7 @@ pub(crate) struct Call {
 }
 
 impl Call {
-    pub(crate) fn new(id: &str, name: &str, arguments: &str) -> Call {
+    pub fn new(id: &str, name: &str, arguments: &str) -> Call {
         let parsed: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
         let text = |key: &str| parsed.get(key).and_then(Value::as_str).map(str::to_owned);
         Call {
@@ -57,15 +57,15 @@ impl Call {
         }
     }
 
-    pub(crate) fn is_shell(&self) -> bool {
+    pub fn is_shell(&self) -> bool {
         self.name == shell::NAME
     }
 
-    pub(crate) fn is_saved_output(&self) -> bool {
+    pub fn is_saved_output(&self) -> bool {
         self.name == outputs::NAME
     }
 
-    pub(crate) fn is_process(&self) -> bool {
+    pub fn is_process(&self) -> bool {
         self.name == background::NAME
     }
 
@@ -81,7 +81,7 @@ impl Call {
 
     /// The lines of input written to a background command, as an approval
     /// shows them.
-    pub(crate) fn input_lines(&self) -> Vec<&str> {
+    pub fn input_lines(&self) -> Vec<&str> {
         self.input.as_deref().unwrap_or_default().lines().collect()
     }
 
@@ -105,7 +105,7 @@ impl Call {
     }
 
     /// The file a file call names, or the tool when it names none.
-    pub(crate) fn path(&self) -> &str {
+    pub fn path(&self) -> &str {
         self.path.as_deref().unwrap_or(&self.name)
     }
 
@@ -127,7 +127,7 @@ impl Call {
     }
 
     /// The whole command line, when it has more than one line.
-    pub(crate) fn command_lines(&self) -> Vec<&str> {
+    pub fn command_lines(&self) -> Vec<&str> {
         match self.command.as_deref().map(str::trim) {
             Some(command) if command.lines().nth(1).is_some() => command.lines().collect(),
             _ => Vec::new(),
@@ -136,7 +136,7 @@ impl Call {
 }
 
 /// What the call does, lower case, as in `Declined: edit notes.txt`.
-pub(crate) fn action(call: &Call) -> String {
+pub fn action(call: &Call) -> String {
     match call.name.as_str() {
         files::READ => format!("read {}", call.path()),
         files::EDIT => format!("edit {}", call.path()),
@@ -152,7 +152,7 @@ pub(crate) fn action(call: &Call) -> String {
 }
 
 /// The title of an approval: the action and, for a change, its counts.
-pub(crate) fn proposal(call: &Call, preview: Option<&Preview>) -> String {
+pub fn proposal(call: &Call, preview: Option<&Preview>) -> String {
     let path = call.path();
     match (call.name.as_str(), preview) {
         (files::EDIT, Some(preview)) => format!("Edit {path} · {}", counts(preview)),
@@ -171,7 +171,7 @@ pub(crate) fn proposal(call: &Call, preview: Option<&Preview>) -> String {
 }
 
 /// The row while a call runs.
-pub(crate) fn running(call: &Call) -> String {
+pub fn running(call: &Call) -> String {
     match call.name.as_str() {
         files::READ => format!("Reading {}", call.path()),
         files::EDIT => format!("Editing {}", call.path()),
@@ -190,7 +190,7 @@ pub(crate) fn running(call: &Call) -> String {
 
 /// What a call's row opens to: the call, the rows of the diff it applied,
 /// if any, and the result the model received.
-pub(crate) fn details(call: &Call, result: &str, diff: Option<&str>) -> String {
+pub fn details(call: &Call, result: &str, diff: Option<&str>) -> String {
     let mut text = match (call.name.as_str(), call.command.as_deref()) {
         (shell::NAME, Some(command)) => {
             let mut lines = command.trim().lines();
@@ -218,7 +218,7 @@ pub(crate) fn details(call: &Call, result: &str, diff: Option<&str>) -> String {
 }
 
 /// The row once a file call succeeded.
-pub(crate) fn done(call: &Call, preview: Option<&Preview>) -> String {
+pub fn done(call: &Call, preview: Option<&Preview>) -> String {
     let path = call.path();
     match (call.name.as_str(), preview) {
         (files::EDIT, Some(preview)) => format!("Edited {path} {}", counts(preview)),
@@ -238,7 +238,7 @@ pub(crate) fn done(call: &Call, preview: Option<&Preview>) -> String {
 /// The row once a search ended: how many files, or for a content search
 /// lines, matched, how many the model was shown when that is fewer, and
 /// why it stopped early. `by_user` when the user stopped it.
-pub(crate) fn searched(call: &Call, found: &Found, by_user: bool) -> String {
+pub fn searched(call: &Call, found: &Found, by_user: bool) -> String {
     let files = counted(found.matched, "file", "files");
     let search = call.search();
     let (mut row, items) = match (call.name == files::SEARCH, found.lines) {
@@ -286,7 +286,7 @@ pub(crate) fn searched(call: &Call, found: &Found, by_user: bool) -> String {
 }
 
 /// "1 file" or "1,250 files".
-pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
+pub fn counted(count: usize, one: &str, many: &str) -> String {
     match count {
         1 => format!("1 {one}"),
         count => format!("{} {many}", grouped(count as u64)),
@@ -294,7 +294,7 @@ pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
 }
 
 /// The row once a command ended. `stopped` when the user stopped it.
-pub(crate) fn ran(call: &Call, elapsed: Duration, ok: bool, stopped: bool) -> String {
+pub fn ran(call: &Call, elapsed: Duration, ok: bool, stopped: bool) -> String {
     if call.background && ok {
         return format!("Started {} in the background", call.command());
     }
@@ -310,12 +310,12 @@ pub(crate) fn ran(call: &Call, elapsed: Duration, ok: bool, stopped: bool) -> St
 }
 
 /// The row when a call could not run. The failure goes below it.
-pub(crate) fn failed(call: &Call) -> String {
+pub fn failed(call: &Call) -> String {
     format!("Could not {}", action(call))
 }
 
 /// The row when a call the user approved changed before it ran.
-pub(crate) fn withdrawn(call: &Call) -> String {
+pub fn withdrawn(call: &Call) -> String {
     format!(
         "{} changed since this edit was proposed. Nothing was written.",
         call.path()
@@ -340,7 +340,7 @@ fn seconds(elapsed: Duration) -> String {
 
 /// How a diff row is shown.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Shade {
+pub enum Shade {
     Context,
     Added,
     Removed,
@@ -352,13 +352,13 @@ pub(crate) enum Shade {
 /// The rows of a unified diff from [`Preview::diff`]: a line number, the
 /// sign and the text, as `   1 - a draft`. The file names and hunk
 /// header become line numbers.
-pub(crate) fn diff_rows(diff: &str) -> Vec<(String, Shade)> {
+pub fn diff_rows(diff: &str) -> Vec<(String, Shade)> {
     numbered_diff(diff)
         .map(|(prefix, body, shade)| (prefix + body, shade))
         .collect()
 }
 
-pub(crate) fn numbered_diff(diff: &str) -> impl Iterator<Item = (String, &str, Shade)> + '_ {
+pub fn numbered_diff(diff: &str) -> impl Iterator<Item = (String, &str, Shade)> + '_ {
     let (mut old, mut new) = (0usize, 0usize);
     diff.lines().filter_map(move |line| {
         if old == 0 && (line.starts_with("--- ") || line.starts_with("+++ ")) {
@@ -395,7 +395,7 @@ pub(crate) fn numbered_diff(diff: &str) -> impl Iterator<Item = (String, &str, S
 }
 
 /// At most the last `count` lines of `text`.
-pub(crate) fn tail(text: &str, count: usize) -> String {
+pub fn tail(text: &str, count: usize) -> String {
     let lines: Vec<&str> = text.trim_end().lines().collect();
     let start = lines.len().saturating_sub(count);
     lines[start..].join("\n")

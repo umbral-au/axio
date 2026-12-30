@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 axio-agents = { path = "../../crates/axio-agents" }
 axio-core = { path = "../../crates/axio-core" }
+axio-engine = { path = "../../crates/axio-engine" }
 axio-protocol = { path = "../../crates/axio-protocol" }
 axio-runtime = { path = "../../crates/axio-runtime" }
 axio-settings = { path = "../../crates/axio-settings" }

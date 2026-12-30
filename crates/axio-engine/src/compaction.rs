@@ -30,16 +30,16 @@ use crate::turn::end;
 const KEEP: u64 = 20_000;
 
 /// A compaction that happened. The session has recorded its checkpoint.
-pub(crate) struct Done {
+pub struct Done {
     /// The conversation after it.
-    pub(crate) history: History,
-    pub(crate) checkpoint: Checkpoint,
+    pub history: History,
+    pub checkpoint: Checkpoint,
     /// How many items it replaced.
-    pub(crate) dropped: usize,
+    pub dropped: usize,
 }
 
 /// Why a compaction did not happen.
-pub(crate) enum Uncompacted {
+pub enum Uncompacted {
     /// Nothing older than the entries kept as they are could be replaced.
     Nothing,
     /// The summary would not be smaller than the entries it replaces.
@@ -52,16 +52,16 @@ pub(crate) enum Uncompacted {
 }
 
 /// What one compaction did.
-pub(crate) struct Compaction {
-    pub(crate) result: Result<Done, Uncompacted>,
+pub struct Compaction {
+    pub result: Result<Done, Uncompacted>,
     /// How the summary request ended, or `Err(Stop::Output)` when the
     /// session could not record the compaction.
-    pub(crate) outcome: Result<(), Stop>,
+    pub outcome: Result<(), Stop>,
     /// What the summary request used, which the session records.
-    pub(crate) used: Option<Spent>,
-    pub(crate) elapsed: Duration,
+    pub used: Option<Spent>,
+    pub elapsed: Duration,
     /// Why the session could not record the compaction or its usage.
-    pub(crate) unrecorded: Option<String>,
+    pub unrecorded: Option<String>,
 }
 
 /// Replaces older entries of `history` with a summary the model writes,
@@ -72,7 +72,7 @@ pub(crate) struct Compaction {
 /// writer only to record, so `notice`, told before each wait to send the
 /// request again, may reach what holds it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn compact<'w>(
+pub fn compact<'w>(
     history: &History,
     note: &str,
     threshold: Option<u64>,
@@ -218,7 +218,7 @@ fn items(history: &History) -> usize {
 /// The done row of a compaction that replaced `dropped` items, with the
 /// tokens before and after it, its time and what its summary request used
 /// and cost.
-pub(crate) fn done(
+pub fn done(
     dropped: usize,
     automatic: bool,
     tokens: (u64, u64),
@@ -263,7 +263,7 @@ pub(crate) fn done(
 /// compacts the conversation whatever the threshold and is sent once
 /// more, once in a turn. Nothing of the refused attempt reached Core, so
 /// nothing of it is sent again or recorded, and no tool runs again.
-pub(crate) struct Automatic<'t> {
+pub struct Automatic<'t> {
     /// The context use over which a request compacts first, or `None` for
     /// a model without one.
     threshold: Option<u64>,
@@ -287,7 +287,7 @@ pub(crate) struct Automatic<'t> {
 
 /// What made a compaction start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Trigger {
+pub enum Trigger {
     /// The request's context use was over the threshold.
     Threshold,
     /// The provider refused the request as too long for the model.
@@ -295,7 +295,7 @@ pub(crate) enum Trigger {
 }
 
 impl Trigger {
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Trigger::Threshold => "threshold",
             Trigger::Overflow => "overflow",
@@ -304,28 +304,28 @@ impl Trigger {
 }
 
 /// One automatic compaction, as the hosts show it.
-pub(crate) struct Report {
+pub struct Report {
     /// The request it came before.
-    pub(crate) step: u32,
-    pub(crate) trigger: Trigger,
+    pub step: u32,
+    pub trigger: Trigger,
     /// The threshold, or `None` for a model without one, which compacts
     /// only after an overflow.
     pub(crate) threshold: Option<u64>,
     /// The context use that crossed the threshold, or the refused
     /// request's.
-    pub(crate) before: u64,
+    pub before: u64,
     /// The estimated context use after it, when it compacted.
-    pub(crate) after: Option<u64>,
+    pub after: Option<u64>,
     /// How many items it replaced, or why it did not compact.
-    pub(crate) result: Result<usize, Uncompacted>,
-    pub(crate) used: Option<Spent>,
+    pub result: Result<usize, Uncompacted>,
+    pub used: Option<Spent>,
     pub(crate) elapsed: Duration,
     /// Why the session could not record it, which stops the turn.
-    pub(crate) unrecorded: Option<String>,
+    pub unrecorded: Option<String>,
 }
 
 /// What a host is told of an automatic compaction.
-pub(crate) enum Progress<'a> {
+pub enum Progress<'a> {
     /// It starts before request `step`, at `tokens` of context use.
     Started {
         step: u32,
@@ -337,19 +337,19 @@ pub(crate) enum Progress<'a> {
 }
 
 /// How a host hears of a turn's requests and their compactions.
-pub(crate) struct Hooks<'h> {
-    pub(crate) progress: &'h mut dyn FnMut(Progress<'_>),
+pub struct Hooks<'h> {
+    pub progress: &'h mut dyn FnMut(Progress<'_>),
     /// Told before each wait to send the turn's request again, and before
     /// it is sent once more after an overflow.
-    pub(crate) retry: &'h mut dyn FnMut(&Retry),
+    pub retry: &'h mut dyn FnMut(&Retry),
     /// Told before each wait to send a summary request again.
-    pub(crate) summary_retry: &'h mut dyn FnMut(&Retry),
+    pub summary_retry: &'h mut dyn FnMut(&Retry),
 }
 
 impl<'t> Automatic<'t> {
     /// For a turn that continues `history` after its prompt's record
     /// `prompt`, and whose first request `measure` counts.
-    pub(crate) fn new(
+    pub fn new(
         threshold: Option<u64>,
         history: &'t History,
         runtime: &'t Runtime,
@@ -375,7 +375,7 @@ impl<'t> Automatic<'t> {
     /// reaches the writer, whose latest items are the request's. An
     /// interruption stops the turn, and so does a session that cannot
     /// record a compaction.
-    pub(crate) fn step<'w>(
+    pub fn step<'w>(
         &mut self,
         request: &Request<'_>,
         stream: &mut Stream<'_>,
@@ -415,7 +415,7 @@ impl<'t> Automatic<'t> {
 
     /// Why an overflow the turn could not recover from ended it, when one
     /// did.
-    pub(crate) fn failure(&self) -> Option<&str> {
+    pub fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
     }
 
@@ -587,7 +587,7 @@ impl<'t> Automatic<'t> {
 
     /// Takes account of the reply to a request that carried the turn's
     /// `items`.
-    pub(crate) fn replied(&mut self, items: &[Item], spent: Option<&Spent>) {
+    pub fn replied(&mut self, items: &[Item], spent: Option<&Spent>) {
         let reported = spent
             .and_then(|spent| spent.usage)
             .map(|usage| usage.input.saturating_add(usage.output));
@@ -595,13 +595,13 @@ impl<'t> Automatic<'t> {
     }
 
     /// The context use of a request that would carry the turn's `items`.
-    pub(crate) fn tokens(&self, items: &[Item]) -> u64 {
+    pub fn tokens(&self, items: &[Item]) -> u64 {
         self.measure.tokens(items)
     }
 
     /// The context use of a request that would carry the turn's `items`,
     /// against `window`: the latest reply's count, or an estimate.
-    pub(crate) fn context(&self, items: &[Item], window: Option<u64>) -> Context {
+    pub fn context(&self, items: &[Item], window: Option<u64>) -> Context {
         Context {
             tokens: self.measure.tokens(items),
             window,
@@ -611,7 +611,7 @@ impl<'t> Automatic<'t> {
 
     /// The conversation as compacted during the turn, and how many of the
     /// turn's items it has, or `None` when the turn did not compact.
-    pub(crate) fn into_compacted(self) -> Option<(History, usize)> {
+    pub fn into_compacted(self) -> Option<(History, usize)> {
         self.compacted
     }
 }
@@ -628,14 +628,14 @@ fn sync(conversation: &mut History, synced: &mut usize, items: &[Item], marks: &
 impl Report {
     /// Whether the context stays over the threshold, so the turn compacts
     /// automatically no more.
-    pub(crate) fn over(&self) -> bool {
+    pub fn over(&self) -> bool {
         self.threshold
             .is_some_and(|threshold| self.after.is_none_or(|after| after > threshold))
     }
 
     /// The row's title, the text below it and whether it failed, as the
     /// interactive session shows it and `axio ask` writes it.
-    pub(crate) fn row(&self) -> (String, String, bool) {
+    pub fn row(&self) -> (String, String, bool) {
         let over = match self.threshold.filter(|_| self.over()) {
             Some(threshold) => format!(
                 "The conversation is still over the threshold of {} tokens, so Axio will not \

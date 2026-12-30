@@ -649,7 +649,7 @@ I/O thread carries it out. See the
   so. Tests in `apps/cli/tests/cli/runs/pictures.rs` send to both wire formats and
   to an unknown model. For a ChatGPT plan,
   `a_plan_model_reads_pictures_where_the_api_model_of_that_name_does` in
-  `apps/cli/src/models/rows/tests.rs` checks which models qualify and
+  `crates/axio-engine/src/models/tests.rs` checks which models qualify and
   `chatgpt_gets_the_pictures_of_a_prompt` in
   `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
   **Docs.** [Pictures](../architecture/tools.md#pictures)
@@ -1293,7 +1293,7 @@ I/O thread carries it out. See the
   and `cache_writes_are_priced_and_shown_for_an_anthropic_model`
   (statement 1); `unknown_fields_and_prices_stay_unknown`,
   `a_model_without_prices_reports_usage_with_an_unknown_cost` and
-  `apps/cli/src/usage.rs` `costs_read_as_estimates_and_unknown_is_never_zero` (3) ·
+  `crates/axio-engine/src/usage.rs` `costs_read_as_estimates_and_unknown_is_never_zero` (3) ·
   **Docs.** [08 · Providers and context](../roadmap.md#08--providers-and-context),
   [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 

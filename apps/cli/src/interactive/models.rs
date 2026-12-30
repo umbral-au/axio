@@ -1,11 +1,11 @@
 //! The `/model` picker and what `/model ID` accepts. `axio models` lists the
 //! same rows. The caller checks credential availability offline.
 
+use axio_engine::models::{Row, filter, order, tokens};
 use axio_runtime::credentials::PROVIDERS as BUILT_IN;
 use axio_term::{Colour, Key, KeyCode, Modifiers, Style, width as cells};
 
 use super::{BOLD, CHOSEN, DIM};
-use crate::models::rows::{Row, filter, order, tokens};
 
 #[cfg(test)]
 mod tests;

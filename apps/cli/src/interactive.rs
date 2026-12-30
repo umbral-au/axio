@@ -2283,7 +2283,7 @@ impl Session {
             return;
         }
         let rows = provider::catalogue().map(|catalogue| {
-            let mut rows = crate::models::rows::rows(
+            let mut rows = axio_engine::models::rows(
                 &catalogue.models,
                 &self.settings.endpoints(),
                 &provider::key_variable,
@@ -2292,7 +2292,7 @@ impl Session {
             );
             // A provider-qualified model resolves without the catalogue.
             if browse || !rest.contains(':') {
-                crate::models::rows::add_plan(&mut rows);
+                axio_engine::models::add_plan(&mut rows);
             }
             rows
         });
@@ -2311,7 +2311,7 @@ impl Session {
             let mut rows = rows;
             let missing = self.missing_model().map(|r| r.spec());
             if let Some(spec) = &missing {
-                crate::models::rows::with_active(&mut rows, spec);
+                axio_engine::models::with_active(&mut rows, spec);
             }
             let mut picker = models::Picker::new(rows, self.current_model());
             if rest.is_empty()

@@ -52,7 +52,7 @@ use axio_settings::MODEL_VARIABLE;
 mod retry;
 mod script;
 
-pub(crate) use retry::retrying;
+pub use retry::retrying;
 
 /// Names a compatible Responses endpoint instead of the official one, for
 /// development. A working name.
@@ -65,7 +65,7 @@ const ANTHROPIC_ENDPOINT_VARIABLE: &str = "AXIO_DEV_ANTHROPIC_ENDPOINT";
 const GO_ENDPOINT_VARIABLE: &str = "AXIO_DEV_OPENCODE_GO_ENDPOINT";
 /// Holds the key for a development endpoint, which never receives a cloud
 /// provider's key. A working name.
-pub(crate) const DEV_KEY_VARIABLE: &str = "AXIO_DEV_KEY";
+pub const DEV_KEY_VARIABLE: &str = "AXIO_DEV_KEY";
 /// Names a model catalogue that replaces the bundled one, for tests and
 /// development. A working name.
 const MODELS_VARIABLE: &str = "AXIO_DEV_MODELS";
@@ -77,11 +77,11 @@ const OPENAI: &str = "openai:";
 const CHATGPT: &str = "chatgpt:";
 const GO: &str = "opencode-go:";
 
-pub(crate) const NO_MODEL: &str = "No model is configured. Choose one with --model, AXIO_MODEL or the model \
+pub const NO_MODEL: &str = "No model is configured. Choose one with --model, AXIO_MODEL or the model \
                         setting, and put an API key in OPENAI_API_KEY, or in ANTHROPIC_API_KEY for \
                         an anthropic: model.";
 
-pub(crate) enum Provider {
+pub enum Provider {
     Script {
         replies: script::Replies,
         /// How many requests the session has made, across its turns, so
@@ -135,13 +135,13 @@ const REASONING_OUTPUT: u32 = 65_536;
 /// choose. The script named by its variable wins over any model. Every
 /// error is one line for stderr and means exit code 2: no model, an
 /// invalid setting or no usable key.
-pub(crate) fn choose(settings: &Settings) -> Result<Provider, String> {
+pub fn choose(settings: &Settings) -> Result<Provider, String> {
     select(settings).map_err(|e| e.message())
 }
 
 /// Only an absent official key can be supplied in the interactive picker.
 /// Malformed keys and store failures must still stop startup.
-pub(crate) enum SelectionError {
+pub enum SelectionError {
     MissingKey(&'static str, &'static str),
     Other(String),
 }
@@ -164,7 +164,7 @@ impl SelectionError {
     }
 }
 
-pub(crate) fn select(settings: &Settings) -> Result<Provider, SelectionError> {
+pub fn select(settings: &Settings) -> Result<Provider, SelectionError> {
     let mut provider = pick(settings)?;
     provider.set_reasoning(settings.reasoning());
     Ok(provider)
@@ -289,7 +289,7 @@ fn lookup(provider: &str, id: &str) -> Result<Option<Model>, String> {
 
 /// The model registry: the bundled catalogue unless [`MODELS_VARIABLE`]
 /// names another, which must be one this version can read.
-pub(crate) fn catalogue() -> Result<Catalogue, String> {
+pub fn catalogue() -> Result<Catalogue, String> {
     let Some(path) = std::env::var_os(MODELS_VARIABLE).filter(|path| !path.is_empty()) else {
         let catalogue = models::bundled()
             .cloned()
@@ -341,7 +341,7 @@ fn with_go(mut catalogue: Catalogue) -> Catalogue {
 /// The variable a built-in provider's key comes from: its own, or the
 /// development key while its development endpoint is set. Only whether
 /// that endpoint is set is read.
-pub(crate) fn key_variable(provider: &str) -> Option<&'static str> {
+pub fn key_variable(provider: &str) -> Option<&'static str> {
     let (variable, endpoint) = match provider {
         PROVIDER_GO => (GO_KEY, GO_ENDPOINT_VARIABLE),
         PROVIDER_OPENAI => (KEY_VARIABLE, ENDPOINT_VARIABLE),
@@ -357,7 +357,7 @@ pub(crate) fn key_variable(provider: &str) -> Option<&'static str> {
 
 /// Where a model setting sends its requests, and the model id there.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Route<'a> {
+pub enum Route<'a> {
     OpenAi(&'a str),
     ChatGpt(&'a str),
     Anthropic(&'a str),
@@ -372,7 +372,7 @@ pub(crate) enum Route<'a> {
 
 impl Route<'_> {
     /// The provider's name: a built-in one or the endpoint's.
-    pub(crate) fn provider(&self) -> &str {
+    pub fn provider(&self) -> &str {
         match self {
             Route::OpenAi(_) => PROVIDER_OPENAI,
             Route::ChatGpt(_) => PROVIDER_CHATGPT,
@@ -382,7 +382,7 @@ impl Route<'_> {
         }
     }
 
-    pub(crate) fn id(&self) -> &str {
+    pub fn id(&self) -> &str {
         match self {
             Route::OpenAi(id) | Route::ChatGpt(id) | Route::Anthropic(id) | Route::Go(id) => id,
             Route::Endpoint { id, .. } => id,
@@ -390,7 +390,7 @@ impl Route<'_> {
     }
 
     /// The model as `PROVIDER:ID`.
-    pub(crate) fn spec(&self) -> String {
+    pub fn spec(&self) -> String {
         format!("{}:{}", self.provider(), self.id())
     }
 }
@@ -400,15 +400,11 @@ impl Route<'_> {
 /// colon, `NAME:ID` for an endpoint in the user's settings, or an id
 /// without a colon for OpenAI. Any other `NAME:ID` is refused, so a
 /// mistyped or unconfigured provider never sends its id to OpenAI.
-pub(crate) fn route<'a>(
-    given: &'a str,
-    settings: &Settings,
-    source: &str,
-) -> Result<Route<'a>, String> {
+pub fn route<'a>(given: &'a str, settings: &Settings, source: &str) -> Result<Route<'a>, String> {
     route_with(given, source, |name| settings.endpoint(name).is_some())
 }
 
-pub(crate) fn route_with<'a>(
+pub fn route_with<'a>(
     given: &'a str,
     source: &str,
     has_endpoint: impl FnOnce(&str) -> bool,
@@ -463,7 +459,7 @@ fn plan_model(id: &str) -> Option<&'static Model> {
 }
 
 /// Why a chat with web search on can't use the model `spec`.
-pub(crate) fn cannot_search(spec: &str) -> String {
+pub fn cannot_search(spec: &str) -> String {
     let why = if spec.starts_with(CHATGPT) {
         format!("OpenAI's documentation does not list web search for {spec}")
     } else {
@@ -492,7 +488,7 @@ fn unknown(name: &str, given: &str, source: &str) -> String {
 }
 
 /// Where a model setting came from, as its errors name it.
-pub(crate) fn source(entry: &Entry) -> String {
+pub fn source(entry: &Entry) -> String {
     match (entry.layer, &entry.file) {
         (Layer::Flag, _) => "--model".to_owned(),
         (Layer::Environment, _) => MODEL_VARIABLE.to_owned(),
@@ -502,16 +498,16 @@ pub(crate) fn source(entry: &Entry) -> String {
 }
 
 /// The variable for the development script that answers every request.
-pub(crate) const SCRIPT_VARIABLE: &str = script::VARIABLE;
+pub const SCRIPT_VARIABLE: &str = script::VARIABLE;
 
 /// Whether the environment variable `name` is set and not empty.
-pub(crate) fn is_set(name: &str) -> bool {
+pub fn is_set(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|value| !value.is_empty())
 }
 
 /// Whether the development script answers every request, whatever the
 /// model.
-pub(crate) fn scripted() -> bool {
+pub fn scripted() -> bool {
     is_set(script::VARIABLE)
 }
 
@@ -550,7 +546,7 @@ fn official_key(
 }
 
 /// A development endpoint and a custom endpoint never use a stored key.
-pub(crate) fn has_saved_key(provider: &str) -> bool {
+pub fn has_saved_key(provider: &str) -> bool {
     key_variable(provider).is_some_and(|variable| variable != DEV_KEY_VARIABLE && !is_set(variable))
         && crate::saved::contains(provider)
 }
@@ -591,7 +587,7 @@ fn chat(
 
 /// The environment for commands: Axio's own without the variables any
 /// provider, endpoint or development endpoint takes a key from.
-pub(crate) fn environment(settings: &Settings) -> Environment {
+pub fn environment(settings: &Settings) -> Environment {
     let mut withheld = settings.key_variables();
     withheld.push(DEV_KEY_VARIABLE);
     Environment::inherit(&[]).withhold(&withheld)
@@ -616,7 +612,7 @@ fn endpoint(variable: &str) -> Result<Option<String>, String> {
 impl Provider {
     /// Ties requests to a session, so a provider can reuse its cache for
     /// the shared prefix.
-    pub(crate) fn session(self, id: &str) -> Provider {
+    pub fn session(self, id: &str) -> Provider {
         match self {
             Provider::Responses {
                 provider,
@@ -690,7 +686,7 @@ impl Provider {
     }
 
     /// The built-in provider's name, or the endpoint's.
-    pub(crate) fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         match self {
             Provider::Script { .. } => "script",
             Provider::Responses { provider, .. } if provider.uses_plan() => PROVIDER_CHATGPT,
@@ -702,11 +698,11 @@ impl Provider {
 
     /// The model as the model setting names it: `openai:ID`,
     /// `anthropic:ID` or `NAME:ID` for an endpoint. `None` for the script.
-    pub(crate) fn spec(&self) -> Option<String> {
+    pub fn spec(&self) -> Option<String> {
         Some(format!("{}:{}", self.name(), self.model()?))
     }
 
-    pub(crate) fn model(&self) -> Option<&str> {
+    pub fn model(&self) -> Option<&str> {
         match self {
             Provider::Script { .. } => None,
             Provider::Responses { model, .. }
@@ -718,7 +714,7 @@ impl Provider {
     /// The model's registry entry: its limits, input kinds and prices.
     /// `None` for the script, an endpoint's model and a model the registry
     /// does not know.
-    pub(crate) fn known(&self) -> Option<&Model> {
+    pub fn known(&self) -> Option<&Model> {
         match self {
             Provider::Responses { known, .. } | Provider::Messages { known, .. } => known.as_ref(),
             Provider::Script { .. } | Provider::Chat { .. } => None,
@@ -726,7 +722,7 @@ impl Provider {
     }
 
     /// Whether the model is known to read pictures.
-    pub(crate) fn reads_pictures(&self) -> bool {
+    pub fn reads_pictures(&self) -> bool {
         match self {
             Provider::Script { .. } => true,
             Provider::Responses {
@@ -739,7 +735,7 @@ impl Provider {
     /// Lets the provider's own web search run in this turn. `false` when
     /// Axio does not offer it for this way to the model, which then stays
     /// without it.
-    pub(crate) fn search_web(&mut self) -> bool {
+    pub fn search_web(&mut self) -> bool {
         match self {
             Provider::Script { .. } => true,
             Provider::Responses {
@@ -792,7 +788,7 @@ impl Provider {
 
     /// Asks for `requested` from the next request on, or the model's own
     /// level with `None`, and returns what applies.
-    pub(crate) fn set_reasoning(&mut self, requested: Option<Level>) -> Applied {
+    pub fn set_reasoning(&mut self, requested: Option<Level>) -> Applied {
         let applied = reasoning::apply(requested, self.levels());
         self.send(applied.sent);
         match self {
@@ -889,7 +885,7 @@ impl Provider {
 
     /// The user's compaction threshold for the model, from the highest
     /// layer that sets one.
-    pub(crate) fn threshold_setting(&self, settings: &Settings) -> Option<u64> {
+    pub fn threshold_setting(&self, settings: &Settings) -> Option<u64> {
         settings
             .thresholds()
             .into_iter()
@@ -904,7 +900,7 @@ impl Provider {
     /// reasoning level, or for an endpoint's model the one its window
     /// gives. A summary request asks for no more. `None` for a model with
     /// none of these, which never compacts on its own.
-    pub(crate) fn threshold(&self, setting: Option<u64>) -> Option<u64> {
+    pub fn threshold(&self, setting: Option<u64>) -> Option<u64> {
         if setting.is_some() {
             return setting;
         }
@@ -918,7 +914,7 @@ impl Provider {
     /// The model's context window in tokens: the registry's for a
     /// built-in provider's model, or the one the user gave an endpoint's
     /// model. `None` when neither knows it.
-    pub(crate) fn window(&self) -> Option<u64> {
+    pub fn window(&self) -> Option<u64> {
         match self {
             Provider::Script { .. } => None,
             Provider::Responses { known, .. } | Provider::Messages { known, .. } => {
@@ -982,7 +978,7 @@ impl Provider {
     /// reply after a step that returned `Ok`, more if the provider paused
     /// it. After a failed step only what a search made it cost, and nothing
     /// for the script, which has no model.
-    pub(crate) fn spent(&mut self, purpose: &str) -> Vec<Spent> {
+    pub fn spent(&mut self, purpose: &str) -> Vec<Spent> {
         fn read<U>(replies: Vec<Option<U>>) -> Vec<Option<Usage>>
         where
             Usage: From<U>,

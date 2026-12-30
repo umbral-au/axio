@@ -4,11 +4,10 @@
 use std::path::Path;
 
 use axio_core::permission::{Action, Decision, Rule, Rules, Syntax, Target, Verdict};
+use axio_protocol::review_text::{INVISIBLE, TOO_LONG};
 use axio_runtime::files::{self, Files};
 use axio_runtime::{background, outputs, shell};
 use serde_json::Value;
-
-use crate::review_text::{INVISIBLE, TOO_LONG};
 
 const SYNTAX: Syntax = if cfg!(windows) {
     Syntax::Cmd
@@ -18,12 +17,7 @@ const SYNTAX: Syntax = if cfg!(windows) {
 
 /// Decides one call. A file call whose path cannot be resolved returns
 /// the failure the tool would report.
-pub(crate) fn gate(
-    rules: &Rules,
-    files: &Files,
-    name: &str,
-    arguments: &str,
-) -> Result<Verdict, String> {
+pub fn gate(rules: &Rules, files: &Files, name: &str, arguments: &str) -> Result<Verdict, String> {
     let arguments: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
     let verdict = match name {
@@ -90,12 +84,7 @@ pub(crate) fn gate(
 
 /// The exact rules that would let a shell call run without asking, as
 /// [`Rules::exact_rules`] finds them, or `None` for any other call.
-pub(crate) fn exact_rules(
-    rules: &Rules,
-    files: &Files,
-    name: &str,
-    arguments: &str,
-) -> Option<Vec<Rule>> {
+pub fn exact_rules(rules: &Rules, files: &Files, name: &str, arguments: &str) -> Option<Vec<Rule>> {
     if name != shell::NAME {
         return None;
     }
@@ -126,7 +115,7 @@ fn inside(root: &Path, folder: &str) -> bool {
 
 /// What the user and the model are told about a call the rules refused.
 /// A call that needs approval is refused only where no one can answer.
-pub(crate) fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, String) {
+pub fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, String) {
     let reason = &verdict.reason;
     if verdict.decision == Decision::Deny {
         (

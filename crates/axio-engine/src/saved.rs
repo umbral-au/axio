@@ -7,10 +7,10 @@ use axio_runtime::provider::chatgpt::Store as PlanStore;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-pub(crate) struct Store(credentials::Store);
+pub struct Store(credentials::Store);
 
 impl Store {
-    pub(crate) fn new(data: &Path) -> Self {
+    pub fn new(data: &Path) -> Self {
         #[cfg(debug_assertions)]
         if std::env::var_os("AXIO_DEV_AUTH_FIXTURE").as_deref() == Some("1".as_ref())
             && data.is_absolute()
@@ -30,7 +30,7 @@ impl std::ops::Deref for Store {
     }
 }
 
-pub(crate) fn get(provider: &str) -> Result<Option<String>, String> {
+pub fn get(provider: &str) -> Result<Option<String>, String> {
     let Some(data) = Places::from_env().map_err(|e| e.to_string())?.data else {
         return Ok(None);
     };
@@ -44,7 +44,7 @@ pub(crate) fn contains(provider: &str) -> bool {
         .is_some_and(|data| Store::new(&data).contains(provider).unwrap_or(false))
 }
 
-pub(crate) fn chatgpt() -> Result<PlanStore, String> {
+pub fn chatgpt() -> Result<PlanStore, String> {
     // The picker, provider and worker are created separately in one CLI
     // process. Share their unlock only within the same data directory.
     static PLAN: OnceLock<(PathBuf, PlanStore)> = OnceLock::new();

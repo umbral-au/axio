@@ -79,8 +79,8 @@ RISKY = {
         "crates/axio-protocol/src/words.rs",
         "crates/axio-protocol/src/token.rs",
         "crates/axio-runtime/src/credentials", "crates/axio-runtime/src/provider/chatgpt/",
-        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "apps/cli/src/redact",
-        "apps/cli/src/saved.rs",
+        "apps/desktop/src/api_key.rs", "apps/desktop/src/sign_in.rs", "apps/cli/src/auth", "crates/axio-engine/src/redact",
+        "crates/axio-engine/src/saved.rs",
     ),
     "starting and stopping processes": (
         "crates/axio-protocol/src/tool.rs",

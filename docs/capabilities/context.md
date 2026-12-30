@@ -59,7 +59,7 @@ and the session records behind the model input are in
   budget, and is the same on every run. The Responses provider sends it
   as the request's `instructions` and the Messages provider as the
   system prompt, which ends the cached prefix. Identifying its sections
-  in the session record waits for SES-042. Evidence: `apps/cli/src/context.rs`
+  in the session record waits for SES-042. Evidence: `crates/axio-engine/src/context.rs`
   `the_built_in_prompt_is_sectioned_and_within_its_budget`;
   `apps/cli/tests/cli.rs`
   `an_anthropic_model_edits_a_file_through_the_messages_provider` ·
@@ -99,7 +99,7 @@ and the session records behind the model input are in
   user trusted, with its configured fsmonitor hook and filters switched
   off, and elsewhere the section says it was not read. The fsmonitor,
   filter and slow-Git tests run on Unix only. Evidence:
-  `apps/cli/src/context.rs`
+  `crates/axio-engine/src/context.rs`
   `the_environment_section_names_each_field_and_ends_the_instructions`,
   `the_environment_section_stays_within_its_budget` and
   `ten_thousand_changes_keep_the_git_summary_within_its_cap`;

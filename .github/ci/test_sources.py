@@ -183,7 +183,7 @@ class SourceTests(unittest.TestCase):
                                for path, text in files.items()})
         for path, lines in ended.items():
             self.assertEqual(len(lines), len(plain.get(path, [])) + 1, path)
-        for path in ("apps/cli/src/main.rs", "apps/cli/src/usage.rs", "apps/desktop/src/main.rs", "apps/desktop/src/changes.rs",
+        for path in ("apps/cli/src/main.rs", "crates/axio-engine/src/usage.rs", "apps/desktop/src/main.rs", "apps/desktop/src/changes.rs",
                      "crates/axio-io/src/process/unix/watcher.rs"):
             self.assertIn(path, ended)
 

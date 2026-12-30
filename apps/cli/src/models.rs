@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+use axio_engine::models::{self, Row};
 use axio_protocol::{model, provider::CHATGPT};
 use axio_runtime::places::Places;
 use axio_runtime::settings::Endpoint;
@@ -14,10 +15,6 @@ use serde_json::{Value, json};
 
 use crate::settings::Loaded;
 use crate::{provider, report, stdio};
-
-pub(crate) mod rows;
-
-use rows::{self as models, Row};
 
 /// What the command line asked for.
 pub(crate) struct Options {

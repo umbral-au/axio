@@ -644,7 +644,7 @@ in the target architecture. The user-facing behaviour is in
   echoes the key. A session export removes the values of credential
   environment variables, private-key blocks and common key and token
   shapes; evidence: `a_full_export_shows_calls_with_credentials_redacted`
-  in `apps/cli/tests/cli/sessions.rs` and `apps/cli/src/redact/tests.rs`. Logs and other
+  in `apps/cli/tests/cli/sessions.rs` and `crates/axio-engine/src/redact/tests.rs`. Logs and other
   outputs do not use that matcher yet, and statement 3 is covered by
   `session_output_omits_saved_keys_and_custom_endpoint_values` in
   `apps/cli/tests/cli/sessions.rs` ·
