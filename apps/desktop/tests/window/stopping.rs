@@ -11,7 +11,7 @@ use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::{drawn, front::LOOKED, press};
 use crate::{StopAgent, chats, files, terminal, turns};
 use gpui::{AnyWindowHandle, Focusable, MouseButton, PlatformInput};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -403,6 +403,14 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     shut(handle, cx).await;
 }
 
+fn yes(number: u64, asks: bool) -> Value {
+    if asks {
+        json!({"request":number,"answers":[{"options":[1]}]})
+    } else {
+        json!({"request":number,"allow":true})
+    }
+}
+
 // The keyboard is on the button that allows something, long enough for it to
 // count.
 async fn approval(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -427,12 +435,8 @@ async fn approval(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         ready(handle, cx).await;
         list_key(handle, cx, "enter");
         until(handle, cx, "the answer", asked(None)).await;
-        let yes = if asks {
-            json!({"request":number,"answers":[{"options":[1]}]})
-        } else {
-            json!({"request":number,"allow":true})
-        };
-        assert_eq!(turn.answer(number), Some(yes), "it had not the keyboard");
+        let yes = Some(yes(number, asks));
+        assert_eq!(turn.answer(number), yes, "it had not the keyboard");
     }
 
     // The shortcut answers no other question, not even one before a command.
@@ -727,7 +731,6 @@ fn too_early(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> gpui::Point<gpui:
 // goes on clicking.
 async fn clicks_on_a_card(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let mut turn = begins(handle, cx).await;
-    let run = is(handle, cx, target).unwrap();
     for (number, asks) in [(1, false), (2, true)] {
         let at = too_early(handle, cx);
         turn.says(if asks {
@@ -736,28 +739,23 @@ async fn clicks_on_a_card(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             command(number)
         });
         until(handle, cx, "the request", asked(Some(number))).await;
-        let button = if asks {
+        if asks {
             handle
                 .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
                 .unwrap();
             list_key(handle, cx, "2");
-            gpui::ElementId::Name(format!("send-answers-{run}-{number}-0").into())
-        } else {
-            named("approve", run, number)
-        };
+        }
         ready(handle, cx).await;
-        let button = drawn(handle, cx, &button).expect("no button to answer with");
-        assert!(button.contains(&at), "{button:?} is not at {at:?}");
         click_on(handle, cx, at).await;
         let waits = is(handle, cx, asked(Some(number)));
         assert!(
             waits && turn.answer(number).is_none(),
             "a click for Stop answered request {number}"
         );
-        // The next one is for the button.
+        // The button that allows it is at that place, and takes a new click.
         click(handle, cx, at, 1);
         until(handle, cx, "the answer", asked(None)).await;
-        assert!(turn.answer(number).is_some(), "the click did not answer");
+        assert_eq!(turn.answer(number), Some(yes(number, asks)));
     }
     clean(handle, cx, Some(turn)).await;
 }
