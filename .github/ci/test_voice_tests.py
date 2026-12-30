@@ -1,0 +1,106 @@
+import re
+import subprocess
+import unittest
+from pathlib import Path
+
+from voice_tests import APP, tests
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCES = APP.removesuffix("main.rs")
+VOICE = '#[cfg(feature = "voice-local")]\n'
+
+
+def repository():
+    listed = subprocess.run(["git", "ls-files", "-z", "--", "apps/desktop/*.rs", "crates/*.rs"], cwd=ROOT,
+                            check=True, capture_output=True).stdout.decode()
+    return {path: (ROOT / path).read_text(encoding="utf-8") for path in listed.split("\0")
+            if path and (ROOT / path).is_file()}
+
+
+def chosen():
+    """The parts of names that the check of local voice gives to Cargo, which runs what holds one."""
+    script = (ROOT / "apps/desktop/check.sh").read_text(encoding="utf-8")
+    return re.search(r"(?ms)^voice_tests=\((.+?)^\)$", script)[1].split()
+
+
+def left_out(files):
+    return [name for name, needed in tests(files).items() if needed and not any(part in name for part in chosen())]
+
+
+class VoiceTestTests(unittest.TestCase):
+    def needed(self, main, **others):
+        files = {APP: main} | {f"{SOURCES}{name}.rs": text for name, text in others.items()}
+        return sorted(name for name, needed in tests(files).items() if needed)
+
+    def test_no_test_that_needs_local_voice_is_left_out(self):
+        found = tests(repository())
+        self.assertGreater(len(found), 1000)
+        self.assertGreater(sum(found.values()), 60)
+        self.assertEqual(left_out(repository()), [], "Without local voice these don't run or expect something else. "
+                                                     "Put each in a module `voice` or name it in voice_tests in check.sh.")
+        for part in chosen():
+            with self.subTest(part=part):
+                self.assertTrue([name for name, needed in found.items() if needed and part in name],
+                                "No test that needs local voice has this in its name.")
+
+    def test_a_new_test_in_any_file_of_the_app_is_noticed(self):
+        files = repository()
+        test = f"\n{VOICE}#[test]\nfn a_reef_hums() {{}}\n"
+        for path, name in (("keys", "keys"), ("ui/turn", "ui::turn"), ("agent/tests", "agent::tests"),
+                           ("activity/page", "ui::activity"), ("main", "")):
+            with self.subTest(path=path):
+                path = f"{SOURCES}{path}.rs"
+                self.assertEqual(left_out(files | {path: files[path] + test}),
+                                 [f"{name}::a_reef_hums".removeprefix("::")])
+
+    def test_a_test_with_the_feature_in_it_or_around_it_needs_local_voice(self):
+        for main in (f"mod reef {{ {VOICE} #[test] fn hums() {{}} #[test] fn rests() {{}} }}",
+                     f"mod reef {{ #[test] {VOICE} fn hums() {{}} }}",
+                     '#[cfg(all(test, feature = "voice-local"))] mod reef { #[test] fn hums() {} }',
+                     '#[cfg(all(test, feature = "audio-fixtures"))] mod reef { #[test] fn hums() {} }',
+                     '#[cfg(test)] mod reef { #[test] fn hums() { if cfg!(feature = "voice-local") {} } '
+                     '#[test] fn rests() {} }',
+                     f"mod reef {{ #[test] fn hums() {{ let tide = [1, {VOICE} 2]; }} #[test] fn rests() {{}} }}"):
+            with self.subTest(main=main):
+                self.assertEqual(self.needed(main), ["reef::hums"])
+
+    def test_code_beside_the_tests_counts_for_their_whole_module(self):
+        tide = f"{VOICE} const TIDE: u8 = 1;"
+        both = "#[test] fn hums() {} #[test] fn rests() {}"
+        self.assertEqual(self.needed(f"#[cfg(test)] mod reef {{ {tide} {both} }} #[test] fn alone() {{}}"),
+                         ["reef::hums", "reef::rests"])
+        self.assertEqual(self.needed("#[cfg(test)] mod reef;", reef=tide + both), ["reef::hums", "reef::rests"])
+        self.assertEqual(self.needed("#[cfg(test)] mod reef;", **{
+            "reef/mod": "mod tide; mod life;", "reef/tide": tide, "reef/life": both}),
+            ["reef::life::hums", "reef::life::rests"])
+
+    def test_a_module_in_a_file_of_its_own_is_followed(self):
+        test = "#[test] fn hums() {}"
+        for main, others, name in (
+            (f"{VOICE} mod reef;", {"reef": test}, "reef::hums"),
+            (f"{VOICE} mod reef;", {"reef": "mod life;", "reef/life": test}, "reef::life::hums"),
+            (f'{VOICE} #[path = "deep/sea.rs"] mod reef;', {"deep/sea": "mod life;", "deep/life": test},
+             "reef::life::hums"),
+        ):
+            with self.subTest(main=main, others=others):
+                self.assertEqual(self.needed(main, **others), [name])
+        with self.assertRaises(KeyError):
+            self.needed("mod reef;")
+        # A file that nothing leads to can't be judged.
+        with self.assertRaisesRegex(ValueError, "sea.rs"):
+            self.needed("", sea=VOICE + test)
+
+    def test_other_tests_are_left_to_the_job_beside(self):
+        for main in ("#[test] fn hums() {}",
+                     f"{VOICE} fn tide() {{}} #[test] fn hums() {{}}",
+                     f"{VOICE} use reef::Tide; #[test] fn hums() {{}}",
+                     '#[cfg(any(test, feature = "voice-local"))] mod reef { #[test] fn hums() {} }',
+                     '#[test] fn hums() { /* feature = "voice-local" */ }',
+                     '#[test] fn hums() { "feature = \\"voice-local\\""; }',
+                     '#[cfg(feature = "window-trial")] #[test] fn hums() {}'):
+            with self.subTest(main=main):
+                self.assertEqual(self.needed(main), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

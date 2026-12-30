@@ -88,8 +88,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
       skipped although classification asked for it, and if classification
       gave no answer. It does not wait for a Mac. If the change needs one,
       it names the checks to read before the merge.
-  12. The lists of engine files that Desktop reads and of voice code match
-      the code.
+  12. The lists of engine files that Desktop reads, of voice code and of the
+      tests that local voice adds or changes match the code.
   13. A pull request asks for Windows if any changed file is not
       documentation, and for a Mac if a changed file, before or after the
       change, has code for it. A file that deletes, starts or ends
@@ -108,7 +108,8 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
   the summary, the files that both parts read and voice code.
   `test_sources.py` finds risky code that no list names.
   `test_lengths.py` keeps source files from growing and `test_layers.py`
-  the apps apart. `test_gate.py`
+  the apps apart. `test_voice_tests.py` finds a test that the check of local
+  voice would leave out. `test_gate.py`
   covers the gate, `test_side_by_side.py` that a script test that failed
   or didn't run is red, `test_verdict.py` the Desktop verdict and
   `test_linux_packages.py` the limit on package downloads.

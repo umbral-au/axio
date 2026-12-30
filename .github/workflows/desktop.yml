@@ -39,8 +39,8 @@ defaults:
     shell: bash
 
 # Tests and window trials build with different features, so they share little
-# and run side by side. On Linux and Windows the tests with local voice repeat
-# most of the others, so they have a job of their own beside them. Each `if`
+# and run side by side. On Linux and Windows a job of its own builds the app
+# with local voice and runs only the tests that this adds or changes. Each `if`
 # names a status function, since a job without one could be skipped along with a
 # job that its caller needs.
 jobs:

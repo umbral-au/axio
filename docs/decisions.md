@@ -698,12 +698,18 @@ required, a skipped one counts as passed, and `gate` has been required with them
   voice code, for what builds it, for any path on no list and after the
   merge. On Linux and Windows its tests have a job of their own beside the
   others. A test finds voice code that is missing from the list.
+- **No test twice on Linux and Windows.** Changed 30 December 2026. The job
+  with local voice ran all of the app's tests, and most had just run beside
+  it. It now runs those that local voice adds or changes, 90 of 1,117 on
+  Linux and 84 of 970 on Windows. A test reads the code and fails if one of
+  them would be left out.
 - **One round on the Mac.** Changed 30 December 2026. The Mac ran all
   Desktop tests twice, the second time with the interface of Linux and
   Windows, which test it themselves. That took 2.8 of 10.9 minutes. The
   second round follows the rule for the second variant: it runs after a
   merge, daily, with the label `full`, in the rehearsal and the release,
-  and in a pull request that needs a Mac and changes voice code. By hand
+  and in a pull request that needs a Mac and changes voice code. It stays
+  complete, since no other run has all tests with local voice. By hand
   `./apps/desktop/check.sh` still runs both rounds. The window trials, the
   voice trial and the launch check run whenever a Mac does.
 - **One gate.** The job `gate` reports on every pull request. GitHub counts

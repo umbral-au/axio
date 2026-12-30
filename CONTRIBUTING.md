@@ -300,6 +300,12 @@ test's `SAME_ON_A_MAC` if not, or to its `EXCEPTIONS` with the reason why it
 is not risky. [The other](.github/ci/test_changes.py) fails when code
 for local voice is in a file that no list names.
 
+With local voice, Linux and Windows run only the tests that it adds or
+changes. All others run beside them without it, and with it on the Mac after
+the merge. [A test](.github/ci/test_voice_tests.py) fails when one that names
+the feature would be left out. Put such a test in a module `voice`, or name it
+in `voice_tests` in [check.sh](apps/desktop/check.sh).
+
 Source files have [at most 1,000 lines](.github/ci/test_lengths.py). Tests may
 have more. The files that were longer before are in
 [a list](.github/ci/long_files.txt) with their length, which only goes down.
