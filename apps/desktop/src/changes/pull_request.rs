@@ -11,6 +11,8 @@ mod question;
 mod remote;
 mod run;
 #[cfg(all(test, unix))]
+mod sea;
+#[cfg(all(test, unix))]
 mod tests;
 
 pub use control::{Action, Note, OPEN, Pulls, branch};

@@ -1,5 +1,8 @@
 //! What a person reads before they agree that something leaves this computer.
 //! The plan is only read here, and nothing is asked or done.
+#[cfg(all(test, unix))]
+mod tests;
+
 use super::{LISTED, Plan, QUOTED, clean, plural, short};
 
 /// What leaves this computer and where it goes, a line each. Names at most
