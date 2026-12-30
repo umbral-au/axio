@@ -649,7 +649,7 @@ I/O thread carries it out. See the
   so. Tests in `apps/cli/tests/cli/runs/pictures.rs` send to both wire formats and
   to an unknown model. For a ChatGPT plan,
   `a_plan_model_reads_pictures_where_the_api_model_of_that_name_does` in
-  `apps/cli/src/interactive/models/tests.rs` checks which models qualify and
+  `apps/cli/src/models/rows/tests.rs` checks which models qualify and
   `chatgpt_gets_the_pictures_of_a_prompt` in
   `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
   **Docs.** [Pictures](../architecture.md#pictures)

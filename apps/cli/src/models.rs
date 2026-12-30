@@ -11,9 +11,12 @@ use axio_runtime::places::Places;
 use axio_runtime::settings::Endpoint;
 use serde_json::{Value, json};
 
-use crate::interactive::models::{self, Row};
 use crate::settings::Loaded;
 use crate::{provider, report, stdio};
+
+pub(crate) mod rows;
+
+use rows::{self as models, Row};
 
 /// What the command line asked for.
 pub(crate) struct Options {
@@ -159,7 +162,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     for row in shown {
         let chosen = default.as_deref() == Some(&row.spec);
         if options.json {
-            out.extend(crate::ask::json::line(&object(row, chosen)));
+            out.extend(crate::json::line(&object(row, chosen)));
             continue;
         }
         let mut facts: Vec<&str> = Vec::new();
@@ -329,7 +332,7 @@ pub(crate) fn providers_main(args: impl Iterator<Item = OsString>) -> u8 {
             .as_deref()
             .filter(|spec| spec.split_once(':').is_some_and(|(owner, _)| owner == name));
         if options.json {
-            out.extend(crate::ask::json::line(&json!({
+            out.extend(crate::json::line(&json!({
                 "provider": name,
                 "kind": if endpoint.is_some() { "endpoint" } else { "built-in" },
                 "availability": availability,
