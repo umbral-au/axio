@@ -26,6 +26,7 @@ mod window_trial;
 #[cfg(not(axio_appkit))]
 use portable as editor;
 mod find;
+mod first_window;
 mod group;
 mod keys;
 mod markdown;
@@ -3157,9 +3158,12 @@ fn main() -> std::process::ExitCode {
                 |window, cx| cx.new(|cx| Axio::new(window, cx)),
             );
             cx.spawn(async move |cx| match window.await {
-                Ok(_window) => {
+                Ok(window) => {
+                    if first_window::asked(std::env::args_os()) {
+                        let _ = window.update(cx, |_, window, _| first_window::report(window));
+                    }
                     #[cfg(feature = "navigation-trial")]
-                    if trial && !runner::run(_window, bounds.size, cx).await {
+                    if trial && !runner::run(window, bounds.size, cx).await {
                         return;
                     }
                     startup.set(ExitCode::SUCCESS);

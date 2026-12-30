@@ -117,11 +117,11 @@ A new worktree needs no setup. It builds into its own ignored `target`
 folder; do not share one build folder between checkouts (see
 [local checks](#local-checks)). Let the tool that created it handle
 cleanup. Once its work is handed off or its pull request merges, run
-`cargo clean` in the worktree: each checkout's build output can take
-gigabytes, and as ignored local files it can stop the tool from
-removing the worktree. For a manual worktree, follow the
-[merge checks](#merging) and confirm no one is using it and no local
-work remains, including ignored files, before running
+`cargo clean` in the worktree and in its `desktop` folder: each
+checkout's build output can take gigabytes, and as ignored local files
+it can stop the tool from removing the worktree. For a manual worktree,
+follow the [merge checks](#merging) and confirm no one is using it and no
+local work remains, including ignored files, before running
 `git worktree remove ../axio-fix-help`.
 
 ### Local checks
@@ -134,7 +134,9 @@ for local speech changes. For Rust editor changes, also run
 [desktop checks](desktop/README.md#check-the-build) describe how to run
 that test on a virtual X server. The [Linux audio checks](desktop/README.md#windows-and-linux-local-voice-trial)
 use generated speech and a dummy output driver. Run the voice controls
-trial with `./desktop/check.sh --voice-window`. The
+trial with `./desktop/check.sh --voice-window`. All of them build in the
+ignored `desktop/target`, keep it for the next run and refuse a build
+folder outside the checkout, as described below. The
 [dictation crate](desktop/dictation/src/lib.rs) has tests with made-up
 sound. No check downloads the speech model. For packaging changes run
 `python3 -B -m unittest discover -s desktop/tests` and
@@ -327,6 +329,32 @@ Everything can also be started by hand. [Performance reports](.github/workflows/
 run separately, nightly or by hand. Review size and
 allocation growth and record measurements in the [ledger](docs/performance.md#ledger).
 See [decision 35](docs/decisions.md#35--checks-that-match-the-change).
+
+### Try chosen tests
+
+To hunt a fault that only Windows or Linux shows, or to see whether a
+repaired test holds, start [Try chosen tests](.github/workflows/try.yml)
+on your pushed branch. It builds only what the tests need and repeats
+them up to 20 times. You need write access to the repository.
+
+```sh
+gh workflow run try.yml --ref my-branch -f system=Windows -f part=desktop \
+  -f names="drafts::queues saved" -f times=10
+```
+
+| Part | Names |
+| --- | --- |
+| `engine` | The workspace's tests, by all or part of a name as in Cargo |
+| `desktop` | The same for the app and its dictation crate, in the variant that ships |
+| `window` | [Window trials](desktop/tests/window/trials.py), by whole names. A wrong one lists the right ones |
+
+It stops at the first red round. With `-f go_on=true` it runs them all.
+The summary lists what ran, each round and how long everything took. A
+name that matches no test is red. It has no Mac and no local voice.
+
+Such a run is no check of a change. `gate` never counts it, and a merge
+still needs its own green run. The chosen tests also run without the
+others beside them, so a fault that needs a busy computer may stay hidden.
 
 Live provider runs are [live checks](#live-checks): a maintainer starts
 them by hand from their own terminal, within the owner's monthly

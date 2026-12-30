@@ -90,8 +90,10 @@ one can measure terminal latency.
 3. The Mac job then builds Axio Desktop around that same executable,
    packs **Axio Alpha.app** and unpacks it again. The `axio` inside must
    match the archive's executable byte for byte and report the same
-   version and revision. The job opens the unpacked app for 15 seconds
-   with disposable settings and fails if it closes.
+   version and revision. The job opens the unpacked app with disposable
+   settings and fails unless the app reports that it
+   [drew its first window](../desktop/README.md#local-development-packages)
+   and keeps running for a second after that.
 4. Each build job recomputes its archive digest and size after the
    smoke test and checks them against the packaging record. Both
    extracted executables must match the build output by SHA-256.
