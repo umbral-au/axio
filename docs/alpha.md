@@ -91,7 +91,7 @@ one can measure terminal latency.
    match the archive's executable byte for byte and report the same
    version and revision. The job opens the unpacked app with disposable
    settings and fails unless the app reports that it
-   [drew its first window](../apps/desktop/README.md#local-development-packages)
+   [drew its first window](../apps/desktop/docs/building.md#local-development-packages)
    and keeps running for a second after that.
 4. Each build job recomputes its archive digest and size after the
    smoke test and checks them against the packaging record. Both

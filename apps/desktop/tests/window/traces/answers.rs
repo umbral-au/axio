@@ -127,7 +127,10 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             act(handle, cx, Command::DeclineNote(id, 1));
             let note = |cx: &mut AsyncApp, text: &str| {
                 handle
-                    .update(cx, |app, _, cx| app.field.set(text, 20, text.len(), "", cx))
+                    .update(cx, |app, _, cx| {
+                        app.field
+                            .set(text, (20, "New folder path"), text.len(), "", cx)
+                    })
                     .unwrap();
             };
             note(cx, "Wait.");

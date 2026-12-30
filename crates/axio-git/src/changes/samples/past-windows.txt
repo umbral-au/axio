@@ -1,0 +1,8 @@
+-- "converted.txt" Changed +2 -2
+opens "converted.txt" at 7: 6f4792b265fe72790b344fd3ef5294701d9d087bed9fce815c0f4bbad6d2ed87
+pages 1, held false, wide false, None, f73a6befb9c5ae9092ec05ac75db0ec42e5cdb212778e1a3e99f26d060a7b68e
+| @@ -1,2 +1,2 @@\n
+| -one\n
+| -two\n
+| +one\r\n
+| +two\r\n

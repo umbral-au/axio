@@ -63,7 +63,7 @@ and the session records behind the model input are in
   `the_built_in_prompt_is_sectioned_and_within_its_budget`;
   `apps/cli/tests/cli.rs`
   `an_anthropic_model_edits_a_file_through_the_messages_provider` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## CTX-002 · Environment context
 
@@ -113,7 +113,7 @@ and the session records behind the model input are in
   and `a_trusted_repository_shows_its_working_tree`;
   `apps/cli/tests/cli/interactive/environment.rs`
   `the_environment_is_gathered_once_and_kept_through_compaction_and_resume` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## CTX-003 · Point the model at Axio's documentation
 
@@ -179,7 +179,7 @@ and the session records behind the model input are in
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`;
   `crates/axio-runtime/src/provider/tests/anthropic.rs`
   `sends_the_instructions_and_a_compacted_conversation` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## CTX-006 · Nested instructions loaded on first use
 
@@ -228,7 +228,7 @@ and the session records behind the model input are in
   `the_total_limit_drops_files_farthest_from_the_work_first`;
   `apps/cli/tests/cli.rs` `instruction_files_reach_the_model_and_are_listed`;
   `apps/cli/tests/cli/settings.rs` `instruction_limits_come_from_settings` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## CTX-008 · Link policy for instruction files
 
@@ -250,7 +250,7 @@ and the session records behind the model input are in
   `a_link_may_lead_only_inside_its_own_folder` and
   `a_personal_file_may_link_within_home`; `apps/cli/tests/cli.rs`
   `an_instruction_file_linking_outside_its_folder_is_not_loaded` ·
-  **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## CTX-009 · Instruction change detection
 
@@ -449,7 +449,7 @@ and the session records behind the model input are in
   `crates/axio-core/src/tests/context.rs`
   `context_use_is_reported_only_while_nothing_after_the_count_is_estimated` ·
   **Docs.** [Status line](../interaction.md#showing-work),
-  [Instructions and compaction](../architecture.md#instructions-and-compaction)
+  [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
 ## CTX-019 · Context view
 
