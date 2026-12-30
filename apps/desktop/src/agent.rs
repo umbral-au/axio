@@ -12,7 +12,7 @@ use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
     borrow::Cow,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     hash::{DefaultHasher, Hash, Hasher},
     io,
     ops::Range,
@@ -149,11 +149,16 @@ pub const LABELS: [&str; 7] = [
 
 #[derive(Default)]
 pub struct Answer {
+    /// The turn it belongs to. Its place in the chat changes once that is full.
+    pub id: u64,
     // Finished steps that may have changed a file, also past the cap below.
     writes: usize,
     // The visible step list is capped. Approvals beyond it still need a result.
     // Actions that may have run and have no result yet.
     approved: BTreeSet<String>,
+    /// The name of the folder the turn ran in, which its prompt in the saved
+    /// chat has as well.
+    pub run: String,
     pub prompt: String,
     /// The sizes of the pictures that went with it.
     pub shown: Vec<(u32, u32)>,
@@ -165,6 +170,13 @@ pub struct Answer {
     pub tools: Vec<Step>,
     // The item ids of the steps past `STEPS`.
     unlisted: Vec<u64>,
+    // The items of the record by id, and whether each has its start and its
+    // end there.
+    items: BTreeMap<u64, bool>,
+    // How many there were by the result, which the turn's process counted.
+    numbered: Option<u64>,
+    // The same for what the user said to another agent meanwhile.
+    steered: Option<u64>,
     pub review: Option<Review>,
     /// What another agent wants to know. Only one of the two waits at once.
     pub questions: Option<Questions>,
@@ -310,6 +322,8 @@ pub struct Agent {
     last_update: u64,
     pub history: Vec<Answer>,
     pub session: Option<String>,
+    // Choices made in this chat count even when they match what it inherited.
+    pub configured: bool,
     pub choice: crate::choice::Choice,
     /// What the user last let this chat's turns do.
     pub access: Option<Mode>,

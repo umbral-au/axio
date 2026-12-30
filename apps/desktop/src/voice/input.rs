@@ -18,6 +18,10 @@ pub(crate) enum VoiceMessage {
 }
 
 impl Axio {
+    pub(crate) fn voice_chat(&self) -> Option<(usize, usize)> {
+        self.voice.active.map(|h| (h.target.project, h.target.chat))
+    }
+
     pub(crate) fn target(&self) -> voice::Target {
         voice::Target {
             project: self.index,

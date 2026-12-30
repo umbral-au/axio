@@ -182,7 +182,8 @@ See the [automation index](../automation.md) for the status of each capability.
   object with the final text, model, provider, session id, step count,
   usage, tool calls, refusals and any interruption details. The result
   separates `turn_outcome` from the process `outcome` and reports
-  `cleanup` and `strict`. See the CLI test
+  `cleanup` and `strict`. `items` says how many items the turn had, so a
+  reader notices when it lacks one. See the CLI test
   `strict_refusals_keep_the_answer_and_distinguish_the_turn_from_the_exit`.
 - **Scope.** Every headless run, including failed and interrupted ones.
 - **Depends on.** AUT-001, AUT-008

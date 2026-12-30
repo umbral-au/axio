@@ -420,6 +420,37 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "a switch of windows was missed"
     );
     ready(handle, cx).await;
+    // Commands covers the card, so it no longer counts as read. That
+    // must not give Latest a way to take the question off screen.
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.asked.is_some());
+            app.act(Command::Commands, w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.asked.is_none());
+            let title = "Jump to latest reply";
+            app.field.set(title, (12, "Commands"), title.len(), "", cx);
+            app.update_picker(0, w, cx);
+            assert!(matches!(
+                app.picker.as_ref().unwrap().choice(),
+                Some(Command::Chats(chats::Command::Latest))
+            ));
+            app.choose(w, cx);
+            assert!(
+                app.picker.is_some(),
+                "Latest dismissed Commands over a card"
+            );
+            assert!(!app.editor.focused(w, cx));
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
+    assert_eq!(question(handle, cx), first);
+    ready(handle, cx).await;
     // A picker or a page covers the question.
     for (over, cmd) in [
         ("a picker", Command::Commands),

@@ -1031,7 +1031,7 @@ mod closed_folder {
 
     #[test]
     fn a_turn_that_was_not_told_to_stop_ends_with_its_own_result() {
-        for (more, says) in [(0, "Incomplete reply"), (3, "Complete")] {
+        for (more, says) in [(0, "Incomplete reply"), (usize::MAX, "Complete")] {
             let data = fixture();
             let mut events = whole_turn("bay", "High tide.");
             let rest = events.split_off(1);
@@ -1046,7 +1046,7 @@ mod closed_folder {
                 .append(true)
                 .open(dir.join("record"))
                 .unwrap();
-            for event in &rest[..more] {
+            for event in rest.iter().take(more) {
                 writeln!(record, "{event}").unwrap();
             }
             end_engines([engine]);

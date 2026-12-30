@@ -101,6 +101,7 @@ fn a_chat_becomes_prompts_headers_and_rendered_replies() {
         ..Default::default()
     };
     let mut first = Answer::default();
+    first.id = 33;
     first.prompt = "Where?".into();
     first.text = "In **src**:\n\n```rust\nfn a() {}\n```\n\n```\nb\n```".into();
     first.status = "Complete";
@@ -125,11 +126,11 @@ fn a_chat_becomes_prompts_headers_and_rendered_replies() {
         ]
     );
     assert_eq!(blocks[4].href.as_deref(), Some("axio:saved-code/1/0"));
-    assert_eq!(blocks[11].href.as_deref(), Some("axio:code/0/0"));
-    assert_eq!(blocks[12].href.as_deref(), Some("axio:code/0/1"));
+    assert_eq!(blocks[11].href.as_deref(), Some("axio:code/33/0"));
+    assert_eq!(blocks[12].href.as_deref(), Some("axio:code/33/1"));
     let actions =
         |b: &Block| -> Vec<String> { b.runs.iter().filter_map(|r| r.href.clone()).collect() };
-    assert_eq!(actions(&blocks[8]), ["axio:copy/0"]);
+    assert_eq!(actions(&blocks[8]), ["axio:copy/33"]);
     // Only the last, unfinished turn offers its prompt back.
     assert_eq!(actions(&blocks[14]), ["axio:reuse/34"]);
     chat.note = "don't replace this".into();
