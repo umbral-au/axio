@@ -2647,18 +2647,19 @@ fn a_turn_whose_record_lacks_a_line_is_not_whole_here() {
         ("started", 3, message("")),
         ("completed", 3, message("Low.")),
     ];
-    let without = |lost: Option<usize>| {
+    let without = |lost: &[usize]| {
         over(|turn| {
             for (at, (kind, id, item)) in lines.iter().enumerate() {
-                if Some(at) != lost {
+                if !lost.contains(&at) {
                     turn.item(kind, *id, item.clone());
                 }
             }
         })
     };
-    assert!(without(None).answer().whole());
-    for lost in 0..lines.len() {
-        assert!(!without(Some(lost)).answer().whole(), "{:?}", lines[lost]);
+    assert!(without(&[]).answer().whole());
+    // The last one is the step with both of its lines.
+    for lost in [&[0][..], &[1], &[2], &[3], &[4], &[5], &[2, 3]] {
+        assert!(!without(lost).answer().whole(), "{lost:?}");
     }
     // What an agent still does after the turn is in the saved chat alone.
     let mut late = Turn::new(Mode::Review);
