@@ -804,6 +804,12 @@ pub async fn after_sending(handle: WindowHandle<Axio>, available: Size<Pixels>, 
     room(cx, Room::Back);
     let first = question(handle, cx);
     assert!(first.is_some(), "a sent question is out of sight");
+    // The Mac's line above “You” is as tall at every text size. Only the 12
+    // points above that line grow.
+    let place = |first: f32, percent: f32| match cfg!(axio_appkit) {
+        true => first + (12. * percent / 100.).round() - 12.,
+        false => first * percent / 100.,
+    };
     let narrow = size(px(730.), available.height);
     let stays = async |cx: &mut AsyncApp, away: bool| {
         let check = |cx: &mut AsyncApp, change: &str, percent: f32| {
@@ -811,7 +817,7 @@ pub async fn after_sending(handle: WindowHandle<Axio>, available: Size<Pixels>, 
             assert_eq!(following(cx), !away, "{change}, scrolled away: {away}");
             let held = now
                 .zip(first)
-                .is_some_and(|(now, first)| (now - first * percent / 100.).abs() <= 2.);
+                .is_some_and(|(now, first)| (now - place(first, percent)).abs() <= 2.);
             assert_eq!(held, !away, "{change}: {first:?} -> {now:?}");
         };
         room(cx, Room::TerminalOpens);
