@@ -784,8 +784,12 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             if let Some(binding) = bound {
                 AnyWindowHandle::from(handle)
                     .update(cx, |_, w, cx| {
+                        // One that never comes up would be held in every line after it.
                         for stroke in binding.keystrokes() {
-                            w.dispatch_keystroke(stroke.inner().clone(), cx);
+                            let keystroke = stroke.inner().clone();
+                            w.dispatch_keystroke(keystroke.clone(), cx);
+                            let up = gpui::KeyUpEvent { keystroke };
+                            w.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
                         }
                     })
                     .unwrap();
