@@ -202,9 +202,11 @@ async fn renaming(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let before = handle.read_with(cx, |app, _| title(app)).unwrap();
     for key in ["enter", SENDS] {
         act(handle, cx, Command::Chats(chats::Command::Rename));
+        // The field takes the keyboard only with the next frame.
+        wait(cx, 200).await;
         handle
             .update(cx, |app, w, cx| {
-                assert!(app.input.is_some());
+                assert!(app.input.is_some() && app.field.focused(w, cx));
                 app.field.raw.borrow_mut().insert("half a na");
                 app.focus_editor(w, cx);
                 cx.notify();
