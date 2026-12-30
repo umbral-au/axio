@@ -12,7 +12,7 @@ use std::fmt;
 use axio_core::{History, Picture, PictureFormat};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
-use crate::files::{Digest, digest};
+use crate::digest::{Digest, digest};
 use crate::session::{self, Keep, Store};
 
 /// The most pictures one prompt may have.

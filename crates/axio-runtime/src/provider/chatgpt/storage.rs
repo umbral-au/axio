@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::time::Instant;
 
 use super::*;
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
 
 const FILE: &str = "chatgpt.bin";

@@ -11,10 +11,11 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
 
-use super::storage::{self, Access};
 use super::{Body, Error, Store, blobs};
-use crate::files::{self, Digest};
+use crate::digest::Digest;
+use crate::files;
 use crate::runs;
+use crate::storage::{self, Access};
 
 /// The extension of the log of a session that is being deleted.
 pub(super) const GONE: &str = "deleting";

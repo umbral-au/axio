@@ -67,8 +67,9 @@ class CheckTests(unittest.TestCase):
             window.mkdir(parents=True)
             for name in ("trials.py", "voice_trials.py"):
                 (window / name).write_text(TRIALS)
-            (home / "scripts").mkdir()
-            (home / "scripts/notices.py").touch()
+            for script in ("scripts/notices.py", ".github/ci/shipped.py"):
+                (home / script).parent.mkdir(parents=True)
+                (home / script).touch()
             for path, text in ((tools / "cargo", CARGO), (desktop / "build.sh", BUILD),
                                (tools / "xcrun", XCRUN), (tools / "codesign", "#!/bin/sh\n"),
                                (tools / "uname", f"#!/bin/sh\necho {system}\n")):

@@ -269,7 +269,8 @@ Linux checks repository privacy and the CI scripts on every PR.
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
 The engine's checks are formatting on Linux, Clippy, workspace tests and
-offline script tests. Their [script](.github/ci/verify.py) checks
+offline script tests, and that the program [ships](.github/ci/shipped.py)
+without a feature for tests. Their [script](.github/ci/verify.py) checks
 temporary files and goes on after a failed check, so one run shows every
 fault. If the engine did not change, `check (ubuntu-latest)` says so in
 its summary. `check (windows-latest)` is skipped then, which GitHub counts

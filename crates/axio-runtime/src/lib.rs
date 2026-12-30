@@ -30,6 +30,8 @@
 
 use std::fmt;
 use std::io;
+#[cfg(any(test, feature = "trial"))]
+use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -44,6 +46,7 @@ use tokio::task::JoinSet;
 pub mod background;
 mod cancel;
 pub mod credentials;
+mod digest;
 pub mod environment;
 mod error;
 mod exchange;
@@ -63,6 +66,7 @@ pub mod runs;
 pub mod session;
 pub mod settings;
 pub mod shell;
+mod storage;
 pub mod tasks;
 mod tls;
 pub mod usage;
@@ -130,6 +134,17 @@ impl Config {
         self
     }
 
+    /// Answers every name lookup with `resolve`, so that a test never asks
+    /// the system.
+    #[cfg(any(test, feature = "trial"))]
+    pub fn resolve(
+        mut self,
+        resolve: impl Fn(&str, u16) -> io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
+    ) -> Self {
+        self.resolve = Arc::new(resolve);
+        self
+    }
+
     /// Trust this PEM root certificate instead of the platform's trust
     /// store, for example a private authority. Call again to add another.
     pub fn only_trust(mut self, pem: &[u8]) -> Result<Self, Error> {
@@ -190,6 +205,16 @@ impl Request {
             headers: HeaderMap::new(),
             body: Bytes::new(),
         })
+    }
+
+    /// Whether the request goes over TLS.
+    pub fn https(&self) -> bool {
+        self.https
+    }
+
+    /// The host it connects to, an IPv6 address without its brackets.
+    pub fn host(&self) -> &str {
+        &self.host
     }
 
     /// Adds a header. A second value for the same name is sent as well.
@@ -387,8 +412,9 @@ impl Runtime {
         }
     }
 
-    #[cfg(test)]
-    fn exchanges(&self) -> usize {
+    /// How many exchanges still run on the I/O thread.
+    #[cfg(any(test, feature = "trial"))]
+    pub fn exchanges(&self) -> usize {
         self.shared
             .exchanges
             .load(std::sync::atomic::Ordering::SeqCst)

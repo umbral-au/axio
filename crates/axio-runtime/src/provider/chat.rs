@@ -59,13 +59,13 @@ pub fn checked_base(base: &str, local: bool) -> Result<String, &'static str> {
     }
     let url = format!("{}{PATH}", base.trim_end_matches('/'));
     let request = Request::new("POST", &url).map_err(|_| SHAPE)?;
-    if !request.https && !local {
+    if !request.https() && !local {
         return Err(
             "base_url must use https, unless the endpoint is a model server on this machine \
              marked \"local\": true",
         );
     }
-    let address = request.host.parse::<IpAddr>();
+    let address = request.host().parse::<IpAddr>();
     if local && address.is_ok_and(|ip| !ip.is_loopback()) {
         return Err("a local endpoint's base_url must be a loopback address, such as 127.0.0.1");
     }

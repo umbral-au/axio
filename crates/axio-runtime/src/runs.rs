@@ -84,7 +84,7 @@ use serde_json::Value;
 use crate::pictures;
 use crate::places::Places;
 use crate::session::feature;
-use crate::session::storage::{self, Access};
+use crate::storage::{self, Access};
 
 /// The layout of the folder of a turn that Axio's own agent runs.
 pub const FORMAT: u64 = 1;

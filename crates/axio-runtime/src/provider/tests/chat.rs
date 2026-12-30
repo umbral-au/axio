@@ -418,15 +418,8 @@ fn never_follows_a_redirect_with_or_without_a_key() {
 fn a_local_server_must_be_reached_on_a_loopback_address() {
     // Any name will do while it resolves to loopback.
     let server = Server::start(vec![Reply::stream(TEXT)]);
-    let resolve: crate::lookup::Resolve = {
-        let addr = server.addr;
-        Arc::new(move |_, _| Ok(vec![addr]))
-    };
-    let runtime = Runtime::start(Config {
-        resolve,
-        ..Config::default()
-    })
-    .unwrap();
+    let addr = server.addr;
+    let runtime = Runtime::start(Config::default().resolve(move |_, _| Ok(vec![addr]))).unwrap();
     let base = format!("http://models.test:{}/v1", server.addr.port());
     let mut provider = Chat::local(&base, "fixture-model", None).unwrap();
     assert_eq!(ask(&runtime, &mut provider).outcome, Ok(()));
@@ -439,12 +432,9 @@ fn a_local_server_must_be_reached_on_a_loopback_address() {
     // sent, with or without a key.
     let server = Server::start(Vec::new());
     let port = server.addr.port();
-    let resolve: crate::lookup::Resolve =
-        Arc::new(move |_, _| Ok(vec![([192, 0, 2, 1], port).into()]));
-    let runtime = Runtime::start(Config {
-        resolve,
-        ..Config::default()
-    })
+    let runtime = Runtime::start(
+        Config::default().resolve(move |_, _| Ok(vec![([192, 0, 2, 1], port).into()])),
+    )
     .unwrap();
     for key in [Some(LOCAL_KEY), None] {
         let base = format!("http://localhost:{port}/v1");
