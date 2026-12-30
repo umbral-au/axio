@@ -98,7 +98,7 @@ pub(super) fn head(root: &Path, deadline: Instant) -> Result<(String, String), &
             .ok()
             .map(str::trim_end)
             .and_then(|s| s.strip_prefix("refs/heads/"))
-            .filter(|s| crate::agent::review_text::visible(s, false))
+            .filter(|s| axio_protocol::review_text::visible(s, false))
             .ok_or(BAD)?
             .to_owned(),
         Some(1) => String::new(),
@@ -139,7 +139,7 @@ pub(super) fn identity(root: &Path) -> Result<String, &'static str> {
             .trim_end_matches(['\r', '\n']);
         let (name, _) = line.rsplit_once("> ")?;
         let id = format!("{name}>");
-        (id.len() <= 512 && id.contains(" <") && crate::agent::review_text::visible(&id, false))
+        (id.len() <= 512 && id.contains(" <") && axio_protocol::review_text::visible(&id, false))
             .then_some(id)
     };
     let author = read("GIT_AUTHOR_IDENT").ok_or(IDENTITY)?;

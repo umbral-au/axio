@@ -7,8 +7,7 @@
 //! undoes a commit.
 use super::storage::same;
 use super::{BUDGET, FILES, LIMIT, LISTING, PATCHES, Side, TIME, git};
-use crate::agent::review_text;
-use crate::drafts;
+use axio_protocol::review_text;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -66,7 +65,7 @@ pub fn prepare(root: &Path, message: &str) -> Result<Plan, String> {
     let deadline = Instant::now() + TIME;
     if message.chars().count() > SUBJECT
         || !review_text::note(message)
-        || drafts::sensitive("prompt", message)
+        || axio_files::secrets::sensitive("prompt", message)
     {
         return Err(
             "Use one visible line of up to 200 characters, without credentials, as the message."
@@ -234,11 +233,11 @@ fn unnamed(path: &str) -> Option<(String, &'static str)> {
     let staged = || "a staged file".to_owned();
     if !review_text::visible(path, false) {
         Some((staged(), "has hidden characters in its path"))
-    } else if drafts::sensitive("prompt", path) {
+    } else if axio_files::secrets::sensitive("prompt", path) {
         Some((staged(), "may have a credential in its path"))
-    } else if !crate::project::visible(Path::new(path)) {
+    } else if !axio_files::names::visible(Path::new(path)) {
         Some((path.to_owned(), "is in a hidden path"))
-    } else if drafts::sensitive_name(path) {
+    } else if axio_files::secrets::sensitive_name(path) {
         Some((
             path.to_owned(),
             "has a path that is often used for credentials",
@@ -361,7 +360,9 @@ pub(super) fn screen_text(path: &str, before: &str, after: &str) -> Result<usize
     }
     // Added lines alone can look worse than they are. Only a whole Rust file
     // shows which names are code, so a file that passes complete is fine.
-    if drafts::sensitive("prompt", &added) && drafts::sensitive(&format!("f:{path}"), after) {
+    if axio_files::secrets::sensitive("prompt", &added)
+        && axio_files::secrets::sensitive(&format!("f:{path}"), after)
+    {
         return Err(SECRET);
     }
     Ok(patch.len())

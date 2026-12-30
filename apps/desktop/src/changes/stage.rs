@@ -2,7 +2,7 @@
 //! Preparing uses the read-only Git commands, so no filter or hook can run.
 //! Applying repeats every check, then writes one exact index entry.
 use super::{Entry, LISTING, Side, TIME, git, write};
-use crate::project::{relative_name, visible};
+use axio_files::names::{relative_name, visible};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -140,7 +140,7 @@ fn stageable(state: &State, path: &str, side: &Side) -> Result<(), String> {
     };
     let text = super::text(side).ok_or(TEXT)?;
     let private = crate::drafts::data_root().is_some_and(|d| state.root.join(path).starts_with(d));
-    if private || crate::drafts::sensitive_name(path) {
+    if private || axio_files::secrets::sensitive_name(path) {
         return Err(SECRET.into());
     }
     if let Some(entry) = &state.staged {
@@ -157,7 +157,7 @@ fn stageable(state: &State, path: &str, side: &Side) -> Result<(), String> {
             .ok_or(TEXT)?;
         screen(previous, text)?;
     } else {
-        if crate::drafts::sensitive(&format!("f:{path}"), text) {
+        if axio_files::secrets::sensitive(&format!("f:{path}"), text) {
             return Err(SECRET.into());
         }
         screen("", text)?;
@@ -189,7 +189,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
     let name = Path::new(path);
     if !visible(name)
         || relative_name(name) != path
-        || !crate::agent::review_text::visible(path, false)
+        || !axio_protocol::review_text::visible(path, false)
     {
         return Err(KIND);
     }
@@ -211,7 +211,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
     let linked = |p: &Path| {
         root.join(p)
             .symlink_metadata()
-            .is_ok_and(|m| !crate::disk::plain(&m))
+            .is_ok_and(|m| !axio_files::disk::plain(&m))
     };
     if name.ancestors().any(linked) {
         return Err(KIND);
@@ -219,7 +219,7 @@ fn inspect(root: &Path, path: &str) -> Result<Found, &'static str> {
     let side = super::read(&root, path);
     let meta = file.symlink_metadata();
     let working = match (&side, &meta) {
-        (Side::Bytes(data), Ok(m)) => Some((crate::drafts::fingerprint(data), executable(m))),
+        (Side::Bytes(data), Ok(m)) => Some((axio_files::digest::fingerprint(data), executable(m))),
         (Side::Large(size), Ok(m)) => {
             Some((format!("{size} {:?}", m.modified().ok()), executable(m)))
         }
