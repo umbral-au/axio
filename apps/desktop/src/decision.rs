@@ -93,6 +93,9 @@ fn prompt(
     #[cfg(axio_appkit)]
     let words = format!("{title} {}", detail.unwrap_or_default());
     view.update(cx, |_, cx| {
+        // Nobody read it behind another window.
+        cx.observe_window_activation(window, |view, _, _| view.since = Instant::now())
+            .detach();
         cx.on_next_frame(window, move |_, _, cx| {
             // VoiceOver may name only the button that has the keyboard, and it
             // says this after that.
@@ -107,8 +110,10 @@ fn prompt(
 
 /// Whether a click was meant for the question. It can come up under a pointer
 /// that still clicks what was there before, like the question before this one.
+/// The click that brings the window to the front was meant for the window.
 fn meant(event: &ClickEvent, shown: Duration) -> bool {
-    event.is_keyboard() || (event.click_count() == 1 && shown >= question::READ)
+    let first = event.first_focus();
+    event.is_keyboard() || (event.click_count() == 1 && !first && shown >= question::READ)
 }
 
 /// Whether a key belongs to somebody who still writes elsewhere. Those that
@@ -156,7 +161,8 @@ impl Decision {
         if left {
             self.pressed = Some(shown);
         }
-        if !left || event.click_count > 1 || shown < question::READ {
+        let stray = event.first_mouse || event.click_count > 1 || shown < question::READ;
+        if !left || stray {
             self.go_astray(window, cx);
         }
     }
@@ -226,6 +232,9 @@ fn keys_reach_both_ends_of_a_list_and_no_further() {
 
 impl Render for Decision {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !super::ui::in_front(window) {
+            self.since = Instant::now();
+        }
         // A completed load behind the dialog may have moved keyboard focus.
         if !self
             .buttons
@@ -494,6 +503,10 @@ mod tests {
         assert!(!meant(&click(2), read * 2), "a double click answered");
         assert!(!meant(&click(1), read / 2), "it was not read yet");
         assert!(meant(&click(1), read));
+        let mut first = MouseClickEvent::default();
+        (first.down.first_mouse, first.up.click_count) = (true, 1);
+        let first = ClickEvent::Mouse(first);
+        assert!(!meant(&first, read * 2), "the click to the front answered");
         // The keyboard starts on the button that does nothing.
         assert!(meant(&ClickEvent::default(), Duration::ZERO));
     }

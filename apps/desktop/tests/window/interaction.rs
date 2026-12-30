@@ -91,7 +91,54 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     typing(handle, cx);
     hasty(handle, cx);
+    from_another_app(handle, cx);
     eprintln!("Keyboard decisions passed.");
+}
+
+// The click that brings the window to the front was not made on a question that
+// somebody reads, however long it has been there.
+fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let detail = "Its edits are lost.";
+    let answers = vec![("Discard and close", 1)];
+    let mut answer = question(handle, cx, "Keep open", "Close it?", detail, answers);
+    draw(handle, cx);
+    let discard = BUTTONS.take()[1].center();
+    let read = || std::thread::sleep(crate::question::READ);
+    read();
+    let down = gpui::MouseDownEvent {
+        position: discard,
+        click_count: 1,
+        first_mouse: true,
+        ..Default::default()
+    };
+    let up = gpui::MouseUpEvent {
+        position: discard,
+        click_count: 1,
+        ..Default::default()
+    };
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(PlatformInput::MouseDown(down), cx);
+            w.dispatch_event(PlatformInput::MouseUp(up), cx);
+            w.draw(cx).clear(cx);
+        })
+        .unwrap();
+    let first = answered(&mut answer);
+    assert!(first.is_none(), "the click to the front answered");
+    list_key(handle, cx, "enter");
+    assert!(answered(&mut answer).is_none(), "it took the keyboard");
+    // Its time starts again when the window is back.
+    read();
+    FRONT.set(false);
+    draw(handle, cx);
+    FRONT.set(true);
+    draw(handle, cx);
+    click(handle, cx, discard, 1);
+    let soon = answered(&mut answer);
+    assert!(soon.is_none(), "it counted time behind another app");
+    read();
+    click(handle, cx, discard, 1);
+    assert_eq!(answered(&mut answer), Some(Some(1)));
 }
 
 // A press that begins too soon, or the second of two, leaves nothing behind: no

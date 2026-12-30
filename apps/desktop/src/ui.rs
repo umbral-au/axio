@@ -37,7 +37,7 @@ use page::Page;
 pub(crate) use theme::*;
 
 // Nobody reads a question in a window behind another one.
-fn in_front(window: &Window) -> bool {
+pub(crate) fn in_front(window: &Window) -> bool {
     #[cfg(feature = "window-trial")]
     // A trial's window is hidden, so it says which case it plays.
     let front = |_: &Window| window_trial::interaction::FRONT.get();
