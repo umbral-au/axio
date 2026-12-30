@@ -21,6 +21,7 @@ dependencies = [
  "axio-agents",
  "axio-core",
  "axio-engine",
+ "axio-key-entry",
  "axio-protocol",
  "axio-runtime",
  "axio-settings",
@@ -100,6 +101,14 @@ dependencies = [
  "tokio",
  "tokio-native-tls",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-key-entry"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-protocol",
+ "axio-term",
 ]
 
 [[package]]

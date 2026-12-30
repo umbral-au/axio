@@ -85,7 +85,7 @@ mod diff;
 mod external;
 mod history;
 mod jobs;
-pub(crate) mod key_entry;
+mod key_entry;
 mod keys;
 mod layout;
 mod mentions;

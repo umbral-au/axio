@@ -5,120 +5,18 @@
 //! Enter saves a valid key, and no message holds the key.
 //! [`Entry`] has no `Debug`, so the key cannot be formatted by accident.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use axio_protocol::provider::{KEY_LIMIT as MAX_KEY, PROVIDERS, Provider};
+use axio_key_entry::{Edited, NO_DATA, NOT_SAVED, TIMED_OUT, UNKNOWN, edit, find, timeout};
+use axio_protocol::provider::Provider;
 use axio_runtime::credentials;
 use axio_runtime::places::Places;
-use axio_term::{Event, KeyCode, Modifiers};
+use axio_term::Event;
 
 use crate::saved::Store;
 
-/// How long the terminal prompt waits for the key.
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(300);
-
-pub(crate) type Failure = (u8, &'static str);
-
-pub(crate) const UNKNOWN: &str = "Unknown provider. Choose openai, anthropic or opencode-go.";
-
-pub(crate) const NO_DATA: &str =
-    "Could not find the data folder. Set HOME, or AXIO_DIR to an absolute path.";
-
-pub(crate) const NOT_SAVED: &str = "Could not save the key.";
-
-pub(crate) const TIMED_OUT: &str = "No key was entered in time. Nothing was saved.";
-
-/// The built-in provider named `id`. Custom endpoints have no saved key.
-pub(crate) fn find(id: &str) -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|provider| provider.id == id)
-}
-
-pub(crate) fn too_long() -> Failure {
-    (2, "The key exceeds 4096 bytes.")
-}
-
-/// The key in `bytes`, without surrounding whitespace, if it is one line
-/// of visible ASCII text.
-pub(crate) fn checked(bytes: Vec<u8>) -> Result<String, Failure> {
-    let key = String::from_utf8(bytes).map_err(|_| (2, "Expected a UTF-8 key."))?;
-    let key = key.trim();
-    if key.len() > MAX_KEY {
-        return Err(too_long());
-    }
-    if key.is_empty() {
-        return Err((2, "Expected a key."));
-    }
-    if key.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err((2, "A key is one line without spaces or control characters."));
-    }
-    if !key.is_ascii() {
-        return Err((2, "Expected a visible ASCII key."));
-    }
-    Ok(key.to_owned())
-}
-
-/// Development builds can shorten the wait, so tests can reach it.
-pub(crate) fn timeout() -> Duration {
-    #[cfg(debug_assertions)]
-    if let Some(millis) = std::env::var("AXIO_DEV_AUTH_TIMEOUT_MS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-    {
-        return Duration::from_millis(millis);
-    }
-    TIMEOUT
-}
-
-/// What one event did to a key being entered.
-pub(crate) enum Edited {
-    Pending,
-    Cancelled,
-    /// Enter was pressed or the key grew too long. The key is taken.
-    Entered(Result<String, Failure>),
-}
-
-/// Applies a key press or paste to `key`. Enter checks the key; Esc,
-/// Ctrl+C and Ctrl+D on an empty key cancel; Ctrl+U clears it.
-pub(crate) fn edit(key: &mut String, event: Event) -> Edited {
-    match event {
-        // Whitespace around a pasted key is trimmed later, so allow for
-        // a line ending before refusing.
-        Event::Paste(text) if key.len() + text.len() > MAX_KEY + 2 => {
-            key.clear();
-            return Edited::Entered(Err(too_long()));
-        }
-        Event::Paste(text) => key.push_str(&text),
-        Event::Key(pressed) => {
-            let ctrl = pressed.mods.contains(Modifiers::CTRL);
-            match pressed.code {
-                KeyCode::Escape => return Edited::Cancelled,
-                KeyCode::Char('c') if ctrl => return Edited::Cancelled,
-                KeyCode::Char('d') if ctrl && key.is_empty() => return Edited::Cancelled,
-                KeyCode::Char('u') if ctrl => key.clear(),
-                KeyCode::Enter => {
-                    return Edited::Entered(checked(std::mem::take(key).into_bytes()));
-                }
-                KeyCode::Backspace => {
-                    key.pop();
-                }
-                KeyCode::Char(c) if pressed.mods.without(Modifiers::SHIFT).is_empty() => {
-                    key.push(c);
-                }
-                _ => {}
-            }
-        }
-        Event::Focus(_)
-        | Event::Resize(_)
-        | Event::Reply(_)
-        | Event::WheelUp
-        | Event::WheelDown => {}
-    }
-    if key.len() > MAX_KEY + 2 {
-        key.clear();
-        return Edited::Entered(Err(too_long()));
-    }
-    Edited::Pending
-}
+#[cfg(test)]
+use axio_protocol::provider::{KEY_LIMIT as MAX_KEY, PROVIDERS};
 
 const DEVELOPMENT: &str =
     "A development endpoint is set for this provider, so it does not use a saved key.";

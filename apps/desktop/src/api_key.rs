@@ -297,7 +297,7 @@ mod tests {
     #[test]
     fn the_command_line_tool_knows_the_same_providers() {
         let auth = include_str!("../../cli/src/auth.rs");
-        let entry = include_str!("../../cli/src/interactive/key_entry.rs");
+        let entry = include_str!("../../../crates/axio-key-entry/src/lib.rs");
         let expected = [
             ("openai", "OpenAI", "OPENAI_API_KEY"),
             ("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),

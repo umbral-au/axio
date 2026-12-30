@@ -1,0 +1,11 @@
+[package]
+name = "axio-key-entry"
+version = "0.1.0-alpha.3"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+axio-protocol = { path = "../axio-protocol" }
+axio-term = { path = "../axio-term" }

@@ -11,13 +11,13 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use axio_key_entry::{
+    Edited, Failure, NO_DATA, NOT_SAVED, TIMED_OUT, UNKNOWN, checked, edit, find, timeout, too_long,
+};
 use axio_protocol::provider::{self, KEY_LIMIT as MAX_KEY, PROVIDERS, Provider};
 use axio_runtime::places::Places;
 use axio_term::{Decoder, Event, Terminal};
 
-use crate::interactive::key_entry::{
-    Edited, Failure, NO_DATA, NOT_SAVED, TIMED_OUT, UNKNOWN, checked, edit, find, timeout, too_long,
-};
 use crate::saved::Store;
 use crate::{print, report};
 
