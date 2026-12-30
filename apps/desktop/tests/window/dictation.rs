@@ -164,12 +164,7 @@ async fn speak(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 // Sends in each way there is, and nothing may go out, stop the recording or
 // lose a word.
-async fn send_waits(
-    handle: WindowHandle<Axio>,
-    cx: &mut AsyncApp,
-    why: &str,
-    keys: &[&'static str],
-) {
+fn send_waits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, why: &str, name: &'static str) {
     let held = |app: &Axio| {
         assert_eq!(app.notice.text, why);
         assert!(app.voice.active.is_some(), "what was said is gone");
@@ -190,24 +185,19 @@ async fn send_waits(
             app.notice.settle();
         })
         .unwrap();
-    for name in keys {
-        key(handle, cx, name, true);
-        key(handle, cx, name, false);
-        handle
-            .update(cx, |app, _, _| {
-                held(app);
-                app.notice.settle();
-            })
-            .unwrap();
-        // One that comes sooner passes for a repeat.
-        cx.background_executor()
-            .timer(Duration::from_millis(150))
-            .await;
-    }
+    key(handle, cx, name, true);
+    key(handle, cx, name, false);
+    handle
+        .update(cx, |app, _, _| {
+            held(app);
+            app.notice.settle();
+        })
+        .unwrap();
 }
 
-// The draft goes out with what is being said, not before.
-async fn send_while_speaking(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+// The draft goes out with what is being said, not before. Each way to send has
+// a recording of its own, because the words come as soon as anything waits.
+async fn send_while_speaking(handle: WindowHandle<Axio>, name: &'static str, cx: &mut AsyncApp) {
     let always = crate::keys::hint("cmd-enter", "ctrl-enter");
     key(handle, cx, "ctrl-space", true);
     handle
@@ -221,7 +211,11 @@ async fn send_while_speaking(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.background_executor()
         .timer(Duration::from_millis(800))
         .await;
-    send_waits(handle, cx, "Still recording what you say.", &[always]).await;
+    send_waits(handle, cx, "Still recording what you say.", always);
+    // A second Return that comes sooner passes for a repeat.
+    cx.background_executor()
+        .timer(Duration::from_millis(150))
+        .await;
     handle
         .read_with(cx, |app, _| assert!(app.recording, "the recording stopped"))
         .unwrap();
@@ -229,7 +223,7 @@ async fn send_while_speaking(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     control(handle, cx, true);
     control(handle, cx, false);
     let writing = "Still writing down what you said.";
-    send_waits(handle, cx, writing, &["enter", always]).await;
+    send_waits(handle, cx, writing, name);
     key(handle, cx, "ctrl-space", false);
     until(handle, cx, "words", |app| app.voice.active.is_none()).await;
     handle
@@ -360,7 +354,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     first_time(handle, cx).await;
     speak(handle, cx).await;
-    send_while_speaking(handle, cx).await;
+    for name in ["enter", crate::keys::hint("cmd-enter", "ctrl-enter")] {
+        send_while_speaking(handle, name, cx).await;
+    }
     handle
         .update(cx, |app, _, _| app.voice_message = None)
         .unwrap();
