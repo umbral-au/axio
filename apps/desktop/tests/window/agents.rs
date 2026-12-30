@@ -1047,36 +1047,43 @@ pub async fn part_of_a_change(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!("Part of a change passed.");
 }
 
-// Both links stand side by side under a turn that waits. The click that brings
-// the window back never goes on without asking. Stop never waits for another.
-async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+/// Where the last link that says `words` is in the conversation.
+pub fn link(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    words: &str,
+) -> gpui::Point<gpui::Pixels> {
     use gpui::EntityInputHandler;
-    let link = |cx: &mut AsyncApp, words: &str| {
-        // The keyboard goes back from the last link and brings each into view.
-        let (view, at) = handle
-            .read_with(cx, |app, _| {
-                let chosen = || {
-                    let text = app.transcript.raw.borrow();
-                    (text.text[text.range()] == *words)
-                        .then(|| text.text[..text.range().start].encode_utf16().count() + 2)
-                };
-                app.transcript.enter(false);
-                while chosen().is_none() {
-                    assert!(app.transcript.step(false), "no link: {words}");
-                }
-                (app.transcript.view.clone(), chosen().unwrap())
+    // The keyboard goes back from the last link and brings each into view.
+    let (view, at) = handle
+        .read_with(cx, |app, _| {
+            let chosen = || {
+                let text = app.transcript.raw.borrow();
+                (text.text[text.range()] == *words)
+                    .then(|| text.text[..text.range().start].encode_utf16().count() + 2)
+            };
+            app.transcript.enter(false);
+            while chosen().is_none() {
+                assert!(app.transcript.step(false), "no link: {words}");
+            }
+            (app.transcript.view.clone(), chosen().unwrap())
+        })
+        .unwrap();
+    draw(handle, cx);
+    gpui::AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| {
+            view.update(cx, |pane, cx| {
+                let place = pane.bounds_for_range(at..at, Default::default(), w, cx);
+                place.expect("a link out of view").center()
             })
-            .unwrap();
-        draw(handle, cx);
-        gpui::AnyWindowHandle::from(handle)
-            .update(cx, |_, w, cx| {
-                view.update(cx, |pane, cx| {
-                    let place = pane.bounds_for_range(at..at, Default::default(), w, cx);
-                    place.expect("a link out of view").center()
-                })
-            })
-            .unwrap()
-    };
+        })
+        .unwrap()
+}
+
+// Both links stand side by side under a turn that waits. The click that brings
+// the window back never goes on without asking. The link for Stop asks, and its
+// buttons take that click without a question.
+async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let alone = |cx: &AsyncApp| {
         handle
             .read_with(cx, |app, _| app.project().chat().agent.alone())
@@ -1084,32 +1091,47 @@ async fn clicks_on_links(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     let (go_on, stop) = ("Go on without asking", "Stop");
     for marked in [true, false] {
-        let at = link(cx, go_on);
+        let at = link(handle, cx, go_on);
         click_to_the_front(handle, cx, at, marked);
         // A link is followed a moment later.
         let moment = std::time::Duration::from_millis(100);
         cx.background_executor().timer(moment).await;
         assert!(!alone(cx), "a click to the front went on without asking");
-        for place in [None, Some("stop"), Some("stop-head")] {
-            // The header has its own only while the chat is covered.
+        let at = link(handle, cx, stop);
+        click_to_the_front(handle, cx, at, marked);
+        until(handle, cx, "the question before a stop", |app| {
+            app.confirming
+        })
+        .await;
+        answer(handle, cx, 0).await;
+        for place in ["stop", "stop-head"] {
+            // The header has its own only while the chat is covered. Each has
+            // only just come up, so it says that the click came too soon.
             let covers = |cx: &mut AsyncApp, covered| {
                 handle
                     .update(cx, |app, _, _| app.work_mut().expanded = covered)
                     .unwrap();
             };
-            covers(cx, place == Some("stop-head"));
-            let at = match place {
-                None => link(cx, stop),
-                Some(id) => drawn(handle, cx, &id.into()).expect(id).center(),
-            };
+            covers(cx, place == "stop");
+            draw(handle, cx);
+            covers(cx, place == "stop-head");
+            let at = drawn(handle, cx, &place.into()).expect(place).center();
             click_to_the_front(handle, cx, at, marked);
-            let what = format!("the question before a stop, clicked at {place:?}");
-            until(handle, cx, &what, |app| app.confirming).await;
-            answer(handle, cx, 0).await;
+            handle
+                .update(cx, |app, w, _| {
+                    assert!(!app.confirming && !w.has_active_prompt(), "{place} asked");
+                    let turn = app.project().chat().agent.target();
+                    assert!(turn.is_some(), "{place} stopped it too soon");
+                    let told = &app.notice.text;
+                    assert_eq!(told, "Click Stop again to stop this turn.", "{place}");
+                    app.notice.settle();
+                })
+                .unwrap();
             covers(cx, false);
+            draw(handle, cx);
         }
     }
-    let at = link(cx, go_on);
+    let at = link(handle, cx, go_on);
     super::interaction::click(handle, cx, at, 1);
     let goes_on = |app: &Axio| app.project().chat().agent.alone();
     until(handle, cx, "the turn that goes on", goes_on).await;
@@ -1281,10 +1303,13 @@ async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().insert("");
         })
         .unwrap();
-    // The click that brings the window back is enough for Stop.
+    // The click that brings the window back is enough for Stop, once that has
+    // been there for a while.
+    cx.background_executor()
+        .timer(Duration::from_millis(750))
+        .await;
     let stop = drawn(handle, cx, &"stop".into()).expect("no Stop").center();
     click_to_the_front(handle, cx, stop, true);
-    answer(handle, cx, 1).await;
     assert_eq!(finish(handle, cx).await, "Stopped");
     // The button that was clicked went with the turn.
     draw(handle, cx);

@@ -59,6 +59,13 @@ impl Turn {
         writeln!(self.record, "{event}").unwrap();
     }
 
+    /// The turn is over by itself. The app removes its folder, which this gives.
+    pub(super) fn ends(mut self) -> PathBuf {
+        self.says(json!({"type":"turn.ended","outcome":"completed"}));
+        self.engine.unlock().unwrap();
+        self.dir
+    }
+
     pub(super) fn answer(&self, request: u64) -> Option<Value> {
         let bytes = std::fs::read(self.dir.join(format!("answer-{request}"))).ok()?;
         Some(serde_json::from_slice(&bytes).unwrap())

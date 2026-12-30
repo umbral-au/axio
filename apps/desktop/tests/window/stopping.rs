@@ -1,0 +1,822 @@
+// Stops turns with a click and with the shortcut, whose question a second press
+// answers. Nobody can take back an approval, a message or a command, so the keys
+// after the shortcut must do none of that. Most turns are made up, see
+// `other_agents`, and end when a step says so.
+use super::access::{answer, next_question};
+use super::agents::ready;
+use super::interaction::{FRONT, click, draw, hold, mouse, wait_for_answer};
+use super::keyboard::{Kept, asked, command, named, question, settled, walk};
+use super::other_agents::{Turn, act, room, until};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::{drawn, front::LOOKED, press};
+use crate::{StopAgent, chats, files, terminal, turns};
+use gpui::{AnyWindowHandle, Focusable, MouseButton, PlatformInput};
+use serde_json::json;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+const DRAFT: &str = "Low tide words";
+const ASKS: &str = "Stop this turn?";
+
+/// What somebody can press after the shortcut without a stop, and whether they
+/// had a look at the question before.
+const KEYS: [(bool, &[&str]); 4] = [
+    (true, &["enter"]),
+    (true, &["space"]),
+    (true, &["tab", "tab", "enter"]),
+    (false, &["tab", "enter", "space", "escape"]),
+];
+
+async fn wait(cx: &AsyncApp, ms: u64) {
+    let timer = cx.background_executor().timer(Duration::from_millis(ms));
+    timer.await;
+}
+
+fn target(app: &Axio) -> Option<u64> {
+    app.project().chat().agent.target()
+}
+
+fn works(app: &Axio) -> bool {
+    target(app).is_some()
+}
+
+fn runs(app: &Axio) -> bool {
+    app.project().chat().agent.running()
+}
+
+fn queued(app: &Axio) -> usize {
+    app.project().chat().follow_ups.len()
+}
+
+fn is<T>(handle: WindowHandle<Axio>, cx: &AsyncApp, what: impl Fn(&Axio) -> T) -> T {
+    handle.read_with(cx, |app, _| what(app)).unwrap()
+}
+
+fn dispatch(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
+}
+
+/// The shortcut goes down or comes up, and the next frame shows what it did.
+fn shortcut(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: Option<bool>) {
+    let key = crate::keys::hint("cmd-.", "ctrl-.");
+    let keystroke = gpui::Keystroke::parse(key).unwrap();
+    let event = match down {
+        Some(is_held) => PlatformInput::KeyDown(gpui::KeyDownEvent {
+            keystroke,
+            is_held,
+            prefer_character_input: false,
+        }),
+        None => PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+    };
+    dispatch(handle, cx, event);
+    draw(handle, cx);
+}
+
+/// Presses it once. X11 takes a press right after a release for a repeat.
+async fn tap(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    shortcut(handle, cx, Some(false));
+    shortcut(handle, cx, None);
+    wait(cx, 150).await;
+}
+
+fn asks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, title: &str) -> bool {
+    handle
+        .update(cx, |app, w, cx| {
+            app.confirming && w.has_active_prompt() && crate::decision::latest_title(cx) == title
+        })
+        .unwrap()
+}
+
+fn to_stop(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let stop = cx.update(turns::stop::focus);
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.focus(&stop, cx))
+        .unwrap();
+    draw(handle, cx);
+    let there = AnyWindowHandle::from(handle).update(cx, |_, w, _| stop.is_focused(w));
+    assert!(there.unwrap(), "Stop is not on screen");
+}
+
+fn to_box(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    draw(handle, cx);
+}
+
+fn to_file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            w.focus(&app.document.view.focus_handle(cx), cx)
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+fn to_shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| w.focus(&app.terminal_focus, cx))
+        .unwrap();
+    draw(handle, cx);
+}
+
+/// Writes as somebody who dictates, and waits until the app has heard of it.
+async fn write(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            assert!(app.editor.insert(app.editor.draft_stamp(), text));
+        })
+        .unwrap();
+    until(handle, cx, "the draft", |app| {
+        app.project().chat().note == app.editor.text()
+    })
+    .await;
+}
+
+async fn begins(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Turn {
+    let turn = Turn::new(handle, "review", cx);
+    until(handle, cx, "the turn", works).await;
+    turn
+}
+
+/// The chat is as it was before a turn that is made up.
+async fn clean(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Option<Turn>) {
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().follow_ups.clear();
+            app.editor.select_all();
+            app.editor.raw.borrow_mut().insert("");
+            app.capture();
+            app.notice.settle();
+        })
+        .unwrap();
+    draw(handle, cx);
+    if let Some(turn) = turn {
+        ends(handle, cx, turn).await;
+    }
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent = Default::default()
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Turn) {
+    let folder = turn.ends();
+    let over = |app: &Axio| !runs(app) && !folder.exists();
+    until(handle, cx, "the end of the turn", over).await;
+    // The next frame shows where the keyboard went.
+    draw(handle, cx);
+}
+
+fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let tide = files::Command::Open("tide.txt".into());
+    act(handle, cx, Command::Files(tide));
+    assert!(is(handle, cx, |app| app.project().editing()));
+}
+
+/// Types a command in a terminal that fills the window, and does not run it.
+async fn types(handle: WindowHandle<Axio>, cx: &mut AsyncApp, line: &str) {
+    if is(handle, cx, |app| app.work().shell().is_none()) {
+        handle
+            .update(cx, |app, w, cx| app.show_terminal(w, cx))
+            .unwrap();
+        // What is typed before the shell reads it is on screen twice for a while.
+        keys(handle, cx, "echo low-tide\r");
+        shows(handle, cx, "low-tide").await;
+        act(handle, cx, Command::Terminal(terminal::Command::Expand));
+    }
+    to_shell(handle, cx);
+    keys(handle, cx, line);
+    until(handle, cx, "the typed command", |app| {
+        let shell = Kept::now(app).shell.unwrap();
+        shell.trim_end().ends_with(line)
+    })
+    .await;
+}
+
+fn keys(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    handle
+        .update(cx, |app, w, cx| app.send_keys(text.as_bytes(), w, cx))
+        .unwrap();
+}
+
+/// Waits until a command has written this line.
+async fn shows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, words: &str) {
+    until(handle, cx, words, |app| {
+        let shell = Kept::now(app).shell.unwrap();
+        shell.lines().any(|line| line.trim() == words)
+    })
+    .await;
+    settled(handle, cx).await;
+}
+
+/// Closes the file and the terminal.
+async fn shut(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, _, _| app.project_mut().dock = None)
+        .unwrap();
+    let shell = is(handle, cx, |app| app.work().terminals.current());
+    if let Some(id) = shell.filter(|_| is(handle, cx, |app| app.work().shell().is_some())) {
+        act(handle, cx, Command::Terminal(terminal::Command::Close(id)));
+        if is(handle, cx, |app| app.confirming) {
+            answer(handle, cx, 1).await;
+        }
+        handle
+            .update(cx, |app, _, _| {
+                (app.work_mut().panel, app.work_mut().expanded) = (false, false);
+            })
+            .unwrap();
+    }
+    to_box(handle, cx);
+}
+
+/// All that a key could change by mistake, and where the keyboard is.
+async fn all(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+) -> (
+    Kept,
+    usize,
+    Option<u64>,
+    Option<u64>,
+    Option<gpui::FocusHandle>,
+) {
+    let kept = settled(handle, cx).await;
+    let asks = |app: &Axio| app.project().chat().agent.asks().map(|(_, it)| it);
+    let (queue, turn, request) = is(handle, cx, |app| (queued(app), target(app), asks(app)));
+    let keyboard = AnyWindowHandle::from(handle).update(cx, |_, w, cx| w.focused(cx));
+    (kept, queue, turn, request, keyboard.unwrap())
+}
+
+// Whatever comes after the shortcut is for its question. The turn goes on, and
+// the keyboard comes back to where it was.
+async fn harmless(handle: WindowHandle<Axio>, cx: &mut AsyncApp, place: &str) {
+    let before = all(handle, cx).await;
+    assert!(before.2.is_some(), "{place}: no turn");
+    for (looked, keys) in KEYS {
+        let case = format!("{place}: {keys:?}, after a look: {looked}");
+        LOOKED.set(looked);
+        tap(handle, cx).await;
+        assert!(asks(handle, cx, ASKS), "{case}: it did not ask");
+        for key in keys {
+            assert!(asks(handle, cx, ASKS), "{case}: gone before {key}");
+            let repeats = if matches!(*key, "enter" | "space") {
+                3
+            } else {
+                0
+            };
+            hold(handle, cx, key, repeats);
+            draw(handle, cx);
+        }
+        LOOKED.set(true);
+        wait_for_answer(handle, cx).await;
+        // What a key opens or sends can come a moment later.
+        wait(cx, 30).await;
+        assert_eq!(all(handle, cx).await, before, "{case}");
+    }
+}
+
+// Two presses stop the turn, and nothing else happens. The second one can be
+// held for long.
+async fn stops(handle: WindowHandle<Axio>, cx: &mut AsyncApp, place: &str) {
+    let mut before = all(handle, cx).await;
+    LOOKED.set(false);
+    tap(handle, cx).await;
+    assert!(asks(handle, cx, ASKS), "{place}: it did not ask");
+    shortcut(handle, cx, Some(false));
+    LOOKED.set(true);
+    until(handle, cx, "the second press to stop it", |app| !works(app)).await;
+    for _ in 0..5 {
+        shortcut(handle, cx, Some(true));
+        let again = AnyWindowHandle::from(handle).update(cx, |_, w, _| w.has_active_prompt());
+        assert!(!again.unwrap(), "{place}: a held key asked again");
+    }
+    shortcut(handle, cx, None);
+    before.2 = None;
+    assert_eq!(all(handle, cx).await, before, "{place}");
+}
+
+async fn message_box(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    write(handle, cx, DRAFT).await;
+    let turn = begins(handle, cx).await;
+    to_box(handle, cx);
+    // Whoever writes sends or queues with Return.
+    wait(cx, 750).await;
+    harmless(handle, cx, "the message box").await;
+    list_key(handle, cx, "enter");
+    assert_eq!(is(handle, cx, queued), 1, "the draft was not for Return");
+
+    // One waits already, so there is a button that queues the next.
+    write(handle, cx, DRAFT).await;
+    list_key(handle, cx, "tab");
+    let ways = ["enter", "space"];
+    for (n, key) in ways.into_iter().enumerate() {
+        harmless(handle, cx, "Queue").await;
+        list_key(handle, cx, key);
+        assert_eq!(is(handle, cx, queued), n + 2, "{key} was not on Queue");
+        write(handle, cx, DRAFT).await;
+        list_key(handle, cx, "tab");
+    }
+    to_box(handle, cx);
+    stops(handle, cx, "the message box").await;
+    clean(handle, cx, Some(turn)).await;
+}
+
+async fn file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let turn = begins(handle, cx).await;
+    open(handle, cx);
+    let before = is(handle, cx, |app| app.document.text());
+    to_file(handle, cx);
+    harmless(handle, cx, "a file").await;
+    list_key(handle, cx, "enter");
+    let after = is(handle, cx, |app| app.document.text());
+    assert_ne!(after, before, "the file did not have the keyboard");
+    list_key(handle, cx, crate::keys::hint("cmd-z", "ctrl-z"));
+    // The app hears of it a moment later.
+    wait(cx, 30).await;
+    stops(handle, cx, "a file").await;
+    assert_eq!(is(handle, cx, |app| app.document.text()), before);
+    clean(handle, cx, Some(turn)).await;
+    shut(handle, cx).await;
+}
+
+// Return runs what is typed there. The shell gets Ctrl+. itself, so on the other
+// systems the shortcut comes from Stop in the header.
+async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let turn = begins(handle, cx).await;
+    types(handle, cx, "echo ebb-tide").await;
+    if !cfg!(target_os = "macos") {
+        to_stop(handle, cx);
+    }
+    harmless(handle, cx, "a large terminal").await;
+    stops(handle, cx, "a large terminal").await;
+    to_shell(handle, cx);
+    list_key(handle, cx, "enter");
+    shows(handle, cx, "ebb-tide").await;
+    clean(handle, cx, Some(turn)).await;
+    shut(handle, cx).await;
+}
+
+// The keyboard is on the button that allows something, long enough for it to
+// count.
+async fn approval(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let mut turn = begins(handle, cx).await;
+    for (number, asks) in [(1, false), (2, true)] {
+        turn.says(if asks {
+            question(number)
+        } else {
+            command(number)
+        });
+        until(handle, cx, "the request", asked(Some(number))).await;
+        if asks {
+            handle
+                .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
+                .unwrap();
+            list_key(handle, cx, "2");
+        }
+        walk(handle, cx, if asks { 2 } else { 3 });
+        ready(handle, cx).await;
+        harmless(handle, cx, "the button that allows it").await;
+        assert_eq!(turn.answer(number), None);
+        ready(handle, cx).await;
+        list_key(handle, cx, "enter");
+        until(handle, cx, "the answer", asked(None)).await;
+        let yes = if asks {
+            json!({"request":number,"answers":[{"options":[1]}]})
+        } else {
+            json!({"request":number,"allow":true})
+        };
+        assert_eq!(turn.answer(number), Some(yes), "it had not the keyboard");
+    }
+
+    // The shortcut answers no other question, not even one before a command.
+    let mut long = command(3);
+    long["action"] = "make low\n".repeat(30).trim_end().into();
+    turn.says(long);
+    until(handle, cx, "the long command", asked(Some(3))).await;
+    let run = is(handle, cx, target).unwrap();
+    press(handle, cx, "review-action");
+    ready(handle, cx).await;
+    press(handle, cx, named("approve-open", run, 3));
+    answers_nothing(handle, cx).await;
+    assert_eq!(turn.answer(3), None, "the shortcut allowed it");
+    act(handle, cx, Command::Turns(turns::Command::Stop));
+    assert!(asks(handle, cx, ASKS));
+    list_key(handle, cx, "escape");
+    wait_for_answer(handle, cx).await;
+    clean(handle, cx, Some(turn)).await;
+
+    act(handle, cx, Command::Turns(turns::Command::Access));
+    answers_nothing(handle, cx).await;
+}
+
+async fn answers_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let title = cx.update(|cx| crate::decision::latest_title(cx).to_owned());
+    assert!(title != ASKS && asks(handle, cx, &title), "{title}");
+    for _ in 0..3 {
+        tap(handle, cx).await;
+        assert!(asks(handle, cx, &title), "the shortcut answered: {title}");
+    }
+    list_key(handle, cx, "escape");
+    wait_for_answer(handle, cx).await;
+}
+
+// The first press can go on for as long as it likes.
+async fn held(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let turn = begins(handle, cx).await;
+    let x11 = cx.update(|cx| cx.compositor_name() == "X11");
+    let still = |cx: &mut AsyncApp, why: &str| {
+        assert!(asks(handle, cx, ASKS), "{why} answered it");
+        assert!(is(handle, cx, works), "{why} stopped the turn");
+    };
+    shortcut(handle, cx, Some(false));
+    for _ in 0..20 {
+        shortcut(handle, cx, Some(true));
+        still(cx, "a repeat with a mark");
+    }
+    // Only macOS says for sure which press is a repeat, and nothing else.
+    if !cfg!(target_os = "macos") {
+        for _ in 0..20 {
+            shortcut(handle, cx, Some(false));
+            still(cx, "a repeat without a mark");
+        }
+    }
+    if x11 {
+        for _ in 0..20 {
+            shortcut(handle, cx, None);
+            shortcut(handle, cx, Some(false));
+            still(cx, "a repeat in two parts");
+        }
+    }
+    shortcut(handle, cx, None);
+    wait(cx, 150).await;
+    // Another window can have got the release.
+    for front in [false, true] {
+        FRONT.set(front);
+        draw(handle, cx);
+    }
+    if !cfg!(target_os = "macos") {
+        tap(handle, cx).await;
+        still(cx, "a key from before another window");
+    }
+    tap(handle, cx).await;
+    until(handle, cx, "a new press to stop it", |app| !works(app)).await;
+    clean(handle, cx, Some(turn)).await;
+}
+
+// Whoever gets to Stop with the keyboard, or chooses it in the menu, is asked.
+async fn asks_first(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    write(handle, cx, DRAFT).await;
+    let turn = begins(handle, cx).await;
+    for way in ["enter", "space", "menu"] {
+        to_stop(handle, cx);
+        let before = all(handle, cx).await;
+        if way == "menu" {
+            AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| w.dispatch_action(Box::new(StopAgent), cx))
+                .unwrap();
+            next_question(handle, cx, ASKS).await;
+        } else {
+            hold(handle, cx, way, 0);
+            draw(handle, cx);
+        }
+        assert!(asks(handle, cx, ASKS), "{way} did not ask");
+        list_key(handle, cx, "enter");
+        wait_for_answer(handle, cx).await;
+        assert_eq!(all(handle, cx).await, before, "{way}");
+    }
+    // Tab and Return stop it, as they answer every question.
+    to_box(handle, cx);
+    tap(handle, cx).await;
+    list_key(handle, cx, "tab");
+    list_key(handle, cx, "enter");
+    until(handle, cx, "Return to stop it", |app| !works(app)).await;
+    let kept = is(handle, cx, |app| (queued(app), app.editor.text()));
+    assert_eq!(kept, (0, DRAFT.into()));
+    clean(handle, cx, Some(turn)).await;
+}
+
+// A click leaves the keyboard where it is. If that was on Stop itself, which goes
+// with the turn, neither a file beside the chat nor a terminal that fills the
+// window gets the next Return.
+async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    for (large, on_stop) in [(false, false), (false, true), (true, false), (true, true)] {
+        let turn = begins(handle, cx).await;
+        if large {
+            types(handle, cx, "echo neap-tide").await;
+        } else {
+            open(handle, cx);
+            to_file(handle, cx);
+        }
+        let kept = settled(handle, cx).await;
+        if on_stop {
+            to_stop(handle, cx);
+        }
+        wait(cx, 750).await;
+        let stop = if large { "stop-head" } else { "stop" };
+        let at = drawn(handle, cx, &stop.into()).expect(stop).center();
+        click(handle, cx, at, 1);
+        draw(handle, cx);
+        assert!(!is(handle, cx, works), "the click did not stop it");
+        ends(handle, cx, turn).await;
+        let place = handle.update(cx, |app, w, cx| {
+            let places = [
+                ("the box", app.editor.focused(w, cx)),
+                ("the file", app.document.focused(w, cx)),
+                ("the terminal", app.terminal_focus.is_focused(w)),
+                ("nothing", app.focus.is_focused(w)),
+            ];
+            places.into_iter().find(|(_, here)| *here).map(|it| it.0)
+        });
+        let expected = match (large, on_stop) {
+            (false, false) => "the file",
+            (true, false) => "the terminal",
+            (false, true) => "the box",
+            (true, true) => "nothing",
+        };
+        assert_eq!(place.unwrap(), Some(expected));
+        if on_stop {
+            list_key(handle, cx, "enter");
+        }
+        assert_eq!(settled(handle, cx).await, kept, "large: {large}");
+        clean(handle, cx, None).await;
+        shut(handle, cx).await;
+    }
+}
+
+fn told(handle: WindowHandle<Axio>, cx: &AsyncApp, text: &str) {
+    assert_eq!(is(handle, cx, |app| app.notice.text.clone()), text);
+}
+
+// Which clicks on Stop do nothing.
+async fn wrong_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let turn = begins(handle, cx).await;
+    let goes_on = |cx: &mut AsyncApp, why: &str| {
+        let asks = AnyWindowHandle::from(handle).update(cx, |_, w, _| w.has_active_prompt());
+        assert!(!asks.unwrap() && is(handle, cx, works), "{why}");
+    };
+    let at = drawn(handle, cx, &"stop".into()).unwrap().center();
+    wait(cx, 750).await;
+    // Another page is over the chat, and its time starts again after that.
+    act(
+        handle,
+        cx,
+        Command::Activity(crate::activity::Command::List),
+    );
+    list_key(handle, cx, "escape");
+    draw(handle, cx);
+    for (count, why) in [(1, "an early click"), (2, "one more")] {
+        click(handle, cx, at, count);
+        goes_on(cx, why);
+        told(handle, cx, "Click Stop again to stop this turn.");
+    }
+    wait(cx, 750).await;
+    // Another button of the mouse presses nothing and takes no keyboard.
+    to_box(handle, cx);
+    let right = gpui::MouseDownEvent {
+        button: MouseButton::Right,
+        position: at,
+        click_count: 1,
+        ..Default::default()
+    };
+    dispatch(handle, cx, PlatformInput::MouseDown(right));
+    let up = gpui::MouseUpEvent {
+        button: MouseButton::Right,
+        position: at,
+        click_count: 1,
+        ..Default::default()
+    };
+    dispatch(handle, cx, PlatformInput::MouseUp(up.clone()));
+    mouse(handle, cx, at, true, 1);
+    dispatch(handle, cx, PlatformInput::MouseUp(up));
+    goes_on(cx, "the right button stopped it");
+    let here = handle.update(cx, |app, w, cx| app.editor.focused(w, cx));
+    assert!(here.unwrap(), "Stop took the keyboard");
+    // These clicks began beside the button.
+    let beside = at - gpui::point(gpui::px(0.), gpui::px(200.));
+    click(handle, cx, beside, 1);
+    for count in [2, 3] {
+        click(handle, cx, at, count);
+        goes_on(cx, "a run from elsewhere stopped it");
+    }
+    click(handle, cx, at, 1);
+    assert!(!is(handle, cx, works), "the click did not stop it");
+    told(handle, cx, "Stopping this turn. What it has done stays.");
+    clean(handle, cx, Some(turn)).await;
+}
+
+fn sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    act(handle, cx, Command::Turns(turns::Command::Ask));
+}
+
+// The next turn comes from the queue while the question is open. The second press
+// was for the one before, and does not get to it.
+async fn next_turn(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf) {
+    let first = r#"{"replies":[[{"text":"High."},{"pause_ms":400}]]}"#;
+    let waits = r#"{"replies":[[{"tool_call":{"id":"w","name":"write_file","arguments":{"path":"new.txt","content":"x"}}}]]}"#;
+    let goes = r#"{"replies":[[{"pause_ms":20000}]]}"#;
+    for reply in [goes, waits] {
+        std::fs::write(script, first).unwrap();
+        write(handle, cx, "Which tide is it?").await;
+        sends(handle, cx);
+        until(handle, cx, "the reply", |app| {
+            let last = app.project().chat().agent.history.last();
+            last.is_some_and(|it| it.text.contains("High."))
+        })
+        .await;
+        let turn = is(handle, cx, target);
+        std::fs::write(script, reply).unwrap();
+        write(handle, cx, "Make a file").await;
+        sends(handle, cx);
+        write(handle, cx, DRAFT).await;
+        tap(handle, cx).await;
+        assert!(asks(handle, cx, ASKS), "the first turn was over too soon");
+        until(handle, cx, "the next turn", |app| {
+            let agent = &app.project().chat().agent;
+            agent.target().is_some_and(|it| Some(it) != turn)
+                && (reply == goes || agent.pending_review().is_some())
+        })
+        .await;
+        let next = is(handle, cx, target);
+        tap(handle, cx).await;
+        wait_for_answer(handle, cx).await;
+        wait(cx, 30).await;
+        is(handle, cx, |app| {
+            assert_eq!(target(app), next, "it stopped the next turn");
+            let waiting = app.project().chat().agent.pending_review().is_some();
+            assert_eq!(waiting, reply == waits, "it answered");
+            assert_eq!((queued(app), app.editor.text()), (0, DRAFT.into()));
+        });
+        act(handle, cx, Command::Turns(turns::Command::StopNow));
+        until(handle, cx, "the end", |app| !runs(app)).await;
+        clean(handle, cx, None).await;
+    }
+}
+
+// Stop comes up where Send was, and Send where Stop was. Somebody who goes on
+// clicking there neither stops what they sent nor sends what they write next. The
+// left button can come up while the right one is down, and then the system says
+// that it was a single click.
+async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf) {
+    std::fs::write(script, r#"{"replies":[[{"pause_ms":20000}]]}"#).unwrap();
+    write(handle, cx, "Which tide is it?").await;
+    wait(cx, 750).await;
+    let at = drawn(handle, cx, &"send".into()).unwrap().center();
+    click(handle, cx, at, 1);
+    until(handle, cx, "the turn", works).await;
+    let stop = drawn(handle, cx, &"stop".into()).unwrap();
+    assert!(stop.contains(&at), "{stop:?} is not at {at:?}");
+    for count in [2, 3, 1] {
+        click(handle, cx, at, count);
+        assert!(is(handle, cx, works), "click {count} stopped what it sent");
+    }
+    write(handle, cx, DRAFT).await;
+    wait(cx, 750).await;
+    let at = stop.center();
+    click(handle, cx, at, 1);
+    until(handle, cx, "the turn to stop", |app| !runs(app)).await;
+    draw(handle, cx);
+    let send = drawn(handle, cx, &"send".into()).unwrap();
+    assert!(send.contains(&at), "{send:?} is not at {at:?}");
+    let still = |cx: &AsyncApp, what: &str| {
+        is(handle, cx, |app| {
+            assert!(!runs(app) && !app.confirming, "{what} sent it");
+            assert_eq!(app.editor.text(), DRAFT, "{what}");
+        });
+    };
+    click(handle, cx, at, 1);
+    still(cx, "a click that was for Stop");
+    told(handle, cx, "Click Send again.");
+    for count in 2..6 {
+        wait(cx, 200).await;
+        click(handle, cx, at, count);
+        still(cx, "a click");
+    }
+    mouse(handle, cx, at, true, 6);
+    let right = gpui::MouseDownEvent {
+        button: MouseButton::Right,
+        position: at,
+        click_count: 1,
+        ..Default::default()
+    };
+    dispatch(handle, cx, PlatformInput::MouseDown(right));
+    mouse(handle, cx, at, false, 1);
+    still(cx, "the left button of two");
+    // A screen reader presses Send for its own sake.
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| crate::question::reader_click(at, w, cx))
+        .unwrap();
+    assert!(is(handle, cx, runs), "Send did nothing");
+    until(handle, cx, "the last turn", works).await;
+    act(handle, cx, Command::Turns(turns::Command::StopNow));
+    until(handle, cx, "its end", |app| !runs(app)).await;
+    clean(handle, cx, None).await;
+}
+
+// The click that brings the window back stops the turn that the button was for.
+// macOS and Wayland mark its press. Windows sends the press before it says that
+// the window is in front.
+async fn first_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf) {
+    let front = |cx: &mut AsyncApp, front| {
+        FRONT.set(front);
+        handle
+            .update(cx, |app, w, cx| app.switched_window(w, cx))
+            .unwrap();
+    };
+    let leave = |cx: &mut AsyncApp| {
+        let stop = drawn(handle, cx, &"stop".into()).unwrap();
+        front(cx, false);
+        stop.center()
+    };
+    // Nothing is drawn before the click is over.
+    let click = |cx: &mut AsyncApp, position, marked: bool| {
+        if marked {
+            front(cx, true);
+        }
+        let down = gpui::MouseDownEvent {
+            position,
+            click_count: 1,
+            first_mouse: marked,
+            ..Default::default()
+        };
+        dispatch(handle, cx, PlatformInput::MouseDown(down));
+        if !marked {
+            front(cx, true);
+        }
+        mouse(handle, cx, position, false, 1);
+    };
+    let goes_on = |cx: &mut AsyncApp, turn: Option<u64>, why: &str| {
+        assert!(turn.is_some() && is(handle, cx, target) == turn, "{why}");
+        told(handle, cx, "Click Stop again to stop this turn.");
+    };
+    let reply = r#"{"replies":[[{"pause_ms":2000},{"text":"High tide."}]]}"#;
+    std::fs::write(script, reply).unwrap();
+    for marked in [true, false] {
+        write(handle, cx, "Which tide is it?").await;
+        sends(handle, cx);
+        until(handle, cx, "the turn", works).await;
+        let first = is(handle, cx, target);
+        let stop = leave(cx);
+        click(cx, stop, marked);
+        goes_on(cx, first, "a click where Send had just been");
+
+        // The next turn begins while the window is behind another one.
+        write(handle, cx, "Which one is next?").await;
+        sends(handle, cx);
+        wait(cx, 750).await;
+        let stop = leave(cx);
+        until(handle, cx, "the next turn", |app| {
+            target(app).is_some_and(|turn| Some(turn) != first)
+        })
+        .await;
+        let next = is(handle, cx, target);
+        click(cx, stop, marked);
+        goes_on(cx, next, "a click for the turn before");
+
+        draw(handle, cx);
+        wait(cx, 750).await;
+        let stop = leave(cx);
+        // A turn at work goes on drawing there.
+        draw(handle, cx);
+        click(cx, stop, marked);
+        assert!(!is(handle, cx, works), "it did not count, {marked}");
+        until(handle, cx, "the turn to stop", |app| !runs(app)).await;
+        draw(handle, cx);
+    }
+}
+
+pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+    let start = Instant::now();
+    let took = |what: &str| eprintln!("{} s: {what}", start.elapsed().as_secs());
+    room(handle, target, cx).await;
+    message_box(handle, cx).await;
+    took("the message box");
+    file(handle, cx).await;
+    took("a file");
+    shell(handle, cx).await;
+    took("a terminal");
+    approval(handle, cx).await;
+    took("an approval");
+    held(handle, cx).await;
+    asks_first(handle, cx).await;
+    took("a held key, and what asks");
+    keyboard(handle, cx).await;
+    wrong_clicks(handle, cx).await;
+    took("clicks on a turn that is made up");
+    let script = PathBuf::from(std::env::var_os("AXIO_DEV_SCRIPT").unwrap());
+    act(handle, cx, Command::Chats(chats::Command::New));
+    write(handle, cx, "Which bay is this?").await;
+    sends(handle, cx);
+    answer(handle, cx, 2).await;
+    until(handle, cx, "a reply", |app| !runs(app)).await;
+    next_turn(handle, cx, &script).await;
+    clicks(handle, cx, &script).await;
+    first_click(handle, cx, &script).await;
+    took("all");
+    eprintln!("Stopping passed.");
+}

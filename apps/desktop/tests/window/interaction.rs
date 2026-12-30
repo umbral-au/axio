@@ -1068,7 +1068,7 @@ pub fn press_approve(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool, 
     mouse(handle, cx, position, down, count);
 }
 
-fn mouse(
+pub fn mouse(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     position: gpui::Point<Pixels>,

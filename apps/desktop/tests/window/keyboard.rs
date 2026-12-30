@@ -1,6 +1,6 @@
 // Where the keyboard is once a question of an agent is answered or gone. The
 // turn is made up, see `other_agents`.
-use super::agents::ready;
+use super::agents::{link, ready};
 use super::interaction::{answer_at, choose, draw, hold, press_approve, wait_for_answer};
 use super::other_agents::{Turn, act, room, until};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
@@ -10,12 +10,12 @@ use gpui::{AnyWindowHandle, ElementId, MouseButton, Pixels, PlatformInput, Point
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-fn command(number: u64) -> Value {
+pub(super) fn command(number: u64) -> Value {
     json!({"type":"desktop.review","request":number,"tool":"agent","kind":"run",
         "title":"Run a command","action":"make low","outside":false,"repeat":false,"note":true})
 }
 
-fn question(number: u64) -> Value {
+pub(super) fn question(number: u64) -> Value {
     json!({"type":"desktop.question","request":number,"questions":[
         {"text":"Which?","options":[{"label":"High"},{"label":"Low"}]}]})
 }
@@ -24,7 +24,7 @@ fn withdrawn(number: u64) -> Value {
     json!({"type":"request.withdrawn","request":number})
 }
 
-fn asked(number: Option<u64>) -> impl Fn(&Axio) -> bool {
+pub(super) fn asked(number: Option<u64>) -> impl Fn(&Axio) -> bool {
     move |app| app.project().chat().agent.asks().map(|(_, it)| it) == number
 }
 
@@ -41,7 +41,7 @@ fn select(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
-fn named(name: &str, run: u64, number: u64) -> ElementId {
+pub(super) fn named(name: &str, run: u64, number: u64) -> ElementId {
     ElementId::Name(format!("{name}-{run}-{number}").into())
 }
 
@@ -103,7 +103,7 @@ fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
 
 // Walks into the row of buttons with Tab, and to the one `after` the first. A
 // terminal on the way from elsewhere would keep the Tab.
-fn walk(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: usize) {
+pub(super) fn walk(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: usize) {
     handle
         .update(cx, |app, w, cx| {
             w.focus(&gpui::Focusable::focus_handle(&app.transcript.view, cx), cx)
@@ -125,14 +125,14 @@ fn walk(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: usize) {
 /// What nobody meant to change: the draft and, if they are open, the file and
 /// the terminal.
 #[derive(Debug, PartialEq)]
-struct Kept {
+pub(super) struct Kept {
     draft: String,
     file: Option<String>,
-    shell: Option<String>,
+    pub(super) shell: Option<String>,
 }
 
 impl Kept {
-    fn now(app: &Axio) -> Self {
+    pub(super) fn now(app: &Axio) -> Self {
         let shell = app.work().shell();
         Self {
             draft: app.editor.text(),
@@ -592,10 +592,12 @@ async fn used(
         enter(handle, cx, false);
         number += 1;
     }
-    // A press on Stop that ends beside it, while another command comes.
+    // A press on Stop that ends beside it, while another command comes. It
+    // leaves the keyboard where it is, on Decline.
     select(handle, cx);
     turn.says(command(number));
     until(handle, cx, "the command", asked(Some(number))).await;
+    walk(handle, cx, 2);
     let at = place(handle, cx, &"stop".into());
     mouse(handle, cx, MouseButton::Left, at, true);
     let away = gpui::point(at.x, at.y - px(150.));
@@ -674,30 +676,48 @@ async fn asked_again(
     let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
     let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
     let run = run.unwrap().unwrap();
-    select(handle, cx);
-    turn.says(command(number));
-    until(handle, cx, "the command", asked(Some(number))).await;
-    let at = place(handle, cx, &"stop".into());
-    for down in [true, false] {
-        mouse(handle, cx, MouseButton::Left, at, down);
-    }
-    let asks = handle.update(cx, |app, w, _| app.confirming && w.has_active_prompt());
-    assert!(asks.unwrap(), "Stop asked nothing");
-    turn.says(withdrawn(number));
-    number += 1;
-    turn.says(command(number));
-    until(handle, cx, "the next command", asked(Some(number))).await;
-    draw(handle, cx);
-    choose(handle, cx, "Cancel");
-    wait_for_answer(handle, cx).await;
-    draw(handle, cx);
-    cx.background_executor().timer(crate::question::READ).await;
-    kept.harmless(handle, cx, "a stop that was taken back")
+    // Stop asks from the conversation, where it is a link while the agent waits
+    // for its own work, and when it is said. That leaves the keyboard on Decline.
+    let waits = |titles: Value| json!({"type":"agent.waiting","for":titles});
+    turn.says(waits(json!([{"title":"make tide"}])));
+    let offers = |app: &Axio| app.transcript.raw.borrow().text.contains("make tide");
+    until(handle, cx, "the link for Stop", offers).await;
+    for said in [false, true] {
+        select(handle, cx);
+        turn.says(command(number));
+        until(handle, cx, "the command", asked(Some(number))).await;
+        if said {
+            walk(handle, cx, 2);
+            act(handle, cx, Command::Turns(turns::Command::Stop));
+        } else {
+            let at = link(handle, cx, "Stop");
+            for down in [true, false] {
+                mouse(handle, cx, MouseButton::Left, at, down);
+            }
+        }
+        // A link is followed a moment later.
+        until(handle, cx, "the question before a stop", |app| {
+            app.confirming
+        })
         .await;
-    assert_eq!(turn.answer(number), None);
-    turn.says(withdrawn(number));
-    until(handle, cx, "no command", asked(None)).await;
-    number += 1;
+        turn.says(withdrawn(number));
+        number += 1;
+        turn.says(command(number));
+        until(handle, cx, "the next command", asked(Some(number))).await;
+        draw(handle, cx);
+        choose(handle, cx, "Cancel");
+        wait_for_answer(handle, cx).await;
+        draw(handle, cx);
+        cx.background_executor().timer(crate::question::READ).await;
+        let after = format!("a stop that was taken back, said: {said}");
+        kept.harmless(handle, cx, &after).await;
+        assert_eq!(turn.answer(number), None);
+        turn.says(withdrawn(number));
+        until(handle, cx, "no command", asked(None)).await;
+        number += 1;
+    }
+    turn.says(waits(json!([])));
+    until(handle, cx, "the link to go", |app| !offers(app)).await;
 
     for reader in [false, true] {
         let mut long = command(number);
@@ -777,7 +797,7 @@ fn write_note(handle: WindowHandle<Axio>, cx: &mut AsyncApp, number: u64) {
 }
 
 // Waits until the shell writes nothing more, and gives what is there.
-async fn settled(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Kept {
+pub(super) async fn settled(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Kept {
     let end = Instant::now() + Duration::from_secs(10);
     let (mut last, mut since) = (None, Instant::now());
     loop {

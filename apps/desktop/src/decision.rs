@@ -1,6 +1,6 @@
 //! Every question that Axio asks, drawn in the window. It has its own focus
 //! order, so Tab cannot leave a pending decision and reach a control behind it.
-use super::{StopAgent, keys, question, theme::*};
+use super::{StopAgent, question, theme::*};
 use gpui::{
     App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke,
     Modifiers, MouseButton, MouseDownEvent, Pixels, PromptButton, PromptHandle, PromptLevel,
@@ -630,6 +630,7 @@ impl Render for Decision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys;
     use gpui::{MouseClickEvent, MouseUpEvent};
 
     // The system's dialog can start the keyboard on a button that does
