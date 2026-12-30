@@ -26,3 +26,115 @@ pub enum Command {
     Recover,
     Draft,
 }
+
+impl Axio {
+    pub fn run_prompt(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match cmd {
+            Command::MoveDraftTo(target) => self.move_to_chat(&target, window, cx),
+            Command::DropPaths(_) => unreachable!(),
+            Command::AddPicture => self.choose_pictures(window, cx),
+            Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
+            Command::PlacePath(path) => self.place_path(&path, window, cx),
+            Command::MoveDraft | Command::InsertPath | Command::FollowUps => {
+                self.open_picker(crate::Command::Prompt(cmd), window, cx)
+            }
+            Command::AddSelection => self.add_selection(window, cx),
+            Command::QueueFollowUp | Command::NextFollowUp | Command::SendQueued
+                if self.index == 0 =>
+            {
+                self.tell("Open a project first.")
+            }
+            Command::SendQueued => self.resume_queue(window, cx),
+            Command::RemoveFollowUp(item) => self.confirm_removal(item, window, cx),
+            Command::MakeNext(item) => {
+                if self.project_mut().chat_mut().make_next(&item) {
+                    self.tell_queue("Moved to the front of this queue. Nothing sent.");
+                }
+            }
+            Command::QueueFollowUp if self.still_loading() => {}
+            Command::QueueFollowUp | Command::NextFollowUp | Command::LoadFollowUp(_) => {
+                let queue = matches!(cmd, Command::QueueFollowUp);
+                let project = self.project_mut();
+                let result = match cmd {
+                    Command::LoadFollowUp(item) => project.load_follow_up(Some(&item)),
+                    Command::QueueFollowUp => project.chat_mut().queue(),
+                    _ => project.load_follow_up(None),
+                };
+                match result {
+                    Err(reason) => self.tell(reason),
+                    Ok(()) => {
+                        self.editor.forget(&format!(
+                            "chat {} {}",
+                            self.index,
+                            self.project().selected
+                        ));
+                        self.display_chat(window, cx);
+                        if queue {
+                            self.tell_queued(window, cx);
+                        } else {
+                            self.tell_queue("Follow-up loaded for review.");
+                        }
+                    }
+                }
+            }
+            Command::ReusePrompt(run, true) => {
+                match self.project_mut().chat_mut().queue_for_retry(run) {
+                    Err(reason) => self.tell(reason),
+                    Ok(()) => {
+                        self.editor.forget(&format!(
+                            "chat {} {}",
+                            self.index,
+                            self.project().selected
+                        ));
+                        self.display_chat(window, cx);
+                        self.tell_queue(if self.project().queues.is_some() {
+                            "Draft queued. Previous prompt ready for review. Nothing sent."
+                        } else {
+                            "Draft queued in this window only. Previous prompt ready. Nothing sent."
+                        });
+                    }
+                }
+            }
+            Command::ReusePrompt(run, false) => {
+                if let Some(answer) = self.project().chat().retry_target(run)
+                    && !self.project().chat().has_draft()
+                {
+                    let (missing, pictures) = (
+                        answer.pictures.len() < answer.shown.len(),
+                        answer.pictures.clone(),
+                    );
+                    self.focus_editor(window, cx);
+                    if self
+                        .editor
+                        .insert(self.editor.draft_stamp(), &answer.prompt)
+                    {
+                        self.capture_prompt();
+                        self.project_mut().chat_mut().pictures.put(pictures);
+                        if missing {
+                            self.tell(
+                                "Axio no longer has the pictures of this prompt. Add them again.",
+                            );
+                        }
+                    } else {
+                        self.tell("Focus the empty prompt and try again.");
+                    }
+                } else {
+                    self.tell("The draft or turn changed. Nothing replaced.");
+                }
+            }
+            Command::Draft => {
+                self.work_mut().expanded = false;
+                if self.compact(window) {
+                    self.project_mut().dock = None;
+                }
+                self.focus_editor(window, cx);
+            }
+            Command::FollowUpRecovery => self.manage_queues(window, cx),
+            Command::DraftRecovery => self.manage_drafts(false, window, cx),
+            Command::SaveDraft => self.copy_to(crate::Command::Prompt(cmd), window, cx),
+            Command::Recover | Command::RecoverDraft => {
+                self.recover_copy(matches!(cmd, Command::Recover), window, cx)
+            }
+        }
+    }
+}

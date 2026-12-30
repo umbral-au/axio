@@ -1,5 +1,6 @@
 // Changes for a project: which comparison it shows, what a person does with it,
 // and all that writes to a repository. Reading one is in axio-git.
+mod commands;
 pub mod commit;
 mod navigation;
 mod own;
