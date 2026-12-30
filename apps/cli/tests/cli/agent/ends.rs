@@ -782,8 +782,37 @@ echo ran > launched
     );
     let mut turn = begin(&w, "turn-1", &about(&w, "claude", "review"), &[]);
     let events = turn.end();
-    failed(&events, "protocol");
+    let end = failed(&events, "protocol");
+    assert_eq!(end["next"], LOOK);
     assert!(!w.work().join("launched").exists());
+    assert_eq!(delivered(&events), ["not_arrived"]);
+}
+
+const LOOK: &str = "Run `claude` in a terminal to see what is wrong, then send the message again.";
+
+#[test]
+fn a_program_that_cannot_start_is_told_as_such() {
+    let w = Workspace::new();
+    let program = file(&w.0.join("bin"), "claude");
+    put_script(&program, "#!/missing/interpreter\n", "");
+    #[cfg(windows)]
+    {
+        fs::remove_file(&program).unwrap();
+        fs::write(program.with_extension("exe"), "not a program").unwrap();
+    }
+    let mut about = about(&w, "claude", "review");
+    if cfg!(windows) {
+        about["agent"]["program"] = json!(program.with_extension("exe"));
+    }
+    let mut turn = begin(&w, "turn-1", &about, &[]);
+    let events = turn.end();
+    let end = failed(&events, "crashed");
+    let error = end["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("Claude Code could not be started: "),
+        "{end}"
+    );
+    assert_eq!(end["next"], LOOK);
     assert_eq!(delivered(&events), ["not_arrived"]);
 }
 

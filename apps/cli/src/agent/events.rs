@@ -222,6 +222,7 @@ impl Turn {
                 self.ended = Some(Over {
                     cause: end.cause,
                     said: said.map(|said| self.filter.short(&said, REASON)),
+                    next: None,
                 });
                 if !self.work.is_empty() {
                     self.wait();
