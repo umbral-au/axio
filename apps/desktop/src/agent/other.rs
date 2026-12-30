@@ -465,7 +465,7 @@ impl Answer {
         // that never left is not saved.
         let message = Said {
             text: message + saved_as(other.message.unwrap_or(Delivery::Unknown)),
-            maybe: other.message.is_none(),
+            maybe: other.message != Some(Delivery::Arrived),
             unclear: other.message.is_none(),
         };
         let mut words: Vec<_> = other.words.iter().collect();

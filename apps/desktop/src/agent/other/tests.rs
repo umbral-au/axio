@@ -1432,6 +1432,30 @@ fn a_no_from_before_a_stop_is_still_known_when_the_turn_is_picked_up_again() {
 }
 
 #[test]
+fn a_message_that_never_left_does_not_show_the_turn_before_it_twice() {
+    use crate::saved::{Cursor, Part};
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+    let earlier = crate::agent::tests::recorded("is it high?");
+    turn.chat.agent.history.insert(0, earlier);
+    turn.chat.repeats = 2;
+    let last = || Cursor {
+        page: 1,
+        pages: 1,
+        snapshot: "s".into(),
+    };
+    let ask = |text: &str| Part::Question(text.into());
+    let earlier = || vec![ask("is it high?"), Part::Reply("No.".into())];
+    turn.chat.show_saved(earlier(), last());
+    assert_eq!(turn.chat.transcript.as_ref().unwrap().len(), 0);
+    // It can be there as well.
+    let mut saved = earlier();
+    saved.push(ask("check the tide\n\n(This message did not arrive.)"));
+    turn.chat.show_saved(saved, last());
+    assert_eq!(turn.chat.transcript.as_ref().unwrap().len(), 0);
+}
+
+#[test]
 fn a_second_request_never_looks_like_a_first_one() {
     const SAID: &str = "This may already have run in part.";
     let again = |more: Value| {
