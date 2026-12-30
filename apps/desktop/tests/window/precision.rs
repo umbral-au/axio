@@ -1,5 +1,6 @@
 //! Search real editor buffers. Verify the filters also govern the edit.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::{find, search};
 use gpui::{Bounds, Focusable, Pixels, px};
 
 thread_local! {
@@ -39,17 +40,17 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let path = app.project().root.join("ports.rs");
             std::fs::write(&path, SOURCE).unwrap();
             app.act(Command::File("ports.rs".into()), w, cx);
-            app.act(Command::ShowFind, w, cx);
-            app.find_box.set("port", (6, "Find"), 4, "", cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
+            app.find.field.set("port", (6, "Find"), 4, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 10");
+            assert_eq!(app.find.count, "1 of 10");
             path
         })
         .unwrap();
     // Check the largest count that can appear for a one-byte match.
     handle
         .update(cx, |app, _, cx| {
-            app.find_count = "1048576 of 1048576".into();
+            app.find.count = "1048576 of 1048576".into();
             cx.notify();
         })
         .unwrap();
@@ -59,10 +60,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, case);
     handle
         .update(cx, |app, w, cx| {
-            assert_eq!(app.find_count, "1 of 9", "Match case did not exclude PORT");
-            assert!(app.find_box.focused(w, cx));
-            app.act(Command::ShowReplace, w, cx);
-            let field = app.replacement.as_ref().unwrap();
+            assert_eq!(app.find.count, "1 of 9", "Match case did not exclude PORT");
+            assert!(app.find.field.focused(w, cx));
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
+            let field = app.find.replacement.as_ref().unwrap();
             field.set("dock", (11, "Replace with"), 4, "", cx);
             w.focus(&field.view.focus_handle(cx), cx);
         })
@@ -72,8 +73,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     click_filter(handle, cx, 0);
     handle
         .update(cx, |app, w, cx| {
-            assert_eq!(app.find_count, "1 of 4");
-            let field = app.replacement.as_ref().unwrap();
+            assert_eq!(app.find.count, "1 of 4");
+            let field = app.find.replacement.as_ref().unwrap();
             assert!(field.focused(w, cx), "filter stole replacement focus");
             assert_eq!(field.text(), "dock");
         })
@@ -82,24 +83,24 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(
-                app.find_count, "1 of 3",
+                app.find.count, "1 of 3",
                 "Word boundaries missed a code identifier"
             );
-            app.act(Command::FindPrevious, w, cx);
-            assert_eq!(app.find_count, "3 of 3");
+            app.act(Command::Find(find::Command::Previous), w, cx);
+            assert_eq!(app.find.count, "3 of 3");
             let i = SOURCE.rfind("port").unwrap();
             assert_eq!(app.document.selection(), Some(i..i + 4));
-            app.act(Command::ReplaceAll, w, cx);
+            app.act(Command::Find(find::Command::ReplaceAll), w, cx);
             assert_eq!(app.document.text(), EDIT);
-            assert_eq!(app.find_count, "No matches");
+            assert_eq!(app.find.count, "No matches");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), SOURCE);
             app.act(Command::Review, w, cx);
             assert!(app.project().review);
-            app.act(Command::ShowFind, w, cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 3");
+            assert_eq!(app.find.count, "1 of 3");
             let review = app.document.text();
-            app.act(Command::ReplaceAll, w, cx);
+            app.act(Command::Find(find::Command::ReplaceAll), w, cx);
             assert_eq!(app.document.text(), review);
             app.act(Command::Review, w, cx);
             assert_eq!(app.document.text(), EDIT);
@@ -132,7 +133,7 @@ async fn project_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             std::fs::write(app.project().root.join("test-query.rs"), SAMPLE).unwrap();
-            app.act(Command::ProjectSearch, w, cx);
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
             app.field
                 .set("litmus", (12, "Find text in project"), 6, "", cx);
             app.update_picker(0, w, cx);
@@ -168,7 +169,7 @@ async fn project_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.choose(w, cx);
             assert!(app.picker.as_ref().unwrap().pending_open.is_some());
-            app.act(Command::MatchCase, w, cx);
+            app.act(Command::Find(find::Command::MatchCase), w, cx);
             assert!(app.picker.as_ref().unwrap().pending_open.is_none());
         })
         .unwrap();
@@ -189,13 +190,13 @@ async fn project_search(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.document.line(), 3);
             let selected = app.document.selection().unwrap();
             assert_eq!(selected.start, SAMPLE.find("🌊 ").unwrap() + "🌊 ".len());
-            assert_eq!(app.find_count, "1 of 2");
-            app.act(Command::MatchCase, w, cx);
-            assert_eq!(app.find_count, "2 of 3");
-            app.act(Command::NextResult, w, cx);
+            assert_eq!(app.find.count, "1 of 2");
+            app.act(Command::Find(find::Command::MatchCase), w, cx);
+            assert_eq!(app.find.count, "2 of 3");
+            app.act(Command::ProjectSearch(search::Command::Next), w, cx);
             assert_eq!(app.document.line(), 4);
-            assert_eq!(app.find_count, "2 of 2");
-            app.act(Command::ProjectSearch, w, cx);
+            assert_eq!(app.find.count, "2 of 2");
+            app.act(Command::ProjectSearch(search::Command::Open), w, cx);
         })
         .unwrap();
     super::settle(handle, cx).await;

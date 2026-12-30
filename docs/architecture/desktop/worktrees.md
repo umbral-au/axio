@@ -99,7 +99,7 @@ fails instead of waiting. A cancel and the start of the command take the
 same lock, and so do quitting and the start. Either the command never
 starts, or it has started and is stopped.
 
-Before the first copy, Axio [notes](../../../apps/desktop/src/drafts/unfinished.rs)
+Before the first copy, Axio [notes](../../../apps/desktop/src/storage/unfinished.rs)
 in its own data that the set-up was begun, by the number and birth time of
 the folder. The note goes when the set-up worked or the user decided to go
 on, so whatever ended Axio in between leaves it for the lists of

@@ -6,6 +6,7 @@ pub mod branches;
 mod decline;
 mod dictionary;
 mod launch;
+pub mod list;
 pub mod models;
 mod outline;
 mod paths;
@@ -14,7 +15,8 @@ mod removal;
 pub mod search;
 pub mod setup;
 mod shortcuts;
-pub use outline::SymbolJump;
+pub use list::{Back, List, Look, Place};
+pub use outline::{SymbolJump, folded};
 mod transfer;
 pub mod worktrees;
 pub use transfer::DraftTarget;
@@ -48,12 +50,12 @@ pub struct Entry {
     pub label: String,
     pub hint: String,
     pub command: Command,
-    searchable: String,
+    pub searchable: String,
     hidden: bool,
 }
 
 impl Entry {
-    fn new(label: String, hint: &str, command: Command) -> Self {
+    pub(crate) fn new(label: String, hint: &str, command: Command) -> Self {
         Self {
             searchable: label.to_lowercase(),
             hidden: false,
@@ -82,12 +84,13 @@ pub struct Rows {
     pub scroll: gpui::ScrollHandle,
     pub loading: Option<Arc<()>>,
     pub pending_open: Option<(u64, Pending)>,
-    query: Option<String>,
+    pub query: Option<String>,
 }
 
 #[derive(Default)]
 pub struct Picker {
     pub rows: Rows,
+    list: Option<Box<dyn List>>,
     pub recent: bool,
     pub worktrees: bool,
     /// The worktrees are listed to remove one.
@@ -125,11 +128,7 @@ pub struct Picker {
     pub row: Option<(String, bool)>,
     pub go_to: Option<(usize, String)>,
     pub symbols: Option<Arc<project::lines::Target>>,
-    pub project_search: bool,
     pub preview: Option<search::replace::Panel>,
-    pub replace_error: Option<&'static str>,
-    pub search_options: find::Options,
-    pub outdated: bool,
     restore: Option<gpui::FocusHandle>,
 }
 
@@ -192,9 +191,6 @@ impl Picker {
         self.matches.clear();
         self.entries.clear();
         self.total = 0;
-    }
-    pub fn current_search(&self, query: &str) -> bool {
-        self.project_search && self.loading.is_none() && self.query.as_deref() == Some(query)
     }
     fn changes(owner: usize, snapshot: &changes::Snapshot) -> Self {
         let mut picker = Self {
@@ -456,23 +452,11 @@ impl Picker {
                         "Since split",
                         Branches(branches::Purpose::Compare),
                     ),
-                    (
-                        "Review a commit…",
-                        "Recent history",
-                        Branches(branches::Purpose::History),
-                    ),
+                    commits::OPEN,
                     ("Quick open file", keys::hint("⌘P", "Ctrl+P"), QuickOpen),
-                    (
-                        "Find in project",
-                        keys::hint("⇧⌘F", "Ctrl+Shift+F"),
-                        ProjectSearch,
-                    ),
-                    ("Next project result", "F4", NextResult),
-                    (
-                        "Previous project result",
-                        keys::hint("⇧F4", "Shift+F4"),
-                        PreviousResult,
-                    ),
+                    crate::search::FIND,
+                    crate::search::NEXT,
+                    crate::search::PREVIOUS,
                     ("New file…", keys::hint("⌥⌘N", "Ctrl+Alt+N"), NewFile),
                     ("New folder…", "", NewFolder),
                     ("Rename or move file…", "F2 in Files", MoveFile),
@@ -541,16 +525,8 @@ impl Picker {
                     ),
                     ("Add file selection to draft", "", AddSelection),
                     ("Focus file", keys::hint("⇧⌘E", "Ctrl+Shift+E"), FocusFile),
-                    (
-                        "Find in file or conversation",
-                        keys::hint("⌘F", "Ctrl+F"),
-                        ShowFind,
-                    ),
-                    (
-                        "Find and replace in file",
-                        keys::hint("⌥⌘F", "Ctrl+Alt+F"),
-                        ShowReplace,
-                    ),
+                    find::FIND,
+                    find::REPLACE,
                     (
                         "Jump to latest reply",
                         keys::hint("⇧⌘L", "Ctrl+Shift+L"),
@@ -759,11 +735,6 @@ impl Picker {
                 // and source text, can assemble an unrelated match.
                 let score = if exact {
                     exact_title(e).then_some(quick::Score::default())
-                } else if self.branches == Some(branches::Purpose::History) {
-                    search
-                        .split_whitespace()
-                        .all(|word| e.searchable.contains(word))
-                        .then_some(quick::Score::default())
                 } else if self.branches.is_some() {
                     e.searchable.contains(search).then_some((
                         u8::from(!search.is_empty() && search != e.searchable),
@@ -798,17 +769,10 @@ impl Picker {
             })
             .collect();
         hits.sort_unstable();
-        self.total = hits.len();
-        let limit = if self.shortcuts || self.branches == Some(branches::Purpose::History) {
-            self.total
-        } else {
-            ROW_LIMIT
-        };
-        self.matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
-        self.query = Some(query);
-        self.moved = false;
-        self.selected = 0;
-        self.scroll.scroll_to_item(0);
+        let total = hits.len();
+        let limit = if self.shortcuts { total } else { ROW_LIMIT };
+        let matches = hits.into_iter().take(limit).map(|(_, i)| i).collect();
+        self.show(query, matches, total);
     }
 
     fn finish_files(&mut self, query: &str) {
@@ -888,23 +852,17 @@ impl Picker {
     }
 
     fn choice(&self) -> Option<Command> {
+        if let Some(list) = self.list() {
+            return list.choice(self);
+        }
         // Held Return from Commands must not move a draft or pick a branch.
         if self.shortcuts
-            || ((self.moving_draft
-                || matches!(
-                    self.branches,
-                    Some(branches::Purpose::Compare | branches::Purpose::History)
-                ))
-                && !self.moved
-                && self.query.as_deref().is_none_or(str::is_empty))
+            || ((self.moving_draft || self.branches == Some(branches::Purpose::Compare))
+                && self.untouched())
         {
             return None;
         }
-        Some(
-            self.entries[*self.matches.get(self.selected)?]
-                .command
-                .clone(),
-        )
+        self.command()
     }
 }
 
@@ -926,7 +884,7 @@ fn rank(path: &str, query: &str) -> Option<u8> {
 
 // Breadth first so a deep tree cannot hide all top-level files. Inspect
 // metadata only. Project::select rechecks the path before opening any bytes.
-fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, bool) {
+pub(crate) fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, bool) {
     use std::collections::VecDeque;
     let mut dirs = VecDeque::from([PathBuf::new()]);
     let mut partial = false;
@@ -1219,10 +1177,8 @@ impl Axio {
     }
 
     pub fn open_picker(&mut self, kind: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if self.confirming {
-            return;
-        }
         if let Command::ActivityFilter(filter) = kind
+            && !self.confirming
             && let Some(picker) = self.picker.as_mut().filter(|p| p.activity.is_some())
         {
             picker.filter_activity(filter, &self.projects, &self.returned);
@@ -1231,11 +1187,9 @@ impl Axio {
             cx.notify();
             return;
         }
-        let row = self.focused_row(window, cx);
-        let mut restore = self
-            .finish_picker()
-            .or_else(|| self.page.as_ref()?.list.keyboard(window, cx))
-            .or_else(|| window.focused(cx));
+        let Some(Back { row, mut restore }) = self.leave_list(window, cx) else {
+            return;
+        };
         let jumping = matches!(kind, Command::GoToLine);
         let outline = matches!(kind, Command::GoToSymbol);
         if jumping || outline {
@@ -1251,7 +1205,6 @@ impl Axio {
         let inserting = matches!(kind, Command::InsertPath);
         let files_only = inserting || matches!(kind, Command::QuickOpen);
         let activity = matches!(kind, Command::ActivityFilter(_));
-        let in_project = matches!(kind, Command::ProjectSearch);
         let creating = matches!(kind, Command::NewFile);
         let naming = files::Naming::from_command(&kind, self.index);
         let snapshot = self
@@ -1359,17 +1312,6 @@ impl Axio {
             self.settings()
         } else if matches!(kind, Command::DictationWords) {
             Picker::dictionary(&self.writing.words)
-        } else if in_project {
-            Picker {
-                project_search: true,
-                search_options: self
-                    .project()
-                    .results
-                    .as_ref()
-                    .map(|r| r.options)
-                    .unwrap_or_default(),
-                ..Default::default()
-            }
         } else if activity {
             Picker::activity(&self.projects, &self.returned)
         } else if files_only {
@@ -1735,9 +1677,6 @@ impl Axio {
         if jumping {
             initial = format!("{}:{}", self.document.line(), self.document.column());
         }
-        if in_project && let Some(results) = &self.project().results {
-            initial.clone_from(&results.query);
-        }
         if let Command::MoveTo(_, target, _) = &kind {
             initial.clone_from(&target.path);
         }
@@ -1764,8 +1703,6 @@ impl Axio {
                 (29, "Terminal name")
             } else if matches!(kind, Command::CommitStaged) {
                 (28, "Commit message")
-            } else if matches!(kind, Command::Branches(branches::Purpose::History)) {
-                (30, "Commit title, date or ID")
             } else if matches!(kind, Command::Branches(_)) {
                 (26, "Local branch")
             } else if matches!(kind, Command::SwitchWorktree | Command::RemoveWorktree) {
@@ -1786,8 +1723,6 @@ impl Axio {
                 (34, "What new worktrees get")
             } else if matches!(kind, Command::Settings | Command::RecentProjects) {
                 (15, "Search settings")
-            } else if in_project {
-                (12, "Find text in project")
             } else if files_only {
                 (7, "File name or path, optional line and column")
             } else if activity {
@@ -1809,27 +1744,19 @@ impl Axio {
         {
             self.git_error(reason);
         }
-        if in_project || jumping || inserting || matches!(kind, Command::RenameTerminal(_)) {
+        if jumping || inserting || matches!(kind, Command::RenameTerminal(_)) {
             self.update_picker(0, window, cx);
             if !inserting && !initial.is_empty() {
                 self.field.select_all();
             }
         }
-        // Route keys immediately, even before the native field attaches on the next frame.
-        window.focus(&self.field.view.focus_handle(cx), cx);
-        let this = cx.weak_entity();
-        window.on_next_frame(move |window, cx| {
-            let _ = this.update(cx, |app, cx| {
-                if app.picker.is_some() && app.field.focused(window, cx) {
-                    app.field.focus_text();
-                }
-            });
-        });
+        self.type_in_list(window, cx);
     }
 
     pub fn update_picker(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.as_ref().is_some_and(|p| p.project_search) {
-            self.search_files(window, cx);
+        let fill = self.picker.as_ref().and_then(|p| p.list()?.fill());
+        if let Some(fill) = fill {
+            fill(self, window, cx);
         }
         if let Some(picker) = &mut self.picker {
             if picker
@@ -1840,7 +1767,7 @@ impl Axio {
             }
             if picker.preview.is_some() {
                 picker.update_preview(&self.field.text(), self.field.revision());
-            } else if !picker.project_search {
+            } else if fill.is_none() {
                 picker.search(&self.field.text());
             }
             if step != 0 {
@@ -1890,7 +1817,7 @@ impl Axio {
         // jumps within the current file don't depend on the directory walk.
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
-            && (picker.project_search
+            && (picker.list().is_some_and(|list| list.waits(&picker.rows))
                 || (!picker.moved && picker.file_query.as_ref().is_some_and(|q| !q.is_empty())))
         {
             picker.pending_open = Some((self.field.revision(), Pending::Choice));
@@ -1902,7 +1829,7 @@ impl Axio {
         }
     }
 
-    fn finish_pending_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn finish_pending_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = &mut self.picker else {
             return;
         };
@@ -1912,10 +1839,7 @@ impl Axio {
         let command = match pending {
             Pending::Replace => picker.start_replace(),
             Pending::Choice => picker.choice().filter(|cmd| {
-                matches!(
-                    cmd,
-                    Command::File(_) | Command::PlacePath(_) | Command::OpenHit(_)
-                )
+                picker.list().is_some() || matches!(cmd, Command::File(_) | Command::PlacePath(_))
             }),
         };
         if let Some(command) = command
@@ -2028,9 +1952,8 @@ impl Axio {
 
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
         let picker = self.picker.take()?;
-        // Escape or a different picker can beat the field's edit notification.
-        if picker.project_search && self.field.text().is_empty() {
-            self.project_mut().results = None;
+        if let Some(list) = picker.list() {
+            list.closed(self);
         }
         picker.restore
     }

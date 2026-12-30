@@ -289,7 +289,7 @@ the target architecture.
   hash. Evidence: `crates/axio-runtime/src/files/tests.rs`
   `an_exact_unique_edit_applies_and_reports_a_diff` and
   `a_whole_file_write_keeps_endings_and_reports_a_diff`;
-  `apps/cli/src/turn/wording/tests.rs`
+  `crates/axio-engine/src/turn/wording/tests.rs`
   `diff_rows_number_each_line_and_keep_its_sign`; on Linux and macOS,
   `apps/cli/tests/cli/interactive.rs`
   `an_edit_waits_for_approval_with_its_diff_and_yes_applies_it` and
@@ -642,7 +642,7 @@ the target architecture.
   `escape_ends_a_poll_wait_but_not_the_command`;
   `crates/axio-runtime/src/session/tests/history.rs`
   `a_resumed_branch_counts_background_handles_from_every_branch`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `process_rules_do_not_accept_patterns_they_could_never_match`;
   `crates/axio-core/src/tests/permission.rs`
   `own_processes_are_polled_by_default_and_rules_without_a_pattern_decide_it` ·

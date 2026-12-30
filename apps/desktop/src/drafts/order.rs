@@ -2,6 +2,7 @@
 //! order is one that somebody's text depends on.
 use super::*;
 use crate::project::fixture;
+use std::path::PathBuf;
 
 fn failed_to_send(p: &mut Project, prompt: &str) {
     let history = &mut p.chat_mut().agent.history;

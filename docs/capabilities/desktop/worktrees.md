@@ -138,9 +138,9 @@ These acceptance points belong to [AUT-037](README.md).
   [Record tests](../../../apps/desktop/src/changes/worktrees/made.rs) cover a
   folder that was moved, replaced, switched, committed to or given other
   settings, there or in the main folder, and accept only what Axio copied.
-  [Store tests](../../../apps/desktop/src/drafts/setup.rs) cover private storage,
+  [Store tests](../../../apps/desktop/src/storage/setup.rs) cover private storage,
   two windows and secrets in a command. [Note
-  tests](../../../apps/desktop/src/drafts/unfinished.rs) tell a folder whose set-up
+  tests](../../../apps/desktop/src/storage/unfinished.rs) tell a folder whose set-up
   did not finish from a later one at its place.
   [Picker tests](../../../apps/desktop/src/picker/setup.rs) cover the choices, the
   steps and what each state offers. The

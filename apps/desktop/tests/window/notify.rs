@@ -3,6 +3,7 @@
 use super::access::until;
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle};
+use crate::find;
 use crate::notify::{Kind, Permission};
 use crate::picker::Filter;
 use crate::saved::Part;
@@ -33,13 +34,13 @@ const BUSY: [Busy; 3] = [
             // An empty chat has nothing to search.
             let words = vec![Part::Question("High tide".into())];
             app.project_mut().chat_mut().transcript = Some(words);
-            app.act(Command::ShowFind, w, cx);
-            app.find_box.set("tide", (6, "Find"), 4, "", cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
+            app.find.field.set("tide", (6, "Find"), 4, "", cx);
         },
-        |app| app.find.is_some() && app.find_box.text() == "tide",
+        |app| app.find.surface.is_some() && app.find.field.text() == "tide",
         |app, w, cx| {
             app.project_mut().chat_mut().transcript = None;
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
         },
     ),
     (

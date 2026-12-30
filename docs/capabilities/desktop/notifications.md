@@ -26,7 +26,7 @@ This acceptance point belongs to [AUT-037](README.md).
   runs with every switch off, a click that has to wait, and the offer. On a
   Mac they also check that a program that is not an app never calls the
   system's notifications, and that the newest look counts. [File
-  tests](../../../apps/desktop/src/drafts/notifications.rs) cover the saved choice
+  tests](../../../apps/desktop/src/storage/notifications.rs) cover the saved choice
   and files that are damaged or from a newer version. The [window
   trial](../../../apps/desktop/tests/window/notify.rs) goes from the offer to the
   rows, a late refusal, a notification and a click that waits for typed

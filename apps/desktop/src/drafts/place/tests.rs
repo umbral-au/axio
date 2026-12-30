@@ -1,6 +1,8 @@
 use super::*;
+use crate::agent::Answer;
 use crate::drafts::tests::{choice, earlier_choices};
 use crate::project::fixture;
+use crate::storage::place::CAP;
 
 fn row(path: &Path, time: u64) -> Row {
     Row {

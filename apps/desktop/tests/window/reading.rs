@@ -1,5 +1,5 @@
 //! A real scroll view with synthetic replies, including a moving status header.
-use crate::{Axio, Command, agent::Answer};
+use crate::{Axio, Command, agent::Answer, find};
 use gpui::{AsyncApp, WindowHandle};
 
 #[cfg(axio_appkit)]
@@ -213,13 +213,13 @@ New paragraph",
     keeps_the_end(handle, cx);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::ShowFind, w, cx);
-            app.find_box.set("Message 008", (6, "Find"), 0, "", cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
+            app.find.field.set("Message 008", (6, "Find"), 0, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             app.project_mut().chat_mut().agent.history[0].status = "Updated";
             app.sync_transcript();
-            assert_eq!(app.find_count, "1 of 1");
+            assert_eq!(app.find.count, "1 of 1");
             cx.notify();
         })
         .unwrap();
@@ -374,7 +374,7 @@ fn folding(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             app.act(Command::NewChat, w, cx);
             let mut long = Answer::default();
             long.tools = (1..=6)

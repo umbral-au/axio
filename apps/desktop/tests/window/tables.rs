@@ -5,7 +5,7 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, list_key, px};
 use crate::project::{self, Dock};
 use crate::tables::{compare::compare, labels::label};
-use crate::{Field, VoiceMessage, decision, find, theme};
+use crate::{Field, VoiceMessage, commits, decision, find, search, theme};
 use gpui::{Action, App, Context, Focusable, Window};
 use std::time::{Duration, Instant};
 
@@ -55,8 +55,8 @@ fn afresh(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
     app.writing = Default::default();
     app.voice_message = None;
     app.kept_words = None;
-    app.document_search = Default::default();
-    app.find_box.set("", (6, "Find"), 0, "", cx);
+    app.find.options = Default::default();
+    app.find.field.set("", (6, "Find"), 0, "", cx);
     app.set_text_size(theme::TextSize::default());
     let root = app.projects[1].root.clone();
     let shells = std::mem::take(&mut app.projects[1].work.terminals);
@@ -244,11 +244,14 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
         ("Recent projects", act!(Command::RecentProjects)),
         ("Quick open", act!(Command::QuickOpen)),
         ("A path for the prompt", act!(Command::InsertPath)),
-        ("Search in the project", act!(Command::ProjectSearch)),
+        (
+            "Search in the project",
+            act!(Command::ProjectSearch(search::Command::Open)),
+        ),
         (
             "Search in the project, with a match",
             &[
-                Act(|app, w, cx| app.act(Command::ProjectSearch, w, cx)),
+                Act(|app, w, cx| app.act(Command::ProjectSearch(search::Command::Open), w, cx)),
                 Type("f"),
             ],
         ),
@@ -270,7 +273,7 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             "A branch to compare with",
             act!(Command::Branches(Purpose::Compare)),
         ),
-        ("Commits", act!(Command::Branches(Purpose::History))),
+        ("Commits", act!(Command::Commits(commits::Command::Open))),
         (
             "Changed lines",
             act!(
@@ -451,10 +454,10 @@ type Pressed = (Option<Box<dyn Action>>, Command);
 
 fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
     macro_rules! list {
-        ($($command:expr $(, $key:ident)?;)+) => {
-            vec![$((list!(key $($key)?), $command),)+]
+        ($($command:expr $(, $($key:ident)::+)?;)+) => {
+            vec![$((list!(key $($($key)::+)?), $command),)+]
         };
-        (key $key:ident) => { Some(Box::new(crate::$key)) };
+        (key $($key:ident)::+) => { Some(Box::new(crate::$($key)::+)) };
         (key) => { None };
     }
     use crate::picker::{Filter, branches::Purpose, setup::Act};
@@ -481,9 +484,9 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::Latest, JumpLatest;
         Command::QuickOpen, QuickOpen;
         Command::InsertPath, InsertPath;
-        Command::ProjectSearch, ProjectSearch;
-        Command::NextResult, NextResult;
-        Command::PreviousResult, PreviousResult;
+        Command::ProjectSearch(search::Command::Open), search::ProjectSearch;
+        Command::ProjectSearch(search::Command::Next), search::NextResult;
+        Command::ProjectSearch(search::Command::Previous), search::PreviousResult;
         Command::Commands, Commands;
         Command::Settings, Settings;
         Command::Shortcuts, Shortcuts;
@@ -494,7 +497,7 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::SetUpAct(Act::Hide);
         Command::Branches(Purpose::NewTask);
         Command::Branches(Purpose::Compare);
-        Command::Branches(Purpose::History);
+        Command::Commits(commits::Command::Open);
         Command::CommitStaged;
         Command::NewFile, NewFile;
         Command::NewFolder, NewFolder;
@@ -514,20 +517,20 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::ToggleDictationStyle;
         Command::NextSpelling;
         Command::DictationWords;
-        Command::FindOutput;
-        Command::SelectOutput;
-        Command::ShowReplace, ShowReplace;
-        Command::ReplaceOne, ReplaceOne;
-        Command::ReplaceAll;
-        Command::ShowFind, ShowFind;
-        Command::MatchCase, MatchCase;
-        Command::WholeWord, WholeWord;
-        Command::FindSelection, FindSelection;
+        Command::Find(find::Command::Output);
+        Command::Find(find::Command::SelectOutput);
+        Command::Find(find::Command::ShowReplace), find::ShowReplace;
+        Command::Find(find::Command::ReplaceOne), find::ReplaceOne;
+        Command::Find(find::Command::ReplaceAll);
+        Command::Find(find::Command::Show), find::ShowFind;
+        Command::Find(find::Command::MatchCase), find::MatchCase;
+        Command::Find(find::Command::WholeWord), find::WholeWord;
+        Command::Find(find::Command::Selection), find::FindSelection;
         Command::EditLines(project::lines::Action::Down, lines()), MoveLinesDown;
         Command::EditLines(project::lines::Action::Duplicate, lines()), DuplicateLines;
-        Command::FindNext, FindNext;
-        Command::FindPrevious, FindPrevious;
-        Command::CloseFind, CloseFind;
+        Command::Find(find::Command::Next), find::FindNext;
+        Command::Find(find::Command::Previous), find::FindPrevious;
+        Command::Find(find::Command::Close), find::CloseFind;
         Command::Terminal, ShowTerminal;
         Command::TallerTerminal, TallerTerminal;
         Command::ShorterTerminal, ShorterTerminal;
@@ -641,11 +644,11 @@ const STATES: &[(&str, Prepare)] = &[
         },
     ),
     ("Find is open in the file", |app, w, cx| {
-        app.act(Command::ShowFind, w, cx)
+        app.act(Command::Find(find::Command::Show), w, cx)
     }),
     ("The terminal is open to read and find", |app, w, cx| {
         app.act(Command::Terminal, w, cx);
-        app.act(Command::FindOutput, w, cx);
+        app.act(Command::Find(find::Command::Output), w, cx);
     }),
     ("The chat search has words in it", |app, w, cx| {
         app.act(Command::Search, w, cx);
@@ -789,18 +792,18 @@ fn look(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Seen {
                 ("page", open(app.page.is_some())),
                 (
                     "find",
-                    or_none(app.find.map(|surface| {
+                    or_none(app.find.surface.map(|surface| {
                         let place = match surface {
                             find::Surface::Terminal => "terminal",
                             find::Surface::Document => "file",
                             find::Surface::Conversation => "chat",
                             find::Surface::Prompt => "prompt",
                         };
-                        let replace = app.replacement.as_ref().map_or("", |_| " and replace");
+                        let replace = app.find.replacement.as_ref().map_or("", |_| " and replace");
                         format!("{place}{replace}")
                     })),
                 ),
-                ("reader", open(app.output.is_some())),
+                ("reader", open(app.find.output.is_some())),
                 (
                     "field",
                     or_none(app.input.map(|field| {

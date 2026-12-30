@@ -20,9 +20,14 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-agents",
  "axio-core",
+ "axio-engine",
+ "axio-key-entry",
  "axio-protocol",
+ "axio-providers",
  "axio-runtime",
+ "axio-settings",
  "axio-term",
+ "axio-tui",
  "ctrlc",
  "libc",
  "serde_json",
@@ -54,6 +59,20 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-protocol",
  "serde_json",
+]
+
+[[package]]
+name = "axio-engine"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "axio-protocol",
+ "axio-providers",
+ "axio-runtime",
+ "axio-settings",
+ "libc",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -91,6 +110,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "axio-key-entry"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-protocol",
+ "axio-term",
+]
+
+[[package]]
 name = "axio-models"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -116,7 +143,7 @@ name = "axio-protocol"
 version = "0.1.0-alpha.3"
 
 [[package]]
-name = "axio-runtime"
+name = "axio-providers"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-anthropic",
@@ -125,15 +152,45 @@ dependencies = [
  "axio-models",
  "axio-openai",
  "axio-protocol",
+ "axio-runtime",
  "base64",
  "libc",
- "regex-lite",
  "ring",
  "security-framework",
  "serde",
  "serde_json",
  "sha2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-runtime"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "axio-io",
+ "axio-models",
+ "axio-protocol",
+ "base64",
+ "libc",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-settings"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "axio-io",
+ "axio-protocol",
+ "axio-providers",
+ "axio-runtime",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -145,6 +202,21 @@ dependencies = [
  "unicode-width",
  "vt100",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-tui"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-core",
+ "axio-engine",
+ "axio-key-entry",
+ "axio-protocol",
+ "axio-providers",
+ "axio-runtime",
+ "axio-settings",
+ "axio-term",
+ "serde_json",
 ]
 
 [[package]]

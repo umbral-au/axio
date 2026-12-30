@@ -4,7 +4,7 @@ This page records what is built. The [target architecture](target-architecture.m
 describes the proposed direction.
 
 The `axio` package in `apps/cli` owns arguments, bounded stdin, output, signals
-and exit codes. Its [interactive CLI](../apps/cli/src/interactive.rs) uses
+and exit codes. Its [interactive CLI](../apps/tui/src/lib.rs) uses
 [axio-term](../crates/axio-term/src/lib.rs) for inline rendering and terminal
 input. [axio-core](../crates/axio-core/src/lib.rs) owns the turn, provider
 invocation, cancellation and outcome, and plans compaction. It uses

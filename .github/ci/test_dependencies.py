@@ -32,6 +32,7 @@ class DependencyTests(unittest.TestCase):
         for path, text in {
             "Cargo.toml": "[workspace]\n", "Cargo.lock": LOCK + OWN,
             "rust-toolchain.toml": "1", "apps/cli/Cargo.toml": "[package]\n",
+            "apps/tui/Cargo.toml": "[package]\n",
             "crates/axio-core/Cargo.toml": "[package]\n",
             "apps/desktop/Cargo.toml": "[profile.dev]\ndebug = 0\n",
             "apps/desktop/Cargo.lock": LOCK + '[[package]]\nname = "dictation"\nversion = "0.1.0"\n',
@@ -59,7 +60,7 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(first, self.key())
         self.assertTrue(first.startswith("dependencies-tests-win25-"))
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "apps/cli/Cargo.toml",
-                     "crates/axio-core/Cargo.toml", "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock",
+                     "apps/tui/Cargo.toml", "crates/axio-core/Cargo.toml", "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock",
                      "apps/desktop/rust-toolchain.toml", "apps/desktop/dictation/Cargo.toml",
                      "apps/desktop/.cargo/config.toml", ".github/ci/linux_packages.sh",
                      ".github/ci/dependencies.py"):
@@ -102,8 +103,8 @@ class DependencyTests(unittest.TestCase):
             self.put(path, before)
             return changed
 
-        for name in ("Cargo.toml", "Cargo.lock", "apps/cli/Cargo.toml", "crates/axio-core/Cargo.toml",
-                     "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock", "apps/desktop/dictation/Cargo.toml"):
+        for name in ("Cargo.toml", "Cargo.lock", "apps/cli/Cargo.toml", "apps/tui/Cargo.toml",
+                     "crates/axio-core/Cargo.toml", "apps/desktop/Cargo.toml", "apps/desktop/Cargo.lock", "apps/desktop/dictation/Cargo.toml"):
             with self.subTest(name):
                 self.assertEqual(change(name), first)
         for name, line in (("rust-toolchain.toml", "2"), ("apps/desktop/rust-toolchain.toml", "3"),

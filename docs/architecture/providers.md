@@ -273,7 +273,7 @@ names at loopback, beyond it and at mixed and mapped addresses.
 
 ## Responses provider
 
-[`Responses`](../../crates/axio-runtime/src/provider/mod.rs) in the runtime
+[`Responses`](../../crates/axio-providers/src/provider/mod.rs) in the runtime
 is a provider for `Turn::run_steps`. For each step it maps the
 conversation to the codec's input: the conversation before the turn,
 as compaction left it, the prompt, then the turn's transcript. It sends one
@@ -351,7 +351,7 @@ describes.
   quota, 503 and 529, a server or gateway error with status 500, 502 or
   504 that does not blame the request, a rate limit or overload the
   stream reported before any output, and a connection that failed or
-  timed out before the response head. One [`Policy`](../../crates/axio-runtime/src/provider/retry.rs),
+  timed out before the response head. One [`Policy`](../../crates/axio-providers/src/provider/retry.rs),
   shared by every provider, decides from the failure, the server's
   hint, the attempts made and the time already waited. It is pure: the
   caller supplies the jitter and reads the hint against its own clock.
@@ -395,14 +395,14 @@ describes.
   A [compaction](engine.md#instructions-and-compaction)'s summary request is
   sent again by the same policy.
 
-The [tests](../../crates/axio-runtime/src/provider/tests.rs) run a loopback
+The [tests](../../crates/axio-providers/src/provider/tests.rs) run a loopback
 server that replays the synthetic streams in small chunks. One runs the
 file tools through three requests (read, edit, answer) and checks every
 request's headers and body, the reasoning replay and the byte-stable
 prefix. Others cancel during lookup, while waiting for the head and
 while reading the body, refuse a redirect and unsafe endpoints, classify
 each failure and check that no failure or debug output shows the key.
-The [retry tests](../../crates/axio-runtime/src/provider/tests/retry.rs)
+The [retry tests](../../crates/axio-providers/src/provider/tests/retry.rs)
 run each wire format against the same server with millisecond waits: a
 429 with its hint, then a reply sent from the same bytes; 503 then 529;
 the format's own 500, a gateway's 502 page and an empty 504, then a
@@ -421,14 +421,14 @@ output, never from a message when a structured field says more, and
 one the stream reported after output began, which is a failure;
 a limit the stream reported first; a connection dropped after the
 request and one refused before it; and stopping during a 30-second
-wait. The [planner's tests](../../crates/axio-runtime/src/provider/retry/tests.rs)
+wait. The [planner's tests](../../crates/axio-providers/src/provider/retry/tests.rs)
 decide every failure class and check the backoff, the jitter, the
 hint's cap, both bounds and `Retry-After` dates against a chosen clock.
 No test reads the environment's key or leaves loopback.
 
 ## Messages provider
 
-[`Messages`](../../crates/axio-runtime/src/provider/anthropic.rs) is the
+[`Messages`](../../crates/axio-providers/src/provider/anthropic.rs) is the
 Anthropic counterpart of the Responses provider and shares its request,
 cancellation and failure handling.
 
@@ -468,7 +468,7 @@ cancellation and failure handling.
   `invalid_request_error` that says `prompt is too long`, so that
   message is read, as above, and nothing else in it.
 
-The [tests](../../crates/axio-runtime/src/provider/tests/anthropic.rs)
+The [tests](../../crates/axio-providers/src/provider/tests/anthropic.rs)
 replay the Messages fixtures from the same loopback server: the file
 task across three requests with every header and body, the thinking
 replay and the byte-stable prefix; earlier turns before the prompt;
@@ -539,7 +539,7 @@ off by default and what risk stays. Axio opens no page.
 - **Cost.** A reply's `web_searches` are priced at $0.01 each on top of its
   tokens. With a ChatGPT plan they have no price and use up the plan.
 
-The tests use made-up replies: [both providers](../../crates/axio-runtime/src/provider/tests/web_search.rs),
+The tests use made-up replies: [both providers](../../crates/axio-providers/src/provider/tests/web_search.rs),
 [the engine](../../apps/cli/tests/cli/runs/web_search.rs) and
 [Desktop](../../apps/desktop/src/agent/tests.rs). With an API key, no search has run
 against a live provider. With a ChatGPT plan, one request with this search
@@ -549,7 +549,7 @@ carries an earlier search of the turn, have not run against the live plan.
 
 ## Chat Completions provider
 
-[`Chat`](../../crates/axio-runtime/src/provider/chat.rs) runs the
+[`Chat`](../../crates/axio-providers/src/provider/chat.rs) runs the
 [Chat Completions codec](#offline-chat-completions-codec) for an
 endpoint the user defines in [settings](engine.md#settings-and-trust). It shares
 the Responses provider's transcript mapping and its request,
@@ -607,7 +607,7 @@ cancellation and failure handling.
   a numeric `code` and a generic type, is judged by its message, as
   above.
 
-The [tests](../../crates/axio-runtime/src/provider/tests/chat.rs) replay
+The [tests](../../crates/axio-providers/src/provider/tests/chat.rs) replay
 the Chat fixtures from the loopback server: a keyless file task across
 three requests with every header and body and the byte-stable prefix; a
 configured key only in its header; instructions and earlier turns;
@@ -845,7 +845,7 @@ from the granted scopes. Axio requests the account's visible model list
 before activating a registration. Listings and the picker use this
 local snapshot. An interrupted login leaves the current account alone.
 
-The [account store](../../crates/axio-runtime/src/provider/chatgpt/storage.rs)
+The [account store](../../crates/axio-providers/src/provider/chatgpt/storage.rs)
 holds the host, numbered registrations and active account in
 `credentials/chatgpt.bin`. AES-256-GCM protects each replacement with a
 fresh random nonce. Linux and Windows keep the separate random key in

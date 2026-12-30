@@ -4,6 +4,7 @@ use super::{
     AnyWindowHandle, AsyncApp, Axio, Command, EntityInputHandler, WindowHandle, editor,
     interaction, list_key, pump_until, px, scripted_review,
 };
+use crate::find;
 use gpui::{Bounds, ClipboardItem, Keystroke, MouseDownEvent, MouseUpEvent, PlatformInput};
 
 pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
@@ -349,15 +350,15 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, crate::keys::hint("cmd-f", "ctrl-f"));
     handle
         .update(cx, |app, _, cx| {
-            app.find_box.set("lagoon", (6, "Find"), 6, "", cx);
+            app.find.field.set("lagoon", (6, "Find"), 6, "", cx);
             app.update_find(0);
-            assert_eq!(app.find_count, "1 of 2");
+            assert_eq!(app.find.count, "1 of 2");
         })
         .unwrap();
     key(cx, crate::keys::hint("cmd-g", "ctrl-g"));
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.find_count, "2 of 2");
+            assert_eq!(app.find.count, "2 of 2");
             assert_eq!(app.document.raw.borrow().range(), 9..15);
         })
         .unwrap();
@@ -1577,7 +1578,9 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
                     .as_ref()
                     .expect("project results should be visible");
                 assert_eq!(app.field.text(), "qa", "lost the project search");
-                picker.current_search("qa")
+                picker
+                    .shown::<crate::search::Found>()
+                    .is_some_and(|(_, rows)| rows.answer("qa"))
             })
             .unwrap()
         {
@@ -1705,7 +1708,8 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
     key(cx, "f4");
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.picker.as_ref().unwrap().project_search);
+            let list = app.picker.as_ref().unwrap();
+            assert!(list.shown::<crate::search::Found>().is_some());
             assert!(
                 app.field.text().is_empty(),
                 "a different project inherited the search"
@@ -1863,7 +1867,7 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "down");
     interaction::draw(handle, cx);
     assert_eq!(row(cx), Some(last));
-    act(cx, Command::ShowFind);
+    act(cx, Command::Find(find::Command::Show));
     handle
         .read_with(cx, |app, _| {
             assert!(app.picker.as_ref().is_some_and(|p| p.activity.is_some()));

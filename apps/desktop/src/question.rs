@@ -383,6 +383,8 @@ mod tests {
         assert_eq!(change(&"deep".repeat(21), &hunk(1, 4)), None);
     }
 
+    // This checks the timer once it receives a stamp. It cannot tell if
+    // the view left a field out when assembling that stamp in ui.rs.
     #[test]
     fn a_change_at_699_ms_needs_another_700_ms_to_read() {
         let start = Instant::now();

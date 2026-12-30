@@ -1,10 +1,12 @@
 mod agent;
 mod api_key;
+mod areas;
 mod ask;
 mod attention;
 mod changes;
 mod choice;
 mod closing;
+mod commits;
 #[cfg(feature = "voice-local")]
 mod conversation;
 mod decision;
@@ -41,6 +43,7 @@ mod question;
 mod recovery;
 mod rules;
 mod saved;
+mod search;
 #[cfg(unix)]
 mod shell;
 mod sign_in;
@@ -48,6 +51,7 @@ mod sign_in;
 mod speech;
 mod speech_model;
 mod state;
+mod storage;
 mod symbols;
 mod syntax;
 #[cfg(any(test, feature = "window-trial"))]
@@ -84,11 +88,8 @@ actions!(
         QuickOpen,
         SwitchWorktree,
         InsertPath,
-        ProjectSearch,
         PreviewProjectReplace,
         ApplyProjectReplace,
-        NextResult,
-        PreviousResult,
         Commands,
         Settings,
         Shortcuts,
@@ -112,19 +113,10 @@ actions!(
         ShowFiles,
         ShowChanges,
         FindChat,
-        ShowFind,
-        MatchCase,
-        WholeWord,
-        FindSelection,
         MoveLinesUp,
         MoveLinesDown,
         DuplicateLines,
         ToggleLineComment,
-        ShowReplace,
-        ReplaceOne,
-        FindNext,
-        FindPrevious,
-        CloseFind,
         StartChat,
         CancelField,
         AskAgent,
@@ -197,10 +189,8 @@ enum Command {
     DropPaths(Vec<PathBuf>),
     AddPicture,
     RemovePicture(String),
-    ProjectSearch,
-    NextResult,
-    PreviousResult,
-    OpenHit(picker::search::Hit),
+    ProjectSearch(search::Command),
+    Commits(commits::Command),
     ProjectEdit(picker::search::replace::Action),
     Commands,
     Settings,
@@ -265,19 +255,8 @@ enum Command {
     StartConversation,
     #[cfg(feature = "voice-local")]
     SpeakNow,
-    FindOutput,
-    SelectOutput,
-    ShowReplace,
-    ReplaceOne,
-    ReplaceAll,
-    ShowFind,
-    MatchCase,
-    WholeWord,
-    FindSelection,
+    Find(find::Command),
     EditLines(project::lines::Action, project::lines::Target),
-    FindNext,
-    FindPrevious,
-    CloseFind,
     Pick,
     Terminal,
     TallerTerminal,
@@ -501,16 +480,8 @@ struct Axio {
     modifiers: gpui::Modifiers,
     editor: Editor,
     document: Editor,
-    output: Option<Editor>,
-    output_matches: Option<u64>,
-    find_box: Editor,
-    document_search: find::Options,
-    find_revision: u64,
-    replacement: Option<Editor>,
+    find: find::Find,
     pulls: changes::pull_request::Pulls,
-    find: Option<find::Surface>,
-    find_count: String,
-    page_find: find::History,
     field: Editor,
     picker: Option<picker::Picker>,
     transcript: transcript::Transcript,
@@ -571,14 +542,14 @@ impl Axio {
     // Keys the app answers itself wherever a native view has the keyboard.
     // The key context decides whether Tab is bound where the view sits.
     #[cfg(axio_appkit)]
-    fn reserve(native: &gpui::NativeView) {
+    fn reserve(text: areas::Text, native: &gpui::NativeView) {
+        for area in areas::AREAS {
+            area.reserve(text, native);
+        }
         native.reserve_action::<JumpLatest>();
         native.reserve_action::<QuickOpen>();
         native.reserve_action::<SwitchWorktree>();
         native.reserve_action::<InsertPath>();
-        native.reserve_action::<ProjectSearch>();
-        native.reserve_action::<NextResult>();
-        native.reserve_action::<PreviousResult>();
         native.reserve_action::<Commands>();
         native.reserve_action::<Settings>();
         native.reserve_action::<NewFile>();
@@ -590,15 +561,8 @@ impl Axio {
         native.reserve_action::<ShowFiles>();
         native.reserve_action::<ShowChanges>();
         native.reserve_action::<FindChat>();
-        native.reserve_action::<ShowFind>();
-        native.reserve_action::<MatchCase>();
-        native.reserve_action::<WholeWord>();
         native.reserve_action::<AddOutput>();
         native.reserve_action::<OpenOutput>();
-        native.reserve_action::<FindSelection>();
-        native.reserve_action::<ShowReplace>();
-        native.reserve_action::<FindNext>();
-        native.reserve_action::<FindPrevious>();
         native.reserve_action::<StartChat>();
         native.reserve_action::<Undo>();
         native.reserve_action::<Redo>();
@@ -682,26 +646,28 @@ impl Axio {
         let document = Editor::new(window, cx);
         #[cfg(axio_appkit)]
         {
-            document.view.reserve_action::<CloseFind>();
             document.view.reserve_action::<MoveLinesUp>();
             document.view.reserve_action::<MoveLinesDown>();
             document.view.reserve_action::<DuplicateLines>();
             document.view.reserve_action::<ToggleLineComment>();
         }
         let field = Editor::new(window, cx);
-        let find_box = Editor::new(window, cx);
-        find_box.set("", (6, "Find"), 0, "", cx);
-        #[cfg(axio_appkit)]
-        find_box.view.reserve_action::<CloseFind>();
-        for view in [&editor, &document, &field, &find_box] {
+        let find = find::Find::new(window, cx);
+        for view in [&editor, &document, &field] {
             #[cfg(axio_appkit)]
             let is_file = std::ptr::eq(view, &document);
             let is_composer = std::ptr::eq(view, &editor);
-            let is_find = std::ptr::eq(view, &find_box);
             #[cfg(axio_appkit)]
             let native = &view.view;
             #[cfg(axio_appkit)]
-            Self::reserve(native);
+            Self::reserve(
+                if is_file {
+                    areas::Text::File
+                } else {
+                    areas::Text::Other
+                },
+                native,
+            );
             #[cfg(axio_appkit)]
             if std::ptr::eq(view, &field) {
                 native.reserve_action::<SubmitField>();
@@ -724,15 +690,8 @@ impl Axio {
                         .update_in(cx, |app, window, cx| {
                             if edited && app.picker.is_some() {
                                 app.update_picker(0, window, cx);
-                            } else if edited && is_find {
-                                // A shortcut may already have stepped through this edit.
-                                if app.find_revision != app.find_box.revision() {
-                                    app.update_find(0);
-                                }
                             } else if edited {
-                                if app.find == Some(find::Surface::Document) {
-                                    app.update_find(2);
-                                }
+                                app.find_in_edited_file();
                                 app.capture();
                                 #[cfg(axio_appkit)]
                                 if is_file
@@ -767,7 +726,7 @@ impl Axio {
         }
         let transcript = transcript::Transcript::new(window, cx);
         #[cfg(axio_appkit)]
-        Self::reserve(&transcript.view);
+        Self::reserve(areas::Text::Other, &transcript.view);
         #[cfg(axio_appkit)]
         transcript.view.reserve_action::<ActivateLink>();
         let links = transcript.links.clone();
@@ -865,16 +824,8 @@ impl Axio {
             modifiers: Default::default(),
             editor,
             document,
-            output: None,
-            output_matches: None,
-            find_box,
-            document_search: Default::default(),
-            find_revision: 0,
-            replacement: None,
+            find,
             pulls: Default::default(),
-            find: None,
-            find_count: String::new(),
-            page_find: find::History::default(),
             field,
             picker: None,
             transcript,
@@ -1667,10 +1618,9 @@ impl Axio {
         self.text_size = size;
         #[cfg(axio_appkit)]
         {
-            for editor in [&self.editor, &self.document, &self.find_box, &self.field]
+            for editor in [&self.editor, &self.document, &self.field]
                 .into_iter()
-                .chain(self.replacement.iter())
-                .chain(self.output.iter())
+                .chain(areas::texts(self))
                 .chain(self.pulls.editors())
             {
                 editor.set_scale(size.factor());
@@ -1682,48 +1632,41 @@ impl Axio {
     fn prepare(&mut self, cmd: &Command) {
         self.grid_press = None;
         self.grid_link = false;
-        if rules::quiet(cmd) {
+        let rules = cmd.rules(&rules::Open::now(self));
+        if rules.before == rules::Before::Nothing {
             return;
         }
         #[cfg(feature = "voice-local")]
         {
-            if rules::own_voice(cmd) {
-                return;
-            }
-            if self.voice.hands_free.is_some() && !matches!(cmd, Command::Voice(_)) {
+            if self.voice.hands_free.is_some() {
                 self.interrupt_reply();
             }
-            if rules::stops_reply(cmd) {
+            if rules.stops_reply {
                 self.interrupt_reply();
             }
         }
         {
-            if matches!(cmd, Command::Voice(_)) {
-                return;
-            }
             // Kept words stay on offer until they are copied or dismissed.
             if !matches!(self.voice_message, Some(VoiceMessage::Kept)) {
                 self.voice_message = None;
             }
             self.drop_voice();
         }
-        if rules::is_find(cmd) {
+        if rules.before == rules::Before::Dictation {
             return;
         }
-        let p = self.project();
-        let keep_find = rules::keeps_find(cmd, self.output.is_some(), p.editing(), p.review);
-        if self.find.is_some() && !keep_find {
+        if self.find.surface.is_some() && !rules.keeps_find {
             self.close_find();
         }
         self.capture();
         self.notice.settle();
-        if !rules::keeps_field(cmd) {
-            if self.input == Some(Field::Search) && !rules::keeps_search(cmd) {
+        if !matches!(rules.field, rules::OnField::Stays) {
+            if self.input == Some(Field::Search) && matches!(rules.field, rules::OnField::Clears) {
                 self.end_message_search();
             }
             self.input = None;
         }
-        if !rules::keeps_manage(cmd) {
+        if !rules.keeps_manage {
             self.manage = false;
         }
     }
@@ -1758,13 +1701,7 @@ impl Axio {
             return;
         }
         let cmd = self.pull_key(cmd, window, cx);
-        // The text of a chat is not on screen, so Find looks through the page.
-        let cmd = match cmd {
-            Command::ShowFind if self.page.is_some() && self.picker.is_none() => {
-                Command::ActivityFilter(picker::Filter::All)
-            }
-            cmd => cmd,
-        };
+        let cmd = cmd.of().and_then(|own| own.stands_for(self)).unwrap_or(cmd);
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         self.file_offer.take();
@@ -1938,10 +1875,7 @@ impl Axio {
             if self.recording || self.voice.hands_free.is_some() {
                 return;
             }
-            if self.output.is_some()
-                && !self.find_box.text().is_empty()
-                && self.output_matches != Some(self.find_box.revision())
-            {
+            if self.find.waits_for_output() {
                 self.tell("Find a match or clear the search before using the terminal selection.");
                 cx.notify();
                 return;
@@ -1984,9 +1918,7 @@ impl Axio {
         {
             return;
         }
-        if let Command::OpenHit(hit) = &cmd
-            && !self.remember_hit(hit)
-        {
+        if cmd.of().is_some_and(|own| !own.ready(self, window, cx)) {
             return;
         }
         let position = match &cmd {
@@ -2004,21 +1936,16 @@ impl Axio {
         ) && self.input == Some(Field::Search))
         .then(|| self.field.text().trim().to_owned())
         .filter(|s| !s.is_empty());
-        let keep_settings =
-            self.picker.as_ref().is_some_and(|p| p.settings) && rules::keeps_settings(&cmd);
-        let keep_words = rules::keeps_words(&cmd);
-        if self.picker.is_some()
-            && !keep_settings
-            && !keep_words
-            && !cmd.changes_text_size()
-            && !rules::keeps_list(&cmd)
-        {
+        let rules = cmd.rules(&rules::Open::now(self));
+        let ends = rules.list == rules::OnList::Ends;
+        if self.picker.is_some() && (ends || rules.list == rules::OnList::Closes) {
             self.dismiss_picker(window, cx);
-            if rules::only_closes(&cmd) {
+            if ends {
                 return;
             }
         }
-        if !keep_settings && !keep_words && self.uncover(&cmd, window, cx) {
+        let keep_settings = rules.list == rules::OnList::Refreshes;
+        if self.uncover(rules.page, window, cx) {
             return;
         }
         if matches!(cmd, Command::LocationBack | Command::LocationForward)
@@ -2037,12 +1964,13 @@ impl Axio {
         }
         self.prepare(&cmd);
         // Tab switches and reply links already dispatch File or FileAt.
-        let from = rules::records_place(&cmd)
+        let from = rules
+            .records_place
             .then(|| self.project().place())
             .flatten();
         let previous_project = self.index;
         let was_terminal = self.terminal_focus.is_focused(window);
-        let reveal_editor = rules::reveals_editor(&cmd);
+        let reveal_editor = rules.reveals_editor;
         let previous_files = (self.project().dock == Some(Dock::Files)).then_some(self.index);
         let reveal = self.project().editing() && matches!(cmd, Command::Files);
         let mut reload = false;
@@ -2104,19 +2032,10 @@ impl Axio {
                     self.focus_editor(window, cx);
                 }
             }
-            Command::FindOutput
-            | Command::SelectOutput
-            | Command::ShowReplace
-            | Command::ReplaceOne
-            | Command::ReplaceAll
-            | Command::ShowFind
-            | Command::FindSelection
-            | Command::FindNext
-            | Command::FindPrevious
-            | Command::CloseFind => self.find_action(cmd, window, cx),
-            Command::MatchCase | Command::WholeWord => {
-                self.toggle_find_filter(matches!(cmd, Command::MatchCase), window, cx)
-            }
+            Command::Find(cmd) => self.run_find(cmd, window, cx),
+            Command::ProjectSearch(cmd) => self.run_search(cmd, window, cx),
+            // Picking one ends before this.
+            Command::Commits(_) => self.open_commits(window, cx),
             Command::RefreshChat => self.read_saved_page(workspace::SavedRead::Refresh, window, cx),
             Command::Latest => {
                 self.act(Command::Draft, window, cx);
@@ -2139,9 +2058,7 @@ impl Axio {
             },
             Command::CreateFolder(_, name) => self.create_folder(&name, window, cx),
             Command::MoveTo(_, target, to) => self.confirm_move(target, to, window, cx),
-            Command::QuickOpen | Command::ProjectSearch | Command::NewFile | Command::NewFolder
-                if self.index == 0 =>
-            {
+            Command::QuickOpen | Command::NewFile | Command::NewFolder if self.index == 0 => {
                 self.pick(false, window, cx)
             }
             Command::MoveFile
@@ -2156,9 +2073,6 @@ impl Axio {
             Command::DeleteFile => self.manage_focused(true, row, window, cx),
             Command::MoveRow(path) => self.name_file(&path, window, cx),
             Command::DeleteRow(path) => self.confirm_delete(&path, window, cx),
-            Command::NextResult | Command::PreviousResult if self.index == 0 => {
-                self.tell("Open a project to find text across files.");
-            }
             Command::JumpToSymbol(jump) => {
                 let selection = self.project().current().and_then(|buffer| {
                     project::Selection::from_bytes(&buffer.text, jump.range, false)
@@ -2178,7 +2092,6 @@ impl Axio {
                     self.field.select_all();
                 }
             }
-            Command::OpenHit(_) => self.open_result(0, window, cx),
             Command::ProjectEdit(action) => self.project_edit(action, window, cx),
             Command::SendInWorktree => self.send_in_worktree(window, cx),
             Command::RemoveThisWorktree => self.check_removal(None, window, cx),
@@ -2191,8 +2104,6 @@ impl Axio {
             Command::AddPicture => self.choose_pictures(window, cx),
             Command::RemovePicture(digest) => self.remove_picture(&digest, window, cx),
             Command::PlacePath(path) => self.place_path(&path, window, cx),
-            Command::NextResult => self.open_result(1, window, cx),
-            Command::PreviousResult => self.open_result(-1, window, cx),
             Command::VisitWorktree(_)
             | Command::ReviewRemoval(_)
             | Command::SendDecline(..)
@@ -2210,7 +2121,6 @@ impl Axio {
             | Command::QuickOpen
             | Command::MoveDraft
             | Command::InsertPath
-            | Command::ProjectSearch
             | Command::GoToLine
             | Command::GoToSymbol
             | Command::Commands
@@ -3040,9 +2950,9 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Delete File…", DeleteFile),
                     MenuItem::action("Quick Open…", QuickOpen),
                     MenuItem::action("Switch Worktree…", SwitchWorktree),
-                    MenuItem::action("Find in Project…", ProjectSearch),
-                    MenuItem::action("Next Project Result", NextResult),
-                    MenuItem::action("Previous Project Result", PreviousResult),
+                    MenuItem::action("Find in Project…", search::ProjectSearch),
+                    MenuItem::action("Next Project Result", search::NextResult),
+                    MenuItem::action("Previous Project Result", search::PreviousResult),
                     MenuItem::action("New Chat", StartChat),
                     MenuItem::action("Find Chat", FindChat),
                     MenuItem::action("Focus Chat", FocusChat),
@@ -3082,11 +2992,11 @@ fn main() -> std::process::ExitCode {
                     MenuItem::os_action("Paste", Paste, OsAction::Paste),
                     MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
                     MenuItem::separator(),
-                    MenuItem::action("Find…", ShowFind),
-                    MenuItem::action("Use Selection for Find", FindSelection),
-                    MenuItem::action("Find and Replace…", ShowReplace),
-                    MenuItem::action("Find Next", FindNext),
-                    MenuItem::action("Find Previous", FindPrevious),
+                    MenuItem::action("Find…", find::ShowFind),
+                    MenuItem::action("Use Selection for Find", find::FindSelection),
+                    MenuItem::action("Find and Replace…", find::ShowReplace),
+                    MenuItem::action("Find Next", find::FindNext),
+                    MenuItem::action("Find Previous", find::FindPrevious),
                 ]),
                 Menu::new("Agent").items([
                     MenuItem::action("Activity…", ActivityList),

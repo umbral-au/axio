@@ -25,13 +25,15 @@ macro_rules! shortcut {
         }
     }};
 }
+pub(crate) use shortcut;
+
 // Windows reports AltGr as Ctrl+Alt, so in the shell these shortcuts would
 // take characters that some layouts type, such as ą on AltGr+A.
 fn takes_typed_text(key: &str) -> bool {
     key.strip_prefix("ctrl-alt-")
         .is_some_and(|key| key.chars().count() == 1)
 }
-fn bind(key: &'static str, action: impl gpui::Action, context: Option<&str>) -> KeyBinding {
+pub fn bind(key: &'static str, action: impl gpui::Action, context: Option<&str>) -> KeyBinding {
     let context = if !cfg!(target_os = "macos")
         && key.starts_with("ctrl-")
         && (!key.contains("shift") || key == "ctrl-shift-f")
@@ -63,7 +65,8 @@ pub const fn question_hint(
 }
 
 pub fn bindings() -> Vec<KeyBinding> {
-    vec![
+    let mut all = areas::keys();
+    all.extend([
         #[cfg(feature = "voice-local")]
         bind(shortcut!("shift-i"), DemoDictate, Some("VoicePrompt")),
         #[cfg(feature = "voice-local")]
@@ -80,15 +83,6 @@ pub fn bindings() -> Vec<KeyBinding> {
         // Space can come up after Control. Its repeats must not be typed.
         bind("space", HeldSpace, Some("SpaceKey && SpaceDown")),
         bind(
-            shortcut!("alt-f"),
-            ShowReplace,
-            Some("FileEditor || FindBar || ReplaceBar"),
-        ),
-        bind("escape", CloseFind, Some("ReplaceBar")),
-        bind("enter", ReplaceOne, Some("ReplaceBar")),
-        bind(shortcut!(terminal "f"), ShowFind, Some("TerminalGrid")),
-        bind("escape", CloseFind, Some("TerminalReader")),
-        bind(
             shortcut!("shift-j"),
             AddOutput,
             Some("TerminalGrid || TerminalReader || TerminalFind"),
@@ -98,7 +92,6 @@ pub fn bindings() -> Vec<KeyBinding> {
             OpenOutput,
             Some("TerminalGrid || TerminalReader || TerminalFind"),
         ),
-        bind(shortcut!("f"), ShowFind, Some("!Terminal")),
         bind(
             hint("cmd-ctrl-up", "alt-up"),
             MoveLinesUp,
@@ -111,29 +104,8 @@ pub fn bindings() -> Vec<KeyBinding> {
         ),
         bind(shortcut!("d"), DuplicateLines, Some("FileEditor")),
         bind(shortcut!("/"), ToggleLineComment, Some("FileEditor")),
-        bind(
-            shortcut!("e"),
-            FindSelection,
-            Some("FileEditor || FileReview"),
-        ),
-        bind(shortcut!("g"), FindNext, Some("!Terminal")),
-        bind(shortcut!("shift-g"), FindPrevious, Some("!Terminal")),
-        bind("enter", FindNext, Some("FindBar")),
-        bind("shift-enter", FindPrevious, Some("FindBar")),
-        bind("escape", CloseFind, Some("FindBar || DocumentFind")),
-        bind(
-            shortcut!("shift-c"),
-            MatchCase,
-            Some("DocumentFind || ProjectFind"),
-        ),
-        bind(
-            shortcut!("shift-b"),
-            WholeWord,
-            Some("DocumentFind || ProjectFind"),
-        ),
         bind(shortcut!("p"), QuickOpen, None),
         bind(shortcut!("shift-m"), InsertPath, Some("AgentComposer")),
-        bind(shortcut!("shift-f"), ProjectSearch, None),
         bind(
             shortcut!("alt-f"),
             PreviewProjectReplace,
@@ -151,8 +123,6 @@ pub fn bindings() -> Vec<KeyBinding> {
             Some("!Terminal && !Picker"),
         ),
         bind(shortcut!("r"), GoToSymbol, Some("!Terminal && !Picker")),
-        bind("f4", NextResult, Some("!Terminal && !Picker")),
-        bind("shift-f4", PreviousResult, Some("!Terminal && !Picker")),
         bind(shortcut!("shift-p"), Commands, None),
         bind(shortcut!(","), Settings, None),
         bind(shortcut!("="), LargerText, Some("Axio")),
@@ -263,7 +233,8 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("shift-z"), Redo, None),
         #[cfg(not(target_os = "macos"))]
         bind("ctrl-y", Redo, None),
-    ]
+    ]);
+    all
 }
 
 /// The parts of the window that ⌃Tab moves between, in reading order.

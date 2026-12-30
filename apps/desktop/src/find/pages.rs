@@ -90,7 +90,10 @@ fn advance(
 
 impl Axio {
     pub fn find_pages(&self) -> Option<&saved::Cursor> {
-        if !matches!(self.find, Some(Surface::Conversation | Surface::Prompt)) {
+        if !matches!(
+            self.find.surface,
+            Some(Surface::Conversation | Surface::Prompt)
+        ) {
             return None;
         }
         let chat = self.project().chat();
@@ -124,7 +127,7 @@ impl Axio {
 
     pub(super) fn page_matches(&mut self, query: &str, ordinal: usize) -> (usize, usize) {
         let local = self.message_hit(query, ordinal);
-        if let (Some(cursor), Some(counts)) = (self.find_pages(), &self.page_find.counts) {
+        if let (Some(cursor), Some(counts)) = (self.find_pages(), &self.find.pages.counts) {
             position(counts, cursor.page, local)
         } else {
             local
@@ -137,9 +140,9 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let query = self.find_box.text();
-        self.page_find.check_query(&query);
-        if self.page_find.busy() || query.is_empty() {
+        let query = self.find.field.text();
+        self.find.pages.check_query(&query);
+        if self.find.pages.busy() || query.is_empty() {
             return;
         }
         let Some(cursor) = self.find_pages().cloned() else {
@@ -154,7 +157,7 @@ impl Axio {
             self.tell("Wait for the chat to finish loading or responding to search all pages.");
             return;
         }
-        let known = self.page_find.counts.clone();
+        let known = self.find.pages.counts.clone();
         if let Some(counts) = &known {
             match advance(counts, cursor.page, local, forward) {
                 None => return,
@@ -169,9 +172,9 @@ impl Axio {
         let selected = p.selected;
         let root = p.root.clone();
         let cancel = Arc::new(AtomicBool::new(false));
-        self.page_find.query.clone_from(&query);
-        self.page_find.pending = Some(cancel.clone());
-        self.find_count = "Searching…".into();
+        self.find.pages.query.clone_from(&query);
+        self.find.pages.pending = Some(cancel.clone());
+        self.find.count = "Searching…".into();
         let (needle, session, start, flag) =
             (query.clone(), id.clone(), cursor.clone(), cancel.clone());
         let task = cx.background_executor().spawn(async move {
@@ -210,7 +213,7 @@ impl Axio {
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                app.page_find.pending = None;
+                app.find.pages.pending = None;
                 cx.notify();
                 app.update_find(2);
                 let p = app.project();
@@ -223,7 +226,7 @@ impl Axio {
                     || p.chat().agent.running()
                     || p.chat().agent.session.as_ref() != Some(&id)
                     || app.find_pages() != Some(&cursor)
-                    || app.find_box.text() != query
+                    || app.find.field.text() != query
                     || app.message_hit(&query, 0) != local
                 {
                     return;
@@ -248,7 +251,7 @@ impl Axio {
                     chat.earlier_parts = 0;
                     app.sync_transcript();
                 }
-                app.page_find.counts = Some(counts);
+                app.find.pages.counts = Some(counts);
                 app.show_page_hit(&query, target.map_or(0, |(_, n)| n));
             });
         })
@@ -257,11 +260,11 @@ impl Axio {
 
     // Select one numbered message match, then count as typing would.
     pub fn show_message(&mut self, query: &str, ordinal: usize) -> bool {
-        self.find_revision = self.find_box.revision();
+        self.find.revision = self.find.field.revision();
         let (_, current) = self.message_hit(query, ordinal);
         self.update_find(2);
         #[cfg(axio_appkit)]
-        transcript::announce(&self.find_count);
+        transcript::announce(&self.find.count);
         current != 0
     }
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "axio-io"
-MAY_NAME_IT = {"crates/axio-runtime"}
+MAY_NAME_IT = {"crates/axio-runtime", "crates/axio-providers", "crates/axio-settings"}
 KINDS = ("dependencies", "dev-dependencies", "build-dependencies")
 
 

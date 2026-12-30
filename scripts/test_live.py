@@ -325,7 +325,7 @@ class Pricing(unittest.TestCase):
         self.assertEqual(plan.worst, 682_304)
 
     def test_the_go_provider_matches_axio(self):
-        text = (live.ROOT / "apps/cli/src/provider.rs").read_text(encoding="utf-8")
+        text = (live.ROOT / "crates/axio-engine/src/provider.rs").read_text(encoding="utf-8")
         shared = (live.ROOT / "crates/axio-protocol/src/provider.rs").read_text(encoding="utf-8")
         self.assertEqual(live.GO.key, "OPENCODE_GO_API_KEY")
         self.assertIn(f'pub const GO_KEY: &str = "{live.GO.key}";', shared)
@@ -350,9 +350,9 @@ class Pricing(unittest.TestCase):
             self.assertIsNotNone(found, f"{name} in {path}")
             return int(found.group(1).replace("_", ""))
 
-        self.assertEqual(constant("crates/axio-runtime/src/provider/mod.rs", "MAX_OUTPUT_TOKENS"),
+        self.assertEqual(constant("crates/axio-providers/src/provider/mod.rs", "MAX_OUTPUT_TOKENS"),
                          live.OUTPUT_LIMIT)
-        self.assertEqual(constant("crates/axio-runtime/src/provider/anthropic.rs", "MAX_TOKENS"),
+        self.assertEqual(constant("crates/axio-providers/src/provider/anthropic.rs", "MAX_TOKENS"),
                          live.OUTPUT_LIMIT)
 
     def test_money_is_rounded_the_safe_way(self):

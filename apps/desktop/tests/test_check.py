@@ -215,6 +215,7 @@ class CheckTests(unittest.TestCase):
                         if isinstance(wanted, dict) and "trial" in wanted.get("features", []):
                             found.append((path.relative_to(root).as_posix(), kind, name))
         self.assertEqual(found, [("apps/desktop/Cargo.toml", "dev-dependencies", "axio-git"),
+                                 ("crates/axio-providers/Cargo.toml", "dev-dependencies", "axio-io"),
                                  ("crates/axio-runtime/Cargo.toml", "dev-dependencies", "axio-io")])
 
     def test_every_variant_is_linted_beside_the_tests(self):
@@ -344,6 +345,18 @@ class CheckTests(unittest.TestCase):
                                 dict(FAIL_NATIVE=Path(source).stem)):
                     run, _ = self.check(*option, system="Darwin", native=(source,), **setting)
                     self.assertNotEqual(run.returncode, 0, setting)
+
+    def test_every_native_program_runs_although_one_fails(self):
+        for option, fail in (((), "Quit.m"), (("--speech",), "ConversationTrial.swift"),
+                             (("--voice-local",), "ConversationTrial.swift")):
+            with self.subTest(option=option):
+                _, passing = self.check(*option, system="Darwin")
+                run, calls = self.check(*option, system="Darwin", FAIL_NATIVE=Path(fail).stem)
+                # A Mac can lack what a speech trial needs, and the rest works there.
+                end = len(passing) if option else passing.index("xcrun tests/TranscriptView.m") + 1
+                self.assertEqual(calls, passing[:end])
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(f"Failed: native tests/{fail}\n", run.stderr)
 
     def test_a_hosted_mac_shows_every_fault_and_still_fails(self):
         run, passing = self.check(system="Darwin")

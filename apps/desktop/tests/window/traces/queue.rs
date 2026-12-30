@@ -122,6 +122,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                         );
                     }
                     "close" => app.act(Command::CloseProject, w, cx),
+                    "checking" => {
+                        app.act(Command::Chat(1, 1), w, cx);
+                        app.act(Command::Stop, w, cx);
+                        assert!(app.projects[1].work.chats[0].moves_on());
+                        app.act(Command::Chat(1, 0), w, cx);
+                        app.act(Command::Stop, w, cx);
+                        app.act(Command::Stop, w, cx);
+                        assert!(app.project().chat().queue_paused());
+                    }
                     "pause" => app.act(Command::Stop, w, cx),
                     "edit queued" => {
                         app.act(Command::NextFollowUp, w, cx);

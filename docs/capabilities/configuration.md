@@ -56,7 +56,7 @@ live is part of the open data-location decision under
   the environment layer, and `--model`, `--reasoning`, `--allow`,
   `--ask`, `--deny` and `axio ask --max-steps` are the flags. The project
   is the repository root or the working directory, never the home
-  folder. Evidence: `crates/axio-runtime/src/settings/tests.rs`
+  folder. Evidence: `crates/axio-settings/src/settings/tests.rs`
   `a_value_at_every_layer_gives_way_from_the_top_in_order`,
   `files_the_environment_and_flags_layer_in_order`,
   `objects_merge_key_by_key_and_rule_lists_combine_with_their_layer`
@@ -107,7 +107,7 @@ live is part of the open data-location decision under
   may choose the reasoning level, as it may the model: it sets what
   requests cost, within the levels the model accepts, and cannot widen
   permissions, route requests elsewhere or move a key.
-  Evidence: `crates/axio-runtime/src/settings/tests.rs`
+  Evidence: `crates/axio-settings/src/settings/tests.rs`
   `a_project_cannot_set_user_only_keys_and_one_notice_names_them`,
   `a_project_cannot_set_instruction_limits`,
   `before_trust_only_the_rules_of_project_settings_apply` and
@@ -120,7 +120,7 @@ live is part of the open data-location decision under
   `trusting_a_folder_lists_what_would_apply_and_applies_only_what_narrows`,
   `declining_keeps_the_settings_off_and_is_not_asked_again` and
   `escape_keeps_the_rules_and_leaves_the_question_for_the_next_session`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `only_the_user_defines_endpoints_and_a_project_may_choose_among_them`
   `only_the_user_sets_compaction_thresholds_for_each_model`,
   `a_project_cannot_set_the_step_limit` and
@@ -232,7 +232,7 @@ live is part of the open data-location decision under
   repeating it, and the layer below applies. At most 20 mistakes are
   listed for each file. No key has been
   retired and no format has changed, so statements 3 and 4 are later
-  work. Evidence: `crates/axio-runtime/src/settings/tests.rs`
+  work. Evidence: `crates/axio-settings/src/settings/tests.rs`
   `unknown_keys_name_the_closest_setting_with_their_file_and_line`,
   `an_unknown_key_names_the_closest_setting_only_when_one_is_close`,
   `names_from_a_file_are_shown_without_control_characters`,
@@ -334,7 +334,7 @@ live is part of the open data-location decision under
   `saving_the_model_keeps_every_other_setting_and_writes_privately`,
   `saving_the_model_refuses_a_file_it_cannot_keep_whole` and
   `saving_the_model_cannot_make_the_settings_too_large_to_read` in
-  `crates/axio-runtime/src/settings/tests.rs`. Three CLI processes
+  `crates/axio-settings/src/settings/tests.rs`. Three CLI processes
   editing different user defaults retain all three values
   (`apps/cli/tests/cli/config.rs`, `concurrent_user_edits_preserve_all_keys_and_leave_no_temporary_files`).
   Crash tests for settings saves and credential writes remain open.
@@ -347,7 +347,7 @@ live is part of the open data-location decision under
   next writer removes one a crash left. The record is 0600 in a 0700
   folder on Unix, and one that does not parse, in seven malformed forms
   and as a folder, is left untouched and reported, and the folder
-  counts as untrusted. Evidence: `crates/axio-runtime/src/settings/tests.rs`
+  counts as untrusted. Evidence: `crates/axio-settings/src/settings/tests.rs`
   `concurrent_trust_decisions_all_persist`,
   `an_interrupted_write_leaves_the_old_or_the_new_record_and_no_temporary_file`,
   `the_trust_record_is_private` and
@@ -379,7 +379,7 @@ live is part of the open data-location decision under
   folder. Axio does not yet correct the access itself (statement 1) or
   check `user-settings.json`. Outstanding for Windows parity: access
   control lists on the trust record, data folder, sessions folder and
-  settings files are not checked; Unix permission checks cover them. Evidence: `crates/axio-runtime/src/settings/tests.rs`
+  settings files are not checked; Unix permission checks cover them. Evidence: `crates/axio-settings/src/settings/tests.rs`
   `trust_is_refused_from_a_record_or_folder_that_others_can_write` and
   `a_file_or_folder_of_another_user_is_refused`;
   `crates/axio-runtime/src/session/tests.rs`

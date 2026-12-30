@@ -7,17 +7,14 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+use axio_engine::models::{self, Row};
 use axio_protocol::{model, provider::CHATGPT};
 use axio_runtime::places::Places;
-use axio_runtime::settings::Endpoint;
+use axio_settings::settings::Endpoint;
 use serde_json::{Value, json};
 
 use crate::settings::Loaded;
 use crate::{provider, report, stdio};
-
-pub(crate) mod rows;
-
-use rows::{self as models, Row};
 
 /// What the command line asked for.
 pub(crate) struct Options {
@@ -184,7 +181,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     }
 }
 
-use axio_runtime::credentials::PROVIDERS as BUILT_IN;
+use axio_providers::credentials::PROVIDERS as BUILT_IN;
 
 /// The providers Axio can use: the built-in ones, then the user's
 /// endpoints in their listed order.

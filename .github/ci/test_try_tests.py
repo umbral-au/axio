@@ -5,6 +5,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -230,6 +231,16 @@ class TryTests(unittest.TestCase):
             for folder in folders:
                 with self.subTest(part=part, folder=folder):
                     self.assertTrue(any((ROOT / folder).rglob("*.rs")))
+
+    def test_it_searches_every_package_of_the_engine(self):
+        with open(ROOT / "Cargo.toml", "rb") as manifest:
+            members = tomllib.load(manifest)["workspace"]["members"]
+        packages = [path for member in members for path in ROOT.glob(member)]
+        self.assertGreater(len(packages), 5)
+        folders = [ROOT / folder for folder in try_tests.SOURCES["engine"]]
+        missed = [path.relative_to(ROOT).as_posix() for path in packages
+                  if not any(path.is_relative_to(folder) for folder in folders)]
+        self.assertEqual(missed, [], "Add these to SOURCES in try_tests.py.")
 
     def test_it_builds_and_runs_what_the_checks_do(self):
         check = (ROOT / "apps/desktop/check.sh").read_text(encoding="utf-8")

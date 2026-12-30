@@ -130,7 +130,7 @@ I/O thread carries it out. See the
   `crates/axio-core/src/tests/steps.rs`
   `the_step_limit_ends_a_turn_that_keeps_calling_tools` and
   `a_zero_step_limit_sends_no_request`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `the_step_limit_defaults_to_200_and_the_highest_layer_sets_it`,
   `a_step_limit_outside_its_range_is_reported_and_the_layer_below_applies`
   and `a_project_cannot_set_the_step_limit`; `apps/cli/tests/cli.rs`
@@ -355,8 +355,8 @@ I/O thread carries it out. See the
   reason `truncated` (`records_of_every_kind_survive_a_reopen` in
   `crates/axio-runtime/src/session/tests.rs`). Responses and Messages
   each exercise `a_reply_cut_off_mid_call_never_runs_the_call` in
-  `crates/axio-runtime/src/provider/tests.rs` and
-  `crates/axio-runtime/src/provider/tests/anthropic.rs`. Chat's
+  `crates/axio-providers/src/provider/tests.rs` and
+  `crates/axio-providers/src/provider/tests/anthropic.rs`. Chat's
   `classifies_failures_without_bodies_or_the_key` checks the length
   ending with text only. A mid-call Chat fixture would extend that
   coverage. Core evidence:
@@ -649,9 +649,9 @@ I/O thread carries it out. See the
   so. Tests in `apps/cli/tests/cli/runs/pictures.rs` send to both wire formats and
   to an unknown model. For a ChatGPT plan,
   `a_plan_model_reads_pictures_where_the_api_model_of_that_name_does` in
-  `apps/cli/src/models/rows/tests.rs` checks which models qualify and
+  `crates/axio-engine/src/models/tests.rs` checks which models qualify and
   `chatgpt_gets_the_pictures_of_a_prompt` in
-  `crates/axio-runtime/src/provider/tests/plan.rs` what is sent ·
+  `crates/axio-providers/src/provider/tests/plan.rs` what is sent ·
   **Docs.** [Pictures](../architecture/tools.md#pictures)
 
 ## RUN-022 · Steer the agent mid-turn
@@ -999,7 +999,7 @@ I/O thread carries it out. See the
   once with the usual interrupted outcome. When the attempts or the
   window run out, the turn fails with the last failure's class and the
   number of attempts. Evidence: in
-  `crates/axio-runtime/src/provider/retry/tests.rs`,
+  `crates/axio-providers/src/provider/retry/tests.rs`,
   `every_failure_has_one_decision`,
   `server_and_gateway_errors_are_transient`,
   `a_hint_is_waited_for_exactly_up_to_its_cap`,
@@ -1007,7 +1007,7 @@ I/O thread carries it out. See the
   `the_attempts_are_bounded`, `the_waits_are_bounded_in_all`,
   `the_same_inputs_give_the_same_plan` and
   `retry_after_reads_an_http_date_against_the_clock` (statements 2 and
-  5); in `crates/axio-runtime/src/provider/tests/retry.rs`, against
+  5); in `crates/axio-providers/src/provider/tests/retry.rs`, against
   each wire format, `a_rate_limit_is_sent_again_after_its_hint_and_completes`,
   `overloads_are_sent_again_after_a_backoff`,
   `server_and_gateway_errors_are_sent_again_after_a_backoff`,
@@ -1153,7 +1153,7 @@ I/O thread carries it out. See the
   and `an_overflow_after_output_began_is_never_sent_again`;
   `apps/cli/tests/cli/interactive.rs`
   `an_overflow_compacts_and_the_request_is_sent_once_more_and_context_use_shows`;
-  `crates/axio-runtime/src/provider/tests/retry.rs`
+  `crates/axio-providers/src/provider/tests/retry.rs`
   `an_overflow_is_known_from_status_and_fields_before_text_in_each_wire_format`
   and `an_overflow_reported_after_output_began_is_a_failure`;
   `scripts/test_live.py`
@@ -1194,7 +1194,7 @@ I/O thread carries it out. See the
   tokens, for the reply; the user's threshold still wins. Context use
   is shown as CTX-018 describes. Evidence: `apps/cli/tests/cli/context_use.rs`
   `an_endpoint_window_gives_its_model_a_threshold_and_a_share_and_an_override_still_wins`,
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `an_endpoint_may_give_each_of_its_models_a_context_window`,
   `apps/cli/tests/cli/compaction.rs`
   `crossing_the_threshold_compacts_before_the_next_request_and_reports_it`,
@@ -1215,7 +1215,7 @@ I/O thread carries it out. See the
   and `the_estimate_is_a_token_for_every_three_bytes_within_stated_bounds`;
   `crates/axio-models/src/models/tests.rs`
   `the_compaction_threshold_leaves_room_for_a_reply_and_a_tenth_for_error`;
-  `crates/axio-runtime/src/settings/tests.rs`
+  `crates/axio-settings/src/settings/tests.rs`
   `only_the_user_sets_compaction_thresholds_for_each_model` ·
   **Docs.** [Instructions and compaction](../architecture/engine.md#instructions-and-compaction)
 
@@ -1293,7 +1293,7 @@ I/O thread carries it out. See the
   and `cache_writes_are_priced_and_shown_for_an_anthropic_model`
   (statement 1); `unknown_fields_and_prices_stay_unknown`,
   `a_model_without_prices_reports_usage_with_an_unknown_cost` and
-  `apps/cli/src/usage.rs` `costs_read_as_estimates_and_unknown_is_never_zero` (3) ·
+  `crates/axio-engine/src/usage.rs` `costs_read_as_estimates_and_unknown_is_never_zero` (3) ·
   **Docs.** [08 · Providers and context](../roadmap.md#08--providers-and-context),
   [Model registry and usage](../architecture/providers.md#model-registry-and-usage)
 

@@ -2,7 +2,7 @@
 //! whether the project's files apply, without values that could be
 //! secret.
 
-use axio_runtime::settings::{Shape, supported};
+use axio_settings::settings::{Shape, supported};
 use serde_json::Value;
 
 use super::settings::decide;
