@@ -1697,6 +1697,18 @@ fn a_parallel_step_does_not_prove_an_answer_arrived() {
 }
 
 #[test]
+fn a_question_with_only_hidden_text_can_be_declined() {
+    let mut turn = Turn::new(Mode::Review);
+    let mut questions = tables();
+    questions[0]["text"] = json!(" \u{202e} ");
+    turn.says(wants(1, questions));
+    let (run, asked) = turn.chat.agent.questions().unwrap();
+    assert!(!asked.now().text.is_empty() && !asked.now().text.contains('\u{202e}'));
+    turn.chat.agent.reply(run, 1, false).unwrap();
+    assert_eq!(replied(&turn, 1), Some(json!({"request":1,"allow":false})));
+}
+
+#[test]
 fn a_question_between_actions_cannot_undo_a_refusal() {
     let mut turn = Turn::new(Mode::Alone);
     turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);

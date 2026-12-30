@@ -8,7 +8,7 @@ use axio_protocol::answer::WORDS;
 const MOST: usize = 4;
 pub const CHOICES: usize = 8;
 // The turn's process cuts its texts at 16 KiB, and says so with a mark.
-const LONG: usize = 17 * 1024;
+const LONG: usize = 16 * 1024 + "…".len();
 
 #[derive(Debug, Hash)]
 pub struct Questions {
@@ -68,8 +68,12 @@ impl Asked {
                 chosen: false,
             })
         });
+        let mut question = text(&v["text"])?;
+        if question.is_empty() && v["text"].is_string() {
+            question = "This question has no text that Axio can show.".into();
+        }
         Ok(Self {
-            text: text(&v["text"])?,
+            text: question,
             options: options.collect::<Result<_, ()>>()?,
             many: v["many"] == true,
             free: v["free"] == true,
