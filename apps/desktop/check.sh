@@ -127,6 +127,9 @@ test_workspace() {
     # The skipped test needs a speech model, which no check downloads.
     check cargo test --no-fail-fast --locked --offline --workspace -- --include-ignored \
         --exact --skip a_short_hold_without_speech_gives_no_words
+    # The app shares these with the command, whose check uses another compiler.
+    # They need nothing of the speech engine, so it isn't built again.
+    check cargo test --no-fail-fast --locked --offline -p axio-files
 }
 # The window trials are linted here, where the dependencies are checked anyway.
 lint --features window-trial
