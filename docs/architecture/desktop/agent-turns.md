@@ -54,13 +54,14 @@ The next launch [finds each turn](../../../apps/desktop/src/meanwhile.rs) that n
 window follows, reads it from the start and lists it in Activity with how
 it ended or what it waits for. A turn returns to its chat, or opens its
 project when chosen. The earlier messages load once its engine has let go
-of the session. A folder from another version can be named and stopped but
-not answered. A window that follows a turn makes a damaged `desktop` file
-again. If two apps do that at once, only the later file keeps the name, so
-the engine sees only that app. A folder in the file's place is moved aside
-and goes with the turn. A turn's folder that still cannot be followed stays
-for a week, and for as long as its engine works or its lock cannot be
-checked.
+of the session. The [saved page](chats.md#saved-pages-and-turns-that-came-back)
+leaves out a turn that the window shows whole. A folder from another version can
+be named and stopped but not answered. A window that follows a turn makes
+a damaged `desktop` file again. If two apps do that at once, only the
+later file keeps the name, so the engine sees only that app. A folder in
+the file's place is moved aside and goes with the turn. A turn's folder
+that still cannot be followed stays for a week, and for as long as its
+engine works or its lock cannot be checked.
 
 [`axio runs`](../../../apps/cli/src/runs.rs) lists the turns that have not ended, oldest
 first. A turn is `starting` for up to a minute after Desktop sent it,

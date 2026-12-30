@@ -56,7 +56,7 @@ this order:
 | Kind | Body |
 | --- | --- |
 | `session` | Only at `seq` 0: `format` (an integer), `id`, `created` (milliseconds since the Unix epoch), `workspace` and, for a session that recorded one, `environment`: the [environment section](engine.md#instructions-and-compaction) its requests send. In a chat that another agent answers, `agent`: its `id`, `kind` (`claude`, `codex` or `acp`) and `name`. `needs`, if it is there, lists features a reader has to know |
-| `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix, file `reads` and `pictures`: for each one the `sha256` of its file under `blobs/`, its `type` (`image/png` or `image/jpeg`), `width` and `height` |
+| `prompt` | The typed `text`, optional `model` (provider and id), model-facing `attachments` suffix, file `reads` and `pictures`: for each one the `sha256` of its file under `blobs/`, its `type` (`image/png` or `image/jpeg`), `width` and `height`. For a turn that Desktop started, `run`: the name of its folder under `runs/` |
 | `instructions` | `files`: each instruction file the session found, in prompt order, then those left out, with `path` (its name as shown to the user), `source` (`personal` or `project`), `state` (`loaded`, `truncated`, or why it was left out: `link`, `total`, `text` or `unreadable`), `bytes` sent to the model and, for a file that was read, its `size` |
 | `compaction` | `boundary`, `before`, `after` and `summary`, as [below](engine.md#instructions-and-compaction) |
 | `item` | One finished Core item, by `type`: `message` or `reasoning` with `text`; `web_search` with `query`, `status` (`done`, `failed`, or `later` when a later reply has its outcome) and `sources`, each with a `url` and any `title`; `tool_call` with `call_id`, `name` and `arguments` (the model's JSON text); `tool_result` with `call_id`, `status`, `output` and, for a file call, `seen` |
@@ -133,6 +133,13 @@ know, from a later Axio, gives a placeholder too.
 A prompt's `pictures` were added within format 1. An earlier reader
 ignores them and keeps the line that names them. A picture of a `type`
 this version does not know is left out, and a malformed entry is damage.
+
+A prompt's `run` was added within formats 1 and 2. Axio writes the name
+of the folder that the turn holds locked, so each try of a message has a
+name of its own. It is in the prompt's own record, so a turn that is cut
+off at once has it too. An earlier reader ignores it, and what an
+earlier writer adds has none. A value that no folder can have counts as
+no name and is no damage. Nothing is written into older records.
 
 The header's `environment` was added within
 format 1. An earlier reader ignores it and continues the session
@@ -439,6 +446,14 @@ text each. Long parts split at a line or character boundary and carry
 Desktop renders them as plain text so partial Markdown cannot create
 links or copy controls. The reader bounds the JSON response at 2 MiB
 including escaping, part metadata and optional recall.
+
+If a prompt of the chat has a `run`, every part of each page has `turn`:
+the `run` of the prompt that it follows, or null. It is null where the
+prompt has none, where two prompts of the log share one, where the
+`turn_ended` of the turn names another folder, and where the name is
+malformed or would be redacted. The version stays 1, and the
+snapshot does not depend on it. In a chat without any `run` no part has
+`turn`. The other exports never show it.
 
 For one sequential read of the same snapshot, use
 `--page all --snapshot TOKEN` with the exact ID and `--json`.

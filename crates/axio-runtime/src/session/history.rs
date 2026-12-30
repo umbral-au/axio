@@ -278,6 +278,7 @@ fn project(chain: &[&Record], theirs: bool) -> Branch {
                 reads: attached,
                 model,
                 pictures,
+                ..
             } => {
                 if let Some(spec) = model {
                     branch.model = Some(spec.clone());
