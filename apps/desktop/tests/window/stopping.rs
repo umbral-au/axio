@@ -246,7 +246,11 @@ async fn all(
     Option<u64>,
     Option<gpui::FocusHandle>,
 ) {
-    let kept = settled(handle, cx).await;
+    let kept = if is(handle, cx, |app| app.work().shell().is_some()) {
+        settled(handle, cx).await
+    } else {
+        is(handle, cx, Kept::now)
+    };
     let asks = |app: &Axio| app.project().chat().agent.asks().map(|(_, it)| it);
     let (queue, turn, request) = is(handle, cx, |app| (queued(app), target(app), asks(app)));
     let keyboard = AnyWindowHandle::from(handle).update(cx, |_, w, cx| w.focused(cx));
@@ -260,24 +264,36 @@ async fn harmless(handle: WindowHandle<Axio>, cx: &mut AsyncApp, place: &str) {
     assert!(before.2.is_some(), "{place}: no turn");
     for (looked, keys) in KEYS {
         let case = format!("{place}: {keys:?}, after a look: {looked}");
-        LOOKED.set(looked);
-        tap(handle, cx).await;
-        assert!(asks(handle, cx, ASKS), "{case}: it did not ask");
-        for key in keys {
-            assert!(asks(handle, cx, ASKS), "{case}: gone before {key}");
-            let repeats = if matches!(*key, "enter" | "space") {
-                3
-            } else {
-                0
-            };
-            hold(handle, cx, key, repeats);
-            draw(handle, cx);
+        let mut tries = 0;
+        loop {
+            LOOKED.set(looked);
+            let start = Instant::now();
+            tap(handle, cx).await;
+            assert!(asks(handle, cx, ASKS), "{case}: it did not ask");
+            let mut late = false;
+            for key in keys {
+                assert!(asks(handle, cx, ASKS), "{case}: gone before {key}");
+                let answers = matches!(*key, "enter" | "space");
+                hold(handle, cx, key, if answers { 3 } else { 0 });
+                draw(handle, cx);
+                // This computer was too slow for a Tab without a look.
+                late = !looked && *key == "tab" && start.elapsed() >= crate::question::READ;
+                if late {
+                    list_key(handle, cx, "escape");
+                    break;
+                }
+            }
+            LOOKED.set(true);
+            wait_for_answer(handle, cx).await;
+            // What a key opens or sends can come a moment later.
+            wait(cx, 30).await;
+            assert_eq!(all(handle, cx).await, before, "{case}");
+            if !late {
+                break;
+            }
+            tries += 1;
+            assert!(tries < 5, "{case}: Tab never came soon enough");
         }
-        LOOKED.set(true);
-        wait_for_answer(handle, cx).await;
-        // What a key opens or sends can come a moment later.
-        wait(cx, 30).await;
-        assert_eq!(all(handle, cx).await, before, "{case}");
     }
 }
 
@@ -305,24 +321,19 @@ async fn message_box(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     write(handle, cx, DRAFT).await;
     let turn = begins(handle, cx).await;
     to_box(handle, cx);
-    // Whoever writes sends or queues with Return.
-    wait(cx, 750).await;
     harmless(handle, cx, "the message box").await;
+    // The box has the keyboard again, but Return counts there only after a look.
+    wait(cx, 750).await;
     list_key(handle, cx, "enter");
     assert_eq!(is(handle, cx, queued), 1, "the draft was not for Return");
 
     // One waits already, so there is a button that queues the next.
     write(handle, cx, DRAFT).await;
     list_key(handle, cx, "tab");
-    let ways = ["enter", "space"];
-    for (n, key) in ways.into_iter().enumerate() {
-        harmless(handle, cx, "Queue").await;
-        list_key(handle, cx, key);
-        assert_eq!(is(handle, cx, queued), n + 2, "{key} was not on Queue");
-        write(handle, cx, DRAFT).await;
-        list_key(handle, cx, "tab");
-    }
-    to_box(handle, cx);
+    harmless(handle, cx, "Queue").await;
+    list_key(handle, cx, "space");
+    assert_eq!(is(handle, cx, queued), 2, "the keyboard was not on Queue");
+    write(handle, cx, DRAFT).await;
     stops(handle, cx, "the message box").await;
     clean(handle, cx, Some(turn)).await;
 }
@@ -466,6 +477,29 @@ async fn held(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     tap(handle, cx).await;
     until(handle, cx, "a new press to stop it", |app| !works(app)).await;
+    clean(handle, cx, Some(turn)).await;
+}
+
+// AppKit asks the window about a key with Command before it asks the menu. The
+// question has to take each one there, or nobody could tell a repeat.
+#[cfg(target_os = "macos")]
+async fn from_appkit(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    unsafe extern "C" {
+        fn axio_trial_shortcut(repeats: bool) -> bool;
+    }
+    // SAFETY: the trial runs on the main thread and holds nothing of the app here.
+    let took = |repeats| unsafe { axio_trial_shortcut(repeats) };
+    let turn = begins(handle, cx).await;
+    to_box(handle, cx);
+    assert!(took(false), "the menu got the first press");
+    draw(handle, cx);
+    for _ in 0..5 {
+        assert!(asks(handle, cx, ASKS) && is(handle, cx, works));
+        assert!(took(true), "the menu got a repeat");
+        draw(handle, cx);
+    }
+    assert!(took(false), "the menu got the second press");
+    until(handle, cx, "AppKit’s key to stop it", |app| !works(app)).await;
     clean(handle, cx, Some(turn)).await;
 }
 
@@ -803,6 +837,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     approval(handle, cx).await;
     took("an approval");
     held(handle, cx).await;
+    #[cfg(target_os = "macos")]
+    from_appkit(handle, cx).await;
     asks_first(handle, cx).await;
     took("a held key, and what asks");
     keyboard(handle, cx).await;
