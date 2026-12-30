@@ -51,3 +51,13 @@ fn the_provider_names_and_key_limits_are_stable() {
     );
     assert_eq!(KEY_LIMIT, 4096);
 }
+
+#[test]
+fn every_key_in_the_provider_table_is_withheld() {
+    use super::provider::{CLOUD_KEYS, PROVIDERS};
+    assert_eq!(
+        CLOUD_KEYS,
+        ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENCODE_GO_API_KEY"]
+    );
+    assert_eq!(PROVIDERS.map(|p| p.variable), CLOUD_KEYS);
+}

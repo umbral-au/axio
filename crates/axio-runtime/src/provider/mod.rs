@@ -42,11 +42,7 @@ pub use axio_protocol::provider::OPENAI_KEY as KEY_VARIABLE;
 
 /// The variables that hold the cloud providers' keys. A local server never
 /// receives them, whatever its configuration.
-pub const CLOUD_KEYS: [&str; 3] = [
-    KEY_VARIABLE,
-    anthropic::KEY_VARIABLE,
-    axio_protocol::provider::GO_KEY,
-];
+pub use axio_protocol::provider::CLOUD_KEYS;
 
 /// The official endpoint, used unless another is configured.
 pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";

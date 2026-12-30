@@ -40,3 +40,6 @@ pub const PROVIDERS: [Provider; 3] = [
 pub const KEY_PROVIDERS: [&str; PROVIDERS.len()] = [OPENAI, ANTHROPIC, GO];
 /// Longer than any provider's key, short enough to refuse a stray file.
 pub const KEY_LIMIT: usize = 4096;
+
+/// Key variables withheld from commands and from local servers.
+pub const CLOUD_KEYS: [&str; PROVIDERS.len()] = [OPENAI_KEY, ANTHROPIC_KEY, GO_KEY];
