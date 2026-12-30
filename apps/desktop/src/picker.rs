@@ -60,7 +60,8 @@ pub struct Rows {
     pub entries: Vec<Entry>,
     pub matches: Vec<usize>,
     pub selected: usize,
-    moved: bool,
+    /// Whether a person went to a row since these rows were shown.
+    pub moved: bool,
     pub total: usize,
     pub partial: bool,
     pub scroll: gpui::ScrollHandle,

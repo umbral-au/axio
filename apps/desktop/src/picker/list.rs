@@ -82,9 +82,17 @@ pub trait List: Any {
             hint: entry.hint.as_str().into(),
         }
     }
+    /// What the selected row shows in place of its hint.
+    fn selected_hint(&self) -> Option<String> {
+        None
+    }
     /// Whether a button leads from here to Quick open.
     fn leads_on(&self) -> bool {
         true
+    }
+    /// Whether it lists files itself, so that the button leads to Commands.
+    fn lists_files(&self) -> bool {
+        false
     }
     /// Gives `to` back with what the list adds there.
     fn add(&self, _: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
