@@ -12,6 +12,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub(crate) mod chats;
 pub(crate) mod dictionary;
 mod drafts;
 pub(crate) mod last_choice;
@@ -28,6 +29,7 @@ pub(crate) mod tests;
 pub(crate) mod unfinished;
 #[cfg(windows)]
 pub(crate) mod windows;
+pub(crate) use chats::CHAT_FILE;
 pub(crate) use drafts::{Batch, DRAFT_FILE, Draft, Excluded, MAX_BYTES, MAX_COUNT, MAX_DISK};
 pub(crate) use layout::{Layout, Panes};
 pub(crate) use place::{Keep, Left, Place, Row};
