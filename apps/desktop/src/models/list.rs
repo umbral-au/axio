@@ -496,25 +496,41 @@ impl Axio {
         {
             return;
         }
-        let agent = &mut self.project_mut().chat_mut().agent;
-        let before = agent.choice.clone();
-        let choice = &mut agent.choice;
+        let before = self.project().chat().agent.choice.clone();
+        let mut choice = before.clone();
         let dropped = match pick {
             Pick::Agent(other) => {
                 choice.agent = Some(other);
                 None
             }
             Pick::Levels => return self.open_choice(List::Levels, None, window, cx),
-            Pick::Model(list, model) => list.select(choice, model),
+            Pick::Model(list, model) => list.select(&mut choice, model),
             Pick::Level(level) => {
                 choice.reasoning = level;
                 None
             }
         };
-        let choice = choice.clone();
         let label = choice.label();
+        self.capture_prompt();
+        let from = self.project().selected;
+        let draft = self.project().chat().draft_words();
         // The notice shows about 80 characters without scrolling.
-        let said = if agent.search_ends(&before) {
+        let changed = before.agent.as_ref().map(|a| &a.id) != choice.agent.as_ref().map(|a| &a.id);
+        let had_search = self.project().chat().agent.web_search();
+        if changed {
+            end_send(&mut self.checking);
+        }
+        let mut said = if self.project_mut().choose_for_chat(choice.clone()) {
+            let (i, to) = (self.index, self.project().selected);
+            self.editor
+                .rename(&format!("chat {i} {from}"), &format!("chat {i} {to}"));
+            self.switch_to_chat(window, cx);
+            match draft {
+                "" => format!("New chat with {label}. Nothing sent."),
+                draft => format!("New chat with {label}, and {draft} in it. Nothing sent."),
+            }
+        } else if self.project_mut().chat_mut().agent.search_ends(&before) || changed && had_search
+        {
             let ended = if choice.agent.is_some() {
                 format!("Web search is off now: Axio can’t switch it for {label}.")
             } else {
@@ -525,14 +541,8 @@ impl Axio {
             let used = || format!("This chat and new ones here use {label}. Nothing sent.");
             dropped.unwrap_or_else(used)
         };
-        let mut said = said;
-        if before.agent.as_ref().map(|a| &a.id) != choice.agent.as_ref().map(|a| &a.id) {
-            let chat = self.project_mut().chat_mut();
-            chat.changed_agent();
-            if !chat.follow_ups.is_empty() {
-                said.push_str(" The queue is paused.");
-            }
-            end_send(&mut self.checking);
+        if changed && !self.project().work.chats[from].follow_ups.is_empty() {
+            said.push_str(" The queue is paused.");
         }
         match self.remember_choice(&choice) {
             Ok(()) => self.tell(said),

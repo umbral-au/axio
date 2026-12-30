@@ -613,7 +613,10 @@ mod tests {
                 turns: 1,
                 state: "ready",
                 modified: String::new(),
-                agent: Some("Harbour".into()),
+                agent: Some(crate::agents::Other {
+                    id: "harbour-1".into(),
+                    name: "Harbour".into(),
+                }),
             };
             let at = p.restore(row, Vec::new());
             assert_eq!(p.place_turn(turn.chat), at);

@@ -27,7 +27,7 @@ const BAD: &str = "Axio’s list of other agents was not understood.";
 
 /// Who works in a chat, if not Axio's own agent. The id says which agent it
 /// is, and the name is only for people.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Other {
     pub id: String,
     pub name: String,
