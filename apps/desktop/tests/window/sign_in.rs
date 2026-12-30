@@ -147,6 +147,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     act(handle, cx, Command::Models(models::Command::Open));
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
+    // There is no arrow press before choosing the first row this time.
+    // Give the two Return taps the same separation as in the other lists.
+    cx.background_executor()
+        .timer(std::time::Duration::from_millis(120))
+        .await;
     pick(handle, cx, 0);
     told(handle, cx, "Web search is off now: ").await;
 

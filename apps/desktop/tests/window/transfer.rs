@@ -2,7 +2,7 @@
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::{chats, prompt};
 
-pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let initial = "draft\nkeep this unsent";
     let draft = "🌊 draft\nkeep this unsent";
     let (source, target) = handle
@@ -112,6 +112,10 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .read_with(cx, |app, _| app.picker.is_some() && !app.confirming)
             .unwrap()
     );
+    // A separate tap, outside the interval of an X11 repeat of Ctrl-Return.
+    cx.background_executor()
+        .timer(std::time::Duration::from_millis(120))
+        .await;
     list_key(handle, cx, "enter");
     draw(cx);
     handle
