@@ -414,10 +414,10 @@ impl Presses {
                 self.away(cx);
             }
             ready(self.handle, cx).await;
-            let button = self.bounds(cx, &id);
-            let beside = point(button.right() + px(2.), button.center().y);
-            mouse(self.handle, cx, beside, true, 1);
-            mouse(self.handle, cx, button.center(), false, 1);
+            let place = self.place(cx, &id);
+            // What is measured is the label. Right beside it is the button.
+            mouse(self.handle, cx, point(px(4.), px(4.)), true, 1);
+            mouse(self.handle, cx, place, false, 1);
             draw(self.handle, cx);
             let answered = self.answered();
             self.expect(&what, answered, false);
