@@ -10,13 +10,13 @@ mod conversation;
 mod decision;
 mod dictate;
 mod dictation_key;
-mod disk;
 mod drafts;
 #[cfg(axio_appkit)]
 mod editor;
 mod files;
 #[cfg(not(axio_appkit))]
 mod portable;
+mod process;
 #[cfg(feature = "navigation-trial")]
 #[path = "../tests/window/runner.rs"]
 mod runner;
@@ -35,6 +35,7 @@ mod notify;
 mod page;
 mod picker;
 mod pictures;
+mod places;
 mod project;
 mod question;
 mod recovery;
@@ -61,6 +62,7 @@ mod work;
 mod workspace;
 mod writing;
 
+use axio_files::disk;
 use dictation::Ended;
 use editor::Editor;
 use gpui::{

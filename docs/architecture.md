@@ -32,6 +32,8 @@ the codecs through the runtime's providers. Core depends only on
 `serde_json` to check tool arguments. The workspace packages share one
 `serde_json` to check tool arguments. All eight packages share one
 lockfile and set `publish = false`.
+`serde_json` to check tool arguments. The packages of this workspace
+share one lockfile and set `publish = false`.
 
 [axio-agents](../crates/axio-agents/src/lib.rs) drives other coding agents
 that a person has installed, which are Claude Code and Codex so far. It has
@@ -52,6 +54,22 @@ project they trust in Codex, runs without a question and outside the
 sandbox, in every mode, so Codex cannot promise to only read. Its
 [tests](../crates/axio-agents/src/tests.rs) run whole turns from made-up
 lines and start no agent.
+
+[axio-files](../crates/axio-files/src/lib.rs) opens files without following a
+link, and reads them within a limit. It knows which names and texts may
+hold a credential, and names a text by its exact bytes. It never starts a
+program and doesn't know where Axio keeps its data. Desktop uses it, and
+its tests run with the Rust versions of both workspaces.
+
+[axio-git](../crates/axio-git/src/lib.rs) reads what changed in a repository:
+files on disk, the index, branches and history. It compares two texts line
+by line and writes the patch that [Changes](#desktop) shows. The limits count
+steps and not time, so the same texts always give the same patch.
+[One file](../crates/axio-git/src/run.rs) starts Git, with an environment of
+its own and within a time and a size. Desktop tells the package where Axio
+keeps its data, so that no list shows it. Desktop also keeps what stages,
+commits or removes something, and every question to the person. The engine
+reads Git for a model in its own way, and the two don't know each other.
 
 ## Desktop
 
@@ -197,7 +215,7 @@ for confirmation, then checks the same run, request and input again.
 The model receives the instruction in the refused tool result. Session
 history and full exports can include it. The diagnostic, refusal event
 and final refusal summary give only the decision. Both sides
-[check the text](../apps/cli/src/ask/review_text.rs) for invisible formatting
+[check the text](../crates/axio-protocol/src/review_text.rs) for invisible formatting
 controls, fillers and variation selectors in paths, diffs and commands.
 The adapter checks the active run, open review and editor state. An
 approval counts only for a request that has been on screen for at least
@@ -251,7 +269,7 @@ edits, whose last button saves or reviews them.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
-known tokens and private keys in [token.rs](../apps/cli/src/redact/token.rs).
+known tokens and private keys in [token.rs](../crates/axio-protocol/src/token.rs).
 [Desktop's rules](../apps/desktop/src/agent/redact.rs) also hide every other
 long value and then except paths, commits and test names. They first
 remove whole terminal sequences, which could split a name, and run on the
@@ -329,9 +347,9 @@ a folder toggle or removing the project cancels delivery of the old
 listing. The tree owns no editor text. A buffer stays accessible even
 if its path no longer appears in the listing.
 
-The read-only [change inspector](../apps/desktop/src/changes.rs) compares stored Git blobs
+The read-only [change inspector](../crates/axio-git/src/changes.rs) compares stored Git blobs
 from HEAD or the index with each other or with files on disk. A
-[branch comparison](../apps/desktop/src/changes/branches.rs) instead reads
+[branch comparison](../crates/axio-git/src/changes/branches.rs) instead reads
 the tree at the single merge base of HEAD and a chosen local branch.
 The branch and commit stay with each patch and line choice. The inspector
 sizes index objects before fetching them and leaves Git filters disabled.
@@ -347,7 +365,7 @@ swaps the snapshot behind the list and moves the scroll offset with the
 file being read. If that file's patch changed, the old snapshot stays,
 marked out of date, and nothing in it can be staged or quoted.
 
-[Commit history](../apps/desktop/src/changes/history.rs) lists up to 100
+[Commit history](../crates/axio-git/src/changes/history.rs) lists up to 100
 commits reachable from HEAD and rechecks the selected full ID. For a
 subfolder, both the log and the diff are scoped to that folder. A raw
 commit header distinguishes an initial commit from a missing parent.

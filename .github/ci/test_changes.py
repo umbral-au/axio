@@ -239,6 +239,7 @@ class AreaTests(unittest.TestCase):
         # What classify finds in Git is what the files here say.
         self.assertEqual(changes.read_by_desktop("HEAD", ROOT), self.shared)
         self.assertGreater(len(self.shared), 5)
+        self.assertIn("crates/axio-protocol/", self.shared)
         for path in self.shared:
             with self.subTest(path=path):
                 # A folder is a crate that Desktop depends on.
@@ -265,6 +266,7 @@ class AreaTests(unittest.TestCase):
 
     def test_risky_changes_need_a_mac(self):
         for path in (
+            "crates/axio-protocol/src/token.rs",
             "crates/axio-runtime/src/credentials/file.rs", "apps/cli/src/auth/chatgpt.rs",
             "apps/desktop/src/api_key.rs", "crates/axio-io/src/process/unix.rs",
             "apps/desktop/src/terminal.rs", "apps/desktop/src/local/output.rs",

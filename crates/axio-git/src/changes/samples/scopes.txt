@@ -1,0 +1,526 @@
+== All
+branch "main", base "0e35a33"
+truncated false, nothing false, Partial result · comparison limit reached
+Some("Not shown: 2 that may contain secrets, 2 in hidden paths, 4 linked, binary, over 1 MiB or a separate repository. Run git status to list them.")
+-- "added-then-gone.txt" Deleted +0 -0
+opens nothing
+pages 1, held false, wide false, None, e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+-- "added.txt" Added +1 -0
+opens "added.txt" at 7: 5c4704ede4d7e6586804965694fc18561a793aea5dc9bce59c4b6b725081d9ec
+pages 1, held false, wide false, None, d014742f83f2a380d23b4cc526b45d7c27ab03e291aca68ab11209eeeb155362
+| @@ -0,0 +1,1 @@\n
+| +staged only\n
+-- "binary.dat" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, e89cd28a73abace4d5e647d42c2255961ecbb15a4ebbe89df1d7a4213efe66d3
+| Not shown: binary or non-UTF-8 file.
+-- "converted.txt" Changed +2 -2
+opens "converted.txt" at 7: 6f4792b265fe72790b344fd3ef5294701d9d087bed9fce815c0f4bbad6d2ed87
+pages 1, held false, wide false, None, f73a6befb9c5ae9092ec05ac75db0ec42e5cdb212778e1a3e99f26d060a7b68e
+| @@ -1,2 +1,2 @@\n
+| -one\n
+| -two\n
+| +one\r\n
+| +two\r\n
+-- "deep/er/日本 紙.txt" Untracked +1 -0
+opens "deep/er/日本 紙.txt" at 7: a4a0b098471542e3c1a985521e1ec5372096f24553d220ede86f6c322ea3d6ed
+pages 1, held false, wide false, None, 2c87aa397d0a5e813cbd6cf7b83ad90891695cb46018e6b943c4438d2d6cfbd1
+| @@ -0,0 +1,1 @@\n
+| +名前\n
+-- "empty.txt" Changed +1 -0
+opens "empty.txt" at 7: 22e5ac28ae9e4fdedaf026f18efc54304302fcc83228a46034ebc33a83781130
+pages 1, held false, wide false, None, 8062314c5180b1b6575513944fa48e0bced8210b1fae91602974efac6730e88e
+| @@ -0,0 +1,1 @@\n
+| +not any more\n
+-- "ending.txt" Changed +1 -1
+opens "ending.txt" at 7: 9fcdfdf9ac4c9e7a1d717e9bf13f8fec583b8a47215c47f0c46eea8d95501c38
+pages 1, held false, wide false, None, 21427e7fde5ae943e5e828431853c683a5d82ac514f1d120dcaafe5f62f38902
+| @@ -1,2 +1,2 @@\n
+|  first\n
+| -last\n
+| \\ No newline at end of file\n
+| +last\n
+-- "gone-staged.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 0533575b04b765432149d108d34d1c2f9836de49646f9be02cf59f293480b43b
+| @@ -1,1 +0,0 @@\n
+| -bye, staged\n
+-- "gone.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 7415e6ac8a08f53c94310c149247f171a12e909053f000929ce3befddd9584c1
+| @@ -1,1 +0,0 @@\n
+| -bye\n
+-- "large.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, 18ab82d267d6e5a82d718515b5f55086aa6d7c06f80a6185e4ee5b0a5bf0b435
+| Not shown: the file is larger than 1 MiB.
+-- "latin.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, e89cd28a73abace4d5e647d42c2255961ecbb15a4ebbe89df1d7a4213efe66d3
+| Not shown: binary or non-UTF-8 file.
+-- "limit.txt" Changed +0 -1
+opens "limit.txt" at 7: 09e5d7ec68b8b9207a845a3c3a0e52d53d95ad8b23d244223eea1b412af9a996
+pages 1, held false, wide false, None, 4af454b80e0a7cc5e1adb533862fc1d9646c2850ff16e1bf7612144db02cc79f
+| @@ -524285,4 +524285,3 @@\n
+|  y\n
+|  y\n
+|  y\n
+| -y\n
+-- "local-name.txt" Deleted +0 -3
+opens nothing
+pages 1, held false, wide false, None, d58ffc6c80dba408fada79d872313f9d91b491884ed22d7b66d7ac2b045c9998
+| @@ -1,3 +0,0 @@\n
+| -a name\n
+| -that changes\n
+| -on disk\n
+-- "long-settings.txt" Changed +900 -900
+opens "long-settings.txt" at 7: 676d5e6b1610b41be955cdd96fd5dd0a0a36479ee29ea7f4da6a013adf50f9c2
+pages 1, held true, wide false, Some("Showing the first 400 of 1801 patch lines. This file may contain credentials, so Axio keeps the rest hidden."), 5e9279953d315ea98aede843240044bc384caf1df34cac04873f6aa4d553496f
+| 20511 bytes, c5ec3edfde85c4d2b4c2931a1bf9fedea4e64d61
+| page 0: 400 rows, [Some("0 None None \"@@ -1,900 +1,900 @@\""), Some("399 Some(399) None \"-line 399\"")]
+| page 1: 0 rows, [None, None]
+| page 2: 0 rows, [None, None]
+| readable 04a3ad9abfb26d15b9c24bb2673a50d761b0c946
+-- "long.txt" Changed +150 -164
+opens "long.txt" at 7: bd38ebcbb7aea26da8cce4ff87024ab952fd16130349ba1557849380ce55fc2e
+pages 4, held false, wide false, Some("Patch lines 1–400 of 1372 · page 1 of 4"), 7749bb518d60daacc9875ccdcabd0b029bf1433c469cdaaca82894ff861839b2
+| 16762 bytes, b43c4d22b9ede2dcc67baa9c8eb0b9e25b3f94c0
+| page 0: 400 rows, [Some("0 None None \"@@ -7,7 +7,7 @@\""), Some("399 None Some(436) \"+edited 440 🪸\"")]
+| page 1: 400 rows, [Some("400 Some(441) Some(437) \" line 441\""), Some("799 Some(876) Some(867) \" line 876\"")]
+| page 2: 400 rows, [Some("800 Some(877) Some(868) \" line 877\""), Some("1199 Some(1313) Some(1301) \" line 1313\"")]
+| page 3: 172 rows, [Some("1200 None None \"@@ -1317,7 +1305,7 @@\""), Some("1371 None Some(1486) \"+edited 1500 🪸\"")]
+| page 4: 0 rows, [None, None]
+| readable 16192189465b72a9fb2ba993d470ce9c8e31ba15
+-- "module" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "new-empty.txt" Untracked +0 -0
+opens "new-empty.txt" at 7: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+pages 1, held false, wide false, None, e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+-- "new-local-name.txt" Untracked +3 -0
+opens "new-local-name.txt" at 7: b74dc15a6874fbd1be46894e5a319a482d7ac05678933ab955b0bc10582973c9
+pages 1, held false, wide false, None, 9720cc5816a83f0fe764bfeb49fbe8657e3e41aa9a2a6244da50993d80d75f4b
+| @@ -0,0 +1,3 @@\n
+| +a name\n
+| +that changes\n
+| +on disk\n
+-- "new-long.txt" Untracked +801 -0
+opens "new-long.txt" at 7: f1f792486e0ae0980ee952e3dedfad9c0bd872c1ba4e066261ef3e5792d2cca7
+pages 3, held false, wide false, Some("Patch lines 1–400 of 802 · page 1 of 3"), 24f382c9af6311605807136bb50e047cb69fc067f551d6fffe8b1535f2702762
+| 7920 bytes, 37de3d8589173dfe476d836777dcb5eed017ec36
+| page 0: 400 rows, [Some("0 None None \"@@ -0,0 +1,801 @@\""), Some("399 None Some(399) \"+line 399\"")]
+| page 1: 400 rows, [Some("400 None Some(400) \"+line 400\""), Some("799 None Some(799) \"+line 799\"")]
+| page 2: 2 rows, [Some("800 None Some(800) \"+line 800\""), Some("801 None Some(801) \"+line 801\"")]
+| page 3: 0 rows, [None, None]
+| readable 37de3d8589173dfe476d836777dcb5eed017ec36
+-- "new-staged-name.txt" Added +3 -0
+opens "new-staged-name.txt" at 7: 9cea3e3552b6838c8c4c2ce414b29a58f20bebdd4f9bd47f73b5a139c0eb9c89
+pages 1, held false, wide false, None, f7dfbad332f021fd12c066a05b3b779b838be673530ae2615c8ca9d844beebd5
+| @@ -0,0 +1,3 @@\n
+| +a name\n
+| +that changes\n
+| +in the index\n
+-- "new.txt" Untracked +2 -0
+opens "new.txt" at 7: 4fa184dc71753fd8b0965b3632d6538c37145d61f10c0e9529888ead5b3afaca
+pages 1, held false, wide false, None, 5857d1a8d76bef9ef71b5add1123b83ae284a9ba888306d32b3cf244ada0969d
+| @@ -0,0 +1,2 @@\n
+| +a new file\n
+| +\twith a tab, \u{202e} and 終\n
+| \\ No newline at end of file\n
+-- "only-in-the-index.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, e1e222ce52d2e07633f4ef722756ec200940922ff4e5b02fefbf291276e5ed4b
+| @@ -1,1 +0,0 @@\n
+| -kept on disk\n
+-- "only-in-the-index.txt" Untracked +1 -0
+opens "only-in-the-index.txt" at 7: c8223ca96c3c03d59fd1b69a8e493c8ec81e3208c952ba652b66dca10ef48eb1
+pages 1, held false, wide false, None, 9d96f3e4a949d6c41746fbea207fa7ffc2fe0113adc6feecb0e3e587a857170a
+| @@ -0,0 +1,1 @@\n
+| +kept on disk\n
+-- "plain.txt" Changed +2 -1
+opens "plain.txt" at 7: 969107193e3b294d4510e0d20872631c6e1562088fded62f7a10ea7ca7cdf770
+pages 1, held false, wide false, None, 139a6b469550bf3c9eaebb7899bdfdc68cac9e1b8f23daf6d8efb23480e7ae00
+| @@ -1,3 +1,4 @@\n
+|  one\n
+| -two\n
+| +2\n
+| +2 and a half\n
+|  three\n
+-- "settings.txt" Changed +1 -1
+opens "settings.txt" at 7: 5160f96acdd898973b4ae7501d032516b307c839e0947c7266831cb68fe6f8ed
+pages 1, held false, wide false, None, 95fcf361d15b56f4b9b3efaf81543f4d58598215700e578b4ee371b38f6a1c1c
+| @@ -1,1 +1,1 @@\n
+| -password=synthetic\n
+| +password=changed\n
+-- "staged-name.txt" Deleted +0 -3
+opens nothing
+pages 1, held false, wide false, None, 4cd7c02707e46b2065434f2674b34c28dc0f90853b20ba6cd2ee58785a712fa3
+| @@ -1,3 +0,0 @@\n
+| -a name\n
+| -that changes\n
+| -in the index\n
+-- "twice.txt" Changed +2 -1
+opens "twice.txt" at 7: f5720a40bb4547cfc80a54dc1dfeea9be6cf5d3f7f5a88793de9612ace4e1dae
+pages 1, held false, wide false, None, b3702ed5c9d29f192e35cc18a99e682ef14b2d0d8d0e06ad4dbf24c022452d4f
+| @@ -1,1 +1,2 @@\n
+| -saved\n
+| +staged\n
+| +and edited\n
+-- "wide.txt" Changed +1 -1
+opens "wide.txt" at 7: 85e57b29fef95f4d606862df338658bd1ad1054e24a20950aa98bf062c6dbb34
+pages 1, held false, wide true, None, b421c6e897623c799207e41116d30a68af6f7a4f25ae29fc50c7f48dcb9ddaaa
+| @@ -1,1 +1,1 @@\n
+| -narrow\n
+| +wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide \n
+-- "windows.txt" Changed +1 -1
+opens "windows.txt" at 7: 131517757ae2b975cb616844d07c41720d9ea2004c9bac90cce5973dd47ebcc6
+pages 1, held false, wide false, None, b96bb4d775460371fbb831f6b886ee165358d7d04c6ad099b7879e02887a45ca
+| @@ -1,2 +1,2 @@\n
+|  one\r\n
+| -two\r\n
+| +2\r\n
+== Tracked
+branch "main", base "0e35a33"
+truncated false, nothing false, Partial result · comparison limit reached
+Some("Not shown: 1 in hidden paths. Run git status to list them.")
+-- "added-then-gone.txt" Deleted +0 -0
+opens nothing
+pages 1, held false, wide false, None, e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+-- "added.txt" Added +1 -0
+opens "added.txt" at 7: 5c4704ede4d7e6586804965694fc18561a793aea5dc9bce59c4b6b725081d9ec
+pages 1, held false, wide false, None, d014742f83f2a380d23b4cc526b45d7c27ab03e291aca68ab11209eeeb155362
+| @@ -0,0 +1,1 @@\n
+| +staged only\n
+-- "binary.dat" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, e89cd28a73abace4d5e647d42c2255961ecbb15a4ebbe89df1d7a4213efe66d3
+| Not shown: binary or non-UTF-8 file.
+-- "converted.txt" Changed +2 -2
+opens "converted.txt" at 7: 6f4792b265fe72790b344fd3ef5294701d9d087bed9fce815c0f4bbad6d2ed87
+pages 1, held false, wide false, None, f73a6befb9c5ae9092ec05ac75db0ec42e5cdb212778e1a3e99f26d060a7b68e
+| @@ -1,2 +1,2 @@\n
+| -one\n
+| -two\n
+| +one\r\n
+| +two\r\n
+-- "empty.txt" Changed +1 -0
+opens "empty.txt" at 7: 22e5ac28ae9e4fdedaf026f18efc54304302fcc83228a46034ebc33a83781130
+pages 1, held false, wide false, None, 8062314c5180b1b6575513944fa48e0bced8210b1fae91602974efac6730e88e
+| @@ -0,0 +1,1 @@\n
+| +not any more\n
+-- "ending.txt" Changed +1 -1
+opens "ending.txt" at 7: 9fcdfdf9ac4c9e7a1d717e9bf13f8fec583b8a47215c47f0c46eea8d95501c38
+pages 1, held false, wide false, None, 21427e7fde5ae943e5e828431853c683a5d82ac514f1d120dcaafe5f62f38902
+| @@ -1,2 +1,2 @@\n
+|  first\n
+| -last\n
+| \\ No newline at end of file\n
+| +last\n
+-- "gone-staged.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 0533575b04b765432149d108d34d1c2f9836de49646f9be02cf59f293480b43b
+| @@ -1,1 +0,0 @@\n
+| -bye, staged\n
+-- "gone.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 7415e6ac8a08f53c94310c149247f171a12e909053f000929ce3befddd9584c1
+| @@ -1,1 +0,0 @@\n
+| -bye\n
+-- "large.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, 18ab82d267d6e5a82d718515b5f55086aa6d7c06f80a6185e4ee5b0a5bf0b435
+| Not shown: the file is larger than 1 MiB.
+-- "latin.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, e89cd28a73abace4d5e647d42c2255961ecbb15a4ebbe89df1d7a4213efe66d3
+| Not shown: binary or non-UTF-8 file.
+-- "limit.txt" Changed +0 -1
+opens "limit.txt" at 7: 09e5d7ec68b8b9207a845a3c3a0e52d53d95ad8b23d244223eea1b412af9a996
+pages 1, held false, wide false, None, 4af454b80e0a7cc5e1adb533862fc1d9646c2850ff16e1bf7612144db02cc79f
+| @@ -524285,4 +524285,3 @@\n
+|  y\n
+|  y\n
+|  y\n
+| -y\n
+-- "local-name.txt" Deleted +0 -3
+opens nothing
+pages 1, held false, wide false, None, d58ffc6c80dba408fada79d872313f9d91b491884ed22d7b66d7ac2b045c9998
+| @@ -1,3 +0,0 @@\n
+| -a name\n
+| -that changes\n
+| -on disk\n
+-- "long-settings.txt" Changed +900 -900
+opens "long-settings.txt" at 7: 676d5e6b1610b41be955cdd96fd5dd0a0a36479ee29ea7f4da6a013adf50f9c2
+pages 1, held true, wide false, Some("Showing the first 400 of 1801 patch lines. This file may contain credentials, so Axio keeps the rest hidden."), 5e9279953d315ea98aede843240044bc384caf1df34cac04873f6aa4d553496f
+| 20511 bytes, c5ec3edfde85c4d2b4c2931a1bf9fedea4e64d61
+| page 0: 400 rows, [Some("0 None None \"@@ -1,900 +1,900 @@\""), Some("399 Some(399) None \"-line 399\"")]
+| page 1: 0 rows, [None, None]
+| page 2: 0 rows, [None, None]
+| readable 04a3ad9abfb26d15b9c24bb2673a50d761b0c946
+-- "long.txt" Changed +150 -164
+opens "long.txt" at 7: bd38ebcbb7aea26da8cce4ff87024ab952fd16130349ba1557849380ce55fc2e
+pages 4, held false, wide false, Some("Patch lines 1–400 of 1372 · page 1 of 4"), 7749bb518d60daacc9875ccdcabd0b029bf1433c469cdaaca82894ff861839b2
+| 16762 bytes, b43c4d22b9ede2dcc67baa9c8eb0b9e25b3f94c0
+| page 0: 400 rows, [Some("0 None None \"@@ -7,7 +7,7 @@\""), Some("399 None Some(436) \"+edited 440 🪸\"")]
+| page 1: 400 rows, [Some("400 Some(441) Some(437) \" line 441\""), Some("799 Some(876) Some(867) \" line 876\"")]
+| page 2: 400 rows, [Some("800 Some(877) Some(868) \" line 877\""), Some("1199 Some(1313) Some(1301) \" line 1313\"")]
+| page 3: 172 rows, [Some("1200 None None \"@@ -1317,7 +1305,7 @@\""), Some("1371 None Some(1486) \"+edited 1500 🪸\"")]
+| page 4: 0 rows, [None, None]
+| readable 16192189465b72a9fb2ba993d470ce9c8e31ba15
+-- "module" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "new-staged-name.txt" Added +3 -0
+opens "new-staged-name.txt" at 7: 9cea3e3552b6838c8c4c2ce414b29a58f20bebdd4f9bd47f73b5a139c0eb9c89
+pages 1, held false, wide false, None, f7dfbad332f021fd12c066a05b3b779b838be673530ae2615c8ca9d844beebd5
+| @@ -0,0 +1,3 @@\n
+| +a name\n
+| +that changes\n
+| +in the index\n
+-- "only-in-the-index.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, e1e222ce52d2e07633f4ef722756ec200940922ff4e5b02fefbf291276e5ed4b
+| @@ -1,1 +0,0 @@\n
+| -kept on disk\n
+-- "plain.txt" Changed +2 -1
+opens "plain.txt" at 7: 969107193e3b294d4510e0d20872631c6e1562088fded62f7a10ea7ca7cdf770
+pages 1, held false, wide false, None, 139a6b469550bf3c9eaebb7899bdfdc68cac9e1b8f23daf6d8efb23480e7ae00
+| @@ -1,3 +1,4 @@\n
+|  one\n
+| -two\n
+| +2\n
+| +2 and a half\n
+|  three\n
+-- "settings.txt" Changed +1 -1
+opens "settings.txt" at 7: 5160f96acdd898973b4ae7501d032516b307c839e0947c7266831cb68fe6f8ed
+pages 1, held false, wide false, None, 95fcf361d15b56f4b9b3efaf81543f4d58598215700e578b4ee371b38f6a1c1c
+| @@ -1,1 +1,1 @@\n
+| -password=synthetic\n
+| +password=changed\n
+-- "staged-name.txt" Deleted +0 -3
+opens nothing
+pages 1, held false, wide false, None, 4cd7c02707e46b2065434f2674b34c28dc0f90853b20ba6cd2ee58785a712fa3
+| @@ -1,3 +0,0 @@\n
+| -a name\n
+| -that changes\n
+| -in the index\n
+-- "twice.txt" Changed +2 -1
+opens "twice.txt" at 7: f5720a40bb4547cfc80a54dc1dfeea9be6cf5d3f7f5a88793de9612ace4e1dae
+pages 1, held false, wide false, None, b3702ed5c9d29f192e35cc18a99e682ef14b2d0d8d0e06ad4dbf24c022452d4f
+| @@ -1,1 +1,2 @@\n
+| -saved\n
+| +staged\n
+| +and edited\n
+-- "wide.txt" Changed +1 -1
+opens "wide.txt" at 7: 85e57b29fef95f4d606862df338658bd1ad1054e24a20950aa98bf062c6dbb34
+pages 1, held false, wide true, None, b421c6e897623c799207e41116d30a68af6f7a4f25ae29fc50c7f48dcb9ddaaa
+| @@ -1,1 +1,1 @@\n
+| -narrow\n
+| +wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide \n
+-- "windows.txt" Changed +1 -1
+opens "windows.txt" at 7: 131517757ae2b975cb616844d07c41720d9ea2004c9bac90cce5973dd47ebcc6
+pages 1, held false, wide false, None, b96bb4d775460371fbb831f6b886ee165358d7d04c6ad099b7879e02887a45ca
+| @@ -1,2 +1,2 @@\n
+|  one\r\n
+| -two\r\n
+| +2\r\n
+== Staged
+branch "main", base "0e35a33"
+truncated false, nothing false, Partial result · comparison limit reached
+None
+-- "added-then-gone.txt" Added +1 -0
+opens "added-then-gone.txt" at 7: 5c4704ede4d7e6586804965694fc18561a793aea5dc9bce59c4b6b725081d9ec
+pages 1, held false, wide false, None, d014742f83f2a380d23b4cc526b45d7c27ab03e291aca68ab11209eeeb155362
+| @@ -0,0 +1,1 @@\n
+| +staged only\n
+-- "added.txt" Added +1 -0
+opens "added.txt" at 7: 5c4704ede4d7e6586804965694fc18561a793aea5dc9bce59c4b6b725081d9ec
+pages 1, held false, wide false, None, d014742f83f2a380d23b4cc526b45d7c27ab03e291aca68ab11209eeeb155362
+| @@ -0,0 +1,1 @@\n
+| +staged only\n
+-- "gone-staged.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 0533575b04b765432149d108d34d1c2f9836de49646f9be02cf59f293480b43b
+| @@ -1,1 +0,0 @@\n
+| -bye, staged\n
+-- "module" Added +0 -0
+opens nothing
+pages 1, held false, wide false, None, a1ce618a3cbe626c311c69ee6fb5f273234bd91789bb252cf8447d656126f605
+| Not shown: this is not a regular file in the project.
+-- "new-staged-name.txt" Added +3 -0
+opens "new-staged-name.txt" at 7: 9cea3e3552b6838c8c4c2ce414b29a58f20bebdd4f9bd47f73b5a139c0eb9c89
+pages 1, held false, wide false, None, f7dfbad332f021fd12c066a05b3b779b838be673530ae2615c8ca9d844beebd5
+| @@ -0,0 +1,3 @@\n
+| +a name\n
+| +that changes\n
+| +in the index\n
+-- "only-in-the-index.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, e1e222ce52d2e07633f4ef722756ec200940922ff4e5b02fefbf291276e5ed4b
+| @@ -1,1 +0,0 @@\n
+| -kept on disk\n
+-- "staged-name.txt" Deleted +0 -3
+opens nothing
+pages 1, held false, wide false, None, 4cd7c02707e46b2065434f2674b34c28dc0f90853b20ba6cd2ee58785a712fa3
+| @@ -1,3 +0,0 @@\n
+| -a name\n
+| -that changes\n
+| -in the index\n
+-- "twice.txt" Changed +1 -1
+opens "twice.txt" at 7: 9ac007af3de930baf647288da0c843b26a5f046a3fe1351f1bb039b242d22cdf
+pages 1, held false, wide false, None, 1d70618a344c6e58657a1d78fafd2a24ad6a654470a3d7de923b9bc919bf952c
+| @@ -1,1 +1,1 @@\n
+| -saved\n
+| +staged\n
+== Unstaged
+branch "main", base "0e35a33"
+truncated false, nothing false, Partial result · comparison limit reached
+Some("Not shown: 1 in hidden paths. Run git status to list them.")
+-- "added-then-gone.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 15bb0707c3ce66b94d890a68bd758b430e404f9194075ef9cf7f04c8d2dd4d2a
+| @@ -1,1 +0,0 @@\n
+| -staged only\n
+-- "binary.dat" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, e89cd28a73abace4d5e647d42c2255961ecbb15a4ebbe89df1d7a4213efe66d3
+| Not shown: binary or non-UTF-8 file.
+-- "empty.txt" Changed +1 -0
+opens "empty.txt" at 7: 22e5ac28ae9e4fdedaf026f18efc54304302fcc83228a46034ebc33a83781130
+pages 1, held false, wide false, None, 8062314c5180b1b6575513944fa48e0bced8210b1fae91602974efac6730e88e
+| @@ -0,0 +1,1 @@\n
+| +not any more\n
+-- "ending.txt" Changed +1 -1
+opens "ending.txt" at 7: 9fcdfdf9ac4c9e7a1d717e9bf13f8fec583b8a47215c47f0c46eea8d95501c38
+pages 1, held false, wide false, None, 21427e7fde5ae943e5e828431853c683a5d82ac514f1d120dcaafe5f62f38902
+| @@ -1,2 +1,2 @@\n
+|  first\n
+| -last\n
+| \\ No newline at end of file\n
+| +last\n
+-- "gone.txt" Deleted +0 -1
+opens nothing
+pages 1, held false, wide false, None, 7415e6ac8a08f53c94310c149247f171a12e909053f000929ce3befddd9584c1
+| @@ -1,1 +0,0 @@\n
+| -bye\n
+-- "large-same-size.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, 18ab82d267d6e5a82d718515b5f55086aa6d7c06f80a6185e4ee5b0a5bf0b435
+| Not shown: the file is larger than 1 MiB.
+-- "large.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, 18ab82d267d6e5a82d718515b5f55086aa6d7c06f80a6185e4ee5b0a5bf0b435
+| Not shown: the file is larger than 1 MiB.
+-- "latin.txt" Changed +0 -0
+opens nothing
+pages 1, held false, wide false, None, e89cd28a73abace4d5e647d42c2255961ecbb15a4ebbe89df1d7a4213efe66d3
+| Not shown: binary or non-UTF-8 file.
+-- "limit.txt" Changed +0 -1
+opens "limit.txt" at 7: 09e5d7ec68b8b9207a845a3c3a0e52d53d95ad8b23d244223eea1b412af9a996
+pages 1, held false, wide false, None, 4af454b80e0a7cc5e1adb533862fc1d9646c2850ff16e1bf7612144db02cc79f
+| @@ -524285,4 +524285,3 @@\n
+|  y\n
+|  y\n
+|  y\n
+| -y\n
+-- "local-name.txt" Deleted +0 -3
+opens nothing
+pages 1, held false, wide false, None, d58ffc6c80dba408fada79d872313f9d91b491884ed22d7b66d7ac2b045c9998
+| @@ -1,3 +0,0 @@\n
+| -a name\n
+| -that changes\n
+| -on disk\n
+-- "long-settings.txt" Changed +900 -900
+opens "long-settings.txt" at 7: 676d5e6b1610b41be955cdd96fd5dd0a0a36479ee29ea7f4da6a013adf50f9c2
+pages 1, held true, wide false, Some("Showing the first 400 of 1801 patch lines. This file may contain credentials, so Axio keeps the rest hidden."), 5e9279953d315ea98aede843240044bc384caf1df34cac04873f6aa4d553496f
+| 20511 bytes, c5ec3edfde85c4d2b4c2931a1bf9fedea4e64d61
+| page 0: 400 rows, [Some("0 None None \"@@ -1,900 +1,900 @@\""), Some("399 Some(399) None \"-line 399\"")]
+| page 1: 0 rows, [None, None]
+| page 2: 0 rows, [None, None]
+| readable 04a3ad9abfb26d15b9c24bb2673a50d761b0c946
+-- "long.txt" Changed +150 -164
+opens "long.txt" at 7: bd38ebcbb7aea26da8cce4ff87024ab952fd16130349ba1557849380ce55fc2e
+pages 4, held false, wide false, Some("Patch lines 1–400 of 1372 · page 1 of 4"), 7749bb518d60daacc9875ccdcabd0b029bf1433c469cdaaca82894ff861839b2
+| 16762 bytes, b43c4d22b9ede2dcc67baa9c8eb0b9e25b3f94c0
+| page 0: 400 rows, [Some("0 None None \"@@ -7,7 +7,7 @@\""), Some("399 None Some(436) \"+edited 440 🪸\"")]
+| page 1: 400 rows, [Some("400 Some(441) Some(437) \" line 441\""), Some("799 Some(876) Some(867) \" line 876\"")]
+| page 2: 400 rows, [Some("800 Some(877) Some(868) \" line 877\""), Some("1199 Some(1313) Some(1301) \" line 1313\"")]
+| page 3: 172 rows, [Some("1200 None None \"@@ -1317,7 +1305,7 @@\""), Some("1371 None Some(1486) \"+edited 1500 🪸\"")]
+| page 4: 0 rows, [None, None]
+| readable 16192189465b72a9fb2ba993d470ce9c8e31ba15
+-- "plain.txt" Changed +2 -1
+opens "plain.txt" at 7: 969107193e3b294d4510e0d20872631c6e1562088fded62f7a10ea7ca7cdf770
+pages 1, held false, wide false, None, 139a6b469550bf3c9eaebb7899bdfdc68cac9e1b8f23daf6d8efb23480e7ae00
+| @@ -1,3 +1,4 @@\n
+|  one\n
+| -two\n
+| +2\n
+| +2 and a half\n
+|  three\n
+-- "settings.txt" Changed +1 -1
+opens "settings.txt" at 7: 5160f96acdd898973b4ae7501d032516b307c839e0947c7266831cb68fe6f8ed
+pages 1, held false, wide false, None, 95fcf361d15b56f4b9b3efaf81543f4d58598215700e578b4ee371b38f6a1c1c
+| @@ -1,1 +1,1 @@\n
+| -password=synthetic\n
+| +password=changed\n
+-- "twice.txt" Changed +1 -0
+opens "twice.txt" at 7: f5720a40bb4547cfc80a54dc1dfeea9be6cf5d3f7f5a88793de9612ace4e1dae
+pages 1, held false, wide false, None, 0e7ef62b3f3ee891a06454f8dbf9f35449b2405259415cf0ad6275a935f23967
+| @@ -1,1 +1,2 @@\n
+|  staged\n
+| +and edited\n
+-- "wide.txt" Changed +1 -1
+opens "wide.txt" at 7: 85e57b29fef95f4d606862df338658bd1ad1054e24a20950aa98bf062c6dbb34
+pages 1, held false, wide true, None, b421c6e897623c799207e41116d30a68af6f7a4f25ae29fc50c7f48dcb9ddaaa
+| @@ -1,1 +1,1 @@\n
+| -narrow\n
+| +wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide wide \n
+-- "windows.txt" Changed +1 -1
+opens "windows.txt" at 7: 131517757ae2b975cb616844d07c41720d9ea2004c9bac90cce5973dd47ebcc6
+pages 1, held false, wide false, None, b96bb4d775460371fbb831f6b886ee165358d7d04c6ad099b7879e02887a45ca
+| @@ -1,2 +1,2 @@\n
+|  one\r\n
+| -two\r\n
+| +2\r\n
+== Untracked
+branch "main", base "0e35a33"
+truncated false, nothing false, Partial result · comparison limit reached
+Some("Not shown: 2 that may contain secrets, 1 in hidden paths, 4 linked, binary, over 1 MiB or a separate repository. Run git status to list them.")
+-- "deep/er/日本 紙.txt" Untracked +1 -0
+opens "deep/er/日本 紙.txt" at 7: a4a0b098471542e3c1a985521e1ec5372096f24553d220ede86f6c322ea3d6ed
+pages 1, held false, wide false, None, 2c87aa397d0a5e813cbd6cf7b83ad90891695cb46018e6b943c4438d2d6cfbd1
+| @@ -0,0 +1,1 @@\n
+| +名前\n
+-- "new-empty.txt" Untracked +0 -0
+opens "new-empty.txt" at 7: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+pages 1, held false, wide false, None, e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+-- "new-local-name.txt" Untracked +3 -0
+opens "new-local-name.txt" at 7: b74dc15a6874fbd1be46894e5a319a482d7ac05678933ab955b0bc10582973c9
+pages 1, held false, wide false, None, 9720cc5816a83f0fe764bfeb49fbe8657e3e41aa9a2a6244da50993d80d75f4b
+| @@ -0,0 +1,3 @@\n
+| +a name\n
+| +that changes\n
+| +on disk\n
+-- "new-long.txt" Untracked +801 -0
+opens "new-long.txt" at 7: f1f792486e0ae0980ee952e3dedfad9c0bd872c1ba4e066261ef3e5792d2cca7
+pages 3, held false, wide false, Some("Patch lines 1–400 of 802 · page 1 of 3"), 24f382c9af6311605807136bb50e047cb69fc067f551d6fffe8b1535f2702762
+| 7920 bytes, 37de3d8589173dfe476d836777dcb5eed017ec36
+| page 0: 400 rows, [Some("0 None None \"@@ -0,0 +1,801 @@\""), Some("399 None Some(399) \"+line 399\"")]
+| page 1: 400 rows, [Some("400 None Some(400) \"+line 400\""), Some("799 None Some(799) \"+line 799\"")]
+| page 2: 2 rows, [Some("800 None Some(800) \"+line 800\""), Some("801 None Some(801) \"+line 801\"")]
+| page 3: 0 rows, [None, None]
+| readable 37de3d8589173dfe476d836777dcb5eed017ec36
+-- "new.txt" Untracked +2 -0
+opens "new.txt" at 7: 4fa184dc71753fd8b0965b3632d6538c37145d61f10c0e9529888ead5b3afaca
+pages 1, held false, wide false, None, 5857d1a8d76bef9ef71b5add1123b83ae284a9ba888306d32b3cf244ada0969d
+| @@ -0,0 +1,2 @@\n
+| +a new file\n
+| +\twith a tab, \u{202e} and 終\n
+| \\ No newline at end of file\n
+-- "only-in-the-index.txt" Untracked +1 -0
+opens "only-in-the-index.txt" at 7: c8223ca96c3c03d59fd1b69a8e493c8ec81e3208c952ba652b66dca10ef48eb1
+pages 1, held false, wide false, None, 9d96f3e4a949d6c41746fbea207fa7ffc2fe0113adc6feecb0e3e587a857170a
+| @@ -0,0 +1,1 @@\n
+| +kept on disk\n

@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 thread_local!(static KEPT: Cell<bool> = const { Cell::new(false) });
 static REAL: OnceLock<Option<PathBuf>> = OnceLock::new();
 
-pub(super) struct Kept(());
+pub struct Kept(());
 impl Kept {
     fn new() -> Kept {
         KEPT.set(true);
@@ -28,7 +28,7 @@ impl Drop for Kept {
 /// its starter and with almost no environment. One reads, stages and commits a
 /// change, the other commits with a hook. Without them only the window trials
 /// would notice that this no longer works.
-pub(super) fn keep() -> Kept {
+pub fn keep() -> Kept {
     let real = REAL.get_or_init(find);
     let kept = Kept::new();
     if let Some(real) = real {
@@ -39,7 +39,7 @@ pub(super) fn keep() -> Kept {
     kept
 }
 
-pub(super) fn replace(starter: PathBuf) -> PathBuf {
+pub fn replace(starter: PathBuf) -> PathBuf {
     if KEPT.get() {
         return starter;
     }

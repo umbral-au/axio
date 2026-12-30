@@ -5,9 +5,14 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 DESKTOP = Path(__file__).resolve().parents[1]
+# The packages under crates/ that the app names. Cargo tests only those of its
+# own workspace unless they are named.
+SHARED = set(re.findall(r'(?m)^[\w-]+ = \{ path = "(?:\.\./)+crates/([\w-]+)"',
+                        (DESKTOP / "Cargo.toml").read_text("utf-8")))
 CARGO = """#!/bin/bash
 if [[ $1 == metadata ]]; then
     printf '{"target_directory":"%s","build_directory":"%s"}' "$CARGO_TARGET_DIR" "${ELSEWHERE:-$CARGO_TARGET_DIR}"
@@ -132,7 +137,7 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual([call.split()[:2] for call in calls], [
             ["cargo", "fmt"], ["cargo", "clippy"], ["cargo", "clippy"], ["cargo", "clippy"],
-            ["build"], ["cargo", "test"], ["cargo", "clippy"], ["cargo", "test"],
+            ["build"], ["cargo", "test"], ["cargo", "test"], ["cargo", "clippy"], ["cargo", "test"],
             ["build", "--voice-local"],
         ])
         for call in calls:
@@ -146,7 +151,8 @@ class CheckTests(unittest.TestCase):
             calls = [call for call in self.check(*args, system=system)[1]
                      if call.startswith("cargo ")]
             for call in calls:
-                self.assertNotRegex(call, r" (-p|--package|--exclude)\b")
+                chosen = re.findall(r" (?:-p|--package|--exclude)[ =](\S+)", call)
+                self.assertLessEqual(set(chosen), SHARED, call)
             first = calls[1]
             self.assertTrue(first.startswith("cargo clippy "))
             for part in ("--workspace", "--all-targets", "-D warnings"):
@@ -163,6 +169,30 @@ class CheckTests(unittest.TestCase):
             self.assertIn("--include-ignored", tests[0])
             self.assertIn(" --exact ", tests[0])
             self.assertEqual(re.findall(r"--skip (\S+)", tests[0]), manual)
+
+    def test_shared_packages_are_tested_with_the_compiler_of_the_app_too(self):
+        self.assertTrue(SHARED)
+        for system in ("Linux", "Darwin"):
+            tests = [call for call in self.check(system=system)[1] if " -p " in call]
+            self.assertEqual(len(tests), 1)
+            self.assertTrue(tests[0].startswith("cargo test "))
+            self.assertNotIn(" -- ", tests[0])
+            self.assertEqual(set(re.findall(r" -p (\S+)", tests[0])), SHARED)
+
+    def test_only_tests_are_built_with_what_is_only_for_tests(self):
+        # In a normal dependency the feature would reach the program that people get.
+        root, found = DESKTOP.parents[1], []
+        for path in sorted({root / "Cargo.toml", *root.glob("apps/*/Cargo.toml"),
+                            *root.glob("apps/*/*/Cargo.toml"), *root.glob("crates/*/Cargo.toml")}):
+            manifest = tomllib.loads(path.read_text("utf-8"))
+            for name, turns_on in manifest.get("features", {}).items():
+                self.assertFalse([one for one in turns_on if one.split("/")[-1] == "trial"], (path, name))
+            for part in (manifest, manifest.get("workspace", {}), *manifest.get("target", {}).values()):
+                for kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+                    for name, wanted in part.get(kind, {}).items():
+                        if isinstance(wanted, dict) and "trial" in wanted.get("features", []):
+                            found.append((path.relative_to(root).as_posix(), kind, name))
+        self.assertEqual(found, [("apps/desktop/Cargo.toml", "dev-dependencies", "axio-git")])
 
     def test_every_variant_is_linted_beside_the_tests(self):
         def variants(calls):

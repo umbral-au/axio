@@ -20,6 +20,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "axio-agents",
  "axio-core",
+ "axio-protocol",
  "axio-runtime",
  "axio-term",
  "ctrlc",
@@ -33,6 +34,7 @@ dependencies = [
 name = "axio-agents"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "axio-protocol",
  "serde_json",
 ]
 
@@ -51,6 +53,24 @@ name = "axio-core"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "axio-files"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "libc",
+ "sha2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "axio-git"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "axio-files",
+ "axio-protocol",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -76,6 +96,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "axio-protocol"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "axio-runtime"

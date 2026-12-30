@@ -12,15 +12,17 @@ pub use navigation::Selection;
 pub(crate) use tree::Tree as Files;
 
 use crate::pictures::{Message, Tray};
+pub(crate) use axio_files::names::{relative_name, visible};
+use axio_files::text::{LIMIT, problem};
+pub(crate) use axio_files::text::{read_text, regular};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 #[cfg(all(unix, test))]
 use std::os::unix::fs::MetadataExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const LIMIT: u64 = 1024 * 1024;
 const CONFLICT: &str =
     "The file changed outside Axio. Your draft is safe. Save a copy to keep both versions.";
 
@@ -703,44 +705,6 @@ fn check_stamp(text: &str, stamp: Option<&str>) -> io::Result<()> {
     Ok(())
 }
 
-fn problem(reason: &str) -> io::Error {
-    io::Error::other(reason)
-}
-pub(super) fn visible(p: &Path) -> bool {
-    !p.as_os_str().is_empty()
-        && p.components().all(|part| {
-            let Component::Normal(name) = part else {
-                return false;
-            };
-            let Some(name) = name.to_str() else {
-                return false;
-            };
-            #[cfg(windows)]
-            if !crate::disk::windows_name(name) {
-                return false;
-            }
-            !name.starts_with('.') && !name.chars().any(char::is_control)
-        })
-}
-pub(super) fn regular(root: &Path, name: &str) -> io::Result<PathBuf> {
-    let file = root.join(name);
-    if !visible(Path::new(name))
-        || file.canonicalize()? != file
-        || !file.symlink_metadata()?.is_file()
-        || !crate::disk::plain(&file.symlink_metadata()?)
-    {
-        return Err(problem("Choose a regular file inside the project."));
-    }
-    Ok(file)
-}
-pub(super) fn read_text(path: &Path) -> io::Result<String> {
-    let file = crate::disk::read(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(problem("Choose a regular text file."));
-    }
-    read_bounded(file)
-}
-
 pub fn read_copy(path: &Path) -> io::Result<String> {
     let supported = path
         .extension()
@@ -761,19 +725,6 @@ pub fn read_copy(path: &Path) -> io::Result<String> {
     Ok(text)
 }
 
-fn read_bounded(file: fs::File) -> io::Result<String> {
-    let mut data = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut data)?;
-    if data.len() as u64 > LIMIT {
-        return Err(problem("The editor opens files up to 1 MiB."));
-    }
-    let text =
-        String::from_utf8(data).map_err(|_| problem("Only UTF-8 text files are supported."))?;
-    if text.contains('\0') {
-        return Err(problem("This looks like a binary file."));
-    }
-    Ok(text)
-}
 /// Whether this folder or one above it is in Git, so that its files have an
 /// earlier version to go back to.
 pub fn in_git(root: &Path) -> bool {
@@ -2401,12 +2352,6 @@ fn project_io_rejects_ambiguous_windows_names_and_multiple_links() {
     assert!(crate::disk::single(&file, &file.metadata().unwrap()));
     fs::hard_link(&file, dir.join("other")).unwrap();
     assert!(!crate::disk::single(&file, &file.metadata().unwrap()));
-}
-pub(super) fn relative_name(path: &Path) -> String {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[test]

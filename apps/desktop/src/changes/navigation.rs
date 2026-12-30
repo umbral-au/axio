@@ -1,66 +1,4 @@
-// The rows are from Axio's own unified diff. A hunk header resets both
-// counters. A line of content always carries its own leading marker.
-pub struct Row<'a> {
-    pub old: Option<usize>,
-    pub new: Option<usize>,
-    pub text: &'a str,
-}
-
-pub fn numbered(patch: &str) -> impl Iterator<Item = Row<'_>> {
-    resumed(patch, Numbers::default())
-}
-
-pub(super) fn resumed(patch: &str, mut numbers: Numbers) -> impl Iterator<Item = Row<'_>> {
-    patch.lines().map(move |text| numbers.row(text))
-}
-
-// The next line number on each side, or zero before the first hunk.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Numbers {
-    old: usize,
-    new: usize,
-}
-
-impl Numbers {
-    pub(super) fn row<'a>(&mut self, text: &'a str) -> Row<'a> {
-        let take = |counter: &mut usize| {
-            let value = *counter;
-            *counter += 1;
-            (value != 0).then_some(value)
-        };
-        let (old, new) = match text.as_bytes().first() {
-            Some(b'@') => {
-                let start = |part: &str| part.get(1..)?.split_once(',')?.0.parse::<usize>().ok();
-                let mut fields = text.split_ascii_whitespace().skip(1);
-                self.old = fields.next().and_then(start).unwrap_or(0);
-                self.new = fields.next().and_then(start).unwrap_or(0);
-                (None, None)
-            }
-            Some(b'+') => (None, take(&mut self.new)),
-            Some(b'-') => (take(&mut self.old), None),
-            Some(b' ') => (take(&mut self.old), take(&mut self.new)),
-            _ => (None, None),
-        };
-        Row { old, new, text }
-    }
-}
-
-#[derive(Clone)]
-pub struct Location {
-    pub path: String,
-    pub stamp: String,
-    pub line: usize,
-}
-
-impl super::Change {
-    pub fn location(&self, line: usize) -> Option<Location> {
-        Some(Location {
-            path: self.path.clone(),
-            stamp: self.stamp.clone()?,
-            line,
-        })
-    }
-}
+use axio_git::changes::{Location, PREVIEW_LINES, PREVIEW_WIDTH, Row, numbered};
 
 impl crate::Project {
     pub fn open_change(&mut self, at: &Location) -> std::io::Result<usize> {
@@ -108,9 +46,6 @@ impl crate::Project {
         Ok(editor)
     }
 }
-
-pub const PREVIEW_LINES: usize = 400;
-pub const PREVIEW_WIDTH: usize = 1000;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct PatchTarget {

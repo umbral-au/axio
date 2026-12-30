@@ -68,8 +68,8 @@ fn recent(root: &Path, deadline: Instant) -> Result<Vec<Commit>, &'static str> {
         let subject = if subject.is_empty() {
             "Untitled commit"
         } else if subject.len() > 1024
-            || !crate::agent::review_text::visible(subject, false)
-            || crate::drafts::sensitive("commit", subject)
+            || !axio_protocol::review_text::visible(subject, false)
+            || axio_files::secrets::sensitive("commit", subject)
         {
             "Subject hidden"
         } else {
@@ -178,15 +178,15 @@ pub fn inspect(root: &Path, commit: &Commit) -> Result<Snapshot, &'static str> {
             snapshot.unsupported += 1;
             continue;
         };
-        if !crate::project::visible(Path::new(path)) {
+        if !axio_files::names::visible(Path::new(path)) {
             snapshot.hidden += 1;
             continue;
         }
-        if !crate::agent::review_text::visible(path, false) {
+        if !axio_protocol::review_text::visible(path, false) {
             snapshot.unsupported += 1;
             continue;
         }
-        if crate::drafts::sensitive_name(path) {
+        if axio_files::secrets::sensitive_name(path) {
             snapshot.withheld += 1;
             continue;
         }
