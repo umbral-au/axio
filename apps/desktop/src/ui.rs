@@ -23,8 +23,8 @@ pub(crate) use buttons::{button, button_in};
 use buttons::{face, row_action};
 pub(crate) use card::Card;
 use gpui::{
-    AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
-    canvas, div, rgb,
+    AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
+    WindowControlArea, canvas, div, rgb,
 };
 pub(crate) use icons::{Icon, icon};
 use messages::Said;
@@ -46,6 +46,19 @@ pub(crate) fn in_front(window: &Window) -> bool {
     #[cfg(not(feature = "navigation-trial"))]
     let front = Window::is_window_active;
     front(window)
+}
+
+/// Whether a press only brings the window to the front. Windows sends it before
+/// it says that the window is there.
+pub(crate) fn brings_to_front(press: &MouseDownEvent, window: &Window) -> bool {
+    press.first_mouse || !in_front(window)
+}
+
+/// Keeps such a press from what is under the pointer, which nobody chose.
+pub(crate) fn only_to_front(press: &MouseDownEvent, window: &mut Window, cx: &mut App) {
+    if brings_to_front(press, window) {
+        cx.stop_propagation();
+    }
 }
 
 /// Runs `then` when the window comes to the front or goes behind another one.

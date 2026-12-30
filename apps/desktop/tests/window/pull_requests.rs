@@ -1,9 +1,10 @@
 // Pushes a branch and opens its pull request through the real buttons. A
 // made-up gh stands in for GitHub, and a made-up ssh leads to a bare
 // repository beside the project, so nothing leaves the device.
-use super::access::{answer, until};
+use super::access::{answer, click_to_the_front, until};
 use super::interaction::draw;
 use super::pictures::{act, told};
+use super::worktree_setup::row;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::changes::pull_request::{Action, says};
 use crate::runner::press;
@@ -141,6 +142,39 @@ fn lives(process: &str) -> bool {
     let mut ask = std::process::Command::new("sh");
     ask.args(["-c", "kill -0 \"$0\" 2>/dev/null", process]);
     ask.status().unwrap().success()
+}
+
+/// The click that brings the window back stops a look from Commands.
+async fn stops(handle: WindowHandle<Axio>, cx: &mut AsyncApp, bin: &Path) {
+    std::fs::write(bin.join("slow"), "").unwrap();
+    act(
+        handle,
+        cx,
+        Command::Changes(changes::Command::PullRequest(Action::Look)),
+    );
+    until(handle, cx, "gh to wait", |_| waiting(bin).is_some()).await;
+    let gh = waiting(bin).unwrap();
+    act(handle, cx, Command::Commands);
+    let label = "Stop pull request work";
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set(label, (12, "Commands"), label.len(), "", cx);
+            app.update_picker(0, w, cx);
+        })
+        .unwrap();
+    let place = row(handle, cx, label);
+    click_to_the_front(handle, cx, place, true);
+    let goes_on = |app: &Axio, _: &gpui::App| {
+        let work = app.pulls.work(&app.project().root);
+        work.is_some_and(|work| !work.stop.asked())
+    };
+    let goes_on = handle.read_with(cx, goes_on).unwrap();
+    assert!(!goes_on, "{label} needs a second click");
+    until(handle, cx, "gh to end", |app| {
+        !lives(&gh) && app.pulls.work(&app.project().root).is_none()
+    })
+    .await;
+    std::fs::remove_file(bin.join("waits")).unwrap();
 }
 
 /// A look goes on behind another project and ends with its own.
@@ -387,6 +421,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     offers(handle, cx, None).await;
     press(handle, cx, ("failed-check", 0usize));
     told(handle, cx, "/example/project/runs/1").await;
+    stops(handle, cx, &bin).await;
     closes(handle, cx, &bin, &root).await;
     eprintln!("Pull requests passed.");
 }

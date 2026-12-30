@@ -59,14 +59,16 @@ pub(crate) fn button_in(
     cmd: Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    face(id, label, glyph, fill.into()).on_click(cx.listener(
-        move |app, event: &gpui::ClickEvent, window, cx| {
+    // Stop is not one of them. It never waits for a second click.
+    let sends = prompt::send_key::sends(&cmd);
+    let control = face(id, label, glyph, fill.into())
+        .when(sends, |s| s.capture_any_mouse_down(only_to_front));
+    control.on_click(
+        cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
             if event.is_keyboard() {
                 // The same guard as on the button beside it, which allows less.
                 let allows = matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)));
-                if allows && !question::tapped(cx)
-                    || prompt::send_key::sends(&cmd) && !question::pressed(cx)
-                {
+                if allows && !question::tapped(cx) || sends && !question::pressed(cx) {
                     return;
                 }
             }
@@ -75,8 +77,8 @@ pub(crate) fn button_in(
                 return;
             }
             app.use_button(event, cmd.clone(), window, cx)
-        },
-    ))
+        }),
+    )
 }
 
 impl Axio {

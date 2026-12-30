@@ -51,6 +51,9 @@ While you hold the key, the row shows when Axio records.
   dismiss them or close Axio.
 - **You leave the window while still holding.** The recording stops and
   nothing goes in.
+- **On Linux with X11, Ctrl was down before you came to the prompt.** Axio
+  could miss the end of such a hold, so it does not record. It asks you to
+  let go and press Ctrl+Space again.
 
 ### Get the speech model
 

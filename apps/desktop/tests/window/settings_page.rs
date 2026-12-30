@@ -309,6 +309,7 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     let enter = gpui::Keystroke::parse("enter").unwrap();
+    crate::runner::as_a_person("enter");
     gpui::AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| {
             w.dispatch_keystroke(enter, cx);
