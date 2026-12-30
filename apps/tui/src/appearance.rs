@@ -1,5 +1,6 @@
 //! User-only presets. Editing a live preview never writes to disk.
-use super::{BOLD, CHOSEN, DIM, Picker, Session};
+use super::pickers::Picker;
+use super::{BOLD, CHOSEN, DIM, Session};
 use axio_settings::settings;
 use axio_term::{Appearance, Composer, KeyCode, Notice, Style, Theme};
 use serde_json::{Map, Value, json};
@@ -778,6 +779,16 @@ impl Session {
             _ => unreachable!(),
         };
         self.transcript.notice(Notice::Info, &message);
+    }
+}
+
+impl Session {
+    pub(super) fn layout_changed(&mut self, previous: &str) {
+        if previous != self.design.layout
+            && (previous == "detailed" || self.design.layout == "detailed")
+        {
+            self.expanded = self.design.layout == "detailed";
+        }
     }
 }
 

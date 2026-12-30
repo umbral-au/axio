@@ -8,8 +8,9 @@ use axio_settings::settings::{self, Layer};
 use axio_term::Notice;
 
 use crate::backend::{Backend, NO_MODEL, setup};
+use crate::pickers::Picker;
 use crate::worker::Job;
-use crate::{Picker, Session, models};
+use crate::{Session, models};
 
 impl Session {
     /// The reasoning level of the provider that runs the next request.

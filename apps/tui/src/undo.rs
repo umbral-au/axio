@@ -10,9 +10,12 @@
 use std::path::{Path, PathBuf};
 
 use axio_runtime::files::{UndoOutcome, UndoPlan, UndoStatus};
-use axio_term::{Key, KeyCode, Modifiers, Style};
+use axio_term::{Key, KeyCode, Modifiers, Notice, Outcome, Style};
 
-use super::{BOLD, CHOSEN, DIM, REMOVED};
+use super::backend::{Backend, Log};
+use super::pickers::Picker;
+use super::worker::{Job, UndoUpdate};
+use super::{BOLD, CHOSEN, DIM, REMOVED, Session};
 use axio_engine::session::{display_path, join_paths};
 
 const LIST_LIMIT: usize = 10;
@@ -104,7 +107,7 @@ impl List {
             let mut text = format!("{mark} {}  ", i + 1);
             if axio_term::width(&text) + axio_term::width(label) > cols {
                 text.push('…');
-                text.push_str(&super::query_tail(&text, label, cols + 1).0);
+                text.push_str(&super::layout::query_tail(&text, label, cols + 1).0);
             } else {
                 text.push_str(label);
             }
@@ -457,6 +460,106 @@ pub(super) fn untracked_only(root: &Path, paths: &[PathBuf], incomplete: bool) -
 /// Returns whether `item` is conflicted and needs a diff for `d`.
 pub(super) fn is_conflict(status: &UndoStatus) -> bool {
     *status != UndoStatus::Ready
+}
+
+impl Session {
+    /// Reverts the latest changes or opens a numbered review.
+    pub(super) fn undo_command(&mut self, request: Request) {
+        match &self.backend {
+            Backend::None => {
+                self.transcript.notice(Notice::Info, "Nothing to undo.");
+                return;
+            }
+            Backend::Broken(problem) => {
+                let problem = problem.clone();
+                self.transcript.notice(Notice::Failure, &problem);
+                return;
+            }
+            Backend::Ready(model) => match &model.log {
+                Log::New(_) => {
+                    self.transcript.notice(Notice::Info, "Nothing to undo.");
+                    return;
+                }
+                Log::Continue { branch, .. } if branch.changes.is_empty() => {
+                    self.transcript.notice(Notice::Info, "Nothing to undo.");
+                    return;
+                }
+                _ => {}
+            },
+            Backend::Started { .. } | Backend::Closing { .. } => {}
+        }
+        self.pending_change = self.send(Job::Undo(request)).then_some("Checking files…");
+    }
+
+    /// Handles an `/undo` result or conflict prompt from the worker.
+    pub(super) fn undo_update(&mut self, update: UndoUpdate) {
+        if !matches!(update, UndoUpdate::Diff(_)) {
+            self.pending_change = None;
+        }
+        match update {
+            UndoUpdate::List(list) => {
+                self.picker = Some(Picker::Changes(list));
+                self.control.open_picker();
+            }
+            UndoUpdate::Nothing => {
+                self.transcript.notice(Notice::Info, "Nothing to undo.");
+            }
+            UndoUpdate::UntrackedOnly {
+                earlier,
+                paths,
+                incomplete,
+            } => {
+                let mut text = untracked_only(&self.start.workspace, &paths, incomplete);
+                if earlier {
+                    text.push_str(" Use /undo 2 to review the previous set.");
+                }
+                self.transcript.notice(Notice::Info, &text);
+            }
+            UndoUpdate::Unavailable(reason) => {
+                self.transcript.notice(Notice::Info, &reason);
+            }
+            UndoUpdate::Review(plan, number) => {
+                self.picker = Some(Picker::Undo(Conflict::new(
+                    *plan,
+                    self.start.workspace.clone(),
+                    number,
+                )));
+                self.control.open_picker();
+            }
+            UndoUpdate::Diff(diff) => {
+                let id = self.transcript.output("Changes since Axio edited");
+                if !diff.is_empty() {
+                    self.transcript.append(id, &diff);
+                }
+                self.transcript.finish(id, Outcome::Done);
+            }
+            UndoUpdate::Applied {
+                outcome,
+                command_paths,
+                command_incomplete,
+            } => {
+                self.index_stale = true;
+                let (title, body, failed) = summary(
+                    &self.start.workspace,
+                    &outcome,
+                    &command_paths,
+                    command_incomplete,
+                );
+                let id = self.transcript.output(&title);
+                if !body.is_empty() {
+                    self.transcript.append(id, &body);
+                }
+                self.transcript.finish(
+                    id,
+                    if failed {
+                        Outcome::Failed
+                    } else {
+                        Outcome::Done
+                    },
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]
