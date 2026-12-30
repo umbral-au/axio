@@ -525,6 +525,39 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_with_a_task_list_comes_back_once() {
+        use saved::{Cursor, Part};
+        let call = json!({"type":"tool_call","call_id":"c","name":"update_tasks","arguments":"{}"});
+        let result = json!({"type":"tool_result","call_id":"c","status":"done","output":""});
+        let mut events = whole_turn("bay", "High.");
+        events.splice(
+            1..1,
+            [
+                json!({"type":"item.started","id":2,"item":call}),
+                json!({"type":"item.completed","id":2,"item":call}),
+                json!({"type":"item.completed","id":3,"item":result}),
+            ],
+        );
+        let data = project::fixture();
+        let (dir, engine) = left_behind(&data, Some(Mode::Review), None, &events);
+        engine.unlock().unwrap();
+        let mut chat = settled(&dir).chat;
+        assert!(chat.agent.history[0].complete());
+        assert_eq!(chat.agent.history[0].tools.len(), 1);
+        chat.repeats = 1;
+        let ask = |text: &str| Part::Question(text.into());
+        let last = Cursor {
+            page: 1,
+            pages: 1,
+            snapshot: "s".into(),
+        };
+        let row = "- `update_tasks` · done\n\nHigh.".into();
+        let saved = vec![ask("is it low?"), ask("check the tide"), Part::Reply(row)];
+        chat.show_saved(saved, last);
+        assert_eq!(chat.transcript.unwrap()[..], [ask("is it low?")]);
+    }
+
+    #[test]
     fn a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped() {
         use crate::agent::tests::left_by_other;
         let started = json!({"type":"turn.started","session":"bay","version":1});

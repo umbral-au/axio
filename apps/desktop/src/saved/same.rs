@@ -1,9 +1,9 @@
-//! Which end of a saved page the turns below it show already.
+//! Which end of a saved page the turns of another agent below it show.
 
 use super::Part;
 use crate::agent::{Answer, Piece, Said, Step};
 use crate::markdown;
-use axio_protocol::{item, tool};
+use axio_protocol::item;
 
 /// Where the turns `below` begin in `parts`, if the page ends with exactly
 /// what they show. Another window can go on with the same question, so a
@@ -21,13 +21,17 @@ fn same(parts: &[Part], below: &[Answer]) -> bool {
     below.iter().all(|turn| {
         left.asks(&turn.saved_message())
             && turn.pieces().into_iter().all(|piece| match piece {
-                Piece::Text(text) => left.says(text),
-                Piece::Steps(steps) => turn.tools[steps].iter().all(|step| left.did(step)),
+                Piece::Text(text) => left.says(&markdown::clean(text)),
+                Piece::Steps(steps) => turn.tools[steps]
+                    .iter()
+                    .all(|step| row(step).is_some_and(|row| left.says(&row))),
                 Piece::Word(word) => left.asks(&word.saved()),
                 Piece::Unlisted(_) => false,
             })
-            && !(left.stops() && turn.complete())
-    }) && left.reply.trim().is_empty()
+            // Only Axio's own turns leave a mark when they stop, so one that
+            // follows another agent's turn is not from it.
+            && (turn.other.is_some() || left.stops() == (turn.status == "Stopped"))
+    }) && left.reply.is_empty()
         && left.parts.is_empty()
 }
 
@@ -39,12 +43,10 @@ struct Left<'a> {
 }
 
 impl<'a> Left<'a> {
+    // Takes the next part if it is the one that is looked for.
     fn next(&mut self, part: impl Fn(&'a Part) -> Option<&'a str>) -> Option<&'a str> {
-        if !self.reply.trim().is_empty() {
-            return None;
-        }
         let (first, rest) = self.parts.split_first()?;
-        let text = part(first)?;
+        let text = part(first).filter(|_| self.reply.is_empty())?;
         self.parts = rest;
         Some(text)
     }
@@ -52,7 +54,7 @@ impl<'a> Left<'a> {
     // The same text as one that can be missing can also be an earlier one.
     fn asks(&mut self, said: &Said) -> bool {
         let found = self.next(|part| match part {
-            Part::Question(text) if text.trim() == said.text.trim() => Some(text),
+            Part::Question(text) if *text == said.text => Some(text),
             _ => None,
         });
         found.is_some() != said.maybe
@@ -63,93 +65,59 @@ impl<'a> Left<'a> {
             .is_some()
     }
 
-    fn reply(&mut self) -> &'a str {
-        if let Some(text) = self.next(|part| match part {
-            Part::Reply(text) => Some(text),
-            _ => None,
-        }) {
-            self.reply = text;
-        }
-        self.reply.trim_start()
-    }
-
+    // The export puts an empty line between the messages and steps of a reply,
+    // and leaves out the empty lines around the whole of it.
     fn says(&mut self, text: &str) -> bool {
-        let text = markdown::clean(text);
-        let rest = self.reply().strip_prefix(text.trim());
-        let Some(rest) = rest.filter(|rest| rest.is_empty() || rest.starts_with('\n')) else {
+        let text = text.trim_end();
+        let begun = !self.reply.is_empty();
+        let rest = if begun {
+            self.reply.strip_prefix("\n\n")
+        } else {
+            self.next(|part| match part {
+                Part::Reply(text) => Some(text),
+                _ => None,
+            })
+        };
+        let text = if begun {
+            text
+        } else {
+            text.trim_start_matches('\n')
+        };
+        let rest = rest.and_then(|rest| rest.strip_prefix(text));
+        let Some(rest) = rest.filter(|rest| rest.is_empty() || rest.starts_with("\n\n")) else {
             return false;
         };
         self.reply = rest;
-        true
-    }
-
-    fn did(&mut self, step: &Step) -> bool {
-        let reply = self.reply();
-        let (row, rest) = reply.split_once('\n').unwrap_or((reply, ""));
-        self.reply = rest;
-        is_row_of(row, step)
+        !text.is_empty()
     }
 }
 
-// Whether the export's line for a step says what `step` shows.
-fn is_row_of(row: &str, step: &Step) -> bool {
-    let Some((what, outcome)) = row
-        .strip_prefix("- `")
-        .and_then(|row| row.rsplit_once(" · "))
-    else {
-        return false;
-    };
-    let (name, about) = what.split_once('`').unwrap_or((what, ""));
-    let named = match name {
-        tool::READ_FILE | item::READ => "Read file",
-        tool::EDIT_FILE | tool::WRITE_FILE | item::EDIT => "File change",
-        tool::SHELL | item::RUN => "Command",
-        tool::FIND_FILES => "Find files",
-        tool::SEARCH_FILES | item::SEARCH => "Search files",
-        "web search" => "Web search",
-        item::WEB => "Web page",
-        item::OTHER => "",
-        _ => return false,
+// The export's line for a step of another agent. There is none for a step
+// that this window does not know in full, since a text that was cut can hide a
+// difference.
+fn row(step: &Step) -> Option<String> {
+    let kind = match step.name {
+        "Read file" => item::READ,
+        "Search files" => item::SEARCH,
+        "File change" => item::EDIT,
+        "Command" => item::RUN,
+        "Web page" => item::WEB,
+        "" => item::OTHER,
+        _ => return None,
     };
     let ended = match step.result {
         "Done" => "done",
         "Failed" => "failed",
         "Stopped" => "interrupted, may have partly run",
-        "Declined" | "Blocked" | "Skipped" | "Not run" => "not run",
-        _ => return false,
+        "Declined" | "Skipped" => "not run",
+        _ => return None,
     };
-    let pages = match step.pages.len() {
-        1 => "1 page".to_owned(),
-        n => format!("{n} pages"),
-    };
-    let ended = outcome == ended || named == "Web search" && outcome == pages;
-    named == step.name && ended && is_about(about, step)
-}
-
-// Both sides cut a long text, each at its own length, and say so.
-fn is_about(about: &str, step: &Step) -> bool {
-    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let about = words(about.trim().trim_matches('`'));
-    let shown = if step.target.is_empty() {
+    let about = if step.target.is_empty() {
         &step.title
     } else {
         &step.target
     };
-    let shown = words(shown.trim_matches('`'));
-    if about == shown || shown.ends_with(&format!(" in {about}")) && !about.is_empty() {
-        return true;
-    }
-    let within = |text: &str, start: &str| {
-        let start = start.trim_end();
-        !start.is_empty() && text.starts_with(start)
-    };
-    match (about.strip_suffix('…'), shown.strip_suffix('…')) {
-        (None, None) => false,
-        // What was cut is longer than what was not.
-        (Some(start), None) => within(&shown, start) && shown != start.trim_end(),
-        (None, Some(start)) => within(&about, start) && about != start.trim_end(),
-        (Some(one), Some(other)) => within(one, other) || within(other, one),
-    }
+    (!about.ends_with('…')).then(|| format!("- `{kind}` `{about}` · {ended}"))
 }
 
 #[cfg(test)]
@@ -157,132 +125,113 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_line_of_the_export_counts_only_for_the_step_it_is_about() {
+    fn a_line_of_the_export_counts_only_for_the_very_step_it_is_about() {
         let step = |name, target: &str, result| Step {
             name,
+            title: "Look around".into(),
             target: target.into(),
             result,
             ..Default::default()
         };
-        let long = "make tide ".repeat(12);
-        let (cut, shown) = (&long[..100], &long[..80]);
         for (row, name, target, result, same) in [
+            ("- `read` `a.md` · done", "Read file", "a.md", "Done", true),
             (
-                "- `read_file` `a.md` · done",
-                "Read file",
-                "a.md",
-                "Done",
-                true,
-            ),
-            (
-                "- `read_file` `a.md` · done",
-                "Read file",
-                "b.md",
-                "Done",
-                false,
-            ),
-            (
-                "- `read_file` `a.md` · done",
-                "Read file",
-                "a.md",
-                "Failed",
-                false,
-            ),
-            (
-                "- `edit_file` `a.md` · done",
-                "Read file",
-                "a.md",
-                "Done",
-                false,
-            ),
-            (
-                "- `write_file` `a.md` · not run",
+                "- `edit` `a.md` · not run",
                 "File change",
                 "a.md",
                 "Declined",
                 true,
             ),
             (
-                "- `find_files` `src` · done",
-                "Find files",
-                "*.rs in src",
-                "Done",
-                true,
-            ),
-            (
-                "- `find_files` `rc` · done",
-                "Find files",
-                "*.rs in src",
-                "Done",
-                false,
-            ),
-            (
-                "- `shell` `echo a · b` · failed",
+                "- `run` `echo a · b` · failed",
                 "Command",
                 "echo a · b",
                 "Failed",
                 true,
             ),
+            ("- `other` `Look around` · done", "", "", "Done", true),
+            ("- `read` `a.md` · done", "Read file", "b.md", "Done", false),
             (
-                "- `shell` ``echo `a` b`` · done",
+                "- `read` `a.md` · done",
+                "Read file",
+                "a.md",
+                "Failed",
+                false,
+            ),
+            (
+                "- `read` `a.md` · done",
+                "Read file",
+                "a.md",
+                "Outcome unknown",
+                false,
+            ),
+            ("- `edit` `a.md` · done", "Read file", "a.md", "Done", false),
+            (
+                "- `run` `date` · done",
                 "Command",
-                "echo `a` b",
+                "echo in date",
                 "Done",
-                true,
+                false,
             ),
             (
-                "- `shell` `make` · done",
+                "- `read` `red  day.txt` · done",
+                "Read file",
+                "red day.txt",
+                "Done",
+                false,
+            ),
+            (
+                "- `run` `make low` · done",
                 "Command",
-                "make …",
+                "make…",
                 "Done",
                 false,
             ),
-            (
-                "- `shell` `make …` · done",
-                "Command",
-                "make",
-                "Done",
-                false,
-            ),
-            (
-                "- `shell` `make …` · done",
-                "Command",
-                "male",
-                "Done",
-                false,
-            ),
-            ("- `shell` ` …` · done", "Command", "make", "Done", false),
-            (
-                "- `web search` `tide` · 0 pages",
-                "Web search",
-                "tide",
-                "Done",
-                true,
-            ),
-            (
-                "- `web search` `tide` · 2 pages",
-                "Web search",
-                "tide",
-                "Done",
-                false,
-            ),
-            (
-                "- `update_tasks` · done",
-                "Tool requested",
-                "",
-                "Done",
-                false,
-            ),
-            ("- `shell` · done", "Command", "make", "Done", false),
-            ("make · done", "Command", "make", "Done", false),
+            ("- `run` `make…` · done", "Command", "make…", "Done", false),
+            ("- `run` `make …` · done", "Command", "make", "Done", false),
+            ("- `run` · done", "Command", "make", "Done", false),
+            ("run make done", "Command", "make", "Done", false),
         ] {
-            assert_eq!(is_row_of(row, &step(name, target, result)), same, "{row}");
+            let made = super::row(&step(name, target, result));
+            assert_eq!(made.as_deref() == Some(row), same, "{row}");
         }
-        let row = format!("- `shell` `{cut} …` · done");
-        assert!(is_row_of(
-            &row,
-            &step("Command", &format!("{shown}…"), "Done")
-        ));
-        assert!(!is_row_of(&row, &step("Command", "make tide", "Done")));
+    }
+
+    #[test]
+    fn a_page_is_compared_to_the_last_space() {
+        let turn = |text: &str| {
+            let mut turn = crate::agent::tests::recorded("  look");
+            turn.text = text.into();
+            turn
+        };
+        for (question, reply, text, same) in [
+            ("  look", "Low.", "Low.", true),
+            ("look", "Low.", "Low.", false),
+            ("  look", "    Low.", "    Low.", true),
+            ("  look", "    Low.", "Low.", false),
+            ("  look", "Low.", "    Low.", false),
+            ("  look", "Low.\n\nHigh.", "Low.", false),
+            ("  look", "Low.\nHigh.", "Low.", false),
+            ("  look", "Low.", "Low.\n\nHigh.", false),
+            ("  look", "Low.", "\nLow.\n", true),
+        ] {
+            let page = [Part::Question(question.into()), Part::Reply(reply.into())];
+            let found = repeated(&page, &[turn(text)]);
+            assert_eq!(found, same.then_some(0), "{question:?} {reply:?} {text:?}");
+        }
+        // An own turn that stopped has a mark, and one that did not has none.
+        let mut turn = turn("Low.");
+        let page = |stops: bool| {
+            let mut page = vec![Part::Question("  look".into()), Part::Reply("Low.".into())];
+            page.extend(stops.then_some(Part::Interrupted));
+            page
+        };
+        for status in ["Complete", "Stopped"] {
+            turn.status = status;
+            for stops in [false, true] {
+                let found = repeated(&page(stops), std::slice::from_ref(&turn)).is_some();
+                assert_eq!(found, stops == (status == "Stopped"), "{status}");
+            }
+        }
     }
 }
