@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 mod listing;
 #[path = "runs/pictures.rs"]
 pub(super) mod pictures;
+#[path = "runs/saved.rs"]
+mod saved;
 #[path = "runs/web_search.rs"]
 mod web_search;
 

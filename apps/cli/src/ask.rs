@@ -42,6 +42,8 @@ use crate::{context, flags, report, stdio};
 
 pub(crate) mod desktop;
 pub(crate) mod json;
+#[cfg(test)]
+mod tests;
 pub(crate) mod turn_files;
 
 /// How long the result line, and events held back once the turn stopped,
@@ -449,6 +451,9 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>, print_mode: bool) -> u8
         prompt.push_str(&pictures::note(shown));
     }
     let mut latest = branch.reasoning;
+    if let Some(folder) = &folder {
+        session.of_run(folder.id());
+    }
     let recorded = reasoning::record(&provider, &mut session, &mut latest).and_then(|()| {
         context::record_prompt(
             &provider,
@@ -1396,30 +1401,6 @@ impl Out<'_> {
                 }
                 Err(error)
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Called, Status, strict_error};
-    #[test]
-    fn strict_requires_finished_tools_and_complete_cleanup() {
-        let mut call = Called {
-            call_id: "example".into(),
-            name: "read_file".into(),
-            status: Some(Status::Done),
-        };
-        assert!(strict_error(std::slice::from_ref(&call), false).is_none());
-        assert!(strict_error(&[], true).unwrap().contains("cleanup"));
-        for status in [
-            Some(Status::Running),
-            Some(Status::Failed),
-            Some(Status::Interrupted),
-            None,
-        ] {
-            call.status = status;
-            assert!(strict_error(std::slice::from_ref(&call), false).is_some());
         }
     }
 }
