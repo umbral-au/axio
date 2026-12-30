@@ -102,14 +102,18 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                         app.act(Command::Chat(1, 1), w, cx)
                     }
                     "another project" => app.act(Command::Chat(2, 0), w, cx),
-                    "change provider" => {
+                    "change provider" | "change model" => {
+                        let spec = if case == "change model" {
+                            "bay:red"
+                        } else {
+                            "reef:blue"
+                        };
                         let list = crate::choice::Catalogue::parse(
-                            r#"{"spec":"reef:blue","credentials":"none"}"#,
+                            &format!(r#"{{"spec":"{spec}","credentials":"none"}}"#),
                             r#"{"key":"reasoning"}"#,
                         )
                         .unwrap();
-                        let pick =
-                            crate::choice::Pick::Model(Arc::new(list), Some("reef:blue".into()));
+                        let pick = crate::choice::Pick::Model(Arc::new(list), Some(spec.into()));
                         app.act(Command::Choose(pick), w, cx);
                     }
                     "change access" | "dialog" => app.act(Command::Access, w, cx),
@@ -128,8 +132,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                     }
                     "direct edit" => app.editor.raw.borrow_mut().insert(" revised"),
                     "web" => app.project_mut().chat_mut().agent.set_web_search(true),
-                    "failed start" | "direct picture" | "direct during" | "direct blocked"
-                    | "direct cancel" | "direct undecided" => (),
+                    "failed start"
+                    | "direct picture"
+                    | "direct during"
+                    | "direct blocked"
+                    | "direct cancel"
+                    | "direct undecided"
+                    | "failed lookup"
+                    | "direct failed lookup"
+                    | "direct failed start" => (),
                     _ => panic!("unknown queue case {case}"),
                 }
                 token

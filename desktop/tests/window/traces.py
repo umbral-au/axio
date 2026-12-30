@@ -19,6 +19,7 @@ CASES = {
         "web", "archive", "close", "pause", "dialog", "failed start", "recall",
         "edit queued", "direct switch", "direct edit", "direct cancel", "direct undecided",
         "direct picture", "direct during", "direct blocked",
+        "failed lookup", "direct failed lookup", "change model", "direct failed start",
     ],
 }
 
@@ -56,13 +57,15 @@ def engine():
         record(data, f"{folder} models --json")
         (data / "listing").touch()
         wait(data / "release")
-        for spec in ("bay:green", "reef:blue"):
+        if case in ("failed lookup", "direct failed lookup"):
+            sys.exit(1)
+        for spec in ("bay:green", "reef:blue", "bay:red"):
             emit(spec=spec, credentials="none", default=spec == "bay:green" and case != "direct undecided",
                  pictures=True, web_search=True)
         return
     if args == ["config", "get", "reasoning", "--json"]:
         record(data, f"{folder} config get reasoning --json")
-        if case == "failed start":
+        if case in ("failed start", "direct failed start"):
             Path(sys.argv[0]).chmod(0o600)
         emit(key="reasoning", value=None)
         return
@@ -78,7 +81,8 @@ def engine():
     assert Path(about["project"]) == Path.cwd()
     for i, picture in enumerate(about["pictures"], 1):
         picture_bytes = (turn / f"picture-{i}").read_bytes()
-        assert picture["sha256"] == hashlib.sha256(picture_bytes).hexdigest()
+        assert picture.pop("sha256") == hashlib.sha256(picture_bytes).hexdigest()
+        picture["file"] = f"picture-{i}"
     files = " ".join(sorted(file.name for file in turn.iterdir()))
     record(data, f"  {files}")
     del about["started"], about["project"]

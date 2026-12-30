@@ -211,7 +211,7 @@ shore config get reasoning --json
 prepare turn 1
 shore --print --json --strict --deny shell --deny write_file --deny edit_file --model bay:green --reasoning default --desktop-run turn 1 --session A
   about desktop errors picture-1 record
-  {"format": 1, "mode": "read", "pictures": [{"height": 3, "sha256": "3e744e94f1a2b4bee0a7147d7093c562628835aa5b0c2557a9344bca5610b0ce", "width": 2}], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": true}
+  {"format": 1, "mode": "read", "pictures": [{"file": "picture-1", "height": 3, "width": 2}], "prompt": "A message", "session": "A", "used": "bay:green", "web_search": true}
 remove turn 1
 showing A draft ""
 A bay Read only web=true queue=[] empty turns=[("A message", "Complete")] draft="" pictures=0
