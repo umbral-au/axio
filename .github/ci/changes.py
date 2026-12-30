@@ -67,7 +67,7 @@ VARIANTS = (".github/ci/linux_packages.sh", ".github/workflows/desktop.yml",
             "desktop/src/speech_model.rs", "desktop/src/ui/conversation.rs",
             "desktop/src/ui/dictation.rs", "desktop/src/voice.rs", "desktop/src/writing.rs",
             "desktop/tests/ConversationTrial.swift", "desktop/tests/SpeechTrial.swift",
-            "desktop/tests/window/dictation.rs")
+            "desktop/tests/window/dictation.rs", "desktop/tests/window/voice_trials.py")
 # A fault here can cost someone their files, keys or say, so it also needs a
 # Mac before the merge. A path covers everything that starts with it.
 # test_sources.py finds files that belong here and are missing.
@@ -139,6 +139,8 @@ RELEASE_NOTES = {"scripts/release.py", "scripts/test_release.py",
                  "scripts/sign.py", "scripts/test_sign.py"}
 # These run in the privacy step, so on documentation-only changes too.
 GUIDE_TESTS = {".github/ci/test_public_docs.py", ".github/ci/test_install.py"}
+# This writes Markdown of its own into a scratch folder and reads only that.
+MADE_UP = {"desktop/tests/window/trials.py"}
 
 
 def parse(raw):
@@ -299,7 +301,7 @@ def markdown_reads(path, text):
             found.append(f"{path} reads `CARGO_PKG_README`, which names a Markdown file.")
         if PurePosixPath(path).name == "build.rs" and MARKDOWN.search(text):
             found.append(f"{path} is a build script that names Markdown.")
-    elif (path.endswith(".py") and path not in CLASSIFIER | RELEASE_NOTES | GUIDE_TESTS
+    elif (path.endswith(".py") and path not in CLASSIFIER | RELEASE_NOTES | GUIDE_TESTS | MADE_UP
           and MARKDOWN.search(text)):
         found.append(f"{path} names a Markdown file.")
     return found
