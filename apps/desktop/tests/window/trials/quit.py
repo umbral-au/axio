@@ -7,12 +7,15 @@ ORDER = 3
 
 
 def run(ctx):
-    for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
+    for mode in ["--test-interaction", "--test-keyboard", "--test-keyboard-presses",
+                 "--test-quit", "--test-after-quit"]:
         run = run_trial([app.resolve(), "--window-trial", ctx.other, mode], cwd=ctx.root,
                         # A question has to stand for 0.7 s before an answer counts.
                         env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=90)
         verify(run)
         if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:
             sys.exit("The trial of a change that is too long to show did not finish.")
+        if mode.startswith("--test-keyboard") and b"Keyboard after questions passed." not in run.stdout:
+            sys.exit("The trial of the keyboard after a question did not finish.")
     if (ctx.other / "wave.txt").read_bytes() != original:
         sys.exit("An application quit wrote an edit to the project.")

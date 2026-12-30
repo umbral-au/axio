@@ -312,7 +312,7 @@ impl Axio {
             picker.pending_open = None;
             window.focus(&self.field.view.focus_handle(cx), cx);
             self.field.focus_text();
-        } else {
+        } else if !self.lost_card(window, cx) {
             self.focus_surface(window, cx);
         }
         if !self.focus.contains_focused(window, cx) {

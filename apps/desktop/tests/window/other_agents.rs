@@ -11,14 +11,14 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-struct Turn {
+pub(super) struct Turn {
     dir: PathBuf,
     record: File,
     engine: File,
 }
 
 impl Turn {
-    fn new(handle: WindowHandle<Axio>, mode: &str, cx: &mut AsyncApp) -> Self {
+    pub(super) fn new(handle: WindowHandle<Axio>, mode: &str, cx: &mut AsyncApp) -> Self {
         let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
         let mut folders = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -55,16 +55,16 @@ impl Turn {
         }
     }
 
-    fn says(&mut self, event: Value) {
+    pub(super) fn says(&mut self, event: Value) {
         writeln!(self.record, "{event}").unwrap();
     }
 
-    fn answer(&self, request: u64) -> Option<Value> {
+    pub(super) fn answer(&self, request: u64) -> Option<Value> {
         let bytes = std::fs::read(self.dir.join(format!("answer-{request}"))).ok()?;
         Some(serde_json::from_slice(&bytes).unwrap())
     }
 
-    fn leave(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    pub(super) fn leave(self, handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle
             .update(cx, |app, _, _| {
                 app.project_mut().chat_mut().agent = Default::default();
@@ -76,14 +76,14 @@ impl Turn {
     }
 }
 
-fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
+pub(super) fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
     handle
         .update(cx, |app, w, cx| app.act(command, w, cx))
         .unwrap();
     draw(handle, cx);
 }
 
-async fn until(
+pub(super) async fn until(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     what: &str,
@@ -110,7 +110,11 @@ fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
 
 // In a small window with everything open no question has room beside its
 // buttons.
-async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+pub(super) async fn room(
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<gpui::Pixels>,
+    cx: &mut AsyncApp,
+) {
     prepare_viewport(handle.into(), target, cx).await;
     handle
         .update(cx, |app, _, cx| {
@@ -519,7 +523,7 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
     };
     assert!(!chosen(cx, 1), "a number in the draft chose something");
     handle
-        .update(cx, |app, w, cx| w.focus(&app.choices_focus, cx))
+        .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
         .unwrap();
     crate::runner::list_key(handle, cx, "2");
     assert!(chosen(cx, 1) && !chosen(cx, 0));
@@ -537,7 +541,7 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         ready(handle, cx).await;
         handle
             .update(cx, |app, w, cx| {
-                w.focus(&app.choices_focus, cx);
+                w.focus(&app.card.choices, cx);
                 w.focus_next(cx);
             })
             .unwrap();
@@ -604,7 +608,8 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
     );
     handle
         .update(cx, |app, w, cx| {
-            assert!(app.editor.focused(w, cx));
+            // Sent with a key, so the next one must not reach the draft.
+            assert!(app.transcript.focused(w, cx));
             let draft = app.editor.text();
             assert!(draft.starts_with("a later thought"), "{draft}");
             app.editor.set("", (3, "Agent prompt"), 0, "", cx);
@@ -673,7 +678,7 @@ async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
                     .options[0]
                     .chosen
             );
-            w.focus(&app.choices_focus, cx);
+            w.focus(&app.card.choices, cx);
         })
         .unwrap();
     turn.says(json!({"type":"request.withdrawn","request":8}));

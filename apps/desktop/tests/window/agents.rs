@@ -559,21 +559,37 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(second.is_some() && second != first);
     press_approve(handle, cx, false, 1);
     assert_eq!(question(handle, cx), second, "an old press approved it");
-    // The button that had the keyboard is gone, so the prompt has it now. An
-    // empty one has nothing to send, and Shift+Enter makes a new line there.
-    let text = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.editor.text()).unwrap();
-    hold(handle, cx, "enter", 0);
-    assert_eq!(question(handle, cx), second, "the button kept the keyboard");
-    assert_eq!(text(cx), "", "Enter made a new line");
-    hold(handle, cx, "shift-enter", 0);
-    assert_eq!(question(handle, cx), second, "Shift+Enter approved it");
+    // The button that had the keyboard is gone, and no click ended on it. So
+    // the conversation has the keyboard, where neither Enter answers, sends or
+    // queues anything or changes the draft.
+    let state = |cx: &AsyncApp| {
+        let of = |app: &Axio, _: &gpui::App| {
+            let chat = app.project().chat();
+            let sent = (chat.agent.history.len(), chat.follow_ups.len());
+            (app.editor.text(), sent)
+        };
+        handle.read_with(cx, of).unwrap()
+    };
     handle
         .update(cx, |app, _, _| {
-            assert_eq!(app.editor.text(), "\n");
-            app.editor.raw.borrow_mut().history(false);
-            assert_eq!(app.editor.text(), "");
+            app.editor.raw.borrow_mut().insert("a draft")
         })
         .unwrap();
+    draw(handle, cx);
+    let before = state(cx);
+    assert_eq!(before.0, "a draft");
+    for key in ["enter", "shift-enter"] {
+        hold(handle, cx, key, 0);
+        assert_eq!(question(handle, cx), second, "{key} answered it");
+        assert_eq!(state(cx), before, "{key} did something");
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.transcript.focused(w, cx));
+        })
+        .unwrap();
+    super::access::clear_draft(handle, cx);
+    draw(handle, cx);
 
     focus(cx);
     cx.background_executor()

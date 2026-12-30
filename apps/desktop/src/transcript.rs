@@ -57,6 +57,7 @@ mod apple {
         fn axio_transcript_step(view: *mut c_void, forward: bool) -> bool;
         fn axio_transcript_enter(view: *mut c_void, forward: bool);
         fn axio_transcript_activate(view: *mut c_void) -> bool;
+        fn axio_transcript_leave_link(view: *mut c_void);
         fn axio_announce(text: *const c_char);
     }
 
@@ -240,6 +241,11 @@ mod apple {
         }
         pub fn activate(&self) -> bool {
             unsafe { axio_transcript_activate(self.raw.as_ptr()) }
+        }
+        /// Unselects a link, which Return would follow. Tab finds it again.
+        pub fn leave_link(&self) {
+            // SAFETY: this window owns the native transcript.
+            unsafe { axio_transcript_leave_link(self.raw.as_ptr()) }
         }
     }
     impl Drop for Transcript {

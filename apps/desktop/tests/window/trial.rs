@@ -5,6 +5,7 @@ pub mod deletion;
 pub mod editor;
 pub mod history;
 pub mod interaction;
+mod keyboard;
 pub mod launch;
 pub mod notify;
 pub mod other_agents;
@@ -42,6 +43,9 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         match option {
             "--test-traces" => traces::run(handle, cx).await,
             "--test-interaction" => quit::interact(handle, target, cx).await,
+            "--test-keyboard" | "--test-keyboard-presses" => {
+                keyboard::run(handle, option, target, cx).await
+            }
             "--test-other-agent" => {
                 other_agents::run(handle, target, cx).await;
                 notify::run(handle, cx).await;

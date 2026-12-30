@@ -1,8 +1,10 @@
 //! Which press of Space, Return or Tab is a new one.
-use gpui::{App, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
+use gpui::{App, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
 use std::time::{Duration, Instant};
 
+mod reader;
 mod since;
+pub use reader::*;
 pub use since::Since;
 
 /// The longest press of a key that is not a hold.
@@ -66,6 +68,10 @@ struct Press {
     // Whether the window came back on X11, until it is known that no Tab from
     // before that repeats here.
     tab_back: bool,
+    // Whether a button got a whole click, with nothing pressed since.
+    clicked: bool,
+    // Whether the click that goes on now is that of a screen reader.
+    reader: bool,
     long: Long,
 }
 
@@ -245,6 +251,12 @@ impl Press {
             ..Long::default()
         };
     }
+
+    // A key that is still down would go on where the click takes the keyboard.
+    fn used(&mut self, click: bool, at: Instant) {
+        let down = |since: &Instant| at - *since < LOST;
+        self.clicked = click && !self.reader && !self.held.iter().flatten().any(down);
+    }
 }
 
 /// Sees each press before a shortcut can take it. One that opens a question
@@ -252,6 +264,7 @@ impl Press {
 pub fn follow_keys(cx: &mut App) {
     cx.default_global::<Press>().x11 = cx.compositor_name() == "X11";
     cx.intercept_keystrokes(|event, _, cx| {
+        cx.default_global::<Press>().clicked = false;
         if event.keystroke.key == "enter" {
             cx.default_global::<Press>().long.down(Instant::now());
         }
@@ -277,12 +290,25 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
         cx.default_global::<Press>()
             .up(&event.keystroke.key, Instant::now());
     })
+    .capture_any_mouse_down(|_, _, cx| cx.default_global::<Press>().clicked = false)
     .on_modifiers_changed(|event, _, cx| {
         // So this has to do for the Return that was down with it.
         if cfg!(target_os = "macos") && !event.modifiers.platform {
             cx.default_global::<Press>().long.up(Instant::now());
         }
     })
+}
+
+/// Remembers how a button was used, right before it does anything. A mouse that
+/// only came up somewhere has used none.
+pub fn used(event: &ClickEvent, cx: &mut App) {
+    let click = !event.is_keyboard() && event.standard_click();
+    cx.default_global::<Press>().used(click, Instant::now());
+}
+
+/// Whether the button that was used last got a whole click, rather than a key.
+pub fn clicked(cx: &App) -> bool {
+    cx.try_global::<Press>().is_some_and(|press| press.clicked)
 }
 
 /// Whether the Return that goes down now is a new press.
@@ -826,6 +852,35 @@ mod tests {
             keys.down("tab", at(1000));
             assert!(!keys.tab_repeats, "lost after {gap} ms, back: {back}");
         }
+    }
+
+    #[test]
+    fn only_a_whole_click_with_no_key_down_counts_as_one() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = Press::default();
+        keys.used(true, at(0));
+        assert!(keys.clicked);
+        keys.used(false, at(10));
+        assert!(!keys.clicked);
+        // It would go on in the message box.
+        keys.down("enter", at(100));
+        keys.used(true, at(200));
+        assert!(!keys.clicked);
+        keys.down("enter", at(3000));
+        keys.used(true, at(3100));
+        assert!(!keys.clicked, "it repeats");
+        keys.up("enter", at(3200));
+        keys.used(true, at(3300));
+        assert!(keys.clicked);
+        // A dialog of the system took the release.
+        keys.down("space", at(4000));
+        keys.used(true, at(4000) + LOST);
+        assert!(keys.clicked);
+        // Whoever has a screen reader goes on with the keyboard.
+        keys.reader = true;
+        keys.used(true, at(9000));
+        assert!(!keys.clicked);
     }
 
     #[test]

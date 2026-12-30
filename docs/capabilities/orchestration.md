@@ -612,8 +612,10 @@ ORC-029 is about coding agents that are not Axio's own.
   It also shows what such an agent asks to do, and hands it a yes, a no or a
   note. The user can also answer questions with choices and their own
   words or decline to answer. See `apps/desktop/tests/window/other_agents.rs`
-  and `apps/desktop/src/agent/questions.rs`. A question still waits after a
-  restart. See
+  and `apps/desktop/src/agent/questions.rs`. Once a question is answered or
+  gone, `apps/desktop/tests/window/keyboard.rs` checks that the next key
+  changes neither the draft nor an open file and runs nothing in the
+  terminal. A question still waits after a restart. See
   `a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped`
   in `apps/desktop/src/meanwhile.rs`. Desktop cannot start such a turn
   yet, so statement 9 remains open along with statement 8.
