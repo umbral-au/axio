@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import changes
 import sources
@@ -628,42 +629,55 @@ class GitTests(unittest.TestCase):
             self.assertIn("merge commit", summary)
 
     def test_code_for_a_system_is_found_on_both_sides_of_a_change(self):
-        def moved(path, before, after):
-            """What a pull request answers that changes this file. None is no file."""
-            repo = self.repo = Repository(self)
-
-            def write(text):
-                if text is None:
-                    (repo.root / path).unlink(missing_ok=True)
-                else:
-                    repo.write(path, text)
-
-            write(before)
-            repo.base = repo.commit()
-            return self.classified(repo.pull_request(lambda _: write(after)))
-
-        plain = "pub fn g() {}\n"
-        for path, code, expected in (
-            ("src/tide.rs", '#[cfg(target_os = "macos")]\nfn f() {}\n', answers("engine", "mac")),
-            ("src/tide.rs", "#[cfg(windows)]\nfn f() {}\n", answers("engine", "windows")),
-            # A test for Windows counts, one for the Mac does not.
-            ("tests/tide.rs", '#[cfg(target_os = "macos")]\nfn f() {}\n', ENGINE),
-            ("tests/tide.rs", "#[cfg(not(unix))]\nfn f() {}\n", answers("engine", "windows")),
-            ("tests/tide.rs", "#[cfg(unix)]\nfn f() {}\n", ENGINE),
-            ("src/tide.rs", "#[cfg(unix)]\nfn f() {}\n", answers("engine", "windows")),
+        mac, windows = '#[cfg(target_os = "macos")]\nfn f() {}\n', "#[cfg(windows)]\nfn f() {}\n"
+        python = 'suffix = ".exe" if os.name == "nt" else ""\n'
+        cases = {
+            "src/mac.rs": (mac, {"engine", "mac"}),
+            "src/tide.rs": (windows, {"engine", "windows"}),
+            "src/wave.rs": ("#[cfg(unix)]\nfn f() {}\n", {"engine", "windows"}),
+            "scripts/tide.py": (python, {"engine", "windows"}),
+            # A test for Windows counts. One for the Mac or for Unix does not.
+            "tests/tide.rs": ("#[cfg(not(unix))]\nfn f() {}\n", {"engine", "windows"}),
+            "tests/mac.rs": (mac, {"engine"}),
+            "tests/wave.rs": ("#[cfg(unix)]\nfn f() {}\n", {"engine"}),
             # Only Linux runs these.
-            (".github/ci/test_tide.py", 'suffix = ".exe" if os.name == "nt" else ""\n', ENGINE),
-            ("scripts/tide.py", 'suffix = ".exe" if os.name == "nt" else ""\n',
-             answers("engine", "windows")),
-        ):
-            ways = [("removed", code, plain)]
-            if expected != ENGINE and path == "src/tide.rs":
-                ways += [("added", plain, code), ("a file is removed", code, None)]
-            for why, before, after in ways:
-                with self.subTest(why, path=path, code=code):
-                    output, summary = moved(path, before, after)
-                    self.assertEqual(output, expected)
-                    self.assertIn(f"`{path}`", summary)
+            ".github/ci/test_tide.py": (python, {"engine"}),
+        }
+
+        def written(plain):
+            def write(repo):
+                for path, (code, _) in cases.items():
+                    repo.write(path, "pass\n" if plain else code)
+            return write
+
+        def gone(repo):
+            repo.git("rm", "-q", *cases)
+
+        for why, before, after in (("added", written(plain=True), written(plain=False)),
+                                   ("removed", written(plain=False), written(plain=True)),
+                                   ("the files are removed", written(plain=False), gone)):
+            repo = self.repo = Repository(self)
+            before(repo)
+            repo.base = repo.commit()
+            output, summary = self.classified(repo.pull_request(after))
+            self.assertEqual(output, answers("engine", "mac", "windows"))
+            self.assertIn("- **Mac:** `src/mac.rs`", summary)
+            self.assertIn("- **Windows:** `scripts/tide.py`", summary)
+            code = changes.system_code(repo.base, repo.root)
+            for path, (_, expected) in cases.items():
+                with self.subTest(why, path=path):
+                    needed = changes.areas([change(path)], code, ())
+                    self.assertEqual({name for name, reason in needed.items() if reason}, expected)
+
+    def test_a_search_that_fails_is_a_doubt(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            changes.system_code("no-such-commit", self.repo.root)
+        env = self.repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
+        broken = changes.SYSTEMS["windows"]._replace(code="(")
+        with patch.dict(changes.SYSTEMS, windows=broken):
+            output, summary = self.classified(env)
+        self.assertEqual(output, FULL)
+        self.assertIn("Could not classify", summary)
 
     def test_the_full_label_runs_everything_even_for_documentation(self):
         for path, without in (("docs/guide.md", DOCS), ("src/lib.rs", ENGINE)):
