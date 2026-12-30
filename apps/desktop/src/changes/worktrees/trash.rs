@@ -131,7 +131,10 @@ fn the_system_trash_is_guarded_outside_ci() {
         return;
     }
     let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", std::thread::current().name().unwrap()])
+        .args([
+            "--exact",
+            "changes::worktrees::trash::the_system_trash_is_guarded_outside_ci",
+        ])
         .env_remove("CI")
         .env_remove("AXIO_TRIAL_TRASH")
         .env(CHILD, "1")

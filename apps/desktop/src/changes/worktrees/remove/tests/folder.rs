@@ -699,7 +699,7 @@ fn a_link_to_axio_data_is_checked_again_after_review_and_on_undo() {
     if std::env::var_os(CHILD).is_none() {
         let temp = crate::project::fixture();
         let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", std::thread::current().name().unwrap()])
+            .args(["--exact", "changes::worktrees::remove::tests::folder::a_link_to_axio_data_is_checked_again_after_review_and_on_undo"])
             .env("AXIO_DIR", temp.join("data"))
             .env(CHILD, "1")
             .output()
