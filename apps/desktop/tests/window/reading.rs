@@ -1,11 +1,19 @@
 //! A real scroll view with synthetic replies, including a moving status header.
-use crate::{Axio, Command, agent::Answer, chats, find};
-use gpui::{AsyncApp, WindowHandle};
+use super::clicks::drawn;
+#[cfg(not(axio_appkit))]
+use crate::terminal;
+use crate::{
+    Axio, Command, agent::Answer, chats, find, runner::prepare_viewport, saved::Part,
+    theme::TextSize,
+};
+use gpui::{AsyncApp, Pixels, Size, WindowHandle, px, size};
 
 #[cfg(axio_appkit)]
 unsafe extern "C" {
     fn axio_trial_reply(view: *mut std::ffi::c_void, select: bool, selected: *mut i32) -> f64;
     fn axio_trial_resize(view: *mut std::ffi::c_void, width: f64, height: f64);
+    fn axio_trial_question(view: *mut std::ffi::c_void) -> f64;
+    fn axio_trial_scroll(view: *mut std::ffi::c_void, up: f64);
 }
 
 fn reading(app: &Axio, select: bool) -> (f64, i32) {
@@ -54,6 +62,43 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     draw(cx);
     let (tail, _) = draw(cx);
+    for error in [false, true] {
+        if error {
+            handle
+                .update(cx, |app, _, cx| {
+                    app.fail("The chart could not be read.");
+                    cx.notify();
+                })
+                .unwrap();
+        }
+        let before = draw(cx);
+        handle
+            .update(cx, |app, _, cx| {
+                app.tell("Window layout reset.");
+                cx.notify();
+            })
+            .unwrap();
+        assert_eq!(draw(cx), before, "a confirmation moved the last line");
+        handle
+            .update(cx, |app, _, cx| {
+                app.notice.settle();
+                assert_eq!(app.notice.problem.is_some(), error);
+                cx.notify();
+            })
+            .unwrap();
+        assert_eq!(
+            draw(cx),
+            before,
+            "clearing a confirmation moved the last line"
+        );
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Dismiss, w, cx);
+            assert!(app.notice.problem.is_none());
+        })
+        .unwrap();
+    assert_eq!(draw(cx).0, tail);
     #[cfg(not(axio_appkit))]
     {
         use gpui::{
@@ -281,15 +326,67 @@ New paragraph",
     );
 }
 
+// The header shows all of a confirmation, beside its buttons, or none of it.
+pub async fn confirmations(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
+    let long = "Draft kept. It changed during the model check, so send it again.";
+    let mut shown = Vec::new();
+    for width in [available.width, px(900.), px(730.)] {
+        prepare_viewport(handle.into(), size(width, available.height), cx).await;
+        for percent in [100, 120, 150] {
+            for text in ["Draft saved", long] {
+                handle
+                    .update(cx, |app, _, cx| {
+                        app.set_text_size(TextSize::read(percent).unwrap());
+                        app.tell(text);
+                        cx.notify();
+                    })
+                    .unwrap();
+                let said = drawn(handle, cx, &"notice-text".into()).unwrap();
+                let buttons = drawn(handle, cx, &"manage".into()).unwrap();
+                let above = said.top() < px(60.);
+                let place = format!("{text:?} at {width:?} and {percent} %: {said:?}");
+                if above {
+                    assert!(said.size.height <= px(40.), "cut off, {place}");
+                    assert!(said.right() < buttons.left(), "over a button, {place}");
+                }
+                shown.push((width, percent, text == long, above));
+            }
+        }
+    }
+    let (wide, narrow) = (available.width, px(730.));
+    for (at, above) in [
+        ((wide, 100, true), true),
+        ((wide, 120, false), true),
+        ((narrow, 100, true), false),
+        ((narrow, 120, true), false),
+    ] {
+        assert!(
+            shown.contains(&(at.0, at.1, at.2, above)),
+            "{at:?} {shown:?}"
+        );
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.set_text_size(TextSize::default());
+            app.notice.settle();
+            cx.notify();
+        })
+        .unwrap();
+    prepare_viewport(handle.into(), available, cx).await;
+    eprintln!("Confirmations passed. Each one was whole at every width and text size.");
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Room {
     PaneOpens,
     PromptGrows,
     Back,
     PaneCloses,
+    TerminalOpens,
+    TerminalCloses,
 }
 
-fn change_room(app: &mut Axio, w: &gpui::Window, room: Room, cx: &mut gpui::App) {
+fn change_room(app: &mut Axio, w: &mut gpui::Window, room: Room, cx: &mut gpui::Context<Axio>) {
     #[cfg(axio_appkit)]
     {
         let _ = (w, cx);
@@ -298,6 +395,8 @@ fn change_room(app: &mut Axio, w: &gpui::Window, room: Room, cx: &mut gpui::App)
             Room::PromptGrows => (0., -160.),
             Room::Back => (500., 160.),
             Room::PaneCloses => (500., 0.),
+            Room::TerminalOpens => (0., -200.),
+            Room::TerminalCloses => (0., 200.),
         };
         // SAFETY: the window owns the hidden native view on the main thread.
         unsafe { axio_trial_resize(app.transcript.raw.as_ptr(), width, height) };
@@ -315,6 +414,10 @@ fn change_room(app: &mut Axio, w: &gpui::Window, room: Room, cx: &mut gpui::App)
         Room::Back | Room::PaneCloses => {
             app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.project_mut().dock = None;
+        }
+        Room::TerminalOpens | Room::TerminalCloses => {
+            app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
+            assert_eq!(app.work().panel, room == Room::TerminalOpens, "{room:?}");
         }
     }
 }
@@ -591,6 +694,241 @@ fn selecting(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     assert!(super::clicks::drawn(handle, cx, &"latest-reply".into()).is_none());
+}
+
+const QUESTION: &str = "How deep is the channel?";
+
+/// How far the question sent last starts below the top of the conversation, or
+/// nothing while none of its first line shows.
+fn question(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Option<f32> {
+    let view = drawn(handle, cx, &"conversation".into()).unwrap();
+    #[cfg(axio_appkit)]
+    // SAFETY: the window owns the hidden native view on the main thread.
+    let top = handle
+        .read_with(cx, |app, _| unsafe {
+            Some(axio_trial_question(app.transcript.raw.as_ptr()) as f32)
+        })
+        .unwrap();
+    #[cfg(not(axio_appkit))]
+    let top = handle
+        .update(cx, |app, w, cx| {
+            use gpui::{Bounds, EntityInputHandler};
+            let text = app.transcript.raw.borrow().text.clone();
+            let at = text[..text.rfind(QUESTION).unwrap()].encode_utf16().count();
+            let line = app.transcript.view.update(cx, |pane, cx| {
+                pane.bounds_for_range(at..at, Bounds::default(), w, cx)
+            })?;
+            Some(f32::from(line.top() - view.top()))
+        })
+        .unwrap();
+    top.filter(|top| *top > -1. && *top < f32::from(view.size.height))
+}
+
+// Only a direct send asks the view to follow. A queued or restored turn
+// comes in through ordinary transcript updates, even in the active chat.
+pub async fn after_sending(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
+    let draw = |cx: &mut AsyncApp| {
+        super::clicks::draw(handle, cx);
+        handle
+            .read_with(cx, |app, _| reading(app, false).0)
+            .unwrap()
+    };
+    let turn = |cx: &mut AsyncApp, id, direct| {
+        handle
+            .update(cx, |app, _, cx| {
+                app.transcript.start();
+                let agent = &mut app.project_mut().chat_mut().agent;
+                let mut answer = Answer::default();
+                answer.prompt = QUESTION.into();
+                answer.id = id;
+                agent.latest_id = id;
+                agent.history.push(answer);
+                app.editor.set("", (3, "Agent prompt"), 0, "", cx);
+                if direct {
+                    app.follow_reply();
+                }
+            })
+            .unwrap();
+        draw(cx)
+    };
+    let grow = |cx: &mut AsyncApp, text: &str| {
+        handle
+            .update(cx, |app, _, _| {
+                app.project_mut()
+                    .chat_mut()
+                    .agent
+                    .history
+                    .last_mut()
+                    .unwrap()
+                    .text
+                    .push_str(text);
+            })
+            .unwrap();
+        draw(cx)
+    };
+    let room = |cx: &mut AsyncApp, room: Room| {
+        handle
+            .update(cx, |app, w, cx| {
+                change_room(app, w, room, cx);
+                cx.notify();
+            })
+            .unwrap();
+        draw(cx);
+    };
+    let zoom = |cx: &mut AsyncApp, percent| {
+        handle
+            .update(cx, |app, _, cx| {
+                app.set_text_size(TextSize::read(percent).unwrap());
+                cx.notify();
+            })
+            .unwrap();
+        draw(cx);
+    };
+    let following = |cx: &mut AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.transcript.following())
+            .unwrap()
+    };
+    // Leaves room for the chat beside a pane on a 1024px display too.
+    let sidebar = handle
+        .update(cx, |app, _, _| {
+            std::mem::replace(&mut app.layout.sidebar_width, px(198.))
+        })
+        .unwrap();
+    assert_eq!(turn(cx, 80, false), 0.);
+    assert_eq!(grow(cx, "A queued answer"), 0.);
+    // The message box gives its lines back in the same moment.
+    room(cx, Room::PromptGrows);
+    assert!(turn(cx, 81, true) > 0.);
+    #[cfg(axio_appkit)]
+    room(cx, Room::Back);
+    let first = question(handle, cx);
+    assert!(first.is_some(), "a sent question is out of sight");
+    // The Mac's line above “You” is as tall at every text size. Only the 12
+    // points above that line grow.
+    let place = |first: f32, percent: f32| match cfg!(axio_appkit) {
+        true => first + (12. * percent / 100.).round() - 12.,
+        false => first * percent / 100.,
+    };
+    let narrow = size(px(730.), available.height);
+    let stays = async |cx: &mut AsyncApp, away: bool| {
+        let check = |cx: &mut AsyncApp, change: &str, percent: f32| {
+            let now = question(handle, cx);
+            assert_eq!(following(cx), !away, "{change}, scrolled away: {away}");
+            let held = now
+                .zip(first)
+                .is_some_and(|(now, first)| (now - place(first, percent)).abs() <= 2.);
+            assert_eq!(held, !away, "{change}: {first:?} -> {now:?}");
+        };
+        room(cx, Room::TerminalOpens);
+        check(cx, "the terminal opened", 100.);
+        room(cx, Room::TerminalCloses);
+        check(cx, "the terminal closed", 100.);
+        for percent in [150, 85, 100] {
+            zoom(cx, percent);
+            check(cx, "another text size", percent as f32);
+        }
+        for change in [Room::PaneOpens, Room::PaneCloses] {
+            room(cx, change);
+            check(cx, "a pane beside the chat", 100.);
+        }
+        for width in [narrow, available] {
+            prepare_viewport(handle.into(), width, cx).await;
+            draw(cx);
+            check(cx, "another width", 100.);
+        }
+    };
+    stays(cx, false).await;
+    grow(cx, "At high water");
+    stays(cx, false).await;
+    let wheel = |cx: &mut AsyncApp, up: f32| {
+        #[cfg(axio_appkit)]
+        handle
+            .update(cx, |app, _, _| {
+                // SAFETY: the window owns the hidden native view on the main thread.
+                unsafe { axio_trial_scroll(app.transcript.raw.as_ptr(), up.into()) }
+            })
+            .unwrap();
+        #[cfg(not(axio_appkit))]
+        {
+            use gpui::{PlatformInput, ScrollDelta, ScrollEvent, point};
+            let view = drawn(handle, cx, &"conversation".into()).unwrap();
+            gpui::AnyWindowHandle::from(handle)
+                .update(cx, |_, w, cx| {
+                    w.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position: view.center(),
+                            delta: ScrollDelta::Pixels(point(px(0.), px(up))),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                })
+                .unwrap();
+        }
+        draw(cx);
+    };
+    wheel(cx, 90.);
+    stays(cx, true).await;
+    // The end is where the question stands at the top again.
+    wheel(cx, -9000.);
+    assert!(following(cx));
+    stays(cx, false).await;
+    let held = |cx: &mut AsyncApp| {
+        let now = question(handle, cx).zip(first);
+        now.is_some_and(|(now, first)| (now - first).abs() <= 2.)
+    };
+    // Messages from before this window come above it, and the oldest turn makes
+    // room for a new one.
+    let saved = vec![
+        Part::Question("Where is the ebb?".into()),
+        Part::Reply("Below the pier.".into()),
+    ];
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().transcript = Some(saved);
+        })
+        .unwrap();
+    draw(cx);
+    assert!(held(cx), "earlier messages took the question's place");
+    let oldest = handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent.history.remove(0)
+        })
+        .unwrap();
+    draw(cx);
+    assert!(held(cx), "a dropped turn took the question's place");
+    // Words that need more than a lower view has end it.
+    room(cx, Room::TerminalOpens);
+    for _ in 0..200 {
+        if !held(cx) {
+            break;
+        }
+        grow(cx, " The channel is deep here.");
+    }
+    room(cx, Room::TerminalCloses);
+    assert!(
+        following(cx) && !held(cx),
+        "space came back below the reply"
+    );
+    let top = draw(cx);
+    assert!(grow(cx, &" there is more room.".repeat(600)) > top);
+    for change in [Room::TerminalOpens, Room::TerminalCloses] {
+        room(cx, change);
+        assert!(following(cx), "{change:?} stopped following");
+    }
+    handle
+        .update(cx, |app, _, _| {
+            app.layout.sidebar_width = sidebar;
+            app.work_mut().terminals = Default::default();
+            let chat = app.project_mut().chat_mut();
+            chat.transcript = None;
+            chat.agent.history.insert(0, oldest);
+            app.transcript.start();
+        })
+        .unwrap();
+    assert_eq!(grow(cx, " Another word."), 0.);
+    eprintln!("After sending passed. The question kept its place in every room.");
 }
 
 #[cfg(not(axio_appkit))]
