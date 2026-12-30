@@ -131,7 +131,7 @@ EVERYTHING = {"engine", "desktop", "variants", "mac", "mac_tests", "windows"}
 # change to them waits for the merge to see that variant.
 MOSTLY_BOTH = {f"apps/desktop/{name}.rs" for name in (
     "src/changes/commands", "src/chats", "src/chats/chat", "src/files/paths", "src/keys", "src/main",
-    "src/models/list", "src/project", "src/prompt", "src/prompt/view", "src/rules", "src/settings/list",
+    "src/models/list", "src/project", "src/prompt", "src/prompt/send_key", "src/prompt/view", "src/rules", "src/settings/list",
     "src/storage/preferences", "src/terminal/commands", "src/transcript", "src/turns", "src/ui", "src/ui/conversation", "src/ui/icons",
     "src/work", "src/work/queue", "src/workspace", "tests/tables/compare", "tests/tables/keys",
     "tests/tables/labels", "tests/window/trial")}

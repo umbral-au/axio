@@ -3,6 +3,7 @@ use super::*;
 
 impl Axio {
     pub(crate) fn fill_chat(&self, cx: &mut Context<Self>) {
+        self.note_draft();
         let chat = self.project().chat();
         self.editor.set(
             &chat.note,

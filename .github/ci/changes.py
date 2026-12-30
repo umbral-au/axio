@@ -78,7 +78,7 @@ RISKY = {
     "turn controls and review actions": (
         "apps/desktop/src/ui/buttons.rs", "apps/desktop/src/ui/turn.rs",
         # Their checks say what waits while somebody speaks.
-        "apps/desktop/src/changes/commands.rs", "apps/desktop/src/prompt.rs", "apps/desktop/src/turns.rs",
+        "apps/desktop/src/changes/commands.rs", "apps/desktop/src/prompt.rs", "apps/desktop/src/prompt/send_key.rs", "apps/desktop/src/turns.rs",
         "apps/desktop/src/voice/",
     ),
     "sign-in and keys": (
