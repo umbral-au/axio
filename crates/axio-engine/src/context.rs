@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::environment::{self, Git, Head, Snapshot, Status, Unread};
 use axio_core::Picture;
+pub use axio_files::names::without_prefix;
 use axio_providers::provider::SEARCHES;
 use axio_runtime::Runtime;
 use axio_runtime::files::Seen;
@@ -333,20 +334,10 @@ fn git(snapshot: &Snapshot, workspace: &Path) -> String {
     text
 }
 
-/// A path as people read it: in its [`plain`] form, and with control
-/// characters escaped.
+/// A path as people read it: [without the prefix](without_prefix) of
+/// Windows, and with control characters escaped.
 fn shown(path: &Path) -> String {
-    escaped(&plain(&path.to_string_lossy()))
-}
-
-/// A path as programs write it: without the prefix Windows adds to a
-/// canonical path.
-pub fn plain(path: &str) -> String {
-    match path.strip_prefix(r"\\?\") {
-        Some(rest) if rest.starts_with(r"UNC\") => format!(r"\\{}", &rest[4..]),
-        Some(rest) => rest.to_owned(),
-        None => path.to_owned(),
-    }
+    escaped(&without_prefix(&path.to_string_lossy()))
 }
 
 /// `text` with control characters escaped, so a value stays on its line.

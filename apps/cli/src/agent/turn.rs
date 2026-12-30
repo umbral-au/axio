@@ -25,7 +25,7 @@ use super::log::Log;
 use super::program;
 use super::record::{self, Parcel, Record};
 use crate::ask::desktop::BUSY;
-use crate::context::plain;
+use crate::context::without_prefix;
 
 /// How long the agent may take to end the turn after an interrupt. Its
 /// group gets a second to stop then, and what is left of the 5 seconds that
@@ -263,7 +263,7 @@ impl Turn {
         let folder = folder.ok_or_else(|| Over::failed("The folder's name is not text."))?;
         let setup = Setup {
             // The driver compares it with what the agent names.
-            folder: plain(folder),
+            folder: without_prefix(folder),
             resume: self.log.resume(),
             fresh: uuid(),
             model: self.agent.model.clone(),
