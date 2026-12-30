@@ -270,11 +270,13 @@ cancelled. The Mac jobs wait on their own. A failure on `main` comes
 before other work.
 
 On Linux and Windows a Desktop pull request starts from the outside
-packages that such a run built, if the system image, lockfiles and build
-settings are the same. If not, it builds them itself and takes longer.
+packages that such a run built, if the machine's compilers and system
+libraries, the lockfiles and the build settings are the same. If not, it
+builds them itself, takes longer and says in its log what changed. A new
+machine image with the same compilers and libraries changes nothing.
 [dependencies.py](.github/ci/dependencies.py) names what counts and takes
-out Axio's own packages. Only the run after a merge saves them, and
-releases never use them.
+out Axio's own packages. Only the run after a merge saves them, once for
+each name, and releases never use them.
 
 Classification compares the PR merge commit against its first parent.
 Only regular Markdown outside code, test, build and fixture folders

@@ -2,6 +2,7 @@
 import contextlib
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -41,19 +42,20 @@ class DependencyTests(unittest.TestCase):
         }.items():
             self.put(self.root / path, text)
         self.env = {"ImageOS": "win25", "ImageVersion": "20261213.1", "RUNNER_ARCH": "X64",
-                    "CARGO_TARGET_DIR": "D:/target", "PATH": "/bin"}
+                    "RUNNER_OS": "Windows", "GITHUB_JOB": "tests", "CARGO_TARGET_DIR": "D:/target", "PATH": "/bin"}
 
     def put(self, path, text=""):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def key(self, env=(), rustc="rustc 1.0.0"):
-        return dependencies.key(self.root, {**self.env, **dict(env)}, lambda folder: rustc)
+    def key(self, env=(), rustc="rustc 1.0.0", machine="cc 1"):
+        return dependencies.key(self.root, {**self.env, **dict(env)}, lambda folder: rustc,
+                                lambda env: [machine])
 
     def test_everything_that_changes_a_build_changes_the_key(self):
         first = self.key()
         self.assertEqual(first, self.key())
-        self.assertTrue(first.startswith("dependencies-win25-20261213.1-"))
+        self.assertTrue(first.startswith("dependencies-tests-win25-"))
         for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
                      "crates/axio-core/Cargo.toml", "desktop/Cargo.toml", "desktop/Cargo.lock",
                      "desktop/rust-toolchain.toml", "desktop/dictation/Cargo.toml",
@@ -75,12 +77,50 @@ class DependencyTests(unittest.TestCase):
                 self.put(path, before + line)
                 self.assertNotEqual(self.key(), first)
                 self.put(path, before)
-        for change in ({"ImageVersion": "20261220.1"}, {"RUNNER_ARCH": "ARM64"},
+        for change in ({"ImageOS": "win28"}, {"RUNNER_ARCH": "ARM64"}, {"GITHUB_JOB": "window"},
                        {"RUSTFLAGS": "-Ctarget-cpu=native"}, {"CARGO_PROFILE_DEV_DEBUG": "1"},
                        {"CL": "/O1"}, {"CARGO_TARGET_DIR": "D:/other"}):
             with self.subTest(change):
                 self.assertNotEqual(self.key(change), first)
         self.assertNotEqual(self.key(rustc="rustc 1.0.1"), first)
+        self.assertNotEqual(self.key(machine="cc 2"), first)
+
+    def test_a_new_image_with_the_same_compilers_keeps_the_key(self):
+        self.assertEqual(self.key({"ImageVersion": "20261220.1"}), self.key())
+
+    def test_windows_counts_its_compilers_and_kits(self):
+        programs, x86 = self.target / "Program Files", self.target / "Program Files (x86)"
+        env = {"RUNNER_OS": "Windows", "PROGRAMFILES": str(programs), "PROGRAMFILES(X86)": str(x86)}
+        run = lambda *command: " ".join(command)
+        compiler = "Microsoft Visual Studio/18/Enterprise/VC/Tools/MSVC/"
+        with self.assertRaisesRegex(SystemExit, "compiler"):
+            dependencies.machine(env, run)
+        self.put(programs / compiler / "14.50.1/bin/cl.exe")
+        with self.assertRaisesRegex(SystemExit, "Windows Kits"):
+            dependencies.machine(env, run)
+        self.put(x86 / "Windows Kits/10/Lib/10.0.1/um/a.lib")
+        seen = [dependencies.machine(env, run)]
+        self.assertIn("cmake --version", seen[0])
+        self.put(programs / compiler / "14.51.1/bin/cl.exe")
+        seen.append(dependencies.machine(env, run))
+        self.put(x86 / "Windows Kits/10/Lib/10.0.2/um/a.lib")
+        seen.append(dependencies.machine(env, run))
+        self.assertEqual(len({str(one) for one in seen}), 3)
+
+    def test_linux_counts_its_compilers_and_libraries(self):
+        def machine(libraries, version="1"):
+            return dependencies.machine({"RUNNER_OS": "Linux"}, lambda *command: (
+                libraries if command[0] == "dpkg-query" else f"{command[0]} {version}\n"))
+        first = machine("libc6-dev:amd64\t2.1\nlinux-libc-dev\t7.1\n")
+        self.assertEqual(first, machine("libc6-dev:amd64\t2.1\nlinux-libc-dev\t7.2\n"))
+        self.assertNotEqual(first, machine("libc6-dev:amd64\t2.2\nlinux-libc-dev\t7.1\n"))
+        self.assertNotEqual(first, machine("libc6-dev:amd64\t2.1\nlinux-libc-dev\t7.1\n", "2"))
+        for tool in ("cc 1", "c++ 1", "cmake 1"):
+            self.assertIn(tool, " ".join(first))
+
+    def test_a_tool_that_fails_stops_the_naming(self):
+        with self.assertRaises((OSError, subprocess.CalledProcessError)):
+            dependencies.output("git", "no-such-command")
 
     def test_a_new_window_trial_keeps_the_key(self):
         first = self.key()
@@ -100,8 +140,10 @@ class DependencyTests(unittest.TestCase):
         output = self.target / "output"
         self.put(output)
         dependencies.main(["key"], {**{name.upper(): value for name, value in self.env.items()},
-                                    "GITHUB_OUTPUT": str(output)}, lambda folder: "rustc 1.0.0")
-        self.assertRegex(output.read_bytes(), rb"\Akey=dependencies-win25-20261213\.1-[0-9a-f]{32}\n\Z")
+                                    "GITHUB_OUTPUT": str(output)}, lambda folder: "rustc 1.0.0",
+                          lambda env: ["cc 1"])
+        self.assertRegex(output.read_bytes(), rb"\Akey=(dependencies-tests-win25-)[0-9a-f]{12}"
+                                              rb"-[0-9a-f]{12}-[0-9a-f]{12}\nprefix=\1\n\Z")
 
     def test_every_compiler_setting_counts(self):
         first = self.key()
@@ -114,7 +156,8 @@ class DependencyTests(unittest.TestCase):
 
     def test_an_unknown_machine_has_no_key(self):
         with self.assertRaisesRegex(KeyError, "IMAGEOS"):
-            dependencies.key(self.root, {"PATH": "/bin"}, lambda folder: "rustc")
+            dependencies.key(self.root, {"RUNNER_ARCH": "X64", "GITHUB_JOB": "tests"},
+                             lambda folder: "rustc", lambda env: ["cc 1"])
 
     def built(self):
         outside = ["debug/build/serde-json/" + HASH + "/out/a", "debug/build/libc/" + HASH + "/out/a",
@@ -133,10 +176,11 @@ class DependencyTests(unittest.TestCase):
             self.put(self.target / name)
         return sorted(outside)
 
-    def use(self, hit):
+    def use(self, hit, **env):
         # GitHub would show a notice that a test prints.
         with contextlib.redirect_stdout(io.StringIO()) as said:
-            dependencies.use(self.root, self.target, hit)
+            dependencies.use(self.root, self.target, {"HIT": hit, "LOOKED": "success", "FOUND": "",
+                                                      "NEAREST": "", "KEY": self.key(), **env})
         return said.getvalue()
 
     def left(self):
@@ -165,7 +209,27 @@ class DependencyTests(unittest.TestCase):
                 self.built()
                 self.assertIn("::notice::", self.use(hit))
                 self.assertFalse(self.target.exists())
-                self.assertIn("Building everything", self.use(hit))
+                self.assertIn("builds everything", self.use(hit))
+
+    def test_a_job_says_why_it_builds_from_nothing(self):
+        old = self.key()
+        self.assertIn("::notice::", self.use(""))
+        self.assertIn("None are saved for this job and system yet", self.use(""))
+        for env, why in (({"LOOKED": "failure"}, "GitHub's cache could not be asked"),
+                         ({"FOUND": "true", "NEAREST": old}, "could not be fetched")):
+            with self.subTest(why):
+                self.assertIn("::warning::", self.use("", **env))
+                self.assertIn(why, self.use("", **env))
+        machine, locks, settings = dependencies.CHANGES
+        for key, whys in ((self.key(machine="cc 2"), [machine]), (self.key(rustc="rustc 2"), [settings]),
+                          (self.key({"RUSTFLAGS": "-g"}, machine="cc 2"), [machine, settings])):
+            with self.subTest(whys):
+                said = self.use("", KEY=key, FOUND="false", NEAREST=old)
+                self.assertIn("::notice::", said)
+                self.assertEqual([why for why in dependencies.CHANGES if why in said], whys)
+        self.put(self.root / "Cargo.lock", LOCK)
+        said = self.use("", NEAREST=old)
+        self.assertEqual([why for why in dependencies.CHANGES if why in said], [locks])
 
     def test_the_real_repository_names_its_own_packages(self):
         own, outside = dependencies.packages(Path(__file__).resolve().parents[2])

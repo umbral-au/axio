@@ -63,10 +63,11 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           ./desktop/fetch.sh
-      # Pull requests start from the outside packages that the last run on main
-      # built. That run, the daily one, the rehearsal and the release start from
+      # Pull requests start from the outside packages that a run on main built.
+      # That run, the daily one, the rehearsal and the release start from
       # nothing. GitHub keeps what a pull request saves away from main. A fault
       # here is a warning and a slower job, never a failed or a skipped check.
+      # dependencies.py says what a new machine image means for the name.
       - &key
         name: Name the built dependencies
         id: key
@@ -74,10 +75,25 @@ jobs:
         run: |
           python3 -B .github/ci/dependencies.py key ||
             echo "::warning::The built dependencies could not be named, so this job builds everything."
+      # Downloads nothing. An older entry only serves to say what changed.
+      - &look
+        name: Look for the built dependencies
+        id: look
+        if: ${{ !cancelled() && steps.key.outputs.key != '' && (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CARGO_TARGET_DIR }}
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+          lookup-only: true
       - &restore
         name: Fetch the built dependencies
         id: restore
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.key.outputs.key != '' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.look.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
@@ -88,7 +104,11 @@ jobs:
         name: Take out anything but dependencies
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.key.outputs.key != '' }}
         env:
-          HIT: ${{ steps.restore.outputs.cache-hit }}
+          HIT: ${{ steps.restore.outcome == 'success' && steps.restore.outputs.cache-hit }}
+          LOOKED: ${{ steps.look.outcome }}
+          FOUND: ${{ steps.look.outputs.cache-hit }}
+          NEAREST: ${{ steps.look.outputs.cache-matched-key }}
+          KEY: ${{ steps.key.outputs.key }}
         run: |
           python3 -B .github/ci/dependencies.py use || {
             echo "::warning::The built dependencies could not be checked, so this job builds everything."
@@ -110,16 +130,18 @@ jobs:
           else
             ./desktop/check.sh --voice-local
           fi
-      - name: Keep only the dependencies
+      - &strip
+        name: Keep only the dependencies
         id: strip
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.key.outputs.key != '' && steps.look.outputs.cache-hit != 'true' }}
         run: |
           if python3 -B .github/ci/dependencies.py strip; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::The built dependencies are not saved, because Axio's own could not be taken out."
           fi
-      - name: Save the built dependencies
+      - &save
+        name: Save the built dependencies
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.key.outputs.key != '' && steps.strip.outputs.ready == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -153,6 +175,7 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
           ./desktop/fetch.sh
       - *key
+      - *look
       - *restore
       - *use
       - name: Drive the app in a real window
@@ -183,6 +206,8 @@ jobs:
           else
             ./desktop/package.sh --check-launch
           fi
+      - *strip
+      - *save
 
   # The repository's settings can name another Mac for pull requests from its
   # own branches. Forks and every other run get GitHub's machine.

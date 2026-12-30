@@ -4,6 +4,12 @@
 leaves only them in a build folder, before the run on main saves it. `use`
 does the same once a pull request has fetched that folder, so nothing in it
 can stand in for code that the pull request has to build.
+
+GitHub renews its machine image most weeks, often with the same compilers. So
+the key names the system and the compilers and libraries found on it, not the
+image's number: a new image keeps the entry until one of them changes. Then
+the run after the next merge saves a new one, and `use` says until then why a
+pull request builds everything.
 """
 
 import hashlib
@@ -31,32 +37,60 @@ SETTINGS = re.compile(
     r"(RUST\w*FLAGS|RUSTC\w*|CARGO_(TARGET|PROFILE|ENCODED|BUILD_TARGET|BUILD_RUST)\w*"
     r"|((TARGET|HOST)_)?(CC|CXX|AR|C\w*FLAGS)(_[\w-]+)?|_?CL_?|LDFLAGS|\w*CMAKE\w*"
     r"|TRANSCRIBE_\w+|MACOSX_\w+)")
+# The last three parts of a key, as a person would name them.
+CHANGES = ("the machine's compilers or system libraries", "the lockfiles",
+           "the manifests, the build settings or the Rust version")
+
+
+def output(*command, folder=None):
+    return subprocess.run(command, cwd=folder, check=True, capture_output=True, text=True).stdout
 
 
 def compiler(folder):
-    return subprocess.run(["rustc", "-vV"], cwd=folder, check=True, capture_output=True,
-                          text=True).stdout
+    return output("rustc", "-vV", folder=folder)
 
 
-def key(root, env, compiler=compiler):
+def machine(env, run=output):
+    """The compilers and system libraries that Cargo does not watch itself."""
+    found = [run("cmake", "--version")]
+    if env["RUNNER_OS"] == "Windows":
+        tools = "Microsoft Visual Studio/*/*/VC/Tools/MSVC/*"
+        for what, places in (
+                ("compiler", (("PROGRAMFILES", tools), ("PROGRAMFILES(X86)", tools))),
+                ("Windows Kits", (("PROGRAMFILES(X86)", "Windows Kits/10/Lib/*"),))):
+            paths = sorted(path.as_posix() for name, pattern in places
+                           for path in Path(env[name]).glob(pattern))
+            if not paths:
+                raise SystemExit(f"Found no {what}.")
+            found += paths
+        return found
+    # The kernel's headers change with almost every image and only gain names.
+    libraries = run("dpkg-query", "--show", "*-dev").splitlines()
+    return found + [run("cc", "--version"), run("c++", "--version")] + sorted(
+        line for line in libraries if not line.startswith("linux-libc-dev"))
+
+
+def key(root, env, compiler=compiler, machine=machine):
     # Windows does not tell names apart by case, and Python lists them there in
     # capitals. In capitals they are the same everywhere.
     env = {name.upper(): value for name, value in env.items()}
-    system = f"{env['IMAGEOS']}-{env['IMAGEVERSION']}"
-    parts = [system, env["RUNNER_ARCH"],
-             compiler(root), compiler(root / "desktop")]
-    parts += [f"{name}={env[name]}" for name in sorted(env) if SETTINGS.fullmatch(name)]
+    settings = [compiler(root), compiler(root / "desktop")]
+    settings += [f"{name}={env[name]}" for name in sorted(env) if SETTINGS.fullmatch(name)]
+    locks = []
     for pattern in FILES:
         found = sorted(root.glob(pattern))
         if not found:
             raise SystemExit(f"{pattern} is missing.")
-        parts += [f"{path.relative_to(root).as_posix()}\n{path.read_text(encoding='utf-8')}"
-                  for path in found]
+        (locks if pattern.endswith(".lock") else settings).extend(
+            f"{path.relative_to(root).as_posix()}\n{path.read_text(encoding='utf-8')}"
+            for path in found)
     for name in SCRIPTS:
         lines = (root / name).read_text(encoding="utf-8").splitlines()
-        parts += [name] + [line.strip() for line in lines if BUILDS.search(line)]
-    digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
-    return f"dependencies-{system}-{digest[:32]}"
+        settings += [name] + [line.strip() for line in lines if BUILDS.search(line)]
+    parts = [hashlib.sha256(json.dumps(part).encode()).hexdigest()[:12]
+             for part in ([env["RUNNER_ARCH"], *machine(env)], locks, settings)]
+    # The jobs build with different features, so each has entries of its own.
+    return "-".join(["dependencies", env["GITHUB_JOB"], env["IMAGEOS"], *parts])
 
 
 def packages(root):
@@ -99,26 +133,40 @@ def strip(root, target):
                         remove(item)
 
 
-def use(root, target, hit):
-    if hit != "true":
+def reason(env):
+    """Why nothing was fetched, and whether that is a fault."""
+    if env["LOOKED"] != "success":
+        return "warning", "GitHub's cache could not be asked."
+    if env["FOUND"] == "true":
+        return "warning", "They are saved, but could not be fetched."
+    if not env["NEAREST"]:
+        return "notice", "None are saved for this job and system yet, or GitHub's cache did not answer."
+    saved, wanted = (name.rsplit("-", 3)[1:] for name in (env["NEAREST"], env["KEY"]))
+    changed = [what for what, old, new in zip(CHANGES, saved, wanted) if old != new]
+    return "notice", f"Since the last ones were saved, this changed: {'; '.join(changed)}."
+
+
+def use(root, target, env):
+    if env["HIT"] != "true":
         # A download that broke off may have left half a folder.
         if target.exists():
             remove(target)
-        print("::notice::No built dependencies fit this change yet. Building everything.")
+        level, why = reason(env)
+        print(f"::{level}::No built dependencies to start from, so this job builds everything. {why}")
         return
     strip(root, target)
     print("Using the built dependencies of an earlier run on main.")
 
 
-def main(args, env, compiler=compiler):
+def main(args, env, compiler=compiler, machine=machine):
     if args == ["key"]:
-        name = key(ROOT, env, compiler)
-        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as output:
-            output.write(f"key={name}\n")
+        name = key(ROOT, env, compiler, machine)
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8", newline="\n") as file:
+            file.write(f"key={name}\nprefix={name.rsplit('-', 3)[0]}-\n")
     elif args == ["strip"]:
         strip(ROOT, Path(env["CARGO_TARGET_DIR"]))
     elif args == ["use"]:
-        use(ROOT, Path(env["CARGO_TARGET_DIR"]), env["HIT"])
+        use(ROOT, Path(env["CARGO_TARGET_DIR"]), env)
     else:
         raise SystemExit("Use: dependencies.py key | strip | use")
 
