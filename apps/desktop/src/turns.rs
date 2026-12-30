@@ -1,5 +1,6 @@
 //! A turn: ask, stop, answer what an agent wants to do.
 use super::*;
+use rules::{OnField, OnList, OnPage, Rules};
 
 #[derive(Clone)]
 pub enum Command {
@@ -16,6 +17,71 @@ pub enum Command {
     WebSearch,
     GoOn(u64),
 }
+
+impl areas::Act for Command {
+    fn rules(&self, _: &rules::Open) -> Rules {
+        Rules {
+            list: match self {
+                Command::DeclineNote(..) => OnList::Stays,
+                _ => OnList::Closes,
+            },
+            page: match self {
+                Command::Ask => OnPage::Ends,
+                _ => OnPage::Closes,
+            },
+            #[cfg(any(test, feature = "voice-local"))]
+            stops_reply: matches!(self, Command::Ask | Command::Stop),
+            field: match self {
+                // It uses what the text field in the sidebar holds.
+                Command::Ask => OnField::Stays,
+                _ => OnField::Clears,
+            },
+            once: matches!(
+                self,
+                Command::DecideAction(..)
+                    | Command::AllowInChat(..)
+                    | Command::ReviewAction(..)
+                    | Command::Stop
+            ),
+            ..Rules::default()
+        }
+    }
+
+    fn ready(&self, app: &mut Axio, window: &mut Window, cx: &mut Context<Axio>) -> Option<Held> {
+        match self {
+            Command::SendDecline(run, request) => {
+                app.confirm_decline(*run, *request, window, cx);
+                return None;
+            }
+            Command::DeclineNote(run, request) => {
+                if app.decision_pending(window) {
+                    return None;
+                }
+                if app.decline_target(*run, *request).is_none() {
+                    app.tell("This request is no longer waiting.");
+                    cx.notify();
+                    return None;
+                }
+            }
+            #[cfg(feature = "voice-local")]
+            Command::Ask
+                if app.voice_controls
+                    && app.input.is_none()
+                    && !work::scripted()
+                    && !app.agent_draft_ready() =>
+            {
+                app.tell("Agent sends need an enabled, idle draft.");
+                return None;
+            }
+            _ => {}
+        }
+        Some(Held::default())
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {}
 
 impl Axio {
     pub fn run_turns(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {

@@ -10,6 +10,7 @@ mod tabs;
 mod view;
 use super::*;
 pub(crate) use click::{Frame, TerminalPress};
+pub use commands::Here;
 pub use output::OutputTarget;
 #[cfg(all(unix, any(test, feature = "window-trial")))]
 pub use panel::doctor;

@@ -84,13 +84,6 @@ pub const REPLACE: areas::Row = (
 );
 
 impl areas::Act for Command {
-    fn stands_for(&self, app: &Axio) -> Option<crate::Command> {
-        // The text of a chat is not on screen, so Find looks through the page.
-        (*self == Command::Show && app.page.is_some() && app.picker.is_none()).then_some(
-            crate::Command::Activity(activity::Command::Filter(picker::Filter::All)),
-        )
-    }
-
     fn rules(&self, _: &rules::Open) -> Rules {
         match self {
             Command::MatchCase | Command::WholeWord => Rules {
@@ -109,6 +102,16 @@ impl areas::Act for Command {
 pub struct Here;
 
 impl areas::Area for Here {
+    fn turn(&self, cmd: crate::Command, app: &Axio, _: &Window, _: &App) -> crate::Command {
+        match cmd {
+            // The text of a chat is not on screen, so Find looks through the page.
+            crate::Command::Find(Command::Show) if app.page.is_some() && app.picker.is_none() => {
+                crate::Command::Activity(activity::Command::Filter(picker::Filter::All))
+            }
+            cmd => cmd,
+        }
+    }
+
     fn keys(&self) -> Vec<KeyBinding> {
         vec![
             bind(

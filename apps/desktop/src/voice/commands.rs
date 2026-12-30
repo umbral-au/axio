@@ -1,6 +1,49 @@
 //! What the commands of this part do.
 use super::Command;
 use crate::*;
+use rules::{Before, OnList, OnPage, Rules};
+
+impl areas::Act for Command {
+    fn rules(&self, open: &rules::Open) -> Rules {
+        // Settings stay open to show the change, and so does a page below them.
+        let changes = match self {
+            Command::ToggleKey | Command::ToggleStyle | Command::NextSpelling => true,
+            #[cfg(feature = "voice-local")]
+            Command::ToggleReplies | Command::ToggleInterruption | Command::ToggleShortReplies => {
+                true
+            }
+            _ => false,
+        };
+        let (list, page) = match self {
+            _ if changes && open.settings => (OnList::Refreshes, OnPage::Stays),
+            // These work on the list of dictation words, which stays with a page below it.
+            Command::Words
+            | Command::AddWord(_)
+            | Command::EditWord(_)
+            | Command::RemoveWord(_) => (OnList::Stays, OnPage::Stays),
+            Command::Input(_) => (OnList::Closes, OnPage::Stays),
+            _ => (OnList::Closes, OnPage::Closes),
+        };
+        Rules {
+            list,
+            page,
+            before: match self {
+                Command::Input(_) => Before::Nothing,
+                // They handle the spoken reply and the recording themselves.
+                #[cfg(feature = "voice-local")]
+                Command::ToggleReplies | Command::StartConversation | Command::SpeakNow => {
+                    Before::Nothing
+                }
+                _ => Before::All,
+            },
+            ..Rules::default()
+        }
+    }
+}
+
+pub struct Here;
+
+impl areas::Area for Here {}
 
 impl Axio {
     pub fn run_voice(
