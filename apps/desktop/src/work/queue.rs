@@ -302,7 +302,7 @@ impl Axio {
         }
         if self.on_screen(i, n) {
             self.editor.set_prompts(&self.project().chat().recall());
-            self.tell("Sent the next queued message.");
+            self.tell("Starting the next queued message.");
         }
         self.watch_work(window, cx);
         cx.notify();
