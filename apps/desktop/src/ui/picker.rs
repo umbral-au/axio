@@ -16,9 +16,7 @@ impl Axio {
         if let Some(list) = picker.list() {
             return list.title(self).into_owned();
         }
-        let title = if picker.task.is_some() {
-            "New branch name"
-        } else if picker.removal {
+        let title = if picker.removal {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
@@ -45,16 +43,6 @@ impl Axio {
                 own.unwrap_or("Opening when ready…").to_owned()
             }
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.task.is_some() => if picker.loading.is_some() {
-                if self.creating_worktree {
-                    "Creating worktree…"
-                } else {
-                    "Checking worktree…"
-                }
-            } else {
-                ""
-            }
-            .into(),
             _ if picker.worktrees && picker.loading.is_some() => "Checking worktrees…".into(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
@@ -66,8 +54,6 @@ impl Axio {
     pub(crate) fn picker_empty(&self, picker: &crate::picker::Picker) -> &'static str {
         if let Some(list) = picker.list() {
             list.nothing(picker, self)
-        } else if picker.task.is_some() {
-            "Name the new branch. Git will use the same name for a folder beside this project."
         } else if picker.removal && picker.entries.is_empty() {
             "No worktree to remove. Axio never removes the main folder."
         } else if picker.worktrees && picker.entries.is_empty() {
@@ -160,6 +146,8 @@ impl Axio {
                 Some((line, column)) if selected => format!("Line {line}, Col {column}"),
                 _ => hint,
             };
+            let list = picker.list().filter(|_| selected);
+            let hint = list.and_then(|list| list.selected_hint()).unwrap_or(hint);
             let glyph = match e.command {
                 Command::ResetLayout => Icon::Reload,
                 Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
@@ -219,7 +207,8 @@ impl Axio {
             Some(list) => list.add(place, to, self, cx),
             None => to,
         };
-        let (other, shortcut, cmd) = if picker.files {
+        let lists_files = picker.files || picker.list().is_some_and(|list| list.lists_files());
+        let (other, shortcut, cmd) = if lists_files {
             (
                 "Commands",
                 keys::hint("⇧⌘P", "Ctrl+Shift+P"),
@@ -258,9 +247,7 @@ impl Axio {
                             .child(div().flex_1())
                             .map(|r| add(Place::Title, r, cx))
                             .when(
-                                self.index != 0
-                                    && picker.task.is_none()
-                                    && picker.list().is_none_or(|list| list.leads_on()),
+                                self.index != 0 && picker.list().is_none_or(|list| list.leads_on()),
                                 |s| {
                                     s.child(
                                         button("mode", other, Icon::Search, cmd, cx)
@@ -294,19 +281,6 @@ impl Axio {
                             )
                             .map(|r| add(Place::Field, r, cx)),
                     )
-                    .when_some(picker.task.as_ref(), |s, base| {
-                        let error = picker
-                            .task_error
-                            .as_ref()
-                            .filter(|(name, _)| name == &self.field.text());
-                        let hint = error.map_or_else(
-                            || format!("Start from {}", base.label()),
-                            |(_, m)| m.to_string(),
-                        );
-                        s.child(
-                            muted(hint).when(error.is_some(), |s| s.text_color(STATUS_WARNING_FG)),
-                        )
-                    })
                     .map(|s| add(Place::Note, s, cx))
                     .child(
                         column()

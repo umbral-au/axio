@@ -1,8 +1,9 @@
 //! What a new worktree gets: choosing it once for a project, and showing how
 //! far it is while Axio does it. A prompt goes out only when all of it worked,
 //! or when the user says so.
+use super::launch::Waiting;
 use super::steps::Steps;
-use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, launch::Waiting, list, removal};
+use crate::picker::{Entry, List, Picker, Place, ROW_LIMIT, Rows, list, removal};
 use crate::*;
 use changes::worktrees::setup::{self, CANCELLED, Plan, Run};
 use changes::worktrees::{made::Made, remove, trash::Trash, within};
@@ -47,7 +48,7 @@ pub struct Chooser {
 }
 
 /// Reads what the user chose, for the review. It changes nothing.
-pub(crate) fn plan(root: &Path) -> Result<Plan, &'static str> {
+pub(super) fn plan(root: &Path) -> Result<Plan, &'static str> {
     // Without a data folder nothing can have been chosen.
     planned(drafts::data_dir().ok().as_deref(), root)
 }
@@ -262,7 +263,7 @@ pub(crate) fn settle(folder: PathBuf, cx: &gpui::App) {
 
 /// Why a new worktree can't get `plan` now. A set-up that waits for the user
 /// must not be forgotten for the next one.
-pub(crate) fn undecided(before: Option<&SetUp>, plan: &Plan) -> Option<&'static str> {
+pub(super) fn undecided(before: Option<&SetUp>, plan: &Plan) -> Option<&'static str> {
     (before.is_some() && !plan.is_empty()).then_some(UNDECIDED)
 }
 
@@ -283,7 +284,7 @@ pub struct SetUp {
 
 impl SetUp {
     /// `plan` has something to do.
-    pub(crate) fn new(made: Made, plan: Plan, waiting: Option<Waiting>) -> Self {
+    pub(super) fn new(made: Made, plan: Plan, waiting: Option<Waiting>) -> Self {
         Self {
             made: Arc::new(made),
             step: if plan.files.is_empty() {
@@ -448,7 +449,7 @@ impl SetUp {
 }
 
 impl Axio {
-    pub(crate) fn setup_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn setup_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(back) = self.leave_list(window, cx) else {
             return;
         };
@@ -564,7 +565,7 @@ impl Axio {
     }
 
     /// Prepares a worktree that was just made. `show` opens the list of steps.
-    pub(crate) fn begin_set_up(
+    pub(super) fn begin_set_up(
         &mut self,
         set_up: SetUp,
         show: bool,
