@@ -682,6 +682,10 @@ run and about macOS. Linux and Windows stay the required checks, and
   list. The label `full` adds everything. No label removes a check. Someone
   can also run the same checks on a Mac at the same commit and say so in
   the pull request. The window trials on the Mac may come after the merge.
+- **Chosen tests by hand.** Finding an unsteady test took a full round for
+  each attempt. A person can start a few tests by name on Windows or Linux
+  and repeat them. No other workflow starts or reads that run, and its job
+  shares no name with a check, so it can never stand in for one.
 - **Risk that stays.** A fault that only a Mac shows can reach `main` with
   an ordinary change. The run after the merge finds it, and repairing
   `main` comes before other work. A release cannot be drafted with it.
