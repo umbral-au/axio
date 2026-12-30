@@ -30,6 +30,7 @@ pub fn latest_buttons(cx: &App) -> &[String] {
 
 /// The text below its title.
 #[cfg(feature = "window-trial")]
+#[cfg_attr(not(unix), allow(dead_code, reason = "only a trial for Unix reads it"))]
 pub fn latest_detail(cx: &App) -> &str {
     cx.try_global::<Latest>().map_or("", |latest| &latest.2)
 }
