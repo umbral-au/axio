@@ -41,6 +41,7 @@ name = "axio-anthropic"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
+ "axio-wire",
  "serde",
  "serde_json",
 ]
@@ -57,6 +58,7 @@ name = "axio-openai"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
+ "axio-wire",
  "serde",
  "serde_json",
 ]
@@ -94,6 +96,10 @@ dependencies = [
  "vt100",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "axio-wire"
+version = "0.1.0-alpha.3"
 
 [[package]]
 name = "base64"

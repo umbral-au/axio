@@ -8,13 +8,13 @@
 //! search the web, that is every block of the reply.
 
 use axio_core::{ItemId, Stop, Stream};
+use axio_wire::sse;
 use serde_json::Value;
 
 mod events;
 mod fields;
 mod request;
 mod search;
-mod sse;
 
 pub use request::{Image, Input, MIN_BUDGET, Options, REQUEST_LIMIT, Reasoning, Tool, encode};
 
@@ -55,6 +55,15 @@ pub enum Busy {
     Overloaded,
     /// An error of the provider's own, such as an internal server error.
     Server,
+}
+
+impl From<axio_wire::Error> for Error {
+    fn from(error: axio_wire::Error) -> Self {
+        match error {
+            axio_wire::Error::Limit => Self::Limit,
+            axio_wire::Error::Protocol => Self::Protocol,
+        }
+    }
 }
 
 impl From<Error> for Stop {

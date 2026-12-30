@@ -10,6 +10,7 @@
 use std::ops::ControlFlow;
 
 use axio_core::{Stop, Stream};
+use axio_wire::sse;
 use serde_json::Value;
 
 pub mod chat;
@@ -17,7 +18,6 @@ mod events;
 mod fields;
 mod request;
 mod search;
-mod sse;
 
 pub use request::{Function, Image, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
 
@@ -69,6 +69,15 @@ pub enum Busy {
     Overloaded,
     /// An error of the provider's own, such as an internal server error.
     Server,
+}
+
+impl From<axio_wire::Error> for Error {
+    fn from(error: axio_wire::Error) -> Self {
+        match error {
+            axio_wire::Error::Limit => Self::Limit,
+            axio_wire::Error::Protocol => Self::Protocol,
+        }
+    }
 }
 
 impl From<Error> for Stop {

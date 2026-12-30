@@ -3,9 +3,9 @@ use super::Error;
 const FRAME_LIMIT: usize = 256 * 1024;
 /// The same for a reply that could search the web, whose snapshots repeat
 /// every page and citation.
-pub(super) const SEARCH_FRAME_LIMIT: usize = 2 * 1024 * 1024;
+pub const SEARCH_FRAME_LIMIT: usize = 2 * 1024 * 1024;
 
-pub(super) struct Frame {
+pub struct Frame {
     limit: usize,
     size: usize,
     started: bool,
@@ -22,7 +22,7 @@ impl Default for Frame {
 }
 
 impl Frame {
-    pub(super) fn new(limit: usize) -> Self {
+    pub fn new(limit: usize) -> Self {
         Frame {
             limit,
             size: 0,
@@ -34,7 +34,7 @@ impl Frame {
         }
     }
 
-    pub(super) fn push(&mut self, byte: u8) -> Result<Option<(&str, &str)>, Error> {
+    pub fn push(&mut self, byte: u8) -> Result<Option<(&str, &str)>, Error> {
         let paired_lf = self.after_cr && byte == b'\n';
         self.after_cr = byte == b'\r';
         if self.size == 0 {
