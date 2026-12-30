@@ -451,8 +451,6 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 e.command,
                 Command::Chats(chats::Command::RemoveProject) | Command::Turns(turns::Command::Ask)
             )));
-            app.layout.sidebar_width = px(386.);
-            app.layout.terminal_height = Some(px(170.));
         })
         .unwrap();
     handle
@@ -552,6 +550,13 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     eprintln!("Shortcuts passed. Enter in Help ran no action and Escape returned to the prompt.");
+    // From here on the side pane covers the prompt.
+    handle
+        .update(cx, |app, _, _| {
+            app.layout.sidebar_width = px(386.);
+            app.layout.terminal_height = Some(px(170.));
+        })
+        .unwrap();
     let act = |cx: &mut AsyncApp, cmd| {
         handle.update(cx, |app, w, cx| app.act(cmd, w, cx)).unwrap();
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
