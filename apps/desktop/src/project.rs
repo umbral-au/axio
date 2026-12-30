@@ -11,10 +11,10 @@ pub use merge::combine_at;
 pub use navigation::Selection;
 pub(crate) use tree::Tree as Files;
 
-pub(crate) use crate::names::{relative_name, visible};
 use crate::pictures::{Message, Tray};
-use crate::text::{LIMIT, problem};
-pub(crate) use crate::text::{read_text, regular};
+pub(crate) use axio_files::names::{relative_name, visible};
+use axio_files::text::{LIMIT, problem};
+pub(crate) use axio_files::text::{read_text, regular};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
