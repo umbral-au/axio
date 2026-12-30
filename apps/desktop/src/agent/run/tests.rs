@@ -1157,6 +1157,28 @@ mod closed_folder {
     }
 
     #[test]
+    fn a_folder_that_cannot_be_read_for_a_moment_loses_no_stop() {
+        for waited in [false, true] {
+            let data = fixture();
+            let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+            assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+            agent.flight.as_mut().unwrap().lock.state();
+            set(&dir, 0);
+            if waited {
+                late(&mut agent);
+                agent.pump();
+            } else {
+                agent.check_stop();
+            }
+            assert!(agent.untold().is_some(), "nobody can see the stop");
+            set(&dir, 0o700);
+            end_engines([engine]);
+            finish(&mut agent);
+            assert_eq!(agent.last().status, "Stopped", "waited: {waited}");
+        }
+    }
+
+    #[test]
     fn closing_tells_no_engine_to_stop_that_is_over() {
         let data = fixture();
         let (mut agent, dir, engine) = waiting(&data, Mode::Review);

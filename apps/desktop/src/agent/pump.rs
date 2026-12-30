@@ -125,8 +125,12 @@ impl Agent {
                     if f.error.is_some() || f.mode == Mode::ReadOnly {
                         answer.receipt = None;
                     }
-                    // A stop that got lost ended nothing.
-                    let told = f.told && (f.child.is_some() || f.run.stopping());
+                    // A stop that got lost ended nothing. One that is there
+                    // counts, also if this window could not see it for a while.
+                    let told = match f.child {
+                        Some(_) => f.told,
+                        None => f.run.stopping() && (f.stopped.is_some() || answer.unstopped),
+                    };
                     answer.status = if told && !finished {
                         "Stopped"
                     } else if let Some(e) = f.error {
