@@ -1,6 +1,9 @@
 //! A question from an agent, short enough to show whole above its buttons.
 use crate::agent::{Asks, Review};
-use gpui::{App, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
+use gpui::{
+    App, Bounds, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent, MouseButton,
+    MouseDownEvent, Pixels,
+};
 use std::time::{Duration, Instant};
 
 const COMMAND_ROWS: usize = 6;
@@ -221,11 +224,42 @@ fn spaced(line: &str) -> String {
     out
 }
 
+/// Whether a press that `began` then can answer what is on screen `since` then.
+/// Whatever starts the time again also ends each press that is down.
+pub fn counts(began: Instant, since: Instant) -> bool {
+    began.saturating_duration_since(since) >= READ
+}
+
+/// Where the text of a question and its buttons are drawn, in whole pixels.
+#[derive(Default)]
+pub struct Place([Vec<[i32; 4]>; 2]);
+
+#[derive(Clone, Copy)]
+pub enum Part {
+    Text,
+    Buttons,
+}
+
+impl Place {
+    /// Notes where a part is drawn now, and says whether that was elsewhere
+    /// before. Buttons that move can come under a pointer that clicks already.
+    pub fn moved(&mut self, part: Part, items: &[Bounds<Pixels>]) -> bool {
+        let whole = |it: &Bounds<Pixels>| {
+            let (at, size) = (it.origin, it.size);
+            [at.x, at.y, size.width, size.height].map(|side| f32::from(side).round() as i32)
+        };
+        let place = &mut self.0[part as usize];
+        let before = std::mem::replace(place, items.iter().map(whole).collect());
+        !before.is_empty() && before != *place
+    }
+}
+
 /// The request whose full text is on screen in the front window, and since when.
 pub struct Shown {
     turn: u64,
     request: u64,
     text: String,
+    place: Place,
     since: Instant,
     /// The button that approves it takes no press until then.
     pub ready: bool,
@@ -243,10 +277,21 @@ impl Shown {
                 turn,
                 request,
                 text,
+                place: Place::default(),
                 since: at,
                 ready: false,
             });
         }
+    }
+
+    /// Starts the time again when a part of it is drawn in another place, and
+    /// says whether the button has to be drawn again for that.
+    pub fn placed(&mut self, part: Part, items: &[Bounds<Pixels>], at: Instant) -> bool {
+        let moved = self.place.moved(part, items);
+        if moved {
+            self.since = at;
+        }
+        moved && std::mem::take(&mut self.ready)
     }
 
     /// Whether the button has to be drawn again, now that it counts.
@@ -256,15 +301,15 @@ impl Shown {
         self.ready && !before
     }
 
-    /// Whether this request has been on screen long enough to approve.
+    /// Whether this request had been on screen long enough to approve.
     pub fn read(&self, turn: u64, request: u64, at: Instant) -> bool {
-        (self.turn, self.request) == (turn, request) && at - self.since >= READ
+        (self.turn, self.request) == (turn, request) && counts(at, self.since)
     }
 }
 
-/// Follows Space and Return through the app, so that only a tap answers a
-/// request. A key that is held down arrives as repeated presses. X11 does not
-/// mark them, and quick releases can come in between.
+/// Follows Space, Return and the mouse through the app, so that only a tap or a
+/// single click answers a request. A key that is held down arrives as repeated
+/// presses. X11 does not mark them, and quick releases can come in between.
 #[derive(Default)]
 struct Press {
     // When Space and Return last went down, until they come up.
@@ -279,6 +324,10 @@ struct Press {
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
+    // When the mouse went down last, if that press can be an answer.
+    click: Option<Instant>,
+    // Whether one of its buttons is down.
+    mouse: bool,
 }
 
 impl Global for Press {}
@@ -325,6 +374,30 @@ impl Press {
         let began = self.began.take().filter(|(began, _)| *began == key);
         self.tap = began.map(|(_, at)| at).filter(|began| at - *began < TAP);
     }
+
+    // The second press of two was meant for what was there before, and the one
+    // that brings the window to the front was meant for the window. Windows
+    // sends that one before it says so.
+    fn press(&mut self, event: &MouseDownEvent, front: bool, at: Instant) {
+        let first = event.first_mouse || !front;
+        let single = event.button == MouseButton::Left && event.click_count == 1;
+        self.click = (single && !first).then_some(at);
+        self.mouse = true;
+    }
+
+    // When the press behind a click began, if that can be an answer.
+    fn start(&self, event: &ClickEvent, at: Instant) -> Option<Instant> {
+        match event {
+            ClickEvent::Keyboard(_) => self.tap,
+            // Letting go of any button ends in a click if the left one is down.
+            ClickEvent::Mouse(_) => self
+                .click
+                .filter(|_| event.standard_click() && event.click_count() == 1),
+            // Nothing says when a finger came down. While something else is
+            // down, that can be long ago.
+            ClickEvent::Touch(_) => (!self.mouse && self.held == [None; 2]).then_some(at),
+        }
+    }
 }
 
 /// Sees each press before a shortcut can take it. One that opens a question
@@ -342,17 +415,26 @@ pub fn follow_keys(cx: &mut App) {
 }
 
 /// Goes on everything that fills the window, for what `follow_keys` cannot
-/// see: releases, and which presses are marked as repeats.
+/// see: the mouse, releases, and which presses are marked as repeats.
 pub fn followed<E: InteractiveElement>(view: E) -> E {
     view.capture_key_down(|event: &KeyDownEvent, _, cx| {
+        let press = cx.default_global::<Press>();
+        // A key that comes into a click ends it.
+        press.click = None;
         if event.is_held {
-            cx.default_global::<Press>().repeated();
+            press.repeated();
         }
     })
     .capture_key_up(|event: &KeyUpEvent, _, cx| {
         cx.default_global::<Press>()
             .up(&event.keystroke.key, Instant::now());
     })
+    .capture_any_mouse_down(|event, window, cx| {
+        let front = crate::ui::in_front(window);
+        cx.default_global::<Press>()
+            .press(event, front, Instant::now());
+    })
+    .capture_any_mouse_up(|_, _, cx| cx.default_global::<Press>().mouse = false)
 }
 
 /// Whether the Tab that goes down now has been down since before.
@@ -361,14 +443,29 @@ pub fn tab_repeats(cx: &App) -> bool {
         .is_some_and(|press| press.tab_repeats)
 }
 
-/// Whether the Space or Return that came up last was tapped, not held.
-pub fn tapped(cx: &App) -> bool {
-    tapped_at(cx).is_some()
+/// When the press behind a click began, if it can be an answer: a tap of Space
+/// or Return that nothing held, or a single click that nothing came into.
+pub fn began(event: &ClickEvent, cx: &App) -> Option<Instant> {
+    let now = Instant::now();
+    match cx.try_global::<Press>() {
+        Some(press) => press.start(event, now),
+        None => Press::default().start(event, now),
+    }
 }
 
-/// When it went down, if it was tapped.
-pub fn tapped_at(cx: &App) -> Option<Instant> {
-    cx.try_global::<Press>()?.tap
+/// When the press of the mouse that is down now began, if it can be an answer.
+pub fn pressed(cx: &App) -> Option<Instant> {
+    cx.try_global::<Press>()?.click
+}
+
+/// The window came to the front or went behind another one, where it may not
+/// draw. Only X11 does not mark a key that was down before, so there the first
+/// press answers nothing.
+pub fn leave(asked: &mut Option<Shown>, cx: &mut App) {
+    *asked = None;
+    if cx.compositor_name() == "X11" {
+        wait_for_press(cx);
+    }
 }
 
 /// The window came to the front, maybe with a key down that repeats from now
@@ -380,6 +477,9 @@ pub fn wait_for_press(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{
+        KeyboardClickEvent, MouseClickEvent, MouseUpEvent, TouchClickEvent, point, px, size,
+    };
 
     fn shown(review: &Review, columns: usize) -> Option<Card> {
         Card::new(review, "shore", columns)
@@ -587,6 +687,123 @@ mod tests {
         assert!(shown.is_none());
         Shown::note(&mut shown, text(4, 2, "reef ls -a"), start + READ * 2);
         assert!(!read(&shown, 4, 2, READ * 2 + READ / 2));
+    }
+
+    #[test]
+    fn a_question_that_moves_has_to_stand_still_again() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let button =
+            |x: f32, width: f32| Bounds::new(point(px(x), px(600.)), size(px(width), px(32.)));
+        let mut slot = None;
+        Shown::note(&mut slot, Some((1, 1, "ls".into())), start);
+        let mut shown = slot.unwrap();
+        let text = [button(20., 400.)];
+        assert!(
+            !shown.placed(Part::Text, &text, at(5)),
+            "it was nowhere before"
+        );
+        assert!(!shown.placed(Part::Buttons, &[button(300., 90.)], at(5)));
+        assert!(shown.ripens(at(700)) && shown.read(1, 1, at(700)));
+
+        // The same place, also a part of a pixel beside it, changes nothing.
+        for x in [300., 300.4, 299.6] {
+            assert!(!shown.placed(Part::Buttons, &[button(x, 90.)], at(800)));
+            assert!(!shown.placed(Part::Text, &text, at(800)));
+            assert!(shown.ready && shown.read(1, 1, at(800)), "at {x}");
+        }
+        // Another place, size or number does. A button that counted is drawn
+        // again, and a press that is down already is none for this place.
+        let changes = [
+            vec![button(301., 90.)],
+            vec![button(301., 120.)],
+            vec![button(301., 120.), button(430., 90.)],
+        ];
+        for (n, buttons) in (1u64..).zip(changes) {
+            let moved = n * 1000;
+            assert!(
+                shown.placed(Part::Buttons, &buttons, at(moved)),
+                "change {n}"
+            );
+            assert!(!shown.ready && !shown.read(1, 1, at(moved)));
+            assert!(!shown.ripens(at(moved + 699)) && !shown.read(1, 1, at(moved + 699)));
+            assert!(shown.ripens(at(moved + 700)) && shown.read(1, 1, at(moved + 700)));
+        }
+        // So does a row in the text or above it, and one that comes within the
+        // time never shortens it.
+        assert!(shown.placed(Part::Text, &[button(20., 300.)], at(4000)));
+        let again = shown.placed(Part::Text, &[button(20., 200.)], at(4500));
+        assert!(!again, "it was drawn as not ready already");
+        assert!(!shown.read(1, 1, at(4700)) && !shown.read(1, 1, at(5199)));
+        assert!(shown.read(1, 1, at(5200)));
+    }
+
+    #[test]
+    fn a_press_answers_only_what_could_be_answered_when_it_began() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert!(!counts(at(699), start) && counts(at(700), start));
+        // What starts the time again ends a press that is down.
+        assert!(!counts(at(800), at(810)) && !counts(at(800), at(100_000)));
+
+        let down = |click_count| MouseDownEvent {
+            click_count,
+            ..Default::default()
+        };
+        let click = |click_count, button| {
+            let up = MouseUpEvent {
+                click_count,
+                button,
+                ..Default::default()
+            };
+            ClickEvent::Mouse(MouseClickEvent {
+                down: down(click_count),
+                up,
+            })
+        };
+        let left = MouseButton::Left;
+        let mut press = Press::default();
+        let single = click(1, left);
+        assert_eq!(press.start(&single, at(0)), None, "no press at all");
+        press.press(&down(1), true, at(5));
+        assert_eq!(
+            press.start(&single, at(900)),
+            Some(at(5)),
+            "when it came up"
+        );
+        let other = click(1, MouseButton::Right);
+        assert_eq!(press.start(&other, at(900)), None, "another button came up");
+        // The second press of a double click, one of another button, one that
+        // was first in this window and one while another window was in front.
+        press.press(&down(2), true, at(1000));
+        assert_eq!(press.start(&click(2, left), at(1001)), None);
+        assert_eq!(press.start(&single, at(1001)), None);
+        let mut event = down(1);
+        event.button = MouseButton::Right;
+        press.press(&event, true, at(1000));
+        assert_eq!(press.start(&single, at(1001)), None);
+        let mut event = down(1);
+        event.first_mouse = true;
+        press.press(&event, true, at(1000));
+        assert_eq!(press.start(&single, at(1001)), None);
+        press.press(&down(1), false, at(1000));
+        assert_eq!(press.start(&single, at(1001)), None);
+
+        // A key counts from when it went down too.
+        let key = ClickEvent::Keyboard(KeyboardClickEvent::default());
+        assert_eq!(press.start(&key, at(2000)), None);
+        press.down("enter", at(2000));
+        press.up("enter", at(2090));
+        assert_eq!(press.start(&key, at(2100)), Some(at(2000)));
+
+        // Nothing says when a finger came down, so it did just now, unless
+        // something else is held.
+        let touch = ClickEvent::Touch(TouchClickEvent::default());
+        assert_eq!(press.start(&touch, at(3000)), None, "the mouse is down");
+        press.mouse = false;
+        assert_eq!(press.start(&touch, at(3000)), Some(at(3000)));
+        press.down("space", at(3100));
+        assert_eq!(press.start(&touch, at(3200)), None, "a key is down");
     }
 
     #[test]

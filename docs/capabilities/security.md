@@ -84,10 +84,12 @@ in the target architecture. The user-facing behaviour is in
   command that may run more than one always does. A command opened in full
   asks a second time. A change over 1 MiB is refused, or, if a turn that
   works without asking has to wait with it, opens in part and asks a second
-  time. A click counts once the text has been on screen in
-  the front window for 700 ms, and a held key never does (tests in
-  `apps/desktop/src/question.rs`, and `decide` and `commands` in
-  `apps/desktop/tests/window/agents.rs`). A question that gives a chat rights,
+  time. A click counts if it began once the text had been on screen in
+  the front window for 700 ms, in the same place, and a held key never
+  does (tests in
+  `apps/desktop/src/question.rs`, `decide` and `commands` in
+  `apps/desktop/tests/window/agents.rs`, and
+  `apps/desktop/tests/window/presses.rs`). A question that gives a chat rights,
   or deletes a chat, a file, edits or saved copies, starts on the button
   that does nothing on every system, so a stray key does neither
   (`apps/desktop/tests/window/rights.rs`). It goes back there when the user

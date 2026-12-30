@@ -61,13 +61,6 @@ pub(crate) fn button_in(
 ) -> Stateful<Div> {
     face(id, label, glyph, fill.into()).on_click(cx.listener(
         move |app, event: &gpui::ClickEvent, window, cx| {
-            // The same guard as on the button beside it, which allows less.
-            if matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)))
-                && event.is_keyboard()
-                && !question::tapped(cx)
-            {
-                return;
-            }
             // Review and Apply occupy the same space after a repaint.
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
@@ -75,6 +68,58 @@ pub(crate) fn button_in(
             app.act(cmd.clone(), window, cx)
         },
     ))
+}
+
+/// What answers a request: its buttons and choices. Only a press that began once
+/// the request could be answered does. Any other one leaves no trace, so the
+/// keyboard stays where it was too.
+pub(super) fn answers(
+    control: Stateful<Div>,
+    ready: bool,
+    (run, request): (u64, u64),
+    answer: turns::Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    let control = control.on_mouse_down(
+        gpui::MouseButton::Left,
+        cx.listener(move |app, _, window, cx| {
+            if !app.takes(run, request, question::pressed(cx)) {
+                window.prevent_default();
+            }
+        }),
+    );
+    if !ready {
+        return control.opacity(0.6);
+    }
+    control.on_click(
+        cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+            if app.takes(run, request, question::began(event, cx)) {
+                app.act(Command::Turns(answer.clone()), window, cx);
+            }
+        }),
+    )
+}
+
+/// Goes on the parts of a question. Its time starts again when one of them is
+/// drawn in another place.
+pub(super) fn placed(
+    part: question::Part,
+    cx: &Context<Axio>,
+) -> impl Fn(&[gpui::Bounds<gpui::Pixels>], &mut Window, &mut gpui::App) + 'static {
+    let app = cx.weak_entity();
+    move |items, window, cx| {
+        let now = std::time::Instant::now();
+        let stale = app.update(cx, |app, _| {
+            let asked = app.asked.as_mut();
+            asked.is_some_and(|asked| asked.placed(part, items, now))
+        });
+        if let Ok(true) = stale {
+            let app = app.clone();
+            window.on_next_frame(move |_, cx| {
+                let _ = app.update(cx, |_, cx| cx.notify());
+            });
+        }
+    }
 }
 
 // A small button inside a row that does something itself.

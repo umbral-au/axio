@@ -149,9 +149,10 @@ Every question that Axio asks opens inside the window. The keyboard starts
 on the button that does nothing, so Return, Space or a key you hold down
 gives, sends, closes and deletes nothing. Tab moves to the other answers,
 and a short press of Space or Return chooses one. A click or a key counts
-for one of them once the question has been on screen for a moment. Coming
-back to the window starts that moment again, with the keyboard back on
-the button that does nothing. A double click chooses none, so it cannot
+for one of them if you press it once the question has been on screen for a
+moment. That moment starts again when the question moves, for example with
+larger text, and when you come back to the window, with the keyboard back
+on the button that does nothing. A double click chooses none, so it cannot
 answer two questions in a row. If a question opens while you type or
 paste, that doesn't answer it. Escape always cancels.
 
@@ -183,10 +184,11 @@ With **Review actions**:
   one, with `;`, `&`, `|`, a backtick, `$(`, `<(` or `>(` anywhere in it,
   or one with two spaces in a row. That includes `cargo test 2>&1` and a
   sign in quotes.
-- A click counts once the text has been on screen for a moment. Coming
-  back to the window or answering another question over it starts that
-  moment again. A double click, a key you hold down or a press that began
-  on the question before approves nothing.
+- A click counts if you press the button once the text has been on screen
+  for a moment. That moment starts again when you come back to the window,
+  answer another question over it or move it, for example with the terminal
+  or larger text. A double click, a key you hold down or a press that began
+  before that approves nothing.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.

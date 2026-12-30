@@ -306,8 +306,11 @@ impl Presses {
     }
 
     // The button has the keyboard, and Return or Space went down in another
-    // window. On X11 its next repeat looks like a new press.
+    // window. On X11 its next repeat looks like a new press. Other systems mark
+    // it, so what looks new there is new.
     async fn repeats(&mut self, kind: Kind, cx: &mut AsyncApp) {
+        let x11 = |_: &Axio, cx: &gpui::App| cx.compositor_name() == "X11";
+        let marked = !self.handle.read_with(cx, x11).unwrap();
         for key in ["enter", "space"] {
             let what = format!("{kind:?}, {key} held since another window");
             let id = self.ask(kind, cx).await;
@@ -321,7 +324,7 @@ impl Presses {
             ready(self.handle, cx).await;
             tap(self.handle, cx, key);
             let answered = self.answered();
-            self.expect(&what, answered, false);
+            self.expect(&what, answered, marked);
             if !answered {
                 wait(cx, Duration::from_millis(150)).await;
                 tap(self.handle, cx, key);

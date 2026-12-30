@@ -1,7 +1,7 @@
 // A made-up turn of another agent, whose record this trial writes itself. It
 // starts no program and reaches no provider.
 use super::agents::{asks, ready};
-use super::interaction::{FRONT, draw, hold, press_approve, wait_for_answer};
+use super::interaction::{FRONT, draw, hold, mouse, press_approve, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::{drawn, prepare_viewport, press};
 use crate::turns;
@@ -413,7 +413,17 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
     crate::runner::list_key(handle, cx, "1");
     press(handle, cx, id("send-answers", run, 1));
     assert_eq!(turn.answer(6), None, "sent before anybody read it");
-    // That press left the keyboard on the button.
+    // Down on the button and up beside it only puts the keyboard there.
+    ready(handle, cx).await;
+    let send = drawn(handle, cx, &id("send-answers", run, 1)).unwrap();
+    mouse(handle, cx, send.center(), true, 1);
+    mouse(
+        handle,
+        cx,
+        gpui::point(gpui::px(4.), gpui::px(4.)),
+        false,
+        1,
+    );
     for key in ["enter", "space"] {
         ready(handle, cx).await;
         away(cx);

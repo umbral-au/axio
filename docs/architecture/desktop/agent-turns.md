@@ -142,7 +142,14 @@ has no two spaces in a row and no `;`, `&`, `|`, backtick, `$(`, `<(` or
 `>(`, not even in quotes. The full view says which of these it was. Any
 other command asks a second time after the full view, and so does a change
 shown only in part. The time starts again when the request, its text or
-folder changes and when the window was not in front. Each request has a
+folder changes, when the window was not in front and when the text or a
+button is drawn in another place or size, in whole pixels. A press of the
+mouse or a key counts from when it went down, and only if the time had
+passed by then and has not started again since. `Press` in the same file
+is the one place that knows when it went down, also for questions with
+choices and for Axio's own. X11 does not mark a key that was held since
+another window, so there the first Space or Return after coming back
+answers nothing. Each request has a
 button of its own that takes no press before then, so a
 press that began earlier ends nowhere, and a held key does not count. The
 CLI checks the rules before asking and rechecks the path and file snapshot
