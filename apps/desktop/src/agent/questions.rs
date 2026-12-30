@@ -2,15 +2,15 @@
 //! approves nothing, and nobody answers it for the user.
 use super::other::Helper;
 use super::*;
-use axio_protocol::answer::WORDS;
+use axio_protocol::{answer::WORDS, token};
 
 /// The most questions at once, and the most choices for one.
 const MOST: usize = 4;
 pub const CHOICES: usize = 8;
 // The turn's process cuts its texts at 16 KiB, and says so with a mark.
-const LONG: usize = 17 * 1024;
+const LONG: usize = 16 * 1024 + "…".len();
+const SHORT: usize = 500;
 
-#[derive(Debug, Hash)]
 pub struct Questions {
     pub request: u64,
     /// Who wants to know, at the start of a sentence.
@@ -20,7 +20,6 @@ pub struct Questions {
     pub at: usize,
 }
 
-#[derive(Clone, Debug, Hash)]
 pub struct Asked {
     pub text: String,
     pub options: Vec<Choice>,
@@ -28,11 +27,10 @@ pub struct Asked {
     pub many: bool,
     /// Words of the user's own can be given.
     pub free: bool,
-    /// Those words, as far as they are written.
-    pub words: String,
+    // Keep a draft that needs editing, but never put a key back in the field.
+    words: Option<String>,
 }
 
-#[derive(Clone, Debug, Hash)]
 pub struct Choice {
     pub label: String,
     pub detail: String,
@@ -68,36 +66,52 @@ impl Asked {
                 chosen: false,
             })
         });
+        let mut question = text(&v["text"])?;
+        if question.is_empty() && v["text"].is_string() {
+            question = "This question has no text that Axio can show.".into();
+        }
         Ok(Self {
-            text: text(&v["text"])?,
+            text: question,
             options: options.collect::<Result<_, ()>>()?,
             many: v["many"] == true,
             free: v["free"] == true,
-            words: String::new(),
+            words: Some(String::new()),
         })
     }
 
-    fn said(&self) -> &str {
-        self.words.trim()
+    // The turn's process applies the same checks to words in an answer.
+    fn secret(words: &str) -> bool {
+        let mut parts = words.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
+        parts.any(token::secret) || token::private_keys(words) != words
+    }
+
+    fn invalid(words: &str) -> Option<&'static str> {
+        if words.len() > WORDS {
+            return Some("Your answer is over 4,096 bytes. Shorten it.");
+        }
+        if !review_text::visible(words, true) {
+            return Some("Your answer has a character that does not show. Remove it.");
+        }
+        None
+    }
+
+    pub fn write(&mut self, words: String) {
+        self.words = (!Self::secret(&words)).then_some(words);
+    }
+
+    pub fn words(&self) -> &str {
+        self.words.as_deref().unwrap_or_default()
     }
 
     /// Why this cannot be sent yet, or nothing if it can.
     pub fn problem(&self) -> Option<&'static str> {
-        let said = self.said();
-        if !said.is_empty() {
-            if said.len() > WORDS {
-                return Some("Your answer is over 4,096 bytes. Shorten it.");
-            }
-            if !review_text::visible(said, true) {
-                return Some("Your answer has a character that does not show. Remove it.");
-            }
-            if secret(said) {
-                return Some(
-                    "Your answer looks like it holds a key or a password. Axio sends none.",
-                );
-            }
+        let Some(words) = &self.words else {
+            return Some("Your answer looks like it holds a key. Axio sends none.");
+        };
+        if !words.trim().is_empty() {
+            return Self::invalid(words.trim());
         }
-        (said.is_empty() && !self.options.iter().any(|option| option.chosen)).then_some(
+        (!self.options.iter().any(|option| option.chosen)).then_some(
             match (self.options.is_empty(), self.free) {
                 (true, true) => "Write an answer first.",
                 (false, true) => "Choose or write an answer first.",
@@ -122,26 +136,48 @@ impl Asked {
         }
     }
 
-    // The same question with what `answer` says, if that is one to it.
-    fn with(&self, answer: &Value) -> Option<Self> {
-        let mut given = self.clone();
-        for option in &mut given.options {
-            option.chosen = false;
+    // How the answer reads, in the order of the choices on screen.
+    fn told(&self, answer: &Value) -> Option<String> {
+        let fields = answer.as_object()?;
+        if fields.keys().any(|it| it != "options" && it != "text") {
+            return None;
         }
-        for at in answer["options"].as_array()? {
-            given.choose(usize::try_from(at.as_u64()?).ok()?);
+        let options = answer["options"].as_array()?;
+        if options.len() > 1 && !self.many {
+            return None;
         }
-        let words = answer["text"].as_str().filter(|_| self.free);
-        given.words = words.unwrap_or_default().into();
-        (given.problem().is_none() && given.reply() == *answer).then_some(given)
+        let mut chosen = [false; CHOICES];
+        for option in options {
+            let at = usize::try_from(option.as_u64()?).ok()?;
+            if at >= self.options.len() || std::mem::replace(&mut chosen[at], true) {
+                return None;
+            }
+        }
+        let mut said = Vec::new();
+        for (choice, selected) in self.options.iter().zip(chosen) {
+            if selected {
+                said.push(one_line(&choice.label, SHORT));
+            }
+        }
+        match &answer["text"] {
+            Value::Null => {}
+            Value::String(words) if words.is_empty() => {}
+            Value::String(words)
+                if self.free && Self::invalid(words).is_none() && !Self::secret(words) =>
+            {
+                said.push(words.clone());
+            }
+            _ => return None,
+        }
+        (!said.is_empty()).then(|| said.join(", "))
     }
 
     fn reply(&self) -> Value {
         let options = self.options.iter().enumerate();
         let chosen = options.filter_map(|(at, option)| option.chosen.then_some(at));
         let mut reply = serde_json::json!({ "options": chosen.collect::<Vec<_>>() });
-        if !self.said().is_empty() {
-            reply["text"] = self.said().into();
+        if !self.words().trim().is_empty() {
+            reply["text"] = self.words().trim().into();
         }
         reply
     }
@@ -179,10 +215,9 @@ impl Questions {
     /// Each question with what the user said to it, unless `reply` is no
     /// answer to these.
     pub(super) fn told(&self, reply: &Value) -> Option<String> {
-        const SHORT: usize = 500;
         let refused = serde_json::json!({"request": self.request, "allow": false});
-        let given: Vec<_> = if *reply == refused {
-            self.all.iter().map(|_| None).collect()
+        let answers = if *reply == refused {
+            None
         } else {
             let answers = reply["answers"].as_array()?;
             if answers.len() != self.all.len()
@@ -190,23 +225,17 @@ impl Questions {
             {
                 return None;
             }
-            let given = self.all.iter().zip(answers);
-            let given = given.map(|(asked, answer)| asked.with(answer).map(Some));
-            given.collect::<Option<_>>()?
+            Some(answers)
         };
-        let told = self.all.iter().zip(given).map(|(asked, given)| {
-            let said = given.map_or_else(
-                || "No answer".into(),
-                |given| {
-                    let chosen = given.options.iter().filter(|it| it.chosen);
-                    let mut said: Vec<_> = chosen.map(|it| one_line(&it.label, SHORT)).collect();
-                    said.extend((!given.said().is_empty()).then(|| given.said().into()));
-                    said.join(", ")
-                },
-            );
-            format!("{}\n{said}", one_line(&asked.text, SHORT))
-        });
-        Some(told.collect::<Vec<_>>().join("\n\n"))
+        let mut told = Vec::new();
+        for (at, asked) in self.all.iter().enumerate() {
+            let said = match answers {
+                Some(answers) => asked.told(&answers[at])?,
+                None => "No answer".into(),
+            };
+            told.push(format!("{}\n{said}", one_line(&asked.text, SHORT)));
+        }
+        Some(told.join("\n\n"))
     }
 
     /// Whether the one on screen is the last.
@@ -250,6 +279,9 @@ impl Agent {
         const GONE: &str = "The agent no longer waits for this. Nothing was sent.";
         let questions = self.questions_mut(id, request).ok_or(GONE)?;
         let reply = if send {
+            if !questions.last() {
+                return Err(GONE);
+            }
             if let Some(at) = questions.all.iter().position(|it| it.problem().is_some()) {
                 questions.at = at;
                 return Err(questions.now().problem().unwrap_or_default());
@@ -322,6 +354,75 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_can_name_a_path_a_branch_or_a_commit() {
+        let mut questions = Questions::sample(0, true);
+        let question = &mut questions.all[0];
+        for words in [
+            "apps/desktop/src/agent/questions.rs",
+            "keep-the-long-table-and-remove-the-short-one",
+            "0123456789abcdef0123456789abcdef01234567",
+        ] {
+            question.write(words.into());
+            assert_eq!(question.problem(), None, "{words}");
+            assert_eq!(question.reply()["text"], words);
+            let shown = question.told(&question.reply()).unwrap();
+            assert_eq!(shown, words);
+        }
+    }
+
+    #[test]
+    fn another_windows_answer_takes_the_same_text_as_the_process() {
+        let question = Questions::sample(1, true);
+        for text in [Value::Null, json!(""), json!(" two words ")] {
+            let answer = json!({"request":1, "answers":[{"options":[0], "text":text}]});
+            let shown = question.told(&answer).unwrap();
+            if let Some(words) = text.as_str() {
+                assert!(shown.ends_with(words));
+            }
+        }
+        for text in [
+            json!(" "),
+            json!(1),
+            json!("x".repeat(WORDS + 1)),
+            json!(format!("sk-{}", "a0".repeat(12))),
+        ] {
+            let answer = json!({"request":1, "answers":[{"options":[0], "text":text}]});
+            assert!(question.told(&answer).is_none());
+        }
+    }
+
+    #[test]
+    fn an_answer_that_needs_an_edit_survives_a_trip_back() {
+        let mut form =
+            read(json!([{"text":"First?","free":true},{"text":"Next?","free":true}])).unwrap();
+        form.all[0].write("yes".into());
+        for text in ["need\u{200b}s work".to_owned(), "a ".repeat(WORDS)] {
+            form.go(true).unwrap();
+            form.all[1].write(text.clone());
+            form.go(false).unwrap();
+            form.go(true).unwrap();
+            assert!(form.now().problem().is_some());
+            assert!(form.now().words() == text);
+            form.go(false).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_secret_never_comes_back_with_a_question() {
+        let mut form = Questions::sample(1, true);
+        form.choose(0);
+        let asked = &mut form.all[0];
+        asked.write("the blue one".into());
+        asked.write(format!("sk-{}", "a0".repeat(12)));
+        assert!(asked.problem().is_some());
+        assert!(asked.words().is_empty());
+        assert!(asked.reply().get("text").is_none());
+        asked.write("the long one".into());
+        assert!(asked.problem().is_none());
+        assert_eq!(asked.reply()["text"], "the long one");
+    }
+
+    #[test]
     fn an_answer_that_could_not_arrive_is_not_sent() {
         let mut free = read(json!([{"text":"Why?","options":[],"free":true}])).unwrap();
         for (words, fits) in [
@@ -332,12 +433,12 @@ mod tests {
             ("hid\u{200b}den", false),
             ("sk-ant-api03-0123456789abcdefghijklmnopqrstuvwxyz", false),
         ] {
-            free.all[0].words = words.into();
+            free.all[0].write(words.into());
             assert_eq!(free.now().problem().is_none(), fits, "{words:?}");
         }
-        free.all[0].words = "x".repeat(WORDS + 1);
+        free.all[0].write("x".repeat(WORDS + 1));
         assert!(free.now().problem().is_some());
-        free.all[0].words = "x ".repeat(WORDS / 2);
+        free.all[0].write("x ".repeat(WORDS / 2));
         assert!(free.now().problem().is_none());
     }
 

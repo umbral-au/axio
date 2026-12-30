@@ -17,7 +17,7 @@ pub enum Command {
     /// Turn, request, question and option.
     ChooseOption(u64, u64, usize, usize),
     TurnQuestion(u64, u64, usize, bool),
-    AnswerQuestions(u64, u64, bool),
+    AnswerQuestions(u64, u64, usize, bool),
     MakeRoom,
     ForgetAllowed,
     TogglePlan,
@@ -159,8 +159,8 @@ impl Axio {
             Command::TurnQuestion(run, request, page, next) => {
                 self.turn_question((run, request, page), next, window, cx);
             }
-            Command::AnswerQuestions(run, request, send) => {
-                self.answer_questions(run, request, send, window, cx);
+            Command::AnswerQuestions(run, request, page, send) => {
+                self.answer_questions((run, request, page), send, window, cx);
             }
             Command::MakeRoom => self.make_room(),
             Command::TogglePlan => {

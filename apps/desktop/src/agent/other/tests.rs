@@ -1396,7 +1396,7 @@ fn questions_wait_for_the_user_in_every_kind_of_turn_and_go_out_together() {
         let asked = agent.questions_mut(run, 1).unwrap();
         assert!(asked.go(true).is_err() && asked.at == 0);
         asked.choose(1);
-        asked.all[0].words = " the blue one\n".into();
+        asked.all[0].write(" the blue one\n".into());
         asked.go(true).unwrap();
         assert!(asked.last());
         asked.choose(0);
@@ -1585,7 +1585,7 @@ fn an_answer_to_a_question_stays_in_the_conversation() {
     let (run, _) = turn.chat.agent.questions().unwrap();
     let asked = turn.chat.agent.questions_mut(run, 1).unwrap();
     asked.choose(1);
-    asked.all[0].words = "the blue\none".into();
+    asked.all[0].write("the blue\none".into());
     asked.go(true).unwrap();
     asked.choose(0);
     asked.choose(1);
@@ -1614,6 +1614,142 @@ fn an_answer_to_a_question_stays_in_the_conversation() {
     let texts: Vec<_> = blocks.iter().map(|block| block.text()).collect();
     whole(texts.join("\n"));
     chat.agent.leave();
+}
+
+#[test]
+fn going_back_cancels_a_press_on_send() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let agent = &mut turn.chat.agent;
+    let (run, _) = agent.questions().unwrap();
+    let asked = agent.questions_mut(run, 1).unwrap();
+    asked.choose(0);
+    asked.go(true).unwrap();
+    asked.choose(1);
+    asked.go(false).unwrap();
+    assert!(agent.reply(run, 1, true).is_err());
+    assert!(agent.questions().is_some());
+    assert_eq!(replied(&turn, 1), None);
+}
+
+#[test]
+fn a_question_with_a_repeated_answer_field_stays_open() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let path = turn.dir.join("answer-1");
+    let repeated = r#"{"request":1,"answers":[{"options":[0],"options":[1]},{"options":[0]}]}"#;
+    let answer = json!({"request":1,"answers":[{"options":[1]},{"options":[0]}]});
+    let long = format!("{answer}\n");
+    let limit = axio_protocol::answer::AGENT_LIMIT;
+    let padded = format!("{}{}x", " ".repeat(limit - long.len()), long);
+    for bad in [format!("{repeated}\n"), padded, answer.to_string()] {
+        std::fs::write(&path, bad).unwrap();
+        turn.chat.agent.pump();
+        assert!(turn.chat.agent.questions().is_some());
+        assert!(!turn.shown().contains("Your answer"));
+    }
+}
+
+#[test]
+fn a_stop_can_overtake_a_reply_from_another_window() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    std::fs::write(
+        turn.dir.join("answer-1"),
+        "{\"request\":1,\"allow\":false}\n",
+    )
+    .unwrap();
+    std::fs::write(turn.dir.join("stop"), "").unwrap();
+    turn.chat.agent.pump();
+    assert!(turn.chat.agent.questions().is_none());
+    assert!(
+        turn.shown()
+            .contains("Axio can’t tell whether this arrived.")
+    );
+    turn.says(withdrawn(1));
+    assert!(turn.shown().contains("Didn’t arrive."));
+}
+
+#[test]
+fn a_later_stop_does_not_cast_doubt_on_answers_the_agent_used() {
+    for next in [false, true] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(wants(1, tables()));
+        let run = turn.chat.agent.target().unwrap();
+        turn.chat.agent.reply(run, 1, false).unwrap();
+        turn.step(1, json!({"status":"done"}));
+        if next {
+            turn.says(wants(2, tables()));
+        } else {
+            turn.says(json!({"type":"turn.ended","outcome":"interrupted","stop":null}));
+        }
+        std::fs::write(turn.dir.join("stop"), "").unwrap();
+        let mut chat = Chat::default();
+        chat.agent.attach(&turn.dir).unwrap();
+        chat.agent.catch_up(Instant::now() + Duration::from_secs(5));
+        let answer = chat.agent.history.last().unwrap();
+        let words = &answer.other.as_ref().unwrap().words;
+        assert_eq!(words[0].state, Delivery::Arrived);
+        chat.agent.leave();
+    }
+}
+
+#[test]
+fn a_parallel_step_does_not_prove_an_answer_arrived() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let run = turn.chat.agent.target().unwrap();
+    turn.chat.agent.reply(run, 1, false).unwrap();
+    turn.step(1, json!({"status":"done"}));
+    turn.gone();
+    assert!(
+        turn.shown()
+            .contains("Axio can’t tell whether this arrived.")
+    );
+}
+
+#[test]
+fn a_question_with_only_hidden_text_can_be_declined() {
+    let mut turn = Turn::new(Mode::Review);
+    let mut questions = tables();
+    questions[0]["text"] = json!(" \u{202e} ");
+    turn.says(wants(1, questions));
+    let (run, asked) = turn.chat.agent.questions().unwrap();
+    assert!(!asked.now().text.is_empty() && !asked.now().text.contains('\u{202e}'));
+    turn.chat.agent.reply(run, 1, false).unwrap();
+    assert_eq!(replied(&turn, 1), Some(json!({"request":1,"allow":false})));
+}
+
+#[test]
+fn a_question_between_actions_cannot_undo_a_refusal() {
+    let mut turn = Turn::new(Mode::Alone);
+    turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+    let action = |n| asks(n, json!({"action":"make low"}));
+    turn.says(action(1));
+    assert!(decline(&mut turn));
+    turn.says(action(2));
+    assert!(allow(&mut turn, false));
+    turn.says(withdrawn(2));
+    turn.says(wants(3, tables()));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    let run = turn.chat.agent.target().unwrap();
+    turn.chat.agent.reply(run, 3, false).unwrap();
+    turn.says(action(4));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert_eq!(replied(&turn, 4), None);
+}
+
+#[test]
+fn a_choice_in_another_order_is_the_same_answer() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let answer = json!({"request":1,"answers":[{"options":[1]},{"options":[1,0]}]});
+    std::fs::write(turn.dir.join("answer-1"), format!("{answer}\n")).unwrap();
+    turn.chat.agent.pump();
+    assert!(turn.chat.agent.questions().is_none());
+    assert!(turn.shown().contains("Tides, Boats"));
+    turn.says(asks(2, json!({})));
+    assert!(!turn.broken() && turn.chat.agent.pending_review().is_some());
 }
 
 #[test]

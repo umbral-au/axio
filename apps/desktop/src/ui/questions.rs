@@ -233,6 +233,20 @@ impl Axio {
         // the one before ends nowhere.
         let own = |name: &str| gpui::ElementId::Name(format!("{name}-{run}-{request}-{at}").into());
         let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
+        let answer = |button: Stateful<Div>, send: bool, cx: &mut Context<Self>| {
+            if !ready {
+                return button.opacity(0.6);
+            }
+            button.on_click(
+                cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                    let held = event.is_keyboard() && !question::tapped(cx);
+                    if event.click_count() == 1 && !held {
+                        let reply = turns::Command::AnswerQuestions(run, request, at, send);
+                        app.act(Command::Turns(reply), window, cx);
+                    }
+                }),
+            )
+        };
         let primary = if !shown {
             button_in(
                 PRIMARY,
@@ -251,24 +265,8 @@ impl Axio {
             let send = if compact { "Send" } else { "Send answers" };
             let face =
                 face(own("send-answers"), send, Icon::Up, Some(PRIMARY)).aria_label("Send answers");
-            if ready {
-                face.on_click(
-                    cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-                        let held = event.is_keyboard() && !question::tapped(cx);
-                        if event.click_count() == 1 && !held {
-                            app.act(
-                                Command::Turns(turns::Command::AnswerQuestions(run, request, true)),
-                                window,
-                                cx,
-                            );
-                        }
-                    }),
-                )
-            } else {
-                face.opacity(0.6)
-            }
+            answer(face, true, cx)
         };
-        let refuse = Command::Turns(turns::Command::AnswerQuestions(run, request, false));
         Some(
             row()
                 .h(px(35.))
@@ -284,8 +282,11 @@ impl Axio {
                     )
                     .aria_label("Stop turn"),
                 )
+                .when(shown, |s| {
+                    let refuse = face(own("no-answer"), "Don’t answer", None, None);
+                    s.child(answer(refuse, false, cx))
+                })
                 .child(div().flex_1())
-                .child(button(own("no-answer"), "Don’t answer", None, refuse, cx))
                 .when(shown && at > 0, |s| {
                     let back =
                         Command::Turns(turns::Command::TurnQuestion(run, request, at, false));
@@ -311,7 +312,7 @@ impl Axio {
             if let Some(questions) = chat.agent.questions_mut(run, request)
                 && let Some(asked) = questions.all.get_mut(at)
             {
-                asked.words = words;
+                asked.write(words);
                 return;
             }
         }
@@ -328,7 +329,7 @@ impl Axio {
         self.keep_answer();
         self.answer_for = now;
         let words = self.project().chat().agent.questions();
-        let words = words.map_or(String::new(), |(_, it)| it.now().words.clone());
+        let words = words.map_or(String::new(), |(_, it)| it.now().words().to_owned());
         let end = words.encode_utf16().count();
         self.answer.set(&words, (36, "Your own words"), end, "", cx);
     }
@@ -360,20 +361,26 @@ impl Axio {
         }
         match questions.go(next) {
             // Whoever goes on is at the questions already.
-            Ok(()) => window.focus(&self.choices_focus, cx),
+            Ok(()) => {
+                self.asked = None;
+                window.focus(&self.choices_focus, cx);
+            }
             Err(problem) => self.fail(problem),
         }
     }
 
     pub(crate) fn answer_questions(
         &mut self,
-        run: u64,
-        request: u64,
+        (run, request, page): (u64, u64, usize),
         send: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.decision_pending(window) || send && !self.has_read(run, request) {
+        if self.decision_pending(window) || !in_front(window) || !self.has_read(run, request) {
+            return;
+        }
+        let current = self.project().chat().agent.questions();
+        if !current.is_some_and(|(id, it)| (id, it.request, it.at) == (run, request, page)) {
             return;
         }
         self.keep_answer();

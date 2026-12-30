@@ -454,6 +454,7 @@ impl Answer {
             EventName::TurnEnded if self.session.is_some() && self.ended.is_none() => {
                 self.ended = Some(v["outcome"].as_str().ok_or(())?.to_owned());
                 self.stop = stop(&v["stop"]);
+                self.settle_reply(Delivery::Arrived);
                 self.unask();
                 self.other_mut().waits.clear();
                 self.status = "Thinking";
@@ -588,6 +589,7 @@ impl Answer {
         if self.waits() || v["request"] != next {
             return Err(());
         }
+        self.settle_reply(Delivery::Arrived);
         self.last_request = next;
         let other = self.other_mut();
         for what in std::mem::take(&mut other.agreed) {
@@ -881,17 +883,20 @@ impl Answer {
         true
     }
 
-    /// The turn's process ended without a word about the last answer.
-    pub(super) fn doubt_reply(&mut self, stopping: bool) {
-        let request = self.last_request;
+    // The process withdraws an unused answer before the next request or
+    // turn.ended. A step of its own can run while the question still waits.
+    pub(super) fn settle_reply(&mut self, state: Delivery) {
         let Some(other) = &mut self.other else { return };
-        let last = other.last;
-        if let Some(word) = other.words.last_mut().filter(|word| {
-            word.answers == Some(request)
-                && word.state == Delivery::Arrived
-                && (stopping || word.after == last)
-        }) {
-            word.state = Delivery::Unknown;
+        let reply = other
+            .words
+            .iter_mut()
+            .rev()
+            .find(|word| word.answers.is_some());
+        if let Some(word) = reply
+            && word.answers == Some(self.last_request)
+            && word.state != Delivery::NotArrived
+        {
+            word.state = state;
         }
     }
 
