@@ -55,6 +55,9 @@ dependencies = [
 [[package]]
 name = "axio-files"
 version = "0.1.0-alpha.3"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "axio-openai"

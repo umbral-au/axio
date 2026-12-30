@@ -5,4 +5,5 @@
 //! its own data, a question to a person, and anything about a window or a
 //! terminal.
 
+pub mod digest;
 pub mod secrets;

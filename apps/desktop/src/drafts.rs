@@ -1,9 +1,9 @@
 // Recovery is a lease for one project and window. Chat organization uses
 // a separate opt-in and lease. Nothing here can run an agent or save a project file.
-pub(crate) use crate::digest::fingerprint;
 use crate::places::reject;
 pub(crate) use crate::places::{data_dir, data_root};
 use crate::project::{self, Buffer, Conflict, Project};
+pub(crate) use axio_files::digest::fingerprint;
 use axio_files::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
 use serde_json::{Value, json};
