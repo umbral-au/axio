@@ -265,6 +265,8 @@ pub(super) struct Review<'a> {
     pub(super) places: &'a [String],
     pub(super) repeat: bool,
     pub(super) note: bool,
+    /// The agent has tried it already and asks a second time.
+    pub(super) tried: bool,
 }
 
 pub(super) fn review(review: &Review<'_>) -> Value {
@@ -287,6 +289,9 @@ pub(super) fn review(review: &Review<'_>) -> Value {
     } else {
         event["part"] = review.action.into();
         event["omitted"] = review.omitted.into();
+    }
+    if review.tried {
+        event["tried"] = true.into();
     }
     said(event)
 }

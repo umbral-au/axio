@@ -1,4 +1,6 @@
-use super::{AsyncApp, Axio, Command, Pixels, Size, WindowHandle, agents, interaction, notify};
+use super::{
+    AsyncApp, Axio, Command, Pixels, Size, WindowHandle, agents, interaction, notify, other_agents,
+};
 use crate::{chats, files, prompt};
 
 pub(super) async fn interact(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) {
@@ -8,6 +10,7 @@ pub(super) async fn interact(handle: WindowHandle<Axio>, target: Size<Pixels>, c
     interaction::scrolling(handle, cx);
     interaction::short_layout(handle, target.width, cx).await;
     agents::part_of_a_change(handle, cx).await;
+    other_agents::run(handle, target, cx).await;
     notify::run(handle, cx).await;
 }
 

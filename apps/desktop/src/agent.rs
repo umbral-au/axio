@@ -2,6 +2,7 @@
 // session storage. Desktop consumes the versioned stream, never a TUI screen.
 use crate::markdown;
 use crate::pictures::{Message, Picture};
+use axio_protocol::answer;
 use axio_protocol::cause;
 use axio_protocol::event::EventName;
 use axio_protocol::item;
@@ -11,6 +12,8 @@ use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
     borrow::Cow,
+    collections::BTreeSet,
+    hash::{DefaultHasher, Hash, Hasher},
     io,
     ops::Range,
     path::{Path, PathBuf},
@@ -23,8 +26,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+mod asks;
 mod other;
 mod run;
+pub use asks::{Asks, Review};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use run::{expire, left};
 
@@ -285,74 +290,6 @@ pub enum Piece<'a> {
     Word(&'a other::Word),
 }
 
-#[derive(Debug, Hash)]
-pub struct Review {
-    call: Option<String>,
-    pub request: u64,
-    pub path: String,
-    pub preview: String,
-    /// How many lines of a change `preview` leaves out.
-    omitted: u64,
-    pub open: bool,
-}
-
-impl Review {
-    /// Says how much of the change cannot be shown, unless all of it is here.
-    pub fn missing(&self) -> Option<String> {
-        match self.omitted {
-            0 => None,
-            1 => Some("1 more line is not shown.".into()),
-            n => Some(format!("{} more lines are not shown.", grouped(n))),
-        }
-    }
-    pub fn shell(&self) -> bool {
-        self.path.is_empty()
-    }
-    #[cfg(test)]
-    pub fn sample(path: &str, preview: &str) -> Self {
-        Self {
-            call: None,
-            request: 1,
-            path: path.into(),
-            preview: preview.into(),
-            omitted: 0,
-            open: false,
-        }
-    }
-    fn parse(v: &Value, expected: u64) -> Result<Self, ()> {
-        let path = v["path"].as_str().ok_or(())?;
-        let (preview, omitted) = match (&v["preview"], &v["part"], &v["omitted"]) {
-            (Value::String(whole), Value::Null, Value::Null) => (whole, 0),
-            (Value::Null, Value::String(part), omitted) if !path.is_empty() => {
-                (part, omitted.as_u64().filter(|&n| n > 0).ok_or(())?)
-            }
-            _ => return Err(()),
-        };
-        if v["request"] != expected
-            || preview.len() > PREVIEW_LIMIT
-            || !review_text::visible(preview, !path.is_empty())
-            || path.len() > 512
-            || (!path.is_empty() && !review_text::visible(path, false))
-        {
-            return Err(());
-        }
-        match v["tool"].as_str() {
-            Some(tool::SHELL) if path.is_empty() && preview.len() <= 4096 => {}
-            Some(tool::WRITE_FILE | tool::EDIT_FILE)
-                if crate::project::visible(Path::new(path)) => {}
-            _ => return Err(()),
-        }
-        Ok(Self {
-            call: v["call_id"].as_str().map(str::to_owned),
-            request: expected,
-            path: path.into(),
-            preview: preview.into(),
-            omitted,
-            open: false,
-        })
-    }
-}
-
 /// Every word that `Answer::label` has. The list of open projects keeps them
 /// in its file, and `state` turns them into what the window shows.
 pub const LABELS: [&str; 7] = [
@@ -364,7 +301,8 @@ pub struct Answer {
     // Finished steps that may have changed a file, also past the cap below.
     writes: usize,
     // The visible step list is capped. Approvals beyond it still need a result.
-    approved: std::collections::BTreeSet<String>,
+    // Actions that may have run and have no result yet.
+    approved: BTreeSet<String>,
     pub prompt: String,
     /// The sizes of the pictures that went with it.
     pub shown: Vec<(u32, u32)>,
@@ -450,7 +388,7 @@ impl Answer {
             "Complete" => "Done",
             "Finished with errors" => "Errors",
             "Stopped" => "Stopped",
-            "Tool refused" if self.why == Some(USER_DECLINED) => "Declined",
+            "Tool refused" if matches!(self.why, Some(USER_DECLINED | DECLINED_LATE)) => "Declined",
             "Tool refused" => "Blocked",
             UNREADABLE | UNSURE | UNCHECKED => "Unknown",
             _ => "Failed",
@@ -908,7 +846,16 @@ impl Answer {
         let Some(review) = self.review.take() else {
             return;
         };
-        if allow && let Some(call) = review.call {
+        // Its record does not say who declined a step.
+        self.refused |= !allow && self.other.is_some();
+        if allow && let Some(asks) = &review.other {
+            let agreed = [Some(asks.what), review.command()];
+            self.other_mut().agreed = agreed.into_iter().flatten().collect();
+        }
+        if !allow && review.tried() {
+            self.other_mut().late_no = true;
+        }
+        if allow && let Some(call) = review.action() {
             if let Some(step) = self.tools.iter_mut().rev().find(|s| s.call_id == call) {
                 step.held = false;
             }
@@ -924,11 +871,47 @@ impl Answer {
     // Another window can answer first, and a turn picked up again may have
     // been answered long ago.
     fn see_answer(&mut self, run: &run::Run) -> bool {
-        let Some(allow) = self.review.as_ref().and_then(|r| run.answered(r.request)) else {
+        let request = self.review.as_ref().map(|review| review.request);
+        let Some(Ok(Some(allow))) = request.map(|n| run.answered(n, self.longest())) else {
             return false;
         };
-        self.answered(allow);
+        self.given(allow, !run.may_be_stopping());
         true
+    }
+    // The same once the engine is gone. An answer that this window cannot read
+    // may have been a yes that the engine could read.
+    fn see_last_answer(&mut self, run: &run::Run) {
+        let request = self.review.as_ref().map(|review| review.request);
+        let longest = self.longest();
+        if !self.see_answer(run) && request.is_some_and(|n| run.answered(n, longest).is_err()) {
+            self.unsettled();
+        }
+    }
+    // How long an answer can be for the process of this turn.
+    fn longest(&self) -> usize {
+        if self.other.is_some() {
+            answer::AGENT_LIMIT
+        } else {
+            answer::NATIVE_LIMIT
+        }
+    }
+    // The answer is in its place, and `counts` unless a stop may have come
+    // first.
+    fn given(&mut self, allow: bool, counts: bool) {
+        if counts {
+            self.answered(allow);
+        } else if allow {
+            // Nothing says that the action runs.
+            self.unsettled();
+        } else {
+            self.review = None;
+        }
+    }
+    // Closes the open question, whose action may run or not.
+    fn unsettled(&mut self) {
+        let review = self.review.take();
+        self.approved.extend(review.and_then(|it| it.action()));
+        self.status = "Stopping";
     }
     // Settles the steps whose result never arrived, once the engine is gone.
     // Only a call that provably never started counts as not run.
@@ -939,7 +922,7 @@ impl Answer {
             let unasked = step.call_id.is_empty() && self.outcome.is_some();
             step.result = if step.declined {
                 "Declined"
-            } else if step.held || unasked {
+            } else if (step.held && !self.approved.contains(&step.call_id)) || unasked {
                 "Not run"
             } else {
                 acted |= !step.call_id.is_empty()
@@ -1068,7 +1051,11 @@ fn grouped(count: u64) -> String {
 // Untrusted text as one line of at most `limit` characters, with nothing
 // that could hide, reorder or restyle it.
 fn one_line(text: &str, limit: usize) -> String {
+    let shows = |c: &char| c.is_whitespace() || !review_text::hidden(*c);
     let flat = markdown::clean(text)
+        .chars()
+        .filter(shows)
+        .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
@@ -1079,6 +1066,7 @@ fn one_line(text: &str, limit: usize) -> String {
 }
 
 const USER_DECLINED: &str = "You declined an action, so it did not run.";
+const DECLINED_LATE: &str = "You declined an action that may already have run in part. Check its effects before trying again.";
 // How the engine's message begins when a finished turn was not saved.
 const UNRECORDED: &str = "Could not record the session";
 
@@ -1305,7 +1293,7 @@ impl Flight {
             self.error = Some(error);
             self.kill();
             // It can read no answer from here on.
-            answer.see_answer(&self.run);
+            answer.see_last_answer(&self.run);
             answer.review = None;
             if self.stopped.is_none() {
                 answer.status = error;
@@ -1416,7 +1404,7 @@ pub struct Agent {
     // on while its turns work without asking.
     web: bool,
     // Commands the user allowed in this chat, word for word. Never saved.
-    allowed: Vec<String>,
+    allowed: Vec<asks::Allowed>,
     /// The provider the user agreed to send this folder's work to.
     pub consent: Option<String>,
     flight: Option<Flight>,
@@ -1775,7 +1763,7 @@ impl Agent {
             status: if about.known { "Starting" } else { UNREADABLE },
             root: about.project,
             read_only: about.mode == Mode::ReadOnly,
-            other: about.agent.map(|agent| Other::new(&agent.name)),
+            other: about.agent.map(|agent| Other::new(&agent)),
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {
@@ -2006,9 +1994,8 @@ impl Agent {
     /// Approves the waiting command like `decide`, and the same command in
     /// this chat from now on.
     pub fn allow_command(&mut self, id: u64, request: u64) -> bool {
-        let command = match self.pending_review() {
-            Some((_, review)) if review.shell() => review.preview.clone(),
-            _ => return false,
+        let Some(command) = self.pending_review().and_then(|(_, it)| it.allowed()) else {
+            return false;
         };
         let approved = self.decide(id, request, true);
         if approved {
@@ -2022,27 +2009,30 @@ impl Agent {
     /// turn cannot search the web. A question
     /// they were told would wait stays with them, and so does a change to a
     /// file with unsaved edits, which they can lose.
-    pub fn approve_unasked(&mut self, unsaved: impl Fn(&str) -> bool) -> bool {
+    pub fn approve_unasked(&mut self, unsaved: impl Fn(&Review) -> bool) -> bool {
         let Some((run, review)) = self.pending_review() else {
             return false;
         };
         let request = review.request;
         let alone = self.alone();
         let agreed = if alone {
-            !self.waits(request) && (review.shell() || !unsaved(&review.path))
+            !self.waits(request) && !review.again() && !(review.changes() && unsaved(review))
         } else {
             // A web page can try to make the model run one of them.
-            !self.web_search()
+            !review.doubted()
+                && !self.web_search()
                 && self.held().is_none()
-                && review.shell()
-                && self.allowed.contains(&review.preview)
+                && !self.allowed.is_empty()
+                && review
+                    .allowed()
+                    .is_some_and(|it| self.allowed.contains(&it))
         };
         if !agreed {
             return false;
         }
         let call = review.call.clone();
         self.show_review(run, request, true);
-        let approved = self.decide(run, request, true);
+        let approved = self.answer(run, request, true, None);
         if approved && !alone {
             let steps = self
                 .history
@@ -2083,7 +2073,9 @@ impl Agent {
     }
 
     pub fn decide(&mut self, id: u64, request: u64, allow: bool) -> bool {
-        self.answer(id, request, allow, None)
+        let shown = |(_, review): (u64, &Review)| review.approvable();
+        (!allow || self.pending_review().is_some_and(shown))
+            && self.answer(id, request, allow, None)
     }
 
     /// Declines like `decide` and tells the model `note`. A note that is not
@@ -2099,6 +2091,10 @@ impl Agent {
         {
             return false;
         }
+        let refused = self
+            .pending_review()
+            .filter(|(_, review)| !allow && review.other.is_some())
+            .and_then(|(_, review)| review.allowed());
         let (Some(flight), Some(answer)) = (&self.flight, self.history.last_mut()) else {
             return false;
         };
@@ -2107,9 +2103,10 @@ impl Agent {
             reply["note"] = note.into();
         }
         match flight.run.answer(request, &reply) {
-            Ok(()) => {
-                answer.answered(allow);
-                true
+            Ok(counts) => {
+                answer.given(allow, counts);
+                self.allowed.retain(|it| Some(it) != refused.as_ref());
+                counts
             }
             // The first answer counts, and this one came second.
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -2196,7 +2193,8 @@ impl Agent {
                         || answer.review.as_ref().is_some_and(|review| match f.mode {
                             Mode::ReadOnly => true,
                             // A person only approves what they can see in full.
-                            Mode::Review => review.omitted > 0,
+                            // Another agent's request can still be declined.
+                            Mode::Review => review.approvable() && review.missing().is_some(),
                             Mode::Alone => false,
                         })
                         || (self.session.is_some()
@@ -2259,7 +2257,7 @@ impl Agent {
                         None => true,
                     };
                     // The engine may have died after an answer let it act.
-                    answer.see_answer(&f.run);
+                    answer.see_last_answer(&f.run);
                     answer.stopped |= f.run.stopping();
                     answer.review = None;
                     answer.notice.clear();

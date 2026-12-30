@@ -88,11 +88,26 @@ fn the_format_numbers_and_start_interval_are_stable() {
 }
 
 #[test]
-fn the_three_reply_limits_are_distinct() {
+fn the_reply_limits_are_stable() {
     use super::answer::*;
     assert_eq!(NATIVE_LIMIT, 2176);
-    assert_eq!(OBSERVATION_LIMIT, 4096);
     assert_eq!((WORDS, AGENT_LIMIT), (4096, 33_792));
+}
+
+#[test]
+fn a_reply_that_says_something_twice_is_not_exact() {
+    use super::answer::exact;
+    for (bytes, again, expected) in [
+        ("{\"a\":1}\n", "{\"a\":1}", true),
+        (" { \"a\" : 1 }\r\n", "{\"a\":1}", true),
+        ("{\"a b\":1}\n", "{\"a b\":1}", true),
+        ("{\"a\":1}", "{\"a\":1}", false),
+        ("{\"a\":2,\"a\":1}\n", "{\"a\":1}", false),
+        ("{\"\\u0061\":1}\n", "{\"a\":1}", false),
+        ("", "null", false),
+    ] {
+        assert_eq!(exact(bytes.as_bytes(), again), expected, "{bytes}");
+    }
 }
 
 #[test]

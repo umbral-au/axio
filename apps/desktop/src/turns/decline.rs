@@ -42,6 +42,12 @@ impl List for Decline {
     }
 }
 
+// Who reads a note, said below its field.
+fn reads(agent: Option<&str>) -> String {
+    let who = agent.unwrap_or("Your provider");
+    format!("{who} receives this note. It stays in the session history.")
+}
+
 impl Axio {
     pub(crate) fn decline_panel(&self, note: &Decline, cx: &mut Context<Self>) -> Div {
         let (run, request) = (note.run, note.request);
@@ -79,12 +85,10 @@ impl Axio {
                         ),
                 )
                 .child(
-                    muted(error.unwrap_or(
-                        "Your provider receives this note. It stays in the session history.",
-                    ))
-                    .when(error.is_some() && !input.is_empty(), |s| {
-                        s.text_color(STATUS_WARNING_FG)
-                    }),
+                    muted(error.map_or_else(|| reads(self.note_reader()), str::to_owned))
+                        .when(error.is_some() && !input.is_empty(), |s| {
+                            s.text_color(STATUS_WARNING_FG)
+                        }),
                 )
                 .child(
                     row()
@@ -111,6 +115,12 @@ impl Axio {
         )
     }
 
+    // The other agent that gets the note, unless it is a turn of Axio's own.
+    fn note_reader(&self) -> Option<&str> {
+        let (_, review) = self.project().chat().agent.pending_review()?;
+        review.other.as_ref().map(|asks| &*asks.name)
+    }
+
     fn decline_request(&self) -> Option<(u64, u64)> {
         let (note, _) = self.picker.as_ref()?.shown::<Decline>()?;
         Some((note.run, note.request))
@@ -118,7 +128,8 @@ impl Axio {
 
     pub fn decline_target(&self, run: u64, request: u64) -> Option<&str> {
         let (id, review) = self.project().chat().agent.pending_review()?;
-        (id == run && review.request == request).then_some(if review.shell() {
+        let waits = id == run && review.request == request && review.takes_note();
+        waits.then_some(if review.shell() || review.other.is_some() {
             &review.preview
         } else {
             &review.path
@@ -159,8 +170,13 @@ impl Axio {
         if !agent::valid_decline_note(note) {
             return;
         }
+        let to = self.note_reader().unwrap_or("the provider");
+        let action: String = match action.char_indices().nth(4096) {
+            Some((end, _)) => format!("{}…", &action[..end]),
+            None => action.into(),
+        };
         let detail = format!(
-            "Send this note to the provider\n{note}\n\nThe note stays in the session's tool history. It grants no permission.\n\nDecline this action\n{action}"
+            "Send this note to {to}\n{note}\n\nThe note stays in the session's tool history. It grants no permission.\n\nDecline this action\n{action}"
         );
         let title = "Decline and send your note?";
         let decision = decision::ask(title, &detail, vec![("Decline and send", ())], window, cx);
@@ -191,4 +207,12 @@ impl Axio {
         })
         .detach();
     }
+}
+
+#[test]
+fn a_note_names_the_agent_that_gets_it() {
+    let harbour = "Harbour receives this note. It stays in the session history.";
+    assert_eq!(reads(Some("Harbour")), harbour);
+    let own = "Your provider receives this note. It stays in the session history.";
+    assert_eq!(reads(None), own);
 }

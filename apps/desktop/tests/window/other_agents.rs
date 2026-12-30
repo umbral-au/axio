@@ -1,0 +1,254 @@
+// A made-up turn of another agent, whose record this trial writes itself. It
+// starts no program and reaches no provider.
+use super::agents::{asks, ready};
+use super::interaction::{draw, press_approve, wait_for_answer};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::prepare_viewport;
+use crate::turns;
+use serde_json::{Value, json};
+use std::fs::File;
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+struct Turn {
+    dir: PathBuf,
+    record: File,
+    engine: File,
+}
+
+impl Turn {
+    fn new(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Self {
+        let dir = crate::places::data_dir().unwrap().join("runs/000000000002");
+        let mut folders = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+        folders.recursive(true).create(&dir).unwrap();
+        let root = handle
+            .read_with(cx, |app, _| app.project().root.clone())
+            .unwrap();
+        let file = |name: &str, text: String| {
+            let mut file = crate::disk::create(&dir.join(name)).unwrap();
+            file.write_all(text.as_bytes()).unwrap();
+            file
+        };
+        let about = json!({"format":2,"mode":"review","prompt":"look at the tide","project":root,
+            "session":null,"used":"","started":1,"message":"0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11",
+            "agent":{"id":"harbour-1","kind":"acp","name":"Harbour","program":"/opt/harbour",
+                "command":["harbour"],"model":null,"effort":null}});
+        file("about", about.to_string());
+        let started = json!({"type":"turn.started","session":"local-two","version":1});
+        let record = file("record", format!("{started}\n"));
+        let engine = file("lock", "held\n".into());
+        engine.lock().unwrap();
+        handle
+            .update(cx, |app, w, cx| {
+                app.project_mut().dock = None;
+                app.project_mut().chat_mut().agent.attach(&dir).unwrap();
+                app.watch_work(w, cx);
+            })
+            .unwrap();
+        Self {
+            dir,
+            record,
+            engine,
+        }
+    }
+
+    fn says(&mut self, event: Value) {
+        writeln!(self.record, "{event}").unwrap();
+    }
+
+    fn answer(&self, request: u64) -> Option<Value> {
+        let bytes = std::fs::read(self.dir.join(format!("answer-{request}"))).ok()?;
+        Some(serde_json::from_slice(&bytes).unwrap())
+    }
+}
+
+fn act(handle: WindowHandle<Axio>, cx: &mut AsyncApp, command: Command) {
+    handle
+        .update(cx, |app, w, cx| app.act(command, w, cx))
+        .unwrap();
+    draw(handle, cx);
+}
+
+async fn until(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    what: &str,
+    done: impl Fn(&Axio) -> bool,
+) {
+    let end = Instant::now() + Duration::from_secs(8);
+    while !handle.read_with(cx, |app, _| done(app)).unwrap() {
+        assert!(Instant::now() < end, "{what} did not come");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
+    draw(handle, cx);
+}
+
+fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
+    handle
+        .read_with(cx, |app, _| {
+            let (_, review) = app.project().chat().agent.pending_review()?;
+            Some(review.request)
+        })
+        .unwrap()
+}
+
+// The trials before leave a small window with everything open, in which no
+// question has room beside its buttons.
+async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+    prepare_viewport(handle.into(), target, cx).await;
+    handle
+        .update(cx, |app, _, cx| {
+            (app.find.surface, app.find.replacement) = (None, None);
+            app.manage = false;
+            app.work_mut().panel = false;
+            app.notice.problem = None;
+            app.notice.settle();
+            app.set_text_size(crate::theme::TextSize::read(100).unwrap());
+            cx.notify();
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
+    room(handle, target, cx).await;
+    let mut turn = Turn::new(handle, cx);
+    let plan = |state: &str| json!({"type":"agent.plan","steps":[{"text":"Look","state":"done"},{"text":"Write","state":state},{"text":"Check","state":"pending"}]});
+    turn.says(plan("active"));
+    until(handle, cx, "the plan", |app| {
+        let last = app.project().chat().agent.history.last();
+        last.and_then(|answer| answer.other.as_ref())
+            .is_some_and(|other| other.progress() == Some((1, 3)))
+    })
+    .await;
+    act(handle, cx, Command::Turns(turns::Command::TogglePlan));
+    act(handle, cx, Command::Turns(turns::Command::TogglePlan));
+
+    let ask = |n: u64, action: &str| json!({"type":"desktop.review","request":n,"tool":"agent","kind":"run","title":"Run a command","action":action,"outside":false,"repeat":false,"note":true,"why":"To see the tide."});
+    // Typing goes on where it was when a question comes.
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    turn.says(ask(1, "make low\nmake high"));
+    asks(handle, cx).await;
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx), "the question took the keyboard");
+        })
+        .unwrap();
+    let click = |cx: &mut AsyncApp| {
+        press_approve(handle, cx, true, 1);
+        press_approve(handle, cx, false, 1);
+    };
+    click(cx);
+    assert_eq!(turn.answer(1), None, "allowed before anybody read it");
+    let opened = |app: &Axio| {
+        let waits = app.project().chat().agent.pending_review();
+        waits.is_some_and(|(_, review)| review.open)
+    };
+    assert!(
+        !handle.read_with(cx, |app, _| opened(app)).unwrap(),
+        "the question had no room beside its buttons"
+    );
+    ready(handle, cx).await;
+    click(cx);
+    assert_eq!(turn.answer(1), Some(json!({"request":1,"allow":true})));
+
+    // The agent takes a question back while the button is down.
+    turn.says(ask(2, "make low"));
+    asks(handle, cx).await;
+    ready(handle, cx).await;
+    press_approve(handle, cx, true, 1);
+    turn.says(json!({"type":"request.withdrawn","request":2}));
+    turn.says(ask(3, "make low"));
+    until(handle, cx, "the next question", |app| {
+        let waits = app.project().chat().agent.pending_review();
+        waits.is_some_and(|(_, review)| review.request == 3)
+    })
+    .await;
+    ready(handle, cx).await;
+    press_approve(handle, cx, false, 1);
+    assert_eq!((turn.answer(2), turn.answer(3)), (None, None));
+    assert_eq!(waits(handle, cx), Some(3), "an old press allowed it");
+    let id = handle
+        .read_with(cx, |app, _| {
+            app.project().chat().agent.pending_review().unwrap().0
+        })
+        .unwrap();
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::DecideAction(id, 3, false)),
+    );
+    assert_eq!(turn.answer(3), Some(json!({"request":3,"allow":false})));
+
+    // What was cut has no button that allows it.
+    let mut cut = ask(4, "");
+    cut.as_object_mut().unwrap().remove("action");
+    cut["part"] = "make low".into();
+    cut["omitted"] = 9.into();
+    turn.says(cut);
+    asks(handle, cx).await;
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::ReviewAction(id, 4, true)),
+    );
+    ready(handle, cx).await;
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::DecideAction(id, 4, true)),
+    );
+    assert_eq!(turn.answer(4), None);
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::DecideAction(id, 4, false)),
+    );
+    assert_eq!(turn.answer(4), Some(json!({"request":4,"allow":false})));
+
+    // From the full view a command takes a second question.
+    turn.says(ask(5, "make high"));
+    asks(handle, cx).await;
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::ReviewAction(id, 5, true)),
+    );
+    for yes in [false, true] {
+        ready(handle, cx).await;
+        click(cx);
+        draw(handle, cx);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.confirming && w.has_active_prompt(), "asked once only");
+                assert_eq!(crate::decision::latest_title(cx), "Run this command once?");
+            })
+            .unwrap();
+        assert_eq!(turn.answer(5), None, "allowed before the second yes");
+        if yes {
+            list_key(handle, cx, "tab");
+        }
+        list_key(handle, cx, "enter");
+        wait_for_answer(handle, cx).await;
+        let allowed = yes.then(|| json!({"request":5,"allow":true}));
+        assert_eq!(turn.answer(5), allowed);
+    }
+
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent = Default::default();
+        })
+        .unwrap();
+    turn.engine.unlock().unwrap();
+    std::fs::remove_dir_all(&turn.dir).unwrap();
+    draw(handle, cx);
+    eprintln!("Another agent passed.");
+}

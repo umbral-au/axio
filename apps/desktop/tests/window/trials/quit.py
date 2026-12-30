@@ -15,6 +15,8 @@ def run(ctx):
         verify(run)
         if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:
             sys.exit("The trial of a change that is too long to show did not finish.")
+        if mode == "--test-interaction" and b"Another agent passed." not in run.stdout:
+            sys.exit("The trial of another agent's turn did not finish.")
         if mode == "--test-interaction" and b"Notifications passed." not in run.stdout:
             sys.exit("The trial of notifications did not finish.")
     if (ctx.other / "wave.txt").read_bytes() != original:

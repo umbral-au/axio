@@ -24,3 +24,26 @@ pub fn relative_name(path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
+
+/// A path as programs write it: without the prefix Windows adds to a
+/// canonical path. The shorter name can lead somewhere else, for example if
+/// it ends in a dot, so it is for reading and comparing only.
+pub fn without_prefix(path: &str) -> String {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if rest.starts_with(r"UNC\") => format!(r"\\{}", &rest[4..]),
+        Some(rest) => rest.to_owned(),
+        None => path.to_owned(),
+    }
+}
+
+#[test]
+fn a_canonical_path_loses_only_the_prefix_of_windows() {
+    for (path, expected) in [
+        (r"\\?\C:\work\tide", r"C:\work\tide"),
+        (r"\\?\UNC\server\share\tide", r"\\server\share\tide"),
+        (r"C:\work\tide", r"C:\work\tide"),
+        ("/work/tide", "/work/tide"),
+    ] {
+        assert_eq!(without_prefix(path), expected);
+    }
+}

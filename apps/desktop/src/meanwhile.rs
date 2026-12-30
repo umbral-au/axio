@@ -387,7 +387,7 @@ mod tests {
         engine.unlock().unwrap();
         let (cut, engine) = left_behind(&data, review, None, &asks);
         engine.unlock().unwrap();
-        std::fs::write(cut.join("answer-1"), "{\"allow\":true}").unwrap();
+        std::fs::write(cut.join("answer-1"), "{\"request\":1,\"allow\":true}\n").unwrap();
         let (waits, _a) = left_behind(&data, review, Some("bay"), &asks);
         let (alone, _b) = left_behind(&data, Some(Mode::Alone), None, &asks);
         let (works, _c) = left_behind(&data, Some(Mode::ReadOnly), None, &[started]);

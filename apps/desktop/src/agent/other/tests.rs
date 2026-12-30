@@ -1,6 +1,4 @@
-#[cfg(unix)]
-use super::super::tests::harbour;
-use super::super::tests::{left_behind, left_by_other, whole_turn};
+use super::super::tests::{harbour, left_behind, left_by_other, whole_turn};
 use super::*;
 use crate::markdown::Kind;
 use crate::project::{Chat, fixture};
@@ -825,7 +823,7 @@ printf '%s\\n' '{}' '{}'",
 #[test]
 fn a_long_plan_folds_what_is_done_and_names_where_the_agent_is() {
     let plan = |done: usize, all: usize| {
-        let mut other = Other::new("Harbour");
+        let mut other = Other::new(&harbour());
         other.plan = (0..all)
             .map(|n| Task {
                 text: format!("Part {n}"),
@@ -848,6 +846,504 @@ fn a_long_plan_folds_what_is_done_and_names_where_the_agent_is() {
     assert_eq!(plan(1, 10).plan_rows()[0].text, "Part 0");
 }
 
+// An action the agent wants to take, under the next number.
+// The project's folder as the turn's process names it.
+fn folder(turn: &Turn) -> PathBuf {
+    let root = turn.answer().root.canonicalize().unwrap();
+    axio_files::names::without_prefix(root.to_str().unwrap()).into()
+}
+
+// A link to a folder. On Windows a junction, which takes no rights.
+fn link(to: &std::path::Path, at: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, at).unwrap();
+    #[cfg(windows)]
+    {
+        let mut make = std::process::Command::new("cmd");
+        make.args(["/d", "/c", "mklink", "/J"]).arg(at).arg(to);
+        assert!(make.output().unwrap().status.success());
+    }
+}
+
+fn asks(request: u64, more: Value) -> Value {
+    let mut event = json!({"type":"desktop.review","request":request,"tool":"agent","kind":"run","title":"Run a command","action":"make tidy","outside":false,"repeat":false,"note":false});
+    for (key, value) in more.as_object().unwrap() {
+        event[key] = value.clone();
+    }
+    if !more["part"].is_null() {
+        event.as_object_mut().unwrap().remove("action");
+    }
+    event
+}
+
+fn card(turn: &Turn) -> Option<crate::question::Card> {
+    let (_, review) = turn.chat.agent.pending_review()?;
+    crate::question::Card::new(review, "shore", 60)
+}
+
+// Opens the question that waits, as its button does, and says yes.
+fn allow(turn: &mut Turn, always: bool) -> bool {
+    let (run, review) = turn.chat.agent.pending_review().unwrap();
+    let request = review.request;
+    let agent = &mut turn.chat.agent;
+    agent.show_review(run, request, true);
+    if always {
+        agent.allow_command(run, request)
+    } else {
+        agent.decide(run, request, true)
+    }
+}
+
+fn decline(turn: &mut Turn) -> bool {
+    let (run, review) = turn.chat.agent.pending_review().unwrap();
+    let request = review.request;
+    turn.chat.agent.decide(run, request, false)
+}
+
+fn replied(turn: &Turn, request: u64) -> Option<Value> {
+    let bytes = std::fs::read(turn.dir.join(format!("answer-{request}"))).ok()?;
+    Some(serde_json::from_slice(&bytes).unwrap())
+}
+
+#[test]
+fn a_question_says_who_asks_for_what_and_where() {
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    turn.step(1, json!({"target":"make tidy"}));
+    turn.says(asks(
+        1,
+        json!({"id":1,"action":"cd tide\nmake tidy","folder":root,"why":"It is\nuntidy.","note":true}),
+    ));
+    assert_eq!(turn.answer().status, "Needs you");
+    assert!(turn.answer().tools[0].held);
+    let shown = card(&turn).unwrap();
+    assert_eq!(shown.title, "Run this command?");
+    assert_eq!(
+        shown.note,
+        "Harbour asks. Runs in shore with your permissions, also outside that folder. Harbour gets its output."
+    );
+    assert_eq!(shown.rows, ["cd tide", "make tidy"]);
+    assert_eq!(shown.numbers, ["1  ", "2  "]);
+    assert_eq!(shown.reason.unwrap(), "Its reason: “It is untidy.”");
+    assert_eq!(shown.warning, None);
+    let (run, review) = turn.chat.agent.pending_review().unwrap();
+    assert!(review.takes_note() && !review.repeats() && !review.open);
+    // The agent goes on with other things meanwhile.
+    turn.step(
+        2,
+        json!({"kind":"read","target":"notes.md","status":"done"}),
+    );
+    assert_eq!(turn.answer().status, "Needs you");
+    turn.chat.agent.show_review(run, 1, true);
+    let shown = turn.shown();
+    for part in [
+        "Harbour asks.",
+        "1  cd tide\n2  make tidy",
+        "Its reason: “It is untidy.”",
+    ] {
+        assert!(shown.contains(part), "{shown}");
+    }
+    assert!(turn.links().is_empty(), "the agent's text is no link");
+    assert!(allow(&mut turn, false));
+    assert_eq!(replied(&turn, 1), Some(json!({"request":1,"allow":true})));
+    assert!(turn.chat.agent.pending_review().is_none());
+}
+
+#[test]
+fn each_kind_of_action_has_a_question_that_fits_it() {
+    let mut turn = Turn::new(Mode::Review);
+    for (n, (more, title, part)) in [
+        (
+            json!({"kind":"edit","title":"Edit a file","action":"notes.md\n\n- tide\n+ ebb"}),
+            "Change this file?",
+            "Harbour asks. Harbour writes it",
+        ),
+        (
+            json!({"kind":"edit","title":"Edit files","action":"a.md"}),
+            "Make this change?",
+            "once",
+        ),
+        (
+            json!({"kind":"web","title":"Read a page","action":"https://tide.example/a"}),
+            "Open this page?",
+            "Harbour asks.",
+        ),
+        (
+            json!({"kind":"web","title":"Search the web","action":"tide tables"}),
+            "Let it do this?",
+            "Harbour asks: Search the web.",
+        ),
+        (
+            json!({"title":"Reach tide.example","action":"tide.example"}),
+            "Let it do this?",
+            "asks: Reach tide.example. Runs with",
+        ),
+        (
+            json!({"kind":"other","title":"Use sail from boats","action":"sail\n{}"}),
+            "Let it do this?",
+            "asks: Use sail from boats.",
+        ),
+        (
+            json!({"kind":"row","title":"","action":"x"}),
+            "Let it do this?",
+            "Harbour asks. ",
+        ),
+        (
+            json!({"actor":{"id":"R/1","name":"Check"}}),
+            "Run this command?",
+            "Helper “Check” asks. Runs with your permissions, also outside this folder.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let request = n as u64 + 1;
+        turn.says(asks(request, more.clone()));
+        let shown = card(&turn).unwrap_or_else(|| panic!("{more}"));
+        assert_eq!(shown.title, title, "{more}");
+        assert!(shown.note.contains(part), "{}", shown.note);
+        let run = turn.chat.agent.target().unwrap();
+        assert!(turn.chat.agent.decide(run, request, false), "{more}");
+        assert_eq!(
+            replied(&turn, request),
+            Some(json!({"request":request,"allow":false}))
+        );
+    }
+}
+
+#[test]
+fn a_line_that_wraps_is_not_taken_for_two_and_too_many_open_the_full_view() {
+    let mut turn = Turn::new(Mode::Review);
+    let long = format!("make {}", "a".repeat(70));
+    turn.says(asks(1, json!({"action":format!("{long}\nls")})));
+    let shown = card(&turn).unwrap();
+    assert_eq!(shown.rows.len(), shown.numbers.len());
+    let numbers: Vec<_> = shown.numbers.iter().map(|n| n.trim()).collect();
+    assert_eq!(numbers.first(), Some(&"1"));
+    assert_eq!(numbers.last(), Some(&"2"));
+    assert_eq!(
+        numbers.iter().filter(|n| n.is_empty()).count(),
+        numbers.len() - 2
+    );
+    let wide = shown.rows.iter().zip(&shown.numbers);
+    assert!(wide.into_iter().all(|(row, n)| row.len() + n.len() <= 60));
+
+    let run = turn.chat.agent.target().unwrap();
+    for (n, (kind, lines, fits)) in [
+        ("run", 6, true),
+        ("run", 7, false),
+        ("edit", 12, true),
+        ("edit", 13, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let request = n as u64 + 2;
+        assert!(turn.chat.agent.decide(run, request - 1, false));
+        let action = vec!["ls"; lines].join("\n");
+        turn.says(asks(request, json!({"kind":kind,"action":action})));
+        assert_eq!(card(&turn).is_some(), fits, "{kind} {lines}");
+    }
+}
+
+#[test]
+fn what_cannot_be_shown_in_full_can_only_be_declined() {
+    for (more, says) in [
+        (
+            json!({"part":"make\n","omitted":214}),
+            "214 lines are missing, so you can only decline it.",
+        ),
+        (
+            json!({"part":"make","omitted":1}),
+            "Not all of this can be shown",
+        ),
+        (
+            json!({"action":"make\u{202e} ydit"}),
+            "Not all of this can be shown",
+        ),
+        (json!({"action":""}), "Not all of this can be shown"),
+        (
+            json!({"folder":format!("/srv/{}", "deep/".repeat(300))}),
+            "Not all of this can be shown",
+        ),
+        (
+            json!({"folder":"/srv/ti\u{200f}de"}),
+            "Not all of this can be shown",
+        ),
+        (
+            json!({"outside":true,"places":["/srv/ti\u{200b}de"]}),
+            "Not all of this can be shown",
+        ),
+        (
+            json!({"outside":true,"places":vec!["/srv/tide"; 21]}),
+            "Not all of this can be shown",
+        ),
+        (json!({"outside":true}), "Not all of this can be shown"),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(asks(1, more.clone()));
+        assert!(!turn.broken(), "{more}");
+        assert_eq!(card(&turn), None);
+        assert!(
+            !allow(&mut turn, false) && !allow(&mut turn, true),
+            "{more}"
+        );
+        let shown = turn.shown();
+        assert!(shown.contains(says), "{shown}");
+        let marks = ['\u{202e}', '\u{200f}', '\u{200b}'];
+        assert!(!shown.contains(marks), "{shown}");
+        assert_eq!(replied(&turn, 1), None);
+        let run = turn.chat.agent.target().unwrap();
+        assert!(turn.chat.agent.decide(run, 1, false));
+        turn.says(json!({"type":"agent.notice","text":"on"}));
+        assert!(!turn.broken());
+    }
+}
+
+#[test]
+fn a_command_is_allowed_again_only_if_everything_is_the_same() {
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    std::fs::create_dir(root.join("reef")).unwrap();
+    let same = json!({"action":"make tidy","folder":root,"repeat":true});
+    turn.says(asks(1, same.clone()));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert!(allow(&mut turn, true));
+    let with = |more: Value| {
+        let mut all = same.clone();
+        for (key, value) in more.as_object().unwrap() {
+            all[key] = value.clone();
+        }
+        all
+    };
+    let helper = json!({"id":"R/1","name":"Check"});
+    let others = [
+        with(json!({"action":"make tidy "})),
+        with(json!({"folder":root.join("reef")})),
+        with(json!({"folder":root.join("reef/..")})),
+        with(json!({"folder":null})),
+        with(json!({"repeat":false})),
+        with(json!({"actor":helper})),
+        with(json!({"outside":true,"places":["/etc/hosts"]})),
+        with(json!({"kind":"other"})),
+        with(json!({"action":null,"part":"make tidy","omitted":1})),
+    ];
+    let run = turn.chat.agent.target().unwrap();
+    let mut request = 1;
+    for other in others {
+        request += 1;
+        turn.says(asks(request, other.clone()));
+        assert!(!turn.broken(), "{other}");
+        assert!(!turn.chat.agent.approve_unasked(|_| false), "{other}");
+        assert!(turn.chat.agent.decide(run, request, false));
+    }
+    turn.step(1, json!({"target":"make tidy"}));
+    let again = with(json!({"id":1,"why":"another reason"}));
+    turn.says(asks(request + 1, again));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    let yes = json!({"request":request + 1,"allow":true});
+    assert_eq!(replied(&turn, request + 1), Some(yes));
+    assert!(turn.answer().tools[0].unasked, "the step says so");
+
+    turn.chat.agent.forget_allowed();
+    turn.says(asks(request + 2, same.clone()));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+}
+
+#[test]
+fn a_folder_that_leads_elsewhere_now_is_not_the_one_that_was_allowed() {
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    for name in ["reef", "bay"] {
+        std::fs::create_dir(root.join(name)).unwrap();
+    }
+    let ask = |n| asks(n, json!({"folder":root.join("reef"),"repeat":true}));
+    turn.says(ask(1));
+    let shown = card(&turn).unwrap();
+    let place = root.join("reef").display().to_string();
+    assert!(shown.note.contains(&place), "{}", shown.note);
+    assert!(allow(&mut turn, true));
+    std::fs::remove_dir(root.join("reef")).unwrap();
+    link(&root.join("bay"), &root.join("reef"));
+    turn.says(ask(2));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+}
+
+#[test]
+fn a_place_outside_the_folder_is_named_above_the_buttons() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(asks(1, json!({"outside":true,"places":["/etc/hosts"]})));
+    let shown = card(&turn).unwrap();
+    let warning = "Names a place outside this folder: /etc/hosts";
+    assert_eq!(shown.warning.as_deref(), Some(warning));
+    let (run, _) = turn.chat.agent.pending_review().unwrap();
+    turn.chat.agent.show_review(run, 1, true);
+    assert!(turn.shown().contains(warning));
+}
+
+#[test]
+fn a_question_that_the_agent_takes_back_goes_and_a_late_answer_did_nothing() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.step(1, json!({}));
+    turn.says(asks(1, json!({"id":1})));
+    turn.says(withdrawn(1));
+    assert!(turn.chat.agent.pending_review().is_none());
+    assert!(!turn.answer().tools[0].held);
+    assert!(turn.shown().contains("Harbour no longer asks for this."));
+
+    // It took this one back while the answer was on its way.
+    turn.says(asks(2, json!({})));
+    assert!(allow(&mut turn, false));
+    turn.says(withdrawn(2));
+    let late = "Harbour had stopped asking before your answer arrived.";
+    assert!(turn.shown().contains(late));
+    // An older number means nothing to the question on screen.
+    turn.says(asks(3, json!({})));
+    turn.says(withdrawn(2));
+    assert!(turn.chat.agent.pending_review().is_some() && !turn.broken());
+    // An answer that could not be used is asked for again.
+    let again = "Axio could not use an answer, so nothing was allowed. It asks again.";
+    turn.says(json!({"type":"agent.notice","text":again}));
+    turn.says(withdrawn(3));
+    turn.says(asks(4, json!({})));
+    let shown = turn.shown();
+    assert!(shown.contains(again));
+    assert_eq!(shown.matches("no longer asks").count(), 1, "{shown}");
+    assert!(turn.chat.agent.pending_review().is_some());
+}
+
+#[test]
+fn the_words_about_an_unusable_answer_are_those_of_the_turns_process() {
+    let source = include_str!("../../../../cli/src/agent/asked.rs");
+    assert!(source.contains(AGAIN));
+}
+
+#[test]
+fn a_question_out_of_order_or_out_of_place_ends_the_view_of_a_turn() {
+    for events in [
+        vec![asks(2, json!({}))],
+        vec![asks(1, json!({})), asks(2, json!({}))],
+        vec![asks(1, json!({"tool":"shell"}))],
+        vec![asks(1, json!({"part":"x"}))],
+        vec![asks(1, json!({"part":"x","omitted":0}))],
+        vec![json!({"type":"desktop.review","request":1,"tool":"agent"})],
+        vec![json!({"type":"request.withdrawn"})],
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        for event in &events {
+            turn.says(event.clone());
+        }
+        assert!(turn.broken(), "{events:?}");
+        assert!(turn.chat.agent.pending_review().is_none());
+    }
+    // Nobody can be asked in a turn that only reads.
+    let mut turn = Turn::new(Mode::ReadOnly);
+    turn.says(asks(1, json!({})));
+    assert!(turn.broken());
+}
+
+#[test]
+fn a_no_from_the_user_is_why_a_turn_did_less() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.step(1, json!({}));
+    turn.says(asks(1, json!({"id":1})));
+    let run = turn.chat.agent.target().unwrap();
+    assert!(turn.chat.agent.decide(run, 1, false));
+    turn.step(1, json!({"status":"declined"}));
+    turn.end("completed", json!({}));
+    assert_eq!(turn.answer().status, "Tool refused");
+    assert_eq!(turn.answer().cause, USER_DECLINED);
+}
+
+#[test]
+fn an_allowed_action_without_a_result_may_have_run() {
+    // One that belongs to no step is settled by the end of the turn.
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(asks(1, json!({})));
+    assert!(allow(&mut turn, false));
+    turn.end("completed", json!({}));
+    assert_eq!(
+        (turn.answer().status, &*turn.answer().notice),
+        ("Complete", "")
+    );
+
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(asks(1, json!({})));
+    assert!(allow(&mut turn, false));
+    turn.gone();
+    assert_eq!(turn.answer().notice, UNSETTLED);
+
+    // A question that nobody answered ran nothing.
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(asks(1, json!({})));
+    turn.gone();
+    assert_eq!(turn.answer().notice, "");
+}
+
+#[test]
+fn a_change_waits_for_every_file_with_unsaved_edits_that_it_names() {
+    use crate::project::{Buffer, Project};
+    let data = fixture();
+    std::fs::create_dir_all(data.join("src")).unwrap();
+    for name in ["src/tide.rs", "notes.md"] {
+        std::fs::write(data.join(name), "low\n").unwrap();
+    }
+    let mut project = Project::open(&data).unwrap();
+    let mut edit = |name: &str| {
+        project.select(name).unwrap();
+        let buffer: &mut Buffer = project.buffers.get_mut(name).unwrap();
+        buffer.text = "high\n".into();
+    };
+    edit("src/tide.rs");
+    let mut turn = Turn::new(Mode::Review);
+    let mut request = 0;
+    let mut meets = |more: Value| {
+        request += 1;
+        turn.says(asks(request, more));
+        let (run, review) = turn.chat.agent.pending_review().unwrap();
+        let meets = crate::work::meets_edits(&project.root, &project.buffers, review);
+        assert!(turn.chat.agent.decide(run, request, false));
+        meets
+    };
+    let absolute = project.root.join("src/tide.rs").display().to_string();
+    assert!(meets(
+        json!({"kind":"edit","action":"src/tide.rs\n\n+ ebb"})
+    ));
+    assert!(meets(
+        json!({"kind":"edit","action":format!("{absolute}\n\n+ ebb")})
+    ));
+    assert!(meets(
+        json!({"kind":"edit","action":"notes.md\n+ a\nSRC\\Tide.rs\n+ b"})
+    ));
+    assert!(meets(
+        json!({"kind":"other","action":"write\n{\"path\":\"src/tide.rs\"}"})
+    ));
+    assert!(meets(json!({"kind":"edit","part":"notes.md","omitted":3})));
+    assert!(!meets(json!({"kind":"edit","action":"notes.md\n\n+ ebb"})));
+    // Commands always could, and the user knows.
+    assert!(!meets(json!({"action":"rm src/tide.rs"})));
+}
+
+#[test]
+fn a_command_of_codex_says_that_it_may_leave_the_sandbox() {
+    const SAID: &str = "Codex may run this outside its sandbox.";
+    for (kind, wish, says) in [
+        ("codex", "run", true),
+        ("codex", "edit", false),
+        ("claude", "run", false),
+        ("acp", "run", false),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.answer_mut().other.as_mut().unwrap().kind = kind.into();
+        turn.says(asks(1, json!({"kind":wish})));
+        let card = card(&turn).unwrap();
+        assert_eq!(card.adds.as_deref(), says.then_some(SAID), "{kind} {wish}");
+        let (run, _) = turn.chat.agent.pending_review().unwrap();
+        turn.chat.agent.show_review(run, 1, true);
+        assert_eq!(turn.shown().contains(SAID), says, "{kind} {wish}");
+    }
+}
+
 #[test]
 fn an_end_that_nobody_asked_for_gives_its_reason_and_is_no_failure() {
     let said = "Nobody followed this turn, so it ended. Changes made so far stay.";
@@ -864,4 +1360,532 @@ fn an_end_that_nobody_asked_for_gives_its_reason_and_is_no_failure() {
         let shown = turn.shown();
         assert!(shown.contains(said) && !shown.contains("ailed"), "{shown}");
     }
+}
+
+#[test]
+fn a_second_request_never_looks_like_a_first_one() {
+    const SAID: &str = "This may already have run in part.";
+    let again = |more: Value| {
+        let mut event = asks(1, json!({"id":1,"tried":true}));
+        for (key, value) in more.as_object().unwrap() {
+            event[key] = value.clone();
+        }
+        event
+    };
+    for kind in ["run", "edit", "web", "other"] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(again(json!({"kind":kind})));
+        assert_eq!(card(&turn).unwrap().adds.unwrap(), SAID, "{kind}");
+        let run = turn.chat.agent.target().unwrap();
+        turn.chat.agent.show_review(run, 1, true);
+        assert!(turn.shown().contains(SAID), "{kind}");
+    }
+    let mut turn = Turn::new(Mode::Review);
+    turn.answer_mut().other.as_mut().unwrap().kind = "codex".into();
+    turn.says(again(json!({})));
+    let adds = card(&turn).unwrap().adds.unwrap();
+    assert_eq!(
+        adds,
+        "This may already have run in part. Codex may run this outside its sandbox."
+    );
+
+    // A yes for this chat was for a first try, so the user is asked again.
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    turn.says(asks(1, json!({"folder":root,"repeat":true})));
+    assert!(allow(&mut turn, true));
+    let second = |tried: bool, request: u64| {
+        asks(request, json!({"folder":root,"repeat":true,"tried":tried}))
+    };
+    turn.says(second(false, 2));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    turn.says(second(true, 3));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert!(!turn.chat.agent.pending_review().unwrap().1.repeats());
+}
+
+#[test]
+fn a_no_to_a_second_request_does_not_say_that_nothing_ran() {
+    // The turn goes on after the no.
+    let mut turn = Turn::new(Mode::Review);
+    turn.step(1, json!({}));
+    turn.says(asks(1, json!({"id":1,"tried":true})));
+    let run = turn.chat.agent.target().unwrap();
+    assert!(turn.chat.agent.decide(run, 1, false));
+    turn.step(1, json!({"status":"interrupted"}));
+    turn.end("completed", json!({}));
+    let answer = turn.answer();
+    assert_eq!((answer.label(), answer.finished()), ("Declined", false));
+    assert_eq!(answer.cause, DECLINED_LATE);
+
+    // Its process goes away, with a no, without an answer and without a step.
+    for (step, says_no) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut turn = Turn::new(Mode::Review);
+        let mut more = json!({"tried":true});
+        if step {
+            turn.step(1, json!({}));
+            more["id"] = json!(1);
+        }
+        turn.says(asks(1, more));
+        if says_no {
+            let run = turn.chat.agent.target().unwrap();
+            assert!(turn.chat.agent.decide(run, 1, false));
+        }
+        turn.gone();
+        assert_eq!(turn.answer().notice, UNSETTLED, "{step} {says_no}");
+        assert!(
+            turn.answer()
+                .tools
+                .iter()
+                .all(|step| step.result == "Outcome unknown")
+        );
+    }
+}
+
+#[test]
+fn the_longest_notice_of_an_agent_shows_whole() {
+    let mut turn = Turn::new(Mode::Review);
+    let words = "Claude Code wanted a skill, which could then use tools without asking. ";
+    let long: String = words.chars().cycle().take(499).chain(['.']).collect();
+    turn.says(json!({"type":"agent.notice","text":long}));
+    assert!(turn.shown().contains(&long));
+}
+
+#[test]
+fn the_second_question_says_all_of_it_once_more() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.answer_mut().other.as_mut().unwrap().kind = "codex".into();
+    turn.says(asks(
+        1,
+        json!({"action":"make low\nmake high","tried":true,"why":"To see the tide.","outside":true,"places":["/srv/tide"]}),
+    ));
+    let (_, review) = turn.chat.agent.pending_review().unwrap();
+    let again = |review: &Review| {
+        crate::work::foreign_again(review.other.as_ref().unwrap(), review, "/work/shore")
+    };
+    let shown = [
+        "Harbour asks. Runs with your permissions, also outside this folder. Harbour doesn’t say in which folder it starts. Harbour gets its output.",
+        "Names a place outside this folder: /srv/tide",
+        "Its reason: “To see the tide.”",
+        "This may already have run in part. Codex may run this outside its sandbox.",
+        "make low\nmake high",
+    ];
+    assert_eq!(
+        again(review),
+        ("Run this command once?", shown.join("\n\n"), "Run once")
+    );
+    let mut turn = Turn::new(Mode::Review);
+    let root = turn.answer().root.clone();
+    turn.says(asks(1, json!({"folder":root})));
+    let (_, detail, _) = again(turn.chat.agent.pending_review().unwrap().1);
+    assert_eq!(
+        detail,
+        "Harbour asks. Runs in this folder with your permissions, also outside that folder. Harbour gets its output.\n\n/work/shore\n\nmake tidy"
+    );
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(asks(1, json!({"kind":"web","title":"Open a page"})));
+    let (title, _, yes) = again(turn.chat.agent.pending_review().unwrap().1);
+    assert_eq!((title, yes), ("Allow this once?", "Allow once"));
+}
+
+#[test]
+fn a_retry_as_the_turns_process_writes_it_may_have_run() {
+    let retry = include_str!("../../../../cli/tests/fixtures/agent-retry.json");
+    for tried in [true, false] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.step(1, json!({}));
+        let mut asked: Value = serde_json::from_str(retry).unwrap();
+        if !tried {
+            asked.as_object_mut().unwrap().remove("tried");
+        }
+        turn.says(asked);
+        let (_, review) = turn.chat.agent.pending_review().unwrap();
+        assert_eq!(review.tried(), tried);
+        assert!(decline(&mut turn));
+        turn.step(1, json!({"status":"declined"}));
+        turn.end("completed", json!({}));
+        assert_eq!(turn.answer().cause.contains("may already have run"), tried);
+    }
+}
+
+#[test]
+fn a_step_that_waits_for_the_answer_is_not_told_as_running() {
+    for helper in [Value::Null, json!({"id":"h","name":"Check"})] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.step(1, json!({"actor":helper}));
+        assert!(turn.shown().contains("· running"));
+        turn.says(asks(1, json!({"id":1})));
+        if !helper.is_null() {
+            let shown = turn.shown();
+            assert!(
+                shown.contains("1 step · waiting for your answer"),
+                "{shown}"
+            );
+            assert!(turn.answer_mut().toggle_helper(1));
+        }
+        let shown = turn.shown();
+        assert!(shown.contains("make · waiting for your answer"), "{shown}");
+        assert!(!shown.contains("· running"), "{shown}");
+        assert!(decline(&mut turn));
+        let shown = turn.shown();
+        assert!(
+            !shown.contains("waiting for") && !shown.contains("· running"),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn an_action_that_the_stop_kept_from_running_is_told_as_skipped() {
+    for step in [json!({"id":1}), json!({})] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.step(1, json!({}));
+        turn.says(asks(1, step.clone()));
+        assert!(allow(&mut turn, false));
+        let run = turn.chat.agent.target().unwrap();
+        assert!(turn.chat.agent.stop_target(run));
+        // The turn's process found the stop first and passed no yes on.
+        turn.says(json!({"type":"request.withdrawn","request":1}));
+        turn.step(1, json!({"status":"not_run"}));
+        turn.end("interrupted", json!({}));
+        let answer = turn.answer();
+        assert_eq!(
+            (answer.status, answer.tools[0].result),
+            ("Stopped", "Skipped")
+        );
+        assert_eq!(answer.notice, "", "{step}");
+        assert_eq!(turn.chat.agent.writes(), 0);
+    }
+}
+
+#[test]
+fn marks_that_show_nothing_never_reach_the_words_about_a_question() {
+    let mut turn = Turn::new(Mode::Review);
+    let mark = |text: &str| text.replace('-', "\u{200f}\u{200b}\u{61c}\u{2060}");
+    turn.step(1, json!({"title":mark("Ti-de")}));
+    turn.says(asks(
+        1,
+        json!({"title":mark("Lo-ok"),"kind":"other","why":mark("a- re-ason"),"actor":{"id":"h","name":mark("Che-ck")}}),
+    ));
+    let card = card(&turn).unwrap();
+    assert!(card.note.starts_with("Helper “Check” asks: Look."));
+    assert_eq!(card.reason.as_deref(), Some("Its reason: “a reason”"));
+    assert_eq!(turn.answer().tools[0].title, "Tide");
+}
+
+#[test]
+fn every_place_outside_the_folder_is_named_beside_a_yes() {
+    let mut turn = Turn::new(Mode::Review);
+    let places: Vec<_> = (0..20).map(|n| format!("/srv/tide/{n:02}")).collect();
+    let folder = format!("/srv/{}", ["deep"; 60].join("/"));
+    turn.says(asks(
+        1,
+        json!({"folder":folder,"outside":true,"places":places}),
+    ));
+    let run = turn.chat.agent.target().unwrap();
+    turn.chat.agent.show_review(run, 1, true);
+    let shown = turn.shown();
+    assert!(shown.contains(&places.join(", ")) && shown.contains(&folder));
+    assert!(allow(&mut turn, false));
+}
+
+#[test]
+fn an_answer_that_is_none_leaves_the_question_open() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.step(1, json!({}));
+    turn.says(asks(1, json!({"id":1})));
+    std::fs::write(turn.dir.join("answer-1"), "{\"request\":1,").unwrap();
+    turn.says(json!({"type":"agent.notice","text":"on"}));
+    assert_eq!(turn.answer().status, "Needs you");
+    assert!(turn.chat.agent.pending_review().is_some());
+    turn.says(json!({"type":"request.withdrawn","request":1}));
+    turn.says(asks(2, json!({"id":1})));
+    assert!(decline(&mut turn));
+}
+
+#[test]
+fn a_turn_that_has_to_stop_takes_and_shows_no_yes() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.step(1, json!({}));
+    turn.says(asks(1, json!({"id":1})));
+    // Another window stopped the turn.
+    std::fs::write(turn.dir.join("stop"), "").unwrap();
+    assert!(!allow(&mut turn, false));
+    assert_eq!(replied(&turn, 1), None);
+    assert_eq!(turn.answer().status, "Stopping");
+
+    // The yes of another window came with the stop, and nobody can tell which
+    // was first.
+    let mut turn = Turn::new(Mode::Review);
+    turn.step(1, json!({}));
+    turn.says(asks(1, json!({"id":1})));
+    std::fs::write(turn.dir.join("stop"), "").unwrap();
+    let yes = json!({"request":1,"allow":true});
+    std::fs::write(turn.dir.join("answer-1"), format!("{yes}\n")).unwrap();
+    turn.chat.agent.pump();
+    assert_eq!(turn.answer().status, "Stopping");
+    assert!(!turn.shown().contains("· running"));
+    turn.gone();
+    assert_eq!(turn.answer().tools[0].result, "Outcome unknown");
+}
+
+// A link to itself can be read by nobody, whatever they may do.
+#[cfg(unix)]
+#[test]
+fn a_yes_does_not_count_when_nobody_can_tell_about_a_stop() {
+    let asked = || {
+        let mut turn = Turn::new(Mode::Review);
+        turn.step(1, json!({}));
+        turn.says(asks(1, json!({"id":1})));
+        std::os::unix::fs::symlink("stop", turn.dir.join("stop")).unwrap();
+        turn
+    };
+    let mut turn = asked();
+    assert!(!allow(&mut turn, false));
+    assert_eq!(replied(&turn, 1), None);
+
+    // The yes of another window may have come too late.
+    let mut turn = asked();
+    let yes = json!({"request":1,"allow":true});
+    std::fs::write(turn.dir.join("answer-1"), format!("{yes}\n")).unwrap();
+    turn.chat.agent.pump();
+    assert_eq!(turn.answer().status, "Stopping");
+}
+
+#[test]
+fn what_nobody_agreed_to_is_never_allowed_alone_when_it_comes_again() {
+    let mut turn = Turn::new(Mode::Alone);
+    turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+    let unsaved = std::cell::Cell::new(false);
+    let alone = |turn: &mut Turn| turn.chat.agent.approve_unasked(|_| unsaved.get());
+    let run = asks(1, json!({"why":"first"}));
+    turn.says(run);
+    assert!(alone(&mut turn), "the turn works without asking");
+    turn.says(asks(2, json!({"why":"after a yes"})));
+    assert!(alone(&mut turn));
+
+    // The user sees this one, since a file has unsaved edits, and says no.
+    let edit = |n| asks(n, json!({"kind":"edit","action":"+low"}));
+    unsaved.set(true);
+    turn.says(edit(3));
+    assert!(!alone(&mut turn) && decline(&mut turn));
+    unsaved.set(false);
+    turn.says(edit(4));
+    assert!(!alone(&mut turn), "a no was turned into a yes");
+    assert!(allow(&mut turn, false));
+    turn.says(edit(5));
+    assert!(alone(&mut turn), "the last word was a yes");
+
+    // The agent takes one back and asks for the same again.
+    turn.says(asks(6, json!({"action":"make high"})));
+    turn.says(json!({"type":"request.withdrawn","request":6}));
+    turn.says(asks(7, json!({"action":"make high","actor":{"id":"h"}})));
+    assert!(!alone(&mut turn));
+    assert_eq!(replied(&turn, 7), None);
+}
+
+#[test]
+fn a_line_that_wraps_is_heard_as_one_with_its_number() {
+    let mut turn = Turn::new(Mode::Review);
+    let long = format!("make {}", "tide ".repeat(20));
+    turn.says(asks(1, json!({"action":format!("{long}\nmake low")})));
+    let card = card(&turn).unwrap();
+    assert!(card.rows.len() > 2);
+    let whole = format!("1  {long}\n2  make low");
+    assert!(card.heard().ends_with(&whole), "{}", card.heard());
+}
+
+fn withdrawn(request: u64) -> Value {
+    json!({"type":"request.withdrawn","request":request})
+}
+
+#[test]
+fn a_yes_that_came_too_late_is_no_yes_when_the_same_comes_again() {
+    // The turn works without asking and gives the yes itself.
+    let mut turn = Turn::new(Mode::Alone);
+    turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+    turn.says(asks(1, json!({})));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    turn.says(withdrawn(1));
+    turn.says(asks(2, json!({"why":"again"})));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert_eq!(replied(&turn, 2), None);
+    // Once the user has seen it and agreed, it runs by itself again.
+    assert!(allow(&mut turn, false));
+    turn.says(asks(3, json!({})));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+
+    // The user allowed the command in this chat.
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    let ask = |n| asks(n, json!({"folder":root,"repeat":true}));
+    turn.says(ask(1));
+    assert!(allow(&mut turn, true));
+    turn.says(ask(2));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    turn.says(withdrawn(2));
+    turn.says(ask(3));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert_eq!(replied(&turn, 3), None);
+    assert!(allow(&mut turn, false));
+    turn.says(ask(4));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+}
+
+// The turn's process reads the same examples.
+#[test]
+fn the_order_of_the_places_makes_no_new_request() {
+    let examples = include_str!("../../../../cli/tests/fixtures/agent-same.json");
+    let examples: Value = serde_json::from_str(examples).unwrap();
+    let first = examples["same"][0].clone();
+    for (kind, waits) in [("same", true), ("others", false)] {
+        for again in examples[kind].as_array().unwrap() {
+            let mut turn = Turn::new(Mode::Alone);
+            turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+            turn.says(first.clone());
+            assert!(decline(&mut turn));
+            let mut again = again.clone();
+            again["request"] = 2.into();
+            turn.says(again.clone());
+            assert!(!turn.broken());
+            let allowed = turn.chat.agent.approve_unasked(|_| false);
+            assert_eq!(allowed, !waits, "{again}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_counts_only_as_the_turns_process_reads_it() {
+    use axio_protocol::answer::AGENT_LIMIT;
+    let yes = "{\"request\":1,\"allow\":true}";
+    let long = |size: usize| format!("{yes}{}\n", " ".repeat(size - yes.len() - 1));
+    for (answer, counts) in [
+        (format!("{yes}\n"), true),
+        (long(AGENT_LIMIT), true),
+        (long(AGENT_LIMIT + 1), false),
+        // The start of it is a whole answer.
+        (format!("{yes}\n{}", " ".repeat(AGENT_LIMIT)), false),
+        (format!("{yes}\n{yes}\n"), false),
+        (yes.into(), false),
+        (
+            "{\"request\":1,\"allow\":false,\"allow\":true}\n".into(),
+            false,
+        ),
+        (
+            "{\"request\":1,\"allow\":true,\"allow\":false}\n".into(),
+            false,
+        ),
+        ("{\"request\":1,\"allow\":false,\"note\":7}\n".into(), false),
+        (
+            "{\"request\":1,\"allow\":false,\"more\":true}\n".into(),
+            false,
+        ),
+        ("{\"request\":1,\"allow\":false}\n".into(), true),
+        (
+            "{\"request\":1,\"allow\":false,\"note\":\"Not now\"}\n".into(),
+            true,
+        ),
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(asks(1, json!({})));
+        std::fs::write(turn.dir.join("answer-1"), &answer).unwrap();
+        turn.chat.agent.pump();
+        let waits = turn.chat.agent.pending_review().is_some();
+        let (size, start) = (answer.len(), answer.chars().take(60).collect::<String>());
+        assert_eq!(!waits, counts, "{size} bytes: {start}");
+    }
+}
+
+// This version cannot show a question to choose from yet, but it has a number
+// like every other one.
+#[test]
+fn a_question_that_cannot_be_shown_still_takes_a_number() {
+    let question = |n: u64| {
+        json!({"type":"desktop.question","request":n,"tool":"agent","questions":[
+            {"question":"Which tide?","options":[{"label":"Low"},{"label":"High"}]}]})
+    };
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(question(1));
+    turn.says(withdrawn(1));
+    turn.says(asks(2, json!({})));
+    assert!(!turn.broken());
+    assert!(turn.chat.agent.pending_review().is_some());
+    assert!(turn.answer().other.as_ref().unwrap().notices.is_empty());
+    assert!(allow(&mut turn, false));
+    // Another window can have answered this one.
+    turn.says(question(3));
+    turn.says(asks(4, json!({})));
+    assert!(!turn.broken() && turn.chat.agent.pending_review().is_some());
+
+    for events in [
+        vec![question(2)],
+        vec![asks(1, json!({})), question(2)],
+        vec![question(1), asks(1, json!({}))],
+    ] {
+        let mut turn = Turn::new(Mode::Review);
+        for event in &events {
+            turn.says(event.clone());
+        }
+        assert!(turn.broken(), "{events:?}");
+    }
+}
+
+#[test]
+fn a_yes_that_a_stop_overtook_is_not_told_as_running() {
+    for allow in [true, false] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.step(1, json!({}));
+        turn.says(asks(1, json!({"id":1})));
+        turn.answer_mut().given(allow, false);
+        assert!(turn.chat.agent.pending_review().is_none());
+        assert_ne!(turn.answer().status, "Running action");
+        assert!(!turn.shown().contains("· running"));
+        turn.gone();
+        let result = if allow { "Outcome unknown" } else { "Not run" };
+        assert_eq!(turn.answer().tools[0].result, result);
+    }
+}
+
+#[test]
+fn a_no_takes_back_that_the_command_is_allowed_in_the_chat() {
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    let ask = |n| asks(n, json!({"folder":root,"repeat":true}));
+    turn.says(ask(1));
+    assert!(allow(&mut turn, true));
+    turn.says(ask(2));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+    turn.says(withdrawn(2));
+    // It waits for the user, who says no this time.
+    turn.says(ask(3));
+    assert!(decline(&mut turn));
+    assert_eq!(
+        turn.chat.agent.allowed(),
+        None,
+        "the next turn would run it"
+    );
+}
+
+#[test]
+fn the_projects_folder_is_known_by_the_name_that_the_turns_process_writes() {
+    let mut turn = Turn::new(Mode::Review);
+    let root = folder(&turn);
+    let ask = |n| asks(n, json!({"folder":root,"repeat":true}));
+    turn.says(ask(1));
+    let shown = card(&turn).unwrap();
+    assert!(shown.note.contains("Runs in shore "), "{}", shown.note);
+    let (_, review) = turn.chat.agent.pending_review().unwrap();
+    assert!(review.repeats());
+    assert!(allow(&mut turn, true));
+    turn.says(ask(2));
+    assert!(turn.chat.agent.approve_unasked(|_| false));
+
+    // A link to it has a name of its own.
+    link(&root, &root.join("reef"));
+    turn.says(asks(3, json!({"folder":root.join("reef"),"repeat":true})));
+    let shown = card(&turn).unwrap();
+    assert!(!shown.note.contains("Runs in shore "), "{}", shown.note);
+    let (_, review) = turn.chat.agent.pending_review().unwrap();
+    assert!(!review.repeats());
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
 }

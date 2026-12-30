@@ -66,6 +66,7 @@ name = "axio-engine"
 version = "0.1.0-alpha.3"
 dependencies = [
  "axio-core",
+ "axio-files",
  "axio-protocol",
  "axio-providers",
  "axio-runtime",
