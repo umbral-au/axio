@@ -16,6 +16,11 @@ import time
 ORDER = 19
 LINUX_ONLY = True
 CASES = {
+    "answers": [
+        "direct model", "direct access", "direct web",
+        "direct yes", "direct yes after switch", "plain no", "switch during press",
+        "no with note", "opened command", "unsaved edit", "partial change", "remember",
+    ],
     "queue": [
         "wrong grant", "right grant", "another project", "change access", "change provider",
         "web", "archive", "close", "pause", "dialog", "failed start", "recall",
@@ -41,6 +46,29 @@ def wait(path):
 
 def emit(**event):
     print(json.dumps(event), flush=True)
+
+
+def questions(data, turn, case, about):
+    (data / "running").touch()
+    wait(data / "ask")
+    if case == "partial change":
+        requests = [dict(tool="write_file", path="wave.txt", part="-low\n"*400, omitted=12345)]
+    elif case in ("opened command", "remember"):
+        commands = ["echo bay"]
+        if case == "remember" and not about["web_search"]:
+            commands.extend(["echo bay", "echo reef"])
+        requests = [dict(tool="shell", path="", preview=cmd) for cmd in commands]
+    else:
+        requests = [dict(tool="write_file", path="wave.txt",
+                         preview="--- a/wave.txt\n+++ b/wave.txt\n@@ -1 +1 @@\n-low\n+high\n")]
+    for n, review in enumerate(requests, 1):
+        record(data, f"request {n} {review['tool']} " + (review['path'] or review['preview']))
+        emit(type="desktop.review", request=n, **review)
+        reply = turn / f"answer-{n}"
+        wait(reply)
+        record(data, reply.name + " " + reply.read_text().rstrip("\n"))
+    names = sorted(p.name for p in turn.iterdir() if p.name.startswith("answer-") or p.name in ("stop", "keep"))
+    record(data, "published: " + " ".join(names))
 
 
 def engine():
@@ -95,6 +123,8 @@ def engine():
         lock.flush()
         session = about["session"] or "new"
         emit(type="turn.started", session=session, version=1)
+        if os.environ["AXIO_TRACE_AREA"] == "answers" and not case.startswith("direct "):
+            questions(data, turn, case, about)
         if case in ("direct during", "direct blocked") and about["prompt"] == "A message":
             (data / "running").touch()
             wait(data / "finish")
@@ -161,16 +191,18 @@ class Effects:
                     yield ("remove " if mask & 0x200 else "save ") + name
 
 
-def observe(folder, app, env, verify, case):
+def observe(folder, app, env, verify, area, case):
     data = folder / "data"
     shore = folder / "shore"
     for path in (data, shore, folder / "inlet"):
         path.mkdir(mode=0o700)
+    if case == "unsaved edit":
+        (shore / "wave.txt").write_text("low\n")
     recorder = folder / "axio"
     recorder.write_bytes(f"#!{sys.executable}\n".encode() + Path(__file__).read_bytes())
     recorder.chmod(0o700)
     shutil.copy2(app, folder / app.name)
-    clean = dict(env, AXIO_TRACE_CASE=case, AXIO_DIR=str(data), HOME=str(data),
+    clean = dict(env, AXIO_TRACE_AREA=area, AXIO_TRACE_CASE=case, AXIO_DIR=str(data), HOME=str(data),
                  USERPROFILE=str(data), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     effects = Effects(data)
     try:
@@ -230,11 +262,18 @@ def run(ctx):
     passed = True
     for area, cases in CASES.items():
         lines = ["Every engine call: HOME = AXIO_DIR = trial data, AXIO_DEV_SCRIPT unset, empty stdin."]
+        failed = []
         for case in cases:
             print(f"Tracing {case}", flush=True)
             with tempfile.TemporaryDirectory(dir=root) as folder:
                 lines.append(f"[{case}]")
-                lines.extend(observe(Path(folder), app, env, verify, case))
+                try:
+                    lines.extend(observe(Path(folder), app, env, verify, area, case))
+                except (subprocess.SubprocessError, SystemExit) as error:
+                    print(f"{case} failed: {error}", flush=True)
+                    failed.append(case)
+        if failed:
+            sys.exit(f"Failed traces in {area}: {', '.join(failed)}")
         passed &= compare(area, lines)
     if not passed:
         sys.exit("Check the stored and observed traces.")

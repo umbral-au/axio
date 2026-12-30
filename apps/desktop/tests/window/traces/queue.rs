@@ -1,3 +1,4 @@
+use super::grant;
 use crate::agent::Mode;
 use crate::window_trial::access::{answer, until};
 use crate::window_trial::interaction::draw;
@@ -5,13 +6,6 @@ use crate::work::queue::Flow;
 use crate::{Axio, Command, Project, drafts};
 use gpui::{AsyncApp, WindowHandle};
 use std::{fs, path::Path, sync::Arc};
-
-fn grant(project: &mut Project, session: &str, provider: &str, mode: Mode) {
-    let agent = &mut project.chat_mut().agent;
-    agent.session = Some(session.into());
-    agent.consent = Some(provider.into());
-    assert!(!agent.agree(mode));
-}
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, case: &str) {
     let direct = case.starts_with("direct");
@@ -24,7 +18,10 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             grant(
                 p,
                 "A",
-                if matches!(case, "wrong grant" | "direct cancel") {
+                if matches!(
+                    case,
+                    "wrong grant" | "direct cancel" | "direct yes" | "direct yes after switch"
+                ) {
                     "reef"
                 } else {
                     "bay"
@@ -102,8 +99,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                         app.act(Command::Chat(1, 1), w, cx)
                     }
                     "another project" => app.act(Command::Chat(2, 0), w, cx),
-                    "change provider" | "change model" => {
-                        let spec = if case == "change model" {
+                    "change provider" | "change model" | "direct model" => {
+                        let spec = if case != "change provider" {
                             "bay:red"
                         } else {
                             "reef:blue"
@@ -116,7 +113,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                         let pick = crate::choice::Pick::Model(Arc::new(list), Some(spec.into()));
                         app.act(Command::Choose(pick), w, cx);
                     }
-                    "change access" | "dialog" => app.act(Command::Access, w, cx),
+                    "change access" | "direct access" | "dialog" => app.act(Command::Access, w, cx),
                     "archive" => {
                         app.act(Command::Archive, w, cx);
                         assert_eq!(
@@ -131,12 +128,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                         app.editor.raw.borrow_mut().insert(" revised");
                     }
                     "direct edit" => app.editor.raw.borrow_mut().insert(" revised"),
-                    "web" => app.project_mut().chat_mut().agent.set_web_search(true),
+                    "web" | "direct web" => app.project_mut().chat_mut().agent.set_web_search(true),
                     "failed start"
                     | "direct picture"
                     | "direct during"
                     | "direct blocked"
                     | "direct cancel"
+                    | "direct yes"
+                    | "direct yes after switch"
                     | "direct undecided"
                     | "failed lookup"
                     | "direct failed lookup"
@@ -146,7 +145,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
                 token
             })
             .unwrap();
-        if matches!(case, "change access" | "close") {
+        if matches!(case, "change access" | "direct access" | "close") {
             draw(handle, cx);
             answer(handle, cx, if case == "close" { 1 } else { 2 }).await;
         }
@@ -155,6 +154,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             app.checking.is_none() && token.as_ref().is_none_or(|t| t.upgrade().is_none())
         })
         .await;
+        if case == "direct model" {
+            let notice = handle
+                .read_with(cx, |app, _| app.notice.text.clone())
+                .unwrap();
+            fs::write(data.join("seen/notice"), notice).unwrap();
+        }
         if case == "dialog" {
             handle
                 .read_with(cx, |app, _| {
@@ -165,10 +170,24 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
             draw(handle, cx);
             answer(handle, cx, 0).await;
         }
-        if case == "direct cancel" {
+        if matches!(
+            case,
+            "direct cancel" | "direct yes" | "direct yes after switch"
+        ) {
             assert!(handle.read_with(cx, |app, _| app.confirming).unwrap());
+            if case == "direct yes after switch" {
+                // A modal blocks ordinary chat clicks. Exercise the outstanding
+                // answer after a different chat has come to the front.
+                handle
+                    .update(cx, |app, w, cx| {
+                        app.capture();
+                        app.project_mut().choose_chat(1);
+                        app.display_chat(w, cx);
+                    })
+                    .unwrap();
+            }
             draw(handle, cx);
-            answer(handle, cx, 0).await;
+            answer(handle, cx, if case == "direct cancel" { 0 } else { 2 }).await;
         }
         if case == "direct undecided" {
             assert!(handle.read_with(cx, |app, _| app.picker.is_some()).unwrap());
@@ -196,28 +215,4 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Path, cas
         })
         .await;
     }
-    handle.update(cx, |app, _, _| {
-        app.capture();
-        let visible = app.project().chat().agent.session.as_deref().unwrap_or("-");
-        let mut lines = vec![format!("showing {visible} draft {:?}", app.editor.text())];
-        for p in &app.projects[1..] {
-            for chat in &p.work.chats {
-                let a = &chat.agent;
-                let session = a.session.as_deref().unwrap_or("-");
-                let queued: Vec<_> = chat.follow_ups.iter().map(|f| &*f.text).collect();
-                let turns: Vec<_> = a.history.iter().map(|r| (&*r.prompt, r.status)).collect();
-                let provider = a.consent.as_deref().unwrap_or("-");
-                let mode = a.access.map_or("-", Mode::label);
-                let state = if queued.is_empty() { "empty" } else { chat.queue_state() };
-                lines.push(format!(
-                    "{session} {provider} {mode} web={} queue={queued:?} {state} turns={turns:?} draft={:?} pictures={}",
-                    a.web_search(), chat.note, chat.pictures.len()
-                ));
-            }
-        }
-        if let Some(problem) = &app.notice.problem {
-            lines.push(problem.split(". Could not start").next().unwrap().to_owned());
-        }
-        fs::write(data.join("result"), lines.join("\n")).unwrap();
-    }).unwrap();
 }
