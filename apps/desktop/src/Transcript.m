@@ -307,7 +307,9 @@ static const CGFloat kPad=12;
         [layout ensureLayoutForTextContainer:self.textContainer];
         NSUInteger glyph=[layout glyphIndexForCharacterAtIndex:prompt];
         NSRect row=[layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
-        self.minSize=NSMakeSize(0,NSMinY(row)+NSHeight(self.enclosingScrollView.contentView.bounds));
+        // The line before “You” is as tall as the fill's top padding.
+        CGFloat top=NSMinY(row)+self.textContainerOrigin.y-round(12*_textScale);
+        self.minSize=NSMakeSize(0,MAX(0,top)+NSHeight(self.enclosingScrollView.contentView.bounds));
     }
     if (hold) {
         if (NSMaxRange(selected)<=storage.length) self.selectedRange=selected;

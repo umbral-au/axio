@@ -40,6 +40,15 @@ static CGFloat top(void *view) {
     return ((__bridge NSScrollView *)view).contentView.bounds.origin.y;
 }
 
+static void checkPromptGap(void *view) {
+    AxioTranscript *text=transcript(view);
+    NSUInteger you=[text.string rangeOfString:@"You\n" options:NSBackwardsSearch].location;
+    NSUInteger titleGlyph=[text.layoutManager glyphIndexForCharacterAtIndex:you];
+    NSRect label=[text.layoutManager lineFragmentUsedRectForGlyphAtIndex:titleGlyph effectiveRange:NULL];
+    CGFloat gap=NSMinY(label)+text.textContainerOrigin.y-8-top(view);
+    expect(fabs(gap-12*text.textScale)<1, "sent message lacks the scaled space above its fill");
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -377,15 +386,18 @@ int main(void) {
         show(view, "outgoing", many);
         CGFloat sent = top(view);
         expect(sent > oldEnd+250, "the new prompt did not start a fresh screen");
+        checkPromptGap(view);
         [many addObject:body];
         show(view, "outgoing", many);
         expect(top(view) == sent && [text atEnd], "the first words moved the question");
         [many addObject:block(@"p", @[run(paragraph, 0, nil)], nil)];
         show(view, "outgoing", many);
         expect(top(view) > sent && [text atEnd], "following did not resume as the answer filled the screen");
+        axio_transcript_scale(view, 1.5);
         [many addObject:prompt];
         axio_transcript_follow(view, true);
         show(view, "outgoing", many);
+        checkPromptGap(view);
         [text scrollPoint:NSMakePoint(0, top(view)-35)];
         CGFloat manual = top(view);
         [many addObject:body];
