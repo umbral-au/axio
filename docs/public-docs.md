@@ -48,7 +48,7 @@ stable-only importer.
 | Flags, arguments, exit codes | `apps/cli/src/help.rs`, `apps/cli/src/main.rs` dispatch, `apps/cli/src/ask.rs`, CLI tests and README | Derive reference rows from shared option definitions as parsers converge. Check examples against the binary |
 | Local commands and keys | `apps/tui/src/commands.rs`, `docs/commands.txt` and terminal input tests | Export bindings by editor mode, including approval keys |
 | Models and credentials | Bundled catalogue, `crates/axio-engine/src/provider.rs`, `apps/cli/src/models.rs`, `crates/axio-engine/src/models.rs` and `apps/cli/src/auth.rs` | Export only bundled capabilities. Never snapshot a user’s `providers --json`, `models --json` or doctor output |
-| Settings, environment and permissions | `crates/axio-settings/src/settings/mod.rs`, `places.rs` in that crate, `crates/axio-settings/src/lib.rs` and `crates/axio-core/src/permission.rs` | Generate field and environment references from the owning definitions |
+| Settings, environment and permissions | `crates/axio-settings/src/settings/mod.rs`, `crates/axio-io/src/places.rs`, `crates/axio-settings/src/lib.rs` and `crates/axio-core/src/permission.rs` | Generate field and environment references from the owning definitions |
 | Sessions, usage and failures | `apps/cli/src/sessions.rs`, `apps/cli/src/sessions/pages.rs`, `apps/cli/src/ask/json.rs` and CLI tests | Keep experimental JSON Lines version 1 separate from the storage format. Document event variants and error categories before treating them as stable |
 
 The [Desktop guide](../apps/desktop/README.md) remains a repository link from

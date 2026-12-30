@@ -469,7 +469,7 @@ impl Axio {
         if let Err(why) = made.open() {
             return Err(format!("Created {name}, but it did not open. {why} {KEPT}"));
         }
-        self.prepare(&Command::Pick);
+        self.prepare(&Command::Chats(chats::Command::Pick));
         self.end_composition();
         if !self.open(&made.folder, window, cx) {
             let why = self.notice.problem.take().unwrap_or_default();

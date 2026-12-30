@@ -61,13 +61,13 @@ impl Axio {
                     false,
                     "Go back in editor",
                     Icon::Back,
-                    Command::LocationBack,
+                    Command::Files(files::Command::LocationBack),
                 ),
                 (
                     true,
                     "Go forward in editor",
                     Icon::Forward,
-                    Command::LocationForward,
+                    Command::Files(files::Command::LocationForward),
                 ),
             ] {
                 title = if p.navigation.can_go(forward) {
@@ -89,8 +89,14 @@ impl Axio {
             }
             title = title
                 .child(
-                    button("browse", "Files", Icon::Folder, Command::Files, cx)
-                        .aria_label("Browse files"),
+                    button(
+                        "browse",
+                        "Files",
+                        Icon::Folder,
+                        Command::Files(files::Command::Toggle),
+                        cx,
+                    )
+                    .aria_label("Browse files"),
                 )
                 .child(muted("/"))
                 .child(div().min_w_0().truncate().child(p.active.clone().unwrap()));
@@ -108,7 +114,7 @@ impl Axio {
                         "return-file",
                         name(Path::new(file)),
                         Icon::File,
-                        Command::Editor,
+                        Command::Files(files::Command::Editor),
                         cx,
                     )
                     .aria_label(format!("Return to {}", name(Path::new(file))))
@@ -127,7 +133,7 @@ impl Axio {
                 "close-file",
                 "Close file",
                 Icon::Close,
-                Command::CloseFile,
+                Command::Files(files::Command::Close),
                 cx,
             ));
         }
@@ -137,7 +143,7 @@ impl Axio {
                     "new-file",
                     "New file",
                     Icon::Note,
-                    Command::NewFile,
+                    Command::Files(files::Command::New),
                     cx,
                 ))
                 .child(
@@ -149,8 +155,14 @@ impl Axio {
             && !matches!(&p.snapshot,Some(Ok(s)) if s.files.is_empty() && !s.truncated)
         {
             title = title.child(
-                button("refresh-changes", "", Icon::Reload, Command::Compare, cx)
-                    .aria_label("Refresh this comparison"),
+                button(
+                    "refresh-changes",
+                    "",
+                    Icon::Reload,
+                    Command::Changes(changes::Command::Compare),
+                    cx,
+                )
+                .aria_label("Refresh this comparison"),
             );
         }
         column()
@@ -193,14 +205,14 @@ impl Axio {
                     "move-row",
                     format!("Rename or move {path}"),
                     Icon::Pen,
-                    Command::MoveRow(path.to_owned()),
+                    Command::Files(files::Command::MoveRow(path.to_owned())),
                     cx,
                 ))
                 .child(row_action(
                     "delete-row",
                     format!("Delete {path}"),
                     Icon::Close,
-                    Command::DeleteRow(path.to_owned()),
+                    Command::Files(files::Command::DeleteRow(path.to_owned())),
                     cx,
                 )),
         )
@@ -223,7 +235,7 @@ impl Axio {
                 format!("file-{key}"),
                 key.clone(),
                 Icon::File,
-                Command::File(key.clone()),
+                Command::Files(files::Command::Open(key.clone())),
                 cx,
             )
             .aria_label(if b.dirty() {
@@ -243,10 +255,13 @@ impl Axio {
             let (glyph, cmd) = if *folder {
                 (
                     if expanded { Icon::Down } else { Icon::Right },
-                    Command::Folder(path.clone()),
+                    Command::Files(files::Command::Folder(path.clone())),
                 )
             } else {
-                (Icon::File, Command::File(path.clone()))
+                (
+                    Icon::File,
+                    Command::Files(files::Command::Open(path.clone())),
+                )
             };
             let row_id = |path: &str, folder: bool| {
                 if folder {
@@ -311,7 +326,11 @@ impl Axio {
                         if let Some(folder) = &folder_key
                             && expanded != right
                         {
-                            app.act(Command::Folder(folder.clone()), window, cx);
+                            app.act(
+                                Command::Files(files::Command::Folder(folder.clone())),
+                                window,
+                                cx,
+                            );
                         } else if let Some(target) = if right { &child } else { &parent } {
                             app.file_browser.focus_row(target.clone());
                             cx.notify();
@@ -340,7 +359,7 @@ impl Axio {
                         "new-folder",
                         "New folder",
                         Icon::Folder,
-                        Command::NewFolder,
+                        Command::Files(files::Command::NewFolder),
                         cx,
                     ))
                     .child(
@@ -381,7 +400,7 @@ impl Axio {
                         "save-all",
                         "Save all",
                         Icon::Save,
-                        Command::SaveAll,
+                        Command::Files(files::Command::SaveAll),
                         cx,
                     )),
             );
@@ -391,7 +410,7 @@ impl Axio {
                         format!("draft-{path}"),
                         path.clone(),
                         Icon::Pen,
-                        Command::ReviewDraft(path.clone()),
+                        Command::Changes(changes::Command::ReviewDraft(path.clone())),
                         cx,
                     )
                     .aria_label(format!("Review unsaved edits in {path}"))
@@ -454,7 +473,7 @@ impl Axio {
                 label,
                 format!("Review {}", label.to_lowercase()),
                 selected,
-                Command::CompareScope(scope),
+                Command::Changes(changes::Command::CompareScope(scope)),
                 cx,
             ));
         }
@@ -468,7 +487,7 @@ impl Axio {
                     "compare-branch",
                     "Compare…",
                     Icon::Branch,
-                    Command::Branches(Purpose::Compare),
+                    Command::Worktrees(worktrees::Command::Branches(Purpose::Compare)),
                     cx,
                 )
                 .aria_label("Compare with branch"),
@@ -488,7 +507,7 @@ impl Axio {
                     "task-worktree",
                     "New worktree…",
                     None,
-                    Command::Branches(Purpose::NewTask),
+                    Command::Worktrees(worktrees::Command::Branches(Purpose::NewTask)),
                     cx,
                 )
                 .aria_label("New task worktree"),
@@ -524,7 +543,7 @@ impl Axio {
                                     "switch-worktree",
                                     "",
                                     Icon::Branch,
-                                    Command::SwitchWorktree,
+                                    Command::Worktrees(worktrees::Command::Switch),
                                     cx,
                                 )
                                 .aria_label("Switch Git worktree"),
@@ -535,7 +554,7 @@ impl Axio {
                                     "browse-local",
                                     "Browse files",
                                     Icon::Folder,
-                                    Command::Files,
+                                    Command::Files(files::Command::Toggle),
                                     cx,
                                 )
                                 .bg(ACTION_SECONDARY),
@@ -602,7 +621,7 @@ impl Axio {
                     "commit-staged",
                     "Commit staged changes…",
                     Icon::Check,
-                    Command::CommitStaged,
+                    Command::Changes(changes::Command::CommitStaged),
                     cx,
                 ))
             })
@@ -684,9 +703,15 @@ impl Axio {
                         }))
                         .children(absent.map(|s| s.max_w(px(300.)).text_center()))
                         .child(
-                            button("recheck", "Refresh", Icon::Reload, Command::Compare, cx)
-                                .bg(ACTION_SECONDARY)
-                                .mt(px(6.)),
+                            button(
+                                "recheck",
+                                "Refresh",
+                                Icon::Reload,
+                                Command::Changes(changes::Command::Compare),
+                                cx,
+                            )
+                            .bg(ACTION_SECONDARY)
+                            .mt(px(6.)),
                         ),
                 )
                 .into_any_element();
@@ -707,7 +732,7 @@ impl Axio {
                             "jump-change",
                             "Jump to line",
                             Icon::Search,
-                            Command::ChangedLines,
+                            Command::Changes(changes::Command::Lines),
                             cx,
                         )
                         .aria_label("Search changed lines in this comparison"),
@@ -728,7 +753,7 @@ impl Axio {
                     format!("delta-{}-{}", file.kind.word(), file.path),
                     file.path.clone(),
                     if open { Icon::Down } else { Icon::File },
-                    Command::Patch(i),
+                    Command::Changes(changes::Command::Patch(i)),
                     cx,
                 )
                 .aria_label(format!(
@@ -761,7 +786,7 @@ impl Axio {
                             "Open in editor"
                         },
                         Icon::Pen,
-                        Command::File(file.path.clone()),
+                        Command::Files(files::Command::Open(file.path.clone())),
                         cx,
                     ));
                 }
@@ -770,7 +795,7 @@ impl Axio {
                         "stage-file",
                         target.label(),
                         None,
-                        Command::IndexFile(std::sync::Arc::new(target)),
+                        Command::Changes(changes::Command::IndexFile(std::sync::Arc::new(target))),
                         cx,
                     ));
                 } else if let Some(why) = p.index_refusal() {
@@ -781,7 +806,7 @@ impl Axio {
                         "add-patch",
                         "Add patch to draft",
                         Icon::Chat,
-                        Command::AddPatch(target),
+                        Command::Changes(changes::Command::AddPatch(target)),
                         cx,
                     ));
                 }
@@ -824,7 +849,7 @@ impl Axio {
                             ("comment-line", n),
                             "",
                             Icon::Chat,
-                            Command::CommentLine(target),
+                            Command::Changes(changes::Command::CommentLine(target)),
                             cx,
                         )
                         .aria_label(label)
@@ -859,7 +884,10 @@ impl Axio {
                                             ))
                                             .on_click(cx.listener(move |app, _, window, cx| {
                                                 app.act(
-                                                    Command::OpenChange(owner, at.clone()),
+                                                    Command::Changes(changes::Command::Open(
+                                                        owner,
+                                                        at.clone(),
+                                                    )),
                                                     window,
                                                     cx,
                                                 )
@@ -907,7 +935,7 @@ impl Axio {
                     format!("{name}-{end}"),
                     label,
                     None,
-                    Command::PatchPage(target),
+                    Command::Changes(changes::Command::PatchPage(target)),
                     cx,
                 )
                 .aria_label(name)

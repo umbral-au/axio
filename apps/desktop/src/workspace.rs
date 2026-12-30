@@ -164,7 +164,11 @@ impl Axio {
             if let Some((kind @ ("reuse" | "queue-reuse"), run)) = action.split_once('/')
                 && let Ok(id) = run.parse::<u64>()
             {
-                return self.act(Command::ReusePrompt(id, kind == "queue-reuse"), window, cx);
+                return self.act(
+                    Command::Prompt(prompt::Command::ReusePrompt(id, kind == "queue-reuse")),
+                    window,
+                    cx,
+                );
             }
             let mut parts = action.split('/');
             let (name, a, b) = (parts.next(), number(parts.next()), number(parts.next()));
@@ -172,11 +176,19 @@ impl Axio {
             if let Some(target) = chat.agent.turn_files()
                 && let Some(action) = crate::turn_files::Action::parse(href, target.run)
             {
-                return self.act(Command::TurnFiles(action, target.run), window, cx);
+                return self.act(
+                    Command::Turns(turns::Command::Files(action, target.run)),
+                    window,
+                    cx,
+                );
             }
             if name == Some("changes") {
                 if self.index != 0 && chat.agent.changes_link().as_deref() == Some(href) {
-                    self.act(Command::CompareScope(changes::Scope::All), window, cx);
+                    self.act(
+                        Command::Changes(changes::Command::CompareScope(changes::Scope::All)),
+                        window,
+                        cx,
+                    );
                 }
                 return;
             }
@@ -196,21 +208,33 @@ impl Axio {
                     return;
                 }
                 (Some("go-on"), Some(turn), None) => {
-                    return self.act(Command::GoOn(turn as u64), window, cx);
+                    return self.act(
+                        Command::Turns(turns::Command::GoOn(turn as u64)),
+                        window,
+                        cx,
+                    );
                 }
                 (Some("stop"), Some(turn), None) => {
                     if chat.agent.target() == Some(turn as u64) {
-                        self.act(Command::Stop, window, cx);
+                        self.act(Command::Turns(turns::Command::Stop), window, cx);
                     }
                     return;
                 }
                 (Some("copy"), Some(i), None) => {
-                    return self.act(Command::CopyAnswer(i), window, cx);
+                    return self.act(Command::Chats(chats::Command::CopyAnswer(i)), window, cx);
                 }
-                (Some("doctor"), None, None) => return self.act(Command::Doctor, window, cx),
-                (Some("access"), None, None) => return self.act(Command::Access, window, cx),
-                (Some("key"), None, None) => return self.act(Command::MissingKey, window, cx),
-                (Some("chatgpt"), None, None) => return self.act(Command::SignIn, window, cx),
+                (Some("doctor"), None, None) => {
+                    return self.act(Command::Terminal(terminal::Command::Doctor), window, cx);
+                }
+                (Some("access"), None, None) => {
+                    return self.act(Command::Turns(turns::Command::Access), window, cx);
+                }
+                (Some("key"), None, None) => {
+                    return self.act(Command::Settings(settings::Command::MissingKey), window, cx);
+                }
+                (Some("chatgpt"), None, None) => {
+                    return self.act(Command::Settings(settings::Command::SignIn), window, cx);
+                }
                 (Some("details"), Some(i), None) => {
                     if let Some(answer) = self.project_mut().chat_mut().agent.history.get_mut(i) {
                         answer.details = !answer.details;
@@ -258,8 +282,10 @@ impl Axio {
         match markdown::target(&self.project().root, href) {
             markdown::Target::File(path) => {
                 let command = match markdown::link_position(href, &path) {
-                    Some((line, column)) => Command::FileAt(path, line, column),
-                    None => Command::File(path),
+                    Some((line, column)) => {
+                        Command::Files(files::Command::OpenAt(path, line, column))
+                    }
+                    None => Command::Files(files::Command::Open(path)),
                 };
                 self.act(command, window, cx)
             }

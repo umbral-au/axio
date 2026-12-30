@@ -5,7 +5,10 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, list_key, px};
 use crate::project::{self, Dock};
 use crate::tables::{compare::compare, labels::label};
-use crate::{Field, VoiceMessage, commits, decision, find, search, theme};
+use crate::{
+    Field, VoiceMessage, activity, changes, chats, commits, decision, files, find, models, prompt,
+    search, settings, terminal, theme, turns, voice, worktrees,
+};
 use gpui::{Action, App, Context, Focusable, Window};
 use std::time::{Duration, Instant};
 
@@ -72,7 +75,7 @@ fn afresh(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
 fn with_files(app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>) {
     for name in ["chart.txt", "tide.rs"] {
         app.document.forget(&format!("file 1 {name}"));
-        app.act(Command::File(name.into()), w, cx);
+        app.act(Command::Files(files::Command::Open(name.into())), w, cx);
     }
     app.project_mut().chat_mut().note = "When is low tide?".into();
     app.display(w, cx);
@@ -122,11 +125,11 @@ fn rows(app: &Axio) -> Vec<String> {
         .map(|e| {
             // These follow the machine: its shell, speech model and so on.
             let hint = match e.command {
-                Command::SpeechModel
-                | Command::Notify(_)
-                | Command::SelectTerminal(_)
-                | Command::SplitTerminal(_, Some(_))
-                | Command::CloseTerminal(_) => "…",
+                Command::Voice(voice::Command::Model)
+                | Command::Activity(activity::Command::Notify(_))
+                | Command::Terminal(terminal::Command::Select(_))
+                | Command::Terminal(terminal::Command::Split(_, Some(_)))
+                | Command::Terminal(terminal::Command::Close(_)) => "…",
                 _ => &e.hint,
             };
             let hint = if hint.is_empty() {
@@ -153,9 +156,9 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
     };
     let full = open(cx, |app, w, cx| {
         with_files(app, w, cx);
-        app.act(Command::Terminal, w, cx);
+        app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
         let first = app.work().terminals.current();
-        app.act(Command::NewTerminal(1, first), w, cx);
+        app.act(Command::Terminal(terminal::Command::New(1, first)), w, cx);
         assert_eq!(app.work().terminals.list().count(), 2);
         app.act(Command::Commands, w, cx);
     });
@@ -177,7 +180,7 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
     let project = open(cx, |app, w, cx| app.act(Command::Commands, w, cx));
     settle(handle, cx, "a list").await;
     let scratchpad = open(cx, |app, w, cx| {
-        app.act(Command::Project(0), w, cx);
+        app.act(Command::Chats(chats::Command::Project(0)), w, cx);
         app.act(Command::Commands, w, cx);
     });
     for row in &full {
@@ -205,8 +208,8 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
     }
     settle(handle, cx, "a list").await;
     let settings = open(cx, |app, w, cx| {
-        app.act(Command::Terminal, w, cx);
-        app.act(Command::Settings, w, cx);
+        app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
+        app.act(Command::Settings(settings::Command::Open), w, cx);
     });
     out += "\n[Settings in a project, with the terminal open]\n";
     out.extend(settings.iter().map(|row| format!("{row}\n")));
@@ -238,12 +241,24 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
     }
     let lists: &[(&str, &[Then])] = &[
         ("Commands", act!(Command::Commands)),
-        ("Settings", act!(Command::Settings)),
+        ("Settings", act!(Command::Settings(settings::Command::Open))),
         ("Shortcuts", act!(Command::Shortcuts)),
-        ("Notifications", act!(Command::ChooseNotifications)),
-        ("Recent projects", act!(Command::RecentProjects)),
-        ("Quick open", act!(Command::QuickOpen)),
-        ("A path for the prompt", act!(Command::InsertPath)),
+        (
+            "Notifications",
+            act!(Command::Activity(activity::Command::ChooseNotifications)),
+        ),
+        (
+            "Recent projects",
+            act!(Command::Chats(chats::Command::RecentProjects)),
+        ),
+        (
+            "Quick open",
+            act!(Command::Files(files::Command::QuickOpen)),
+        ),
+        (
+            "A path for the prompt",
+            act!(Command::Prompt(prompt::Command::InsertPath)),
+        ),
         (
             "Search in the project",
             act!(Command::ProjectSearch(search::Command::Open)),
@@ -255,105 +270,150 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                 Type("f"),
             ],
         ),
-        ("Worktrees to open", act!(Command::SwitchWorktree)),
-        ("Worktrees to remove", act!(Command::RemoveWorktree)),
-        ("What new worktrees get", act!(Command::SetUpWorktrees)),
+        (
+            "Worktrees to open",
+            act!(Command::Worktrees(worktrees::Command::Switch)),
+        ),
+        (
+            "Worktrees to remove",
+            act!(Command::Worktrees(worktrees::Command::Remove)),
+        ),
+        (
+            "What new worktrees get",
+            act!(Command::Worktrees(worktrees::Command::SetUp)),
+        ),
         (
             "A new worktree: its start",
-            act!(Command::Branches(Purpose::NewTask)),
+            act!(Command::Worktrees(worktrees::Command::Branches(
+                Purpose::NewTask
+            ))),
         ),
         (
             "A new worktree: its name",
             &[
-                Act(|app, w, cx| app.act(Command::Branches(Purpose::NewTask), w, cx)),
+                Act(|app, w, cx| {
+                    app.act(
+                        Command::Worktrees(worktrees::Command::Branches(Purpose::NewTask)),
+                        w,
+                        cx,
+                    )
+                }),
                 Key("enter"),
             ],
         ),
         (
             "A branch to compare with",
-            act!(Command::Branches(Purpose::Compare)),
+            act!(Command::Worktrees(worktrees::Command::Branches(
+                Purpose::Compare
+            ))),
         ),
         ("Commits", act!(Command::Commits(commits::Command::Open))),
         (
             "Changed lines",
             act!(
-                Command::CompareScope(crate::changes::Scope::Staged),
-                Command::ChangedLines
+                Command::Changes(changes::Command::CompareScope(
+                    crate::changes::Scope::Staged
+                )),
+                Command::Changes(changes::Command::Lines)
             ),
         ),
         (
             "A commit",
             act!(
-                Command::CompareScope(crate::changes::Scope::Staged),
-                Command::CommitStaged
+                Command::Changes(changes::Command::CompareScope(
+                    crate::changes::Scope::Staged
+                )),
+                Command::Changes(changes::Command::CommitStaged)
             ),
         ),
-        ("A new file", act!(Command::NewFile)),
-        ("A new folder", act!(Command::NewFolder)),
-        ("Another name for a file", act!(Command::MoveFile)),
-        ("Dictation words", act!(Command::DictationWords)),
+        ("A new file", act!(Command::Files(files::Command::New))),
+        (
+            "A new folder",
+            act!(Command::Files(files::Command::NewFolder)),
+        ),
+        (
+            "Another name for a file",
+            act!(Command::Files(files::Command::Move)),
+        ),
+        (
+            "Dictation words",
+            act!(Command::Voice(voice::Command::Words)),
+        ),
         (
             "A name for a terminal",
             &[Act(|app, w, cx| {
                 let shell = app.work().terminals.current().unwrap();
-                app.act(Command::RenameTerminal(shell), w, cx);
+                app.act(Command::Terminal(terminal::Command::Rename(shell)), w, cx);
             })],
         ),
-        ("A line to go to", act!(Command::GoToLine)),
-        ("Symbols", act!(Command::GoToSymbol)),
+        (
+            "A line to go to",
+            act!(Command::Files(files::Command::GoToLine)),
+        ),
+        ("Symbols", act!(Command::Files(files::Command::GoToSymbol))),
         (
             "Activity, with no turn yet",
-            act!(Command::ActivityFilter(Filter::All)),
+            act!(Command::Activity(activity::Command::Filter(Filter::All))),
         ),
         (
             "Activity, with one queued",
             act!(
-                Command::QueueFollowUp,
-                Command::ActivityFilter(Filter::Queued)
+                Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Activity(activity::Command::Filter(Filter::Queued))
             ),
         ),
         (
             "Activity, running",
             act!(
-                Command::QueueFollowUp,
-                Command::ActivityFilter(Filter::Running)
+                Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Activity(activity::Command::Filter(Filter::Running))
             ),
         ),
         (
             "Activity, to review",
             act!(
-                Command::QueueFollowUp,
-                Command::ActivityFilter(Filter::Review)
+                Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Activity(activity::Command::Filter(Filter::Review))
             ),
         ),
         (
             "Activity, unread",
             act!(
-                Command::QueueFollowUp,
-                Command::ActivityFilter(Filter::Unread)
+                Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Activity(activity::Command::Filter(Filter::Unread))
             ),
         ),
         (
             "Activity, failed",
             act!(
-                Command::QueueFollowUp,
-                Command::ActivityFilter(Filter::Failed)
+                Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Activity(activity::Command::Filter(Filter::Failed))
             ),
         ),
         (
             "Chats for the draft, with one chat",
-            act!(Command::MoveDraft),
+            act!(Command::Prompt(prompt::Command::MoveDraft)),
         ),
         (
             "Chats for the draft, with two chats",
-            act!(Command::NewChat, Command::Chat(1, 0), Command::MoveDraft),
+            act!(
+                Command::Chats(chats::Command::New),
+                Command::Chats(chats::Command::Show(1, 0)),
+                Command::Prompt(prompt::Command::MoveDraft)
+            ),
         ),
-        ("Follow-ups, with none", act!(Command::FollowUps)),
+        (
+            "Follow-ups, with none",
+            act!(Command::Prompt(prompt::Command::FollowUps)),
+        ),
         (
             "Follow-ups, with one",
-            act!(Command::QueueFollowUp, Command::FollowUps),
+            act!(
+                Command::Prompt(prompt::Command::QueueFollowUp),
+                Command::Prompt(prompt::Command::FollowUps)
+            ),
         ),
-        ("Models", act!(Command::Model)),
+        ("Models", act!(Command::Models(models::Command::Open))),
     ];
     let mut out = "\
 # What each list says around its rows: its title, which keys work in its field,
@@ -368,7 +428,9 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
 "
     .to_owned();
     handle
-        .update(cx, |app, w, cx| app.act(Command::Terminal, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Terminal(terminal::Command::Toggle), w, cx)
+        })
         .unwrap();
     for (name, steps) in lists {
         settle(handle, cx, name).await;
@@ -477,46 +539,46 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
     // app or a project, or needs a turn. Other trials do those.
     #[cfg_attr(windows, expect(unused_mut))]
     let mut all: Vec<Pressed> = list! {
-        Command::SavePreferences;
-        Command::ClearPreferences;
-        Command::RememberProject(1);
-        Command::KeepPlace;
-        Command::Latest, JumpLatest;
-        Command::QuickOpen, QuickOpen;
-        Command::InsertPath, InsertPath;
+        Command::Settings(settings::Command::SavePreferences);
+        Command::Settings(settings::Command::ClearPreferences);
+        Command::Chats(chats::Command::RememberProject(1));
+        Command::Settings(settings::Command::KeepPlace);
+        Command::Chats(chats::Command::Latest), JumpLatest;
+        Command::Files(files::Command::QuickOpen), QuickOpen;
+        Command::Prompt(prompt::Command::InsertPath), InsertPath;
         Command::ProjectSearch(search::Command::Open), search::ProjectSearch;
         Command::ProjectSearch(search::Command::Next), search::NextResult;
         Command::ProjectSearch(search::Command::Previous), search::PreviousResult;
         Command::Commands, Commands;
-        Command::Settings, Settings;
+        Command::Settings(settings::Command::Open), Settings;
         Command::Shortcuts, Shortcuts;
-        Command::RecentProjects;
-        Command::SwitchWorktree, SwitchWorktree;
-        Command::RemoveWorktree;
-        Command::SetUpWorktrees;
-        Command::SetUpAct(Act::Hide);
-        Command::Branches(Purpose::NewTask);
-        Command::Branches(Purpose::Compare);
+        Command::Chats(chats::Command::RecentProjects);
+        Command::Worktrees(worktrees::Command::Switch), SwitchWorktree;
+        Command::Worktrees(worktrees::Command::Remove);
+        Command::Worktrees(worktrees::Command::SetUp);
+        Command::Worktrees(worktrees::Command::SetUpAct(Act::Hide));
+        Command::Worktrees(worktrees::Command::Branches(Purpose::NewTask));
+        Command::Worktrees(worktrees::Command::Branches(Purpose::Compare));
         Command::Commits(commits::Command::Open);
-        Command::CommitStaged;
-        Command::NewFile, NewFile;
-        Command::NewFolder, NewFolder;
-        Command::MoveFile, MoveFile;
-        Command::MoveRow("chart.txt".into());
-        Command::DeleteFile, DeleteFile;
-        Command::DeleteRow("chart.txt".into());
-        Command::NextReview, NextReview;
-        Command::NextUnread, NextUnread;
+        Command::Changes(changes::Command::CommitStaged);
+        Command::Files(files::Command::New), NewFile;
+        Command::Files(files::Command::NewFolder), NewFolder;
+        Command::Files(files::Command::Move), MoveFile;
+        Command::Files(files::Command::MoveRow("chart.txt".into()));
+        Command::Files(files::Command::Delete), DeleteFile;
+        Command::Files(files::Command::DeleteRow("chart.txt".into()));
+        Command::Activity(activity::Command::NextReview), NextReview;
+        Command::Activity(activity::Command::NextUnread), NextUnread;
         Command::LargerText, LargerText;
         Command::SmallerText, SmallerText;
         Command::DefaultText, DefaultText;
         Command::ResetLayout;
-        Command::Voice(crate::voice::Input::Cancel), CancelVoice;
-        Command::KeptWords(false);
-        Command::SpeechModel;
-        Command::ToggleDictationStyle;
-        Command::NextSpelling;
-        Command::DictationWords;
+        Command::Voice(voice::Command::Input(crate::voice::Input::Cancel)), CancelVoice;
+        Command::Voice(voice::Command::KeptWords(false));
+        Command::Voice(voice::Command::Model);
+        Command::Voice(voice::Command::ToggleStyle);
+        Command::Voice(voice::Command::NextSpelling);
+        Command::Voice(voice::Command::Words);
         Command::Find(find::Command::Output);
         Command::Find(find::Command::SelectOutput);
         Command::Find(find::Command::ShowReplace), find::ShowReplace;
@@ -526,99 +588,99 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::Find(find::Command::MatchCase), find::MatchCase;
         Command::Find(find::Command::WholeWord), find::WholeWord;
         Command::Find(find::Command::Selection), find::FindSelection;
-        Command::EditLines(project::lines::Action::Down, lines()), MoveLinesDown;
-        Command::EditLines(project::lines::Action::Duplicate, lines()), DuplicateLines;
+        Command::Files(files::Command::EditLines(project::lines::Action::Down, lines())), MoveLinesDown;
+        Command::Files(files::Command::EditLines(project::lines::Action::Duplicate, lines())), DuplicateLines;
         Command::Find(find::Command::Next), find::FindNext;
         Command::Find(find::Command::Previous), find::FindPrevious;
         Command::Find(find::Command::Close), find::CloseFind;
-        Command::Terminal, ShowTerminal;
-        Command::TallerTerminal, TallerTerminal;
-        Command::ShorterTerminal, ShorterTerminal;
-        Command::ResetTerminal, ResetTerminal;
-        Command::Expand;
-        Command::SelectTerminal(shell);
-        Command::RenameTerminal(shell);
-        Command::Ask, AskAgent;
-        Command::AddSelection;
-        Command::AddOutput(app.output_target(cx)), AddOutput;
-        Command::OpenOutput(app.output_target(cx)), OpenOutput;
-        Command::OpenOutputAt(app.output_target(cx), "tide.rs:2:1".into());
-        Command::ForgetAllowed;
-        Command::DeclineNote(0, 0);
-        Command::Stop, StopAgent;
-        Command::Access;
-        Command::NewChat, StartChat;
-        Command::NewChatHere;
-        Command::Chat(1, 0);
-        Command::Pin;
-        Command::ChatOrganization;
-        Command::Archive;
-        Command::Archived;
-        Command::DeleteChat;
-        Command::Rename;
-        Command::ApplyTitle;
-        Command::Search, FindChat;
+        Command::Terminal(terminal::Command::Toggle), ShowTerminal;
+        Command::Terminal(terminal::Command::Taller), TallerTerminal;
+        Command::Terminal(terminal::Command::Shorter), ShorterTerminal;
+        Command::Terminal(terminal::Command::Reset), ResetTerminal;
+        Command::Terminal(terminal::Command::Expand);
+        Command::Terminal(terminal::Command::Select(shell));
+        Command::Terminal(terminal::Command::Rename(shell));
+        Command::Turns(turns::Command::Ask), AskAgent;
+        Command::Prompt(prompt::Command::AddSelection);
+        Command::Terminal(terminal::Command::AddOutput(app.output_target(cx))), AddOutput;
+        Command::Terminal(terminal::Command::OpenOutput(app.output_target(cx))), OpenOutput;
+        Command::Terminal(terminal::Command::OpenOutputAt(app.output_target(cx), "tide.rs:2:1".into()));
+        Command::Turns(turns::Command::ForgetAllowed);
+        Command::Turns(turns::Command::DeclineNote(0, 0));
+        Command::Turns(turns::Command::Stop), StopAgent;
+        Command::Turns(turns::Command::Access);
+        Command::Chats(chats::Command::New), StartChat;
+        Command::Chats(chats::Command::NewHere);
+        Command::Chats(chats::Command::Show(1, 0));
+        Command::Chats(chats::Command::Pin);
+        Command::Chats(chats::Command::ChatOrganization);
+        Command::Chats(chats::Command::Archive);
+        Command::Chats(chats::Command::Archived);
+        Command::Chats(chats::Command::Delete);
+        Command::Chats(chats::Command::Rename);
+        Command::Chats(chats::Command::ApplyTitle);
+        Command::Chats(chats::Command::Search), FindChat;
         Command::CancelField, CancelField;
-        Command::LoadSaved;
-        Command::SearchSaved;
-        Command::SearchMessages;
-        Command::SavedPage(1, crate::saved::Direction::Newer);
-        Command::Files, ShowFiles;
-        Command::Changes, ShowChanges;
-        Command::Compare;
-        Command::CompareScope(crate::changes::Scope::Staged);
-        Command::ChangedLines;
-        Command::ReviewDraft("chart.txt".into());
+        Command::Chats(chats::Command::LoadSaved);
+        Command::Chats(chats::Command::SearchSaved);
+        Command::Chats(chats::Command::SearchMessages);
+        Command::Chats(chats::Command::SavedPage(1, crate::saved::Direction::Newer));
+        Command::Files(files::Command::Toggle), ShowFiles;
+        Command::Changes(changes::Command::Toggle), ShowChanges;
+        Command::Changes(changes::Command::Compare);
+        Command::Changes(changes::Command::CompareScope(crate::changes::Scope::Staged));
+        Command::Changes(changes::Command::Lines);
+        Command::Changes(changes::Command::ReviewDraft("chart.txt".into()));
         Command::HideDock;
-        Command::Editor;
-        Command::Manage;
-        Command::QueueFollowUp;
-        Command::NextFollowUp;
-        Command::SendQueued;
-        Command::FollowUps;
-        Command::FollowUpRecovery;
-        Command::MoveDraft;
-        Command::SendInWorktree;
+        Command::Files(files::Command::Editor);
+        Command::Chats(chats::Command::Manage);
+        Command::Prompt(prompt::Command::QueueFollowUp);
+        Command::Prompt(prompt::Command::NextFollowUp);
+        Command::Prompt(prompt::Command::SendQueued);
+        Command::Prompt(prompt::Command::FollowUps);
+        Command::Prompt(prompt::Command::FollowUpRecovery);
+        Command::Prompt(prompt::Command::MoveDraft);
+        Command::Worktrees(worktrees::Command::Send);
         Command::Dismiss;
-        Command::Project(0);
-        Command::Project(1);
-        Command::File("chart.txt".into());
-        Command::FileAt("chart.txt".into(), 2, 1);
-        Command::Folder("docs".into());
-        Command::Save, Save;
-        Command::SaveAll, SaveAll;
-        Command::CloseOtherSaved, CloseOtherSaved;
-        Command::ToggleWrap;
-        Command::ToggleAttention;
-        Command::ChooseNotifications;
-        Command::ActivityList, ActivityList;
-        Command::ActivityFilter(Filter::All);
-        Command::ActivityFilter(Filter::Running);
-        Command::DraftRecovery, DraftRecovery;
-        Command::GoToLine, GoToLine;
-        Command::GoToSymbol, GoToSymbol;
-        Command::LocationBack, LocationBack;
-        Command::LocationForward, LocationForward;
-        Command::NextFile, NextFile;
-        Command::PreviousFile, PreviousFile;
-        Command::CloseFile, CloseFile;
-        Command::ReopenFile, ReopenFile;
-        Command::Review, Review;
-        Command::Draft, FocusChat;
+        Command::Chats(chats::Command::Project(0));
+        Command::Chats(chats::Command::Project(1));
+        Command::Files(files::Command::Open("chart.txt".into()));
+        Command::Files(files::Command::OpenAt("chart.txt".into(), 2, 1));
+        Command::Files(files::Command::Folder("docs".into()));
+        Command::Files(files::Command::Save), Save;
+        Command::Files(files::Command::SaveAll), SaveAll;
+        Command::Files(files::Command::CloseOtherSaved), CloseOtherSaved;
+        Command::Files(files::Command::ToggleWrap);
+        Command::Activity(activity::Command::ToggleAttention);
+        Command::Activity(activity::Command::ChooseNotifications);
+        Command::Activity(activity::Command::List), ActivityList;
+        Command::Activity(activity::Command::Filter(Filter::All));
+        Command::Activity(activity::Command::Filter(Filter::Running));
+        Command::Prompt(prompt::Command::DraftRecovery), DraftRecovery;
+        Command::Files(files::Command::GoToLine), GoToLine;
+        Command::Files(files::Command::GoToSymbol), GoToSymbol;
+        Command::Files(files::Command::LocationBack), LocationBack;
+        Command::Files(files::Command::LocationForward), LocationForward;
+        Command::Files(files::Command::Next), NextFile;
+        Command::Files(files::Command::Previous), PreviousFile;
+        Command::Files(files::Command::Close), CloseFile;
+        Command::Files(files::Command::Reopen), ReopenFile;
+        Command::Files(files::Command::Review), Review;
+        Command::Prompt(prompt::Command::Draft), FocusChat;
         Command::Sidebar, Sidebar;
         Command::Narrower, Narrower;
         Command::Wider, Wider;
         Command::Close, Close;
-        Command::FocusFile, FocusFile;
+        Command::Files(files::Command::Focus), FocusFile;
         Command::Step(true), FocusNext;
         Command::Step(false), FocusPrevious;
         Command::Region(true), NextRegion;
         Command::Region(false), PreviousRegion;
         Command::Refresh;
-        Command::Reload, Reload;
+        Command::Files(files::Command::Reload), Reload;
     };
     #[cfg(unix)]
-    all.push((None, Command::ToggleStartup));
+    all.push((None, Command::Terminal(terminal::Command::ToggleStartup)));
     all
 }
 
@@ -629,29 +691,29 @@ const STATES: &[(&str, Prepare)] = &[
         app.act(Command::Commands, w, cx)
     }),
     ("Settings is open", |app, w, cx| {
-        app.act(Command::Settings, w, cx)
+        app.act(Command::Settings(settings::Command::Open), w, cx)
     }),
     ("Activity is open, over a terminal", |app, w, cx| {
-        app.act(Command::Terminal, w, cx);
-        app.act(Command::ActivityList, w, cx);
+        app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
+        app.act(Command::Activity(activity::Command::List), w, cx);
     }),
     (
         "Settings is open above Activity, over Files",
         |app, w, cx| {
-            app.act(Command::Files, w, cx);
-            app.act(Command::ActivityList, w, cx);
-            app.act(Command::Settings, w, cx);
+            app.act(Command::Files(files::Command::Toggle), w, cx);
+            app.act(Command::Activity(activity::Command::List), w, cx);
+            app.act(Command::Settings(settings::Command::Open), w, cx);
         },
     ),
     ("Find is open in the file", |app, w, cx| {
         app.act(Command::Find(find::Command::Show), w, cx)
     }),
     ("The terminal is open to read and find", |app, w, cx| {
-        app.act(Command::Terminal, w, cx);
+        app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
         app.act(Command::Find(find::Command::Output), w, cx);
     }),
     ("The chat search has words in it", |app, w, cx| {
-        app.act(Command::Search, w, cx);
+        app.act(Command::Chats(chats::Command::Search), w, cx);
         app.field.set("tide", (4, "Search chats"), 4, "", cx);
         // The next frame would do this.
         w.focus(&app.field.view.focus_handle(cx), cx);
@@ -661,7 +723,9 @@ const STATES: &[(&str, Prepare)] = &[
 
 async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
     handle
-        .update(cx, |app, w, cx| app.act(Command::Terminal, w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Terminal(terminal::Command::Toggle), w, cx)
+        })
         .unwrap();
     let mut out = "\
 # What is open after a command, by what was open before it. A person's key runs

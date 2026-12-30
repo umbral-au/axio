@@ -1,6 +1,7 @@
 //! Use two disposable checkouts with separate composers and editor histories.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, settle};
 use crate::keys::hint;
+use crate::{changes, chats, files, prompt};
 use gpui::ElementId;
 use std::path::PathBuf;
 
@@ -12,7 +13,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
         handle
             .update(cx, |app, w, cx| {
                 if app.index != original {
-                    app.act(Command::Project(original), w, cx);
+                    app.act(Command::Chats(chats::Command::Project(original)), w, cx);
                 }
             })
             .unwrap();
@@ -58,7 +59,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
     let (first, other) = handle
         .update(cx, |app, w, cx| {
             if app.index != original {
-                app.act(Command::Project(original), w, cx);
+                app.act(Command::Chats(chats::Command::Project(original)), w, cx);
             }
             let source = app.project().root.clone();
             let other = source.with_file_name(format!(
@@ -69,13 +70,17 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
             app.capture();
             assert!(app.open(&other, w, cx));
             app.display(w, cx);
-            app.act(Command::Draft, w, cx);
+            app.act(Command::Prompt(prompt::Command::Draft), w, cx);
             assert!(
                 app.editor
                     .recover(app.editor.revision(), "Keep this prompt here")
             );
-            app.act(Command::Project(original), w, cx);
-            app.act(Command::File("wave.txt".into()), w, cx);
+            app.act(Command::Chats(chats::Command::Project(original)), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("wave.txt".into())),
+                w,
+                cx,
+            );
             assert!(
                 app.document
                     .recover(app.document.revision(), "Look after the unsaved tab")
@@ -177,7 +182,7 @@ pub async fn run(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp)
             app.capture();
             assert!(!app.project().current().unwrap().dirty());
             let i = app.projects.iter().position(|p| p.root == other).unwrap();
-            app.act(Command::Project(i), w, cx);
+            app.act(Command::Chats(chats::Command::Project(i)), w, cx);
             app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.capture();
         })
@@ -215,7 +220,7 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
     let (before, tree, rows) = handle
         .update(cx, |app, w, cx| {
             if app.index != original {
-                app.act(Command::Project(original), w, cx);
+                app.act(Command::Chats(chats::Command::Project(original)), w, cx);
             }
             app.sidebar = true;
             let before = on_screen(app);
@@ -224,9 +229,9 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
             assert_eq!(group::branch(&app.projects, tree), Some("reef-branch"));
             for (i, title) in [(original, "Read the tide table"), (tree, "Mend the lamp")] {
                 if app.index != i {
-                    app.act(Command::Project(i), w, cx);
+                    app.act(Command::Chats(chats::Command::Project(i)), w, cx);
                 }
-                app.act(Command::NewChatHere, w, cx);
+                app.act(Command::Chats(chats::Command::NewHere), w, cx);
                 assert_eq!(app.index, i);
                 app.project_mut().chat_mut().custom_title = title.into();
             }
@@ -251,7 +256,11 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
     // The heading folds the whole group, whichever chat of it is on screen.
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Chat(rows[0].0, rows[0].1), w, cx);
+            app.act(
+                Command::Chats(chats::Command::Show(rows[0].0, rows[0].1)),
+                w,
+                cx,
+            );
         })
         .unwrap();
     for folded in [true, false] {
@@ -271,7 +280,7 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
             let agent = &mut app.project_mut().chat_mut().agent;
             let _ = agent.agree(crate::agent::Mode::Alone);
             agent.consent = Some("openai".into());
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             assert_eq!(app.index, original, "New chat starts in the main folder");
             let agent = &app.project().chat().agent;
             assert!(agent.access.is_none() && agent.consent.is_none());
@@ -287,8 +296,12 @@ async fn grouped(handle: WindowHandle<Axio>, original: usize, other: PathBuf, cx
         .update(cx, |app, w, cx| {
             let agent = &app.projects[unused.0].work.chats[unused.1].agent;
             assert!(agent.access.is_none(), "a chat without a row kept a right");
-            app.act(Command::Chat(before.0, before.1), w, cx);
-            app.act(Command::Project(tree), w, cx);
+            app.act(
+                Command::Chats(chats::Command::Show(before.0, before.1)),
+                w,
+                cx,
+            );
+            app.act(Command::Chats(chats::Command::Project(tree)), w, cx);
         })
         .unwrap();
     eprintln!("Worktree chats passed. One heading, one order and the main folder for a new chat.");
@@ -302,7 +315,7 @@ async fn close_all(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncAp
     records(handle, cx).await;
     let roots: Vec<_> = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Project(original), w, cx);
+            app.act(Command::Chats(chats::Command::Project(original)), w, cx);
             let members = group::members(&app.projects, original);
             assert!(members.len() > 2, "{members:?}");
             members
@@ -324,7 +337,7 @@ async fn close_all(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncAp
     for allow in [false, true] {
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::CloseProject, w, cx);
+                app.act(Command::Chats(chats::Command::CloseProject), w, cx);
                 assert!(w.has_active_prompt(), "{:?}", app.notice.problem);
             })
             .unwrap();
@@ -401,7 +414,7 @@ async fn review_history(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Patch(0), w, cx);
+            app.act(Command::Changes(changes::Command::Patch(0)), w, cx);
             let p = app.project();
             let snap = p.snapshot.as_ref().unwrap().as_ref().unwrap();
             assert_eq!(snap.files.len(), 1);
@@ -464,10 +477,19 @@ async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(!long.exists() && !earlier.exists());
     let text: String = (1..=900).map(|n| format!("tide {n}\n")).collect();
     std::fs::write(&long, text).unwrap();
-    compared(handle, Command::CompareScope(Scope::Untracked), cx).await;
+    compared(
+        handle,
+        Command::Changes(changes::Command::CompareScope(Scope::Untracked)),
+        cx,
+    )
+    .await;
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Patch(row(app).unwrap()), w, cx);
+            app.act(
+                Command::Changes(changes::Command::Patch(row(app).unwrap())),
+                w,
+                cx,
+            );
             assert_eq!(app.project().patch_page(), 0);
         })
         .unwrap();
@@ -484,7 +506,7 @@ async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| app.project().change_scroll.set_offset(reading))
         .unwrap();
-    compared(handle, Command::Compare, cx).await;
+    compared(handle, Command::Changes(changes::Command::Compare), cx).await;
     handle
         .read_with(cx, |app, _| {
             let p = app.project();
@@ -498,7 +520,7 @@ async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .read_with(cx, |app, _| assert_eq!(app.project().patch_page(), 1))
         .unwrap();
     std::fs::write(&long, "tide\n").unwrap();
-    compared(handle, Command::Compare, cx).await;
+    compared(handle, Command::Changes(changes::Command::Compare), cx).await;
     handle
         .read_with(cx, |app, _| {
             assert!(row(app).is_some() && app.project().patch.is_none());
@@ -507,14 +529,16 @@ async fn long_review(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     std::fs::remove_file(&long).unwrap();
     std::fs::remove_file(&earlier).unwrap();
-    compared(handle, Command::Compare, cx).await;
+    compared(handle, Command::Changes(changes::Command::Compare), cx).await;
     eprintln!("Long patch review passed. Paging, refresh and a changed file.");
 }
 
 async fn task_workflow(handle: WindowHandle<Axio>, original: usize, cx: &mut AsyncApp) {
     use std::time::{Duration, Instant};
     handle
-        .update(cx, |app, w, cx| app.act(Command::Project(original), w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Chats(chats::Command::Project(original)), w, cx)
+        })
         .unwrap();
     branches(handle, "Compare with branch", cx).await;
     handle
@@ -719,7 +743,11 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ] {
         handle
             .update(cx, |app, w, cx| {
-                app.act(Command::CompareScope(scope), w, cx)
+                app.act(
+                    Command::Changes(changes::Command::CompareScope(scope)),
+                    w,
+                    cx,
+                )
             })
             .unwrap();
         ready(handle, cx).await;
@@ -731,7 +759,7 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .iter()
                     .position(|f| f.path == "entry.txt")
                     .unwrap();
-                app.act(Command::Patch(file), w, cx);
+                app.act(Command::Changes(changes::Command::Patch(file)), w, cx);
             })
             .unwrap();
         branches(handle, action, cx).await;
@@ -762,7 +790,11 @@ async fn git_actions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::CompareScope(Scope::Staged), w, cx)
+            app.act(
+                Command::Changes(changes::Command::CompareScope(Scope::Staged)),
+                w,
+                cx,
+            )
         })
         .unwrap();
     ready(handle, cx).await;

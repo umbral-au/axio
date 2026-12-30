@@ -63,7 +63,7 @@ pub(super) fn row(
                     ("remove-picture", at),
                     "",
                     Icon::Close,
-                    Command::RemovePicture(picture.digest.clone()),
+                    Command::Prompt(prompt::Command::RemovePicture(picture.digest.clone())),
                     cx,
                 )
                 .track_focus(&shelf.remove[at])

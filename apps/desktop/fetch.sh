@@ -5,11 +5,15 @@ cd "$(dirname "$0")"
 unset RUSTUP_TOOLCHAIN
 host=$(rustc -vV | awk '/^host:/ {print $2}')
 (cd ../.. && cargo fetch --locked --target "$host")
-cargo fetch --locked --target "$host"
 
 if [[ $host != *-apple-darwin ]]; then
+    cargo fetch --locked --target "$host"
     exit 0
 fi
+
+# The Mac's check asks which features the app gets on every system, and Cargo
+# needs the packages of each system to answer that offline.
+cargo fetch --locked
 
 # GPUI's Apple shader build runs unfiltered cargo metadata from its own
 # published crate. Resolve that lockfile too, using the exact crate Cargo

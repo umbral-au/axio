@@ -740,6 +740,28 @@ fn a_kill_in_the_middle_loses_nothing() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_note_before_the_last_move_does_not_give_up_the_record() {
+    let f = Fixture::new();
+    let plan = f.saved();
+    let before = files(&f.record());
+    killed(&f, Step::Noted);
+    assert_eq!(
+        aside::was(&plan.common, "fix"),
+        Some((plan.row.branch, plan.row.head))
+    );
+    assert!(!f.record().exists());
+    fs::rename(f.at("away"), f.fix()).unwrap();
+    f.write("fix", "mine.txt", "came back");
+    let returned = files(&f.fix());
+    for _ in 0..2 {
+        assert!(!f.row("fix").gone);
+        assert!(files(&f.record()) == before);
+        assert!(files(&f.fix()) == returned);
+    }
+}
+
 /// What a stop leaves inside `aside`, between one call to the system and the
 /// next.
 #[test]

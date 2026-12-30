@@ -2,7 +2,7 @@
 #[cfg(target_os = "macos")]
 use super::accessible;
 use super::list_key;
-use crate::{Axio, Command, find};
+use crate::{Axio, Command, chats, files, find, turns};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, MouseDownEvent, MouseUpEvent, PlatformInput, WindowHandle,
     px,
@@ -24,14 +24,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
             app.display(w, cx);
             for name in ["a.rs", "b.rs"] {
                 std::fs::write(bulk.join(name), "").unwrap();
-                app.act(Command::File(name.into()), w, cx);
+                app.act(Command::Files(files::Command::Open(name.into())), w, cx);
                 app.document
                     .raw
                     .borrow_mut()
                     .insert(&format!("let x = 1; // 🪸 {}", "é".repeat(200)));
             }
             let selection = app.document.location();
-            app.act(Command::ToggleWrap, w, cx);
+            app.act(Command::Files(files::Command::ToggleWrap), w, cx);
             assert!(app.document.raw.borrow().unwrapped);
             assert_eq!(app.document.location(), selection);
         })
@@ -50,7 +50,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
         .unwrap();
     for file in ["a.rs", "b.rs"] {
         handle
-            .update(cx, |app, w, cx| app.act(Command::File(file.into()), w, cx))
+            .update(cx, |app, w, cx| {
+                app.act(Command::Files(files::Command::Open(file.into())), w, cx)
+            })
             .unwrap();
         AnyWindowHandle::from(handle)
             .update(cx, |_, w, cx| w.draw(cx).clear(cx))
@@ -76,27 +78,31 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
                     app.document.text()
                 );
             }
-            app.act(Command::ToggleWrap, w, cx);
+            app.act(Command::Files(files::Command::ToggleWrap), w, cx);
             assert_eq!(app.document.raw.borrow().left, 0.);
-            app.act(Command::CloseOtherSaved, w, cx);
+            app.act(Command::Files(files::Command::CloseOtherSaved), w, cx);
             assert_eq!(app.project().tabs, ["b.rs"]);
-            app.act(Command::ReopenFile, w, cx);
+            app.act(Command::Files(files::Command::Reopen), w, cx);
             assert_eq!(app.project().active.as_deref(), Some("a.rs"));
             let path = bulk.join("merge.txt");
             std::fs::write(&path, "a\n🪸\nz").unwrap();
-            app.act(Command::File("merge.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("merge.txt".into())),
+                w,
+                cx,
+            );
             app.document.select_all();
             app.document.raw.borrow_mut().insert("A\n🪸\nz");
             std::fs::write(&path, "a\n🪸\nZ").unwrap();
-            app.act(Command::Review, w, cx);
-            app.act(Command::Review, w, cx);
-            let cmd = Command::CombineEdits(app.index, "merge.txt".into());
+            app.act(Command::Files(files::Command::Review), w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
+            let cmd = Command::Files(files::Command::CombineEdits(app.index, "merge.txt".into()));
             app.act(cmd, w, cx);
             assert_eq!(app.document.text(), "A\n🪸\nZ");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n🪸\nZ");
             app.document.raw.borrow_mut().history(false);
             assert_eq!(app.document.text(), "A\n🪸\nz");
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
                 "a\n🪸\nZ",
@@ -107,16 +113,20 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
                 Some(crate::project::Conflict::Changed(_))
             ));
             // Saving the other tab must still preflight the undone combine.
-            app.act(Command::File("a.rs".into()), w, cx);
+            app.act(Command::Files(files::Command::Open("a.rs".into())), w, cx);
             let other = app.document.text();
             app.document.raw.borrow_mut().insert("// pending");
-            app.act(Command::SaveAll, w, cx);
+            app.act(Command::Files(files::Command::SaveAll), w, cx);
             assert_eq!(std::fs::read_to_string(bulk.join("a.rs")).unwrap(), other);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n🪸\nZ");
             app.document.raw.borrow_mut().history(false);
-            app.act(Command::File("merge.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("merge.txt".into())),
+                w,
+                cx,
+            );
             app.document.raw.borrow_mut().history(true);
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ");
             app.document.raw.borrow_mut().history(false);
             app.capture();
@@ -131,15 +141,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
 
             // Even an edit made after Combine can be part of the last saved base.
             app.document.raw.borrow_mut().insert("!");
-            app.act(Command::File("a.rs".into()), w, cx);
-            app.act(Command::SaveAll, w, cx);
+            app.act(Command::Files(files::Command::Open("a.rs".into())), w, cx);
+            app.act(Command::Files(files::Command::SaveAll), w, cx);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ!");
-            app.act(Command::File("merge.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("merge.txt".into())),
+                w,
+                cx,
+            );
             app.document.raw.borrow_mut().history(false);
             app.document.raw.borrow_mut().history(false);
             app.capture();
             app.document.raw.borrow_mut().history(true);
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ");
 
             // Undo and type in the same event, then restore from a fresh project.
@@ -156,7 +170,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::path
             app.begin_recovery(&data, true, false, w, cx);
             assert_eq!(app.document.text(), expected);
             assert!(app.project().current().unwrap().conflict.is_some());
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "A\n🪸\nZ");
             app.act(Command::Dismiss, w, cx);
         })
@@ -187,7 +201,9 @@ fn reading_position(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::p
     let window = AnyWindowHandle::from(handle);
     let open = |cx: &mut AsyncApp, file: &str| {
         handle
-            .update(cx, |app, w, cx| app.act(Command::File(file.into()), w, cx))
+            .update(cx, |app, w, cx| {
+                app.act(Command::Files(files::Command::Open(file.into())), w, cx)
+            })
             .unwrap();
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
     };
@@ -310,7 +326,11 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             app.capture();
             assert!(app.open(&folder, w, cx));
             app.display(w, cx);
-            app.act(Command::File("island.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("island.txt".into())),
+                w,
+                cx,
+            );
             app.act(Command::Find(find::Command::ShowReplace), w, cx);
             app.find.field.set("sea", (6, "Find"), 3, "", cx);
             app.find
@@ -374,7 +394,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             app.document.raw.borrow_mut().insert("my edit");
             app.act(Command::Find(find::Command::Show), w, cx);
             assert!(app.find.field.focused(w, cx));
-            app.prepare(&Command::CloseFile);
+            app.prepare(&Command::Files(files::Command::Close));
             let target = app.file_resolution(w, cx).unwrap();
             app.finish_file_resolution(target, Some(0), w, cx);
             assert!(app.document.focused(w, cx), "Keep open lost focus");
@@ -392,11 +412,11 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             app.finish_file_resolution(target, Some(2), w, cx);
             assert!(app.project().review);
             assert_eq!(app.project().current().unwrap().text, "my edit 🪸");
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             let target = app.file_resolution(w, cx).unwrap();
             app.finish_file_resolution(target, Some(1), w, cx);
             assert!(app.project().tabs.is_empty());
-            app.act(Command::ReopenFile, w, cx);
+            app.act(Command::Files(files::Command::Reopen), w, cx);
             assert_eq!(app.document.text(), "external change");
             for n in 0..36 {
                 let edit = format!("new version {n} 🌊");
@@ -409,7 +429,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
                 app.finish_file_resolution(target, Some(if save { 2 } else { 1 }), w, cx);
                 assert!(app.project().tabs.is_empty());
                 assert_eq!(app.editor.text(), "unrelated draft");
-                app.act(Command::ReopenFile, w, cx);
+                app.act(Command::Files(files::Command::Reopen), w, cx);
                 assert_eq!(app.document.text(), if save { edit } else { before });
                 assert_eq!(app.project().tabs, ["island.txt"]);
             }
@@ -430,7 +450,7 @@ async fn review_changes(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             app.capture();
             assert!(app.open(root, w, cx));
             app.display(w, cx);
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             let mut answer = agent::Answer::default();
             answer.status = "Complete";
             answer.tools.push(agent::Step {
@@ -484,7 +504,7 @@ async fn turn_restore(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std:
     ],[{"text":"created"}]]}).to_string()).unwrap();
     let run = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::NewChat, w, cx);
+            app.act(Command::Chats(chats::Command::New), w, cx);
             let (run, request) = super::scripted_review(app.project_mut(), "turn.json");
             let a = &mut app.project_mut().chat_mut().agent;
             a.show_review(run, request, true);
@@ -509,7 +529,10 @@ async fn turn_restore(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std:
                 if attempt == 0 {
                     app.work_mut().expanded = true;
                     app.act(
-                        Command::TurnFiles(crate::turn_files::Action::Review, run),
+                        Command::Turns(turns::Command::Files(
+                            crate::turn_files::Action::Review,
+                            run,
+                        )),
                         w,
                         cx,
                     );
@@ -642,8 +665,12 @@ fn editor_locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::Files, w, cx);
-            app.act(Command::File("New Notes.md".into()), w, cx);
+            app.act(Command::Files(files::Command::Toggle), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("New Notes.md".into())),
+                w,
+                cx,
+            );
         })
         .unwrap();
     key(cx, forward);
@@ -671,11 +698,15 @@ fn editor_locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.document.text(), "z");
-            app.act(Command::File("aaa.txt".into()), w, cx);
-            app.act(Command::Project(2), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("aaa.txt".into())),
+                w,
+                cx,
+            );
+            app.act(Command::Chats(chats::Command::Project(2)), w, cx);
             assert!(!app.project().navigation.can_go(false));
             assert!(!app.project().navigation.can_go(true));
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
         })
         .unwrap();
     key(cx, back);
@@ -690,7 +721,7 @@ fn editor_locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.project().active.as_deref(), Some("aaa.txt"));
-            app.act(Command::CloseFile, w, cx);
+            app.act(Command::Files(files::Command::Close), w, cx);
             assert!(!app.project().buffers.contains_key("aaa.txt"));
         })
         .unwrap();
@@ -788,7 +819,11 @@ pub fn measure_status(items: Vec<Bounds<gpui::Pixels>>, _: &mut gpui::Window, _:
 fn click_location(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File("New Notes.md".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("New Notes.md".into())),
+                w,
+                cx,
+            );
             app.sidebar = false;
             app.dock_width = Some(px(386.));
             app.document.select_all();
@@ -863,12 +898,12 @@ fn click_location(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.choose(w, cx);
             assert_eq!(app.document.text(), "qa");
             assert_eq!(app.document.column(), 2);
-            app.act(Command::LocationBack, w, cx);
+            app.act(Command::Files(files::Command::LocationBack), w, cx);
             assert_eq!(app.document.selection(), Some(0..2));
             let name = "docs/long.txt";
             let long = "\n".repeat(1000) + &"x".repeat(1024);
             std::fs::write(app.project().root.join(name), &long).unwrap();
-            app.act(Command::File(name.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(name.into())), w, cx);
             app.document
                 .raw
                 .borrow_mut()
@@ -906,7 +941,7 @@ fn find_selection(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::pat
     std::fs::write(root.join(file), before).unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::File(file.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(file.into())), w, cx);
             app.document.raw.borrow_mut().select(8, 14);
         })
         .unwrap();
@@ -940,7 +975,7 @@ fn find_selection(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::pat
             assert_eq!(app.find.field.text(), "cafe\u{301}");
             assert_eq!(app.document.selection(), Some(0..before.len()));
             app.document.raw.borrow_mut().insert("reef reef");
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             let start = app.document.text().find("reef").unwrap();
             app.document.raw.borrow_mut().select(start, start + 4);
         })
@@ -983,7 +1018,9 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
     let path = root.join(name);
     fs::write(&path, "a 🪸 coast").unwrap();
     handle
-        .update(cx, |app, w, cx| app.act(Command::File(name.into()), w, cx))
+        .update(cx, |app, w, cx| {
+            app.act(Command::Files(files::Command::Open(name.into())), w, cx)
+        })
         .unwrap();
     list_key(handle, cx, crate::keys::hint("cmd-f", "ctrl-f"));
     handle
@@ -1023,10 +1060,10 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             let b = app.project().current().unwrap();
             assert!(b.dirty());
             assert_eq!(b.baseline(), "other tool");
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert_eq!(fs::read_to_string(&path).unwrap(), "other tool");
             assert!(app.notice.problem.is_some());
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             assert!(app.document.text().contains("other tool"));
             fs::write(&path, "fresh baseline").unwrap();
             app.refresh_visible(w, cx);
@@ -1037,7 +1074,7 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
         .update(cx, |app, w, cx| {
             assert!(app.document.text().contains("fresh baseline"));
             assert!(app.document.text().contains("my edit"));
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             fs::remove_file(&path).unwrap();
             app.refresh_visible(w, cx);
         })
@@ -1052,17 +1089,21 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             ));
             fs::write(&path, "🪸 bay 🪸 coast").unwrap();
             app.refresh_visible(w, cx);
-            app.act(Command::File("New Notes.md".into()), w, cx);
-            app.act(Command::Project(2), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("New Notes.md".into())),
+                w,
+                cx,
+            );
+            app.act(Command::Chats(chats::Command::Project(2)), w, cx);
         })
         .unwrap();
     settle(handle, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.index, 2);
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
             assert_eq!(app.document.text(), "qa");
-            app.act(Command::File(name.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(name.into())), w, cx);
             assert_eq!(app.document.text(), "my edit");
             assert!(app.project().current().unwrap().conflict.is_none());
         })
@@ -1073,9 +1114,9 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             assert_eq!(app.document.text(), "🪸 bay 🪸 coast");
             let neighbor = "docs/neighbor.txt";
             fs::write(root.join(neighbor), "neighbor").unwrap();
-            app.act(Command::File(neighbor.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(neighbor.into())), w, cx);
             fs::write(&path, "while hidden").unwrap();
-            app.act(Command::CloseFile, w, cx);
+            app.act(Command::Files(files::Command::Close), w, cx);
             assert_eq!(app.project().active.as_deref(), Some(name));
         })
         .unwrap();
@@ -1090,12 +1131,12 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
             app.refresh_visible(w, cx);
             app.document.select_all();
             app.document.raw.borrow_mut().insert("saved version");
-            app.act(Command::Save, w, cx);
+            app.act(Command::Files(files::Command::Save), w, cx);
             assert!(app.project().editor_scan.is_none());
             assert_eq!(fs::read_to_string(&path).unwrap(), "saved version");
-            app.act(Command::Project(2), w, cx);
+            app.act(Command::Chats(chats::Command::Project(2)), w, cx);
             fs::write(&path, "while away").unwrap();
-            app.act(Command::Project(1), w, cx);
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
         })
         .unwrap();
     settle(handle, cx).await;
@@ -1110,13 +1151,17 @@ async fn editor_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &st
         .update(cx, |app, w, cx| {
             let file = "docs/twice.txt";
             fs::write(root.join(file), "a\nb\nc").unwrap();
-            app.act(Command::File(file.into()), w, cx);
+            app.act(Command::Files(files::Command::Open(file.into())), w, cx);
             app.document.select_all();
             app.document.raw.borrow_mut().insert("A\nb\nc");
             fs::write(root.join(file), "a\nb\nC").unwrap();
-            app.act(Command::Review, w, cx);
-            app.act(Command::Review, w, cx);
-            app.act(Command::CombineEdits(app.index, file.into()), w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
+            app.act(
+                Command::Files(files::Command::CombineEdits(app.index, file.into())),
+                w,
+                cx,
+            );
             assert_eq!(app.document.text(), "A\nb\nC");
             app.document.raw.borrow_mut().history(false);
             app.document.raw.borrow_mut().history(false);
@@ -1149,7 +1194,11 @@ async fn terminal_refresh(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &
     fs::write(&path, "old\ncoast").unwrap();
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::FileAt("docs/pulse.txt".into(), 2, 3), w, cx);
+            app.act(
+                Command::Files(files::Command::OpenAt("docs/pulse.txt".into(), 2, 3)),
+                w,
+                cx,
+            );
             assert_eq!(app.document.text(), "old\ncoast");
             let data = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());
             let terminal = crate::terminal::Terminal::launch(root, &data, 16, 80).unwrap();

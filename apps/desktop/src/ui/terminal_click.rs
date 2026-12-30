@@ -26,7 +26,7 @@ impl TerminalPress {
     }
 
     pub(super) fn command(self) -> Command {
-        Command::OpenOutputAt(self.target, self.token)
+        Command::Terminal(terminal::Command::OpenOutputAt(self.target, self.token))
     }
 }
 

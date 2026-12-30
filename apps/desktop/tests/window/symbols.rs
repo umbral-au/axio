@@ -1,6 +1,6 @@
 //! Exercise the editor's live text and a choice from an older list.
 use super::{AsyncApp, Axio, Command, WindowHandle, lines::history, list_key};
-use crate::{keys::hint, project::Selection};
+use crate::{files, keys::hint, project::Selection};
 use gpui::{AnyWindowHandle, MouseDownEvent, MouseUpEvent, PlatformInput};
 
 pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -17,7 +17,11 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let path = app.project().root.join("outline.rs");
             std::fs::write(&path, DISK).unwrap();
-            app.act(Command::File("outline.rs".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("outline.rs".into())),
+                w,
+                cx,
+            );
             assert!(app.document.recover(app.document.revision(), LIVE));
             let at = Selection::surviving(LIVE, LIVE, before..before + 4, false).unwrap();
             assert!(app.document.restore_location(at));
@@ -150,10 +154,14 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(std::fs::read_to_string(path).unwrap(), DISK);
     handle
         .update(cx, |app, w, cx| {
-            app.act(Command::GoToSymbol, w, cx);
+            app.act(Command::Files(files::Command::GoToSymbol), w, cx);
             let old = app.picker.as_ref().unwrap().entries[0].command.clone();
             std::fs::write(app.project().root.join("outline.txt"), DISK).unwrap();
-            app.act(Command::File("outline.txt".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("outline.txt".into())),
+                w,
+                cx,
+            );
             assert_eq!(app.project().active.as_deref(), Some("outline.txt"));
             app.act(Command::Commands, w, cx);
             let commands = app.picker.as_ref().unwrap();
@@ -161,12 +169,16 @@ pub fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 !commands
                     .entries
                     .iter()
-                    .any(|e| matches!(e.command, Command::GoToSymbol)),
+                    .any(|e| matches!(e.command, Command::Files(files::Command::GoToSymbol))),
                 "unsupported file offered a symbol list"
             );
             app.act(Command::CancelField, w, cx);
-            app.act(Command::File("outline.rs".into()), w, cx);
-            app.act(Command::GoToSymbol, w, cx);
+            app.act(
+                Command::Files(files::Command::Open("outline.rs".into())),
+                w,
+                cx,
+            );
+            app.act(Command::Files(files::Command::GoToSymbol), w, cx);
             app.select_entry(old, w, cx);
             assert!(
                 app.picker.is_some(),

@@ -97,7 +97,7 @@ impl Axio {
                     w.prevent_default();
                     cx.stop_propagation();
                     if current(app) && app.fits_terminal_pair(w, cx) {
-                        app.act(Command::SelectTerminal(id), w, cx);
+                        app.act(Command::Terminal(terminal::Command::Select(id)), w, cx);
                     }
                 }),
             )

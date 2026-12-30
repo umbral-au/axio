@@ -25,18 +25,24 @@ impl Axio {
         let level = choice.reasoning.unwrap_or("Default");
         controls
             .child(
-                button("model", short, Icon::Down, Command::Model, cx)
-                    .flex_shrink(1.)
-                    .min_w_0()
-                    .max_w(px(240.))
-                    .aria_label(format!("Model for this chat, {model}")),
+                button(
+                    "model",
+                    short,
+                    Icon::Down,
+                    Command::Models(models::Command::Open),
+                    cx,
+                )
+                .flex_shrink(1.)
+                .min_w_0()
+                .max_w(px(240.))
+                .aria_label(format!("Model for this chat, {model}")),
             )
             .child(
                 button(
                     "reasoning",
                     format!("Reasoning: {level}"),
                     Icon::Down,
-                    Command::Choose(crate::choice::Pick::Levels),
+                    Command::Models(models::Command::Choose(crate::choice::Pick::Levels)),
                     cx,
                 )
                 .flex_shrink(1.)

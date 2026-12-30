@@ -112,6 +112,35 @@ fn on_a_test_machine() -> bool {
     std::env::var_os("CI").is_some()
 }
 
+#[cfg(any(test, feature = "window-trial"))]
+pub(crate) fn check_trash_guard() {
+    // Even without the guard, a path containing NUL cannot reach the system.
+    let panic = std::panic::catch_unwind(|| Trash::System.take(Path::new("invalid\0"), (0, 0)))
+        .expect_err("the system Trash was not guarded");
+    assert_eq!(
+        panic.downcast_ref::<&str>().copied(),
+        Some("a test reached for the real Trash")
+    );
+}
+
+#[test]
+fn the_system_trash_is_guarded_outside_ci() {
+    const CHILD: &str = "AXIO_TEST_TRASH_GUARD";
+    if std::env::var_os(CHILD).is_some() {
+        check_trash_guard();
+        return;
+    }
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", std::thread::current().name().unwrap()])
+        .env_remove("CI")
+        .env_remove("AXIO_TRIAL_TRASH")
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success() && out.contains("1 passed;"), "{run:?}");
+}
+
 #[cfg(axio_appkit)]
 fn system(folder: &Path) -> Result<PathBuf, String> {
     use std::ffi::{CString, OsStr};
@@ -325,6 +354,19 @@ mod tests {
             fs::write(folder.join("tide.txt"), name).unwrap();
             folder
         }
+    }
+
+    #[test]
+    fn a_folder_coming_back_cannot_replace_even_an_empty_folder() {
+        let f = Fixture::new("occupied");
+        let trash = Trash::Folder(f.0.clone());
+        let away = f.folder("away");
+        let here = f.0.join("here");
+        fs::create_dir(&here).unwrap();
+        let before = here.metadata().unwrap().ino();
+        assert!(trash.back(&away, &here).is_err());
+        assert_eq!(here.metadata().unwrap().ino(), before);
+        assert_eq!(fs::read(away.join("tide.txt")).unwrap(), b"away");
     }
 
     #[test]

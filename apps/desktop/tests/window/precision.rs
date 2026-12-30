@@ -1,6 +1,6 @@
 //! Search real editor buffers. Verify the filters also govern the edit.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
-use crate::{find, search};
+use crate::{files, find, search};
 use gpui::{Bounds, Focusable, Pixels, px};
 
 thread_local! {
@@ -39,7 +39,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             let path = app.project().root.join("ports.rs");
             std::fs::write(&path, SOURCE).unwrap();
-            app.act(Command::File("ports.rs".into()), w, cx);
+            app.act(
+                Command::Files(files::Command::Open("ports.rs".into())),
+                w,
+                cx,
+            );
             app.act(Command::Find(find::Command::Show), w, cx);
             app.find.field.set("port", (6, "Find"), 4, "", cx);
             app.update_find(0);
@@ -94,7 +98,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.document.text(), EDIT);
             assert_eq!(app.find.count, "No matches");
             assert_eq!(std::fs::read_to_string(&path).unwrap(), SOURCE);
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             assert!(app.project().review);
             app.act(Command::Find(find::Command::Show), w, cx);
             app.update_find(0);
@@ -102,7 +106,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             let review = app.document.text();
             app.act(Command::Find(find::Command::ReplaceAll), w, cx);
             assert_eq!(app.document.text(), review);
-            app.act(Command::Review, w, cx);
+            app.act(Command::Files(files::Command::Review), w, cx);
             assert_eq!(app.document.text(), EDIT);
             #[cfg(axio_appkit)]
             // SAFETY: only this trial's editor on the main thread.

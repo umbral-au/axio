@@ -485,6 +485,8 @@ enum Step {
     Moved,
     Looked,
     Aside,
+    #[cfg(test)]
+    Noted,
 }
 
 fn carry_out(
@@ -562,6 +564,8 @@ fn forget(plan: &Plan, at: &mut dyn FnMut(Step)) -> Result<(), String> {
     } else {
         // In case the folder comes back out of the Trash.
         aside::note(&plan.common, &plan.record, &plan.row);
+        #[cfg(test)]
+        at(Step::Noted);
         match aside::finish(&plan.common, &aside) {
             Ok(()) => return Ok(()),
             Err(why) => failed(why),

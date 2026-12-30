@@ -32,6 +32,24 @@ pub(crate) use place::long_snapshot;
 pub use place::{PageTarget, Place};
 use std::path::Path;
 
+#[derive(Clone)]
+pub enum Command {
+    IndexFile(std::sync::Arc<review::IndexTarget>),
+    CommitStaged,
+    ReviewCommit(String),
+    AddPatch(PatchTarget),
+    CommentLine(CommentTarget),
+    PullRequest(pull_request::Action),
+    Toggle,
+    Compare,
+    CompareScope(Scope),
+    Lines,
+    Open(usize, Location),
+    Patch(usize),
+    PatchPage(PageTarget),
+    ReviewDraft(String),
+}
+
 #[cfg(test)]
 fn inspect(root: &Path) -> Result<Snapshot, &'static str> {
     inspect_scope(root, Scope::Tracked)

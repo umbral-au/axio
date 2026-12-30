@@ -24,7 +24,13 @@ impl Axio {
         action: Action,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        button(id, label, None, Command::PullRequest(action), cx)
+        button(
+            id,
+            label,
+            None,
+            Command::Changes(changes::Command::PullRequest(action)),
+            cx,
+        )
     }
 
     fn pull_work(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -153,7 +159,7 @@ impl Axio {
                             ("failed-check", n),
                             check.name.clone(),
                             Icon::Reveal,
-                            Command::PullRequest(Action::BrowseCheck(n)),
+                            Command::Changes(changes::Command::PullRequest(Action::BrowseCheck(n))),
                             cx,
                         )
                         .max_w_full()
@@ -186,7 +192,9 @@ impl Axio {
                             format!("remote-{name}"),
                             name.clone(),
                             None,
-                            Command::PullRequest(Action::Remote(name.clone())),
+                            Command::Changes(changes::Command::PullRequest(Action::Remote(
+                                name.clone(),
+                            ))),
                             cx,
                         )
                         .bg(ACTION_SECONDARY),
@@ -259,7 +267,7 @@ impl Axio {
                             "pull-draft",
                             "As a draft",
                             on.then_some(Icon::Check),
-                            Command::PullRequest(Action::Draft(!on)),
+                            Command::Changes(changes::Command::PullRequest(Action::Draft(!on))),
                             cx,
                         )
                         .aria_toggled(if on { Toggled::True } else { Toggled::False })
@@ -289,7 +297,7 @@ impl Axio {
                         "look-pull",
                         "Look again",
                         None,
-                        Command::PullRequest(Action::Look),
+                        Command::Changes(changes::Command::PullRequest(Action::Look)),
                         cx,
                     )
                 } else {
@@ -302,7 +310,7 @@ impl Axio {
                             format!("{}…", verb(plan))
                         },
                         None,
-                        Command::PullRequest(Action::Send),
+                        Command::Changes(changes::Command::PullRequest(Action::Send)),
                         cx,
                     )
                 }),

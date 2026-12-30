@@ -6,6 +6,7 @@ use super::interaction::draw;
 use super::pictures::{act, says, told};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::press;
+use crate::{chats, models, settings, turns};
 use std::path::{Path, PathBuf};
 
 const DRAFT: &str = "Which reef is this?";
@@ -69,11 +70,15 @@ fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
             app.last_choice = Default::default();
             app.load_last_choice();
             assert_eq!(app.last_choice, chosen);
-            app.act(Command::ClearPreferences, w, cx);
+            app.act(
+                Command::Settings(settings::Command::ClearPreferences),
+                w,
+                cx,
+            );
             assert_eq!(app.last_choice, Default::default());
             app.load_last_choice();
             assert_eq!(app.last_choice, Default::default());
-            app.act(Command::Project(from), w, cx);
+            app.act(Command::Chats(chats::Command::Project(from)), w, cx);
             assert_eq!(app.project().chat().agent.choice, chosen);
         })
         .unwrap();
@@ -87,7 +92,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
             app.editor.raw.borrow_mut().insert(DRAFT);
-            app.act(Command::Ask, w, cx);
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
         })
         .unwrap();
     // A message without a model leads to the list, and the plan is on top.
@@ -110,7 +115,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     told(handle, cx, "cancelled. Nothing was changed").await;
 
     // The second is declined in the browser.
-    act(handle, cx, Command::SignIn);
+    act(handle, cx, Command::Settings(settings::Command::SignIn));
     open(handle, cx, &tool).await;
     browser("refuse");
     ended(handle, cx).await;
@@ -118,12 +123,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     // The next try takes the place of that message. Asking again while it waits
     // offers to stop it, and Enter keeps it.
-    act(handle, cx, Command::SignIn);
+    act(handle, cx, Command::Settings(settings::Command::SignIn));
     open(handle, cx, &tool).await;
     handle
         .read_with(cx, |app, _| assert_eq!(app.notice.problem, None))
         .unwrap();
-    act(handle, cx, Command::SignIn);
+    act(handle, cx, Command::Settings(settings::Command::SignIn));
     next_question(handle, cx, "Waiting for your browser").await;
     answer(handle, cx, 0).await;
     browser("approve");
@@ -140,13 +145,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             agent.set_web_search(true);
         })
         .unwrap();
-    act(handle, cx, Command::Model);
+    act(handle, cx, Command::Models(models::Command::Open));
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
     pick(handle, cx, 0);
     told(handle, cx, "Web search is off now: ").await;
 
     // A model that needs a key offers the plan next to the key.
-    act(handle, cx, Command::Model);
+    act(handle, cx, Command::Models(models::Command::Open));
     until(handle, cx, "the models", |app| app.picker.is_some()).await;
     pick(handle, cx, openai);
     handle
@@ -156,14 +161,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     remembered(handle, cx, &tool);
-    act(handle, cx, Command::Ask);
+    act(handle, cx, Command::Turns(turns::Command::Ask));
     next_question(handle, cx, "OpenAI API key").await;
     choose(handle, cx, 2);
     next_question(handle, cx, QUESTION).await;
     answer(handle, cx, 0).await;
 
     // One that still waits ends with the app. The check script looks at that.
-    act(handle, cx, Command::SignIn);
+    act(handle, cx, Command::Settings(settings::Command::SignIn));
     open(handle, cx, &tool).await;
     handle
         .read_with(cx, |app, _| {

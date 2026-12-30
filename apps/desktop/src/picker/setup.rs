@@ -96,8 +96,11 @@ impl Picker {
         self.query = Some(query.to_owned());
         self.entries.clear();
         let mut add = |label: String, hint: &str, change: Change| {
-            self.entries
-                .push(Entry::new(label, hint, Command::ChangeSetUp(change)));
+            self.entries.push(Entry::new(
+                label,
+                hint,
+                Command::Worktrees(crate::worktrees::Command::ChangeSetUp(change)),
+            ));
         };
         if chooser.damaged {
             add(
@@ -367,7 +370,7 @@ impl SetUp {
         Entry::new(
             format!("{}…", self.title()),
             self.doing(),
-            Command::ShowSetUp,
+            Command::Worktrees(crate::worktrees::Command::ShowSetUp),
         )
     }
 
@@ -378,7 +381,11 @@ impl SetUp {
             rows: Rows {
                 entries: actions
                     .map(|(label, hint, act)| {
-                        Entry::new(label.into(), hint, Command::SetUpAct(act))
+                        Entry::new(
+                            label.into(),
+                            hint,
+                            Command::Worktrees(crate::worktrees::Command::SetUpAct(act)),
+                        )
                     })
                     .collect(),
                 ..Default::default()
@@ -923,7 +930,11 @@ impl Axio {
                 if let Some((project, chat)) = self.home(&waiting)
                     && (project, chat) != (self.index, self.project().selected)
                 {
-                    self.act(Command::Chat(project, chat), window, cx);
+                    self.act(
+                        Command::Chats(chats::Command::Show(project, chat)),
+                        window,
+                        cx,
+                    );
                 }
                 self.notice.problem = None;
                 self.send_waiting(window, cx);
@@ -1033,7 +1044,9 @@ mod tests {
         assert_eq!(labels(&picker), all);
         assert!(matches!(
             picker.choice(),
-            Some(Command::ChangeSetUp(Change::RunNothing))
+            Some(Command::Worktrees(crate::worktrees::Command::ChangeSetUp(
+                Change::RunNothing
+            )))
         ));
         picker.search("notes");
         let run = |command: &str| format!("Run {command} in each new worktree");
@@ -1229,7 +1242,12 @@ mod tests {
         one.state = State::Ready;
         assert_eq!(acts(&one), [Act::Hide, Act::Leave]);
         let panel = one.panel();
-        assert!(matches!(panel.choice(), Some(Command::SetUpAct(Act::Hide))));
+        assert!(matches!(
+            panel.choice(),
+            Some(Command::Worktrees(crate::worktrees::Command::SetUpAct(
+                Act::Hide
+            )))
+        ));
     }
 
     /// What a restart in the middle would find.

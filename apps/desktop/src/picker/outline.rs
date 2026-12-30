@@ -51,11 +51,11 @@ impl Picker {
             let mut entry = Entry::new(
                 label,
                 &format!("{} · Line {}", symbol.kind, symbol.line),
-                Command::JumpToSymbol(SymbolJump {
+                Command::Files(files::Command::JumpToSymbol(SymbolJump {
                     source: source.clone(),
                     line: symbol.line,
                     range: symbol.range,
-                }),
+                })),
             );
             entry.searchable = folded(&symbol.name);
             picker.entries.push(entry);
@@ -68,7 +68,7 @@ impl Picker {
         self.symbols.as_ref().is_some_and(|source| Arc::ptr_eq(source, &jump.source))
             && self.query.as_ref() == Some(&folded(query))
             && self.matches.iter().any(|&index| {
-                matches!(&self.entries[index].command, Command::JumpToSymbol(hit) if hit.range == jump.range)
+                matches!(&self.entries[index].command, Command::Files(files::Command::JumpToSymbol(hit)) if hit.range == jump.range)
             })
     }
 }
@@ -128,7 +128,7 @@ mod tests {
         assert_eq!((list.matches.len(), list.total), (ROW_LIMIT, 120));
         list.search("rm:119");
         assert_eq!(list.matches, [118]);
-        let Some(Command::JumpToSymbol(jump)) = list.choice() else {
+        let Some(Command::Files(files::Command::JumpToSymbol(jump))) = list.choice() else {
             panic!()
         };
         assert!(list.shows_symbol(&jump, "rm:119"));
@@ -147,7 +147,7 @@ mod tests {
         let text = "# 🌊\n# cafe\u{301}\n# Next";
         let mut list = outline(text);
         list.search("CAFÉ");
-        let Some(Command::JumpToSymbol(jump)) = list.choice() else {
+        let Some(Command::Files(files::Command::JumpToSymbol(jump))) = list.choice() else {
             panic!("missing accented name")
         };
         assert_eq!(&text[jump.range.clone()], "cafe\u{301}");

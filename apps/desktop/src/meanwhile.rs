@@ -213,7 +213,7 @@ impl Axio {
             && self.find.surface.is_none()
             && self.editor.text() == self.project().chat().note;
         // A page would hide a question that is on screen already.
-        let asks = self.project().chat().agent.pending_review().is_some();
+        let asks = self.project().chat().agent.asks().is_some();
         if idle && !asks {
             self.tell(said);
             self.toggle_page(page::Page::Activity, window, cx);
@@ -249,7 +249,7 @@ impl Axio {
         let mut projects = self.projects.iter().enumerate();
         let found = projects.find_map(|(i, p)| Some((i, p.work.chats.iter().position(holds)?)));
         if let Some((i, n)) = found {
-            self.act(Command::Chat(i, n), window, cx);
+            self.act(Command::Chats(chats::Command::Show(i, n)), window, cx);
         }
     }
 

@@ -94,18 +94,43 @@ impl Axio {
 // These change nothing in the main area, open a list above the page, or
 // close the page themselves once they have something to show.
 pub fn keeps_page(cmd: &Command, index: usize) -> bool {
-    use Command::*;
     match cmd {
         // Folds the project whose chat is under the page.
-        Project(i) => *i == index && *i != 0,
-        ActivityList | ActivityFilter(_) | Commands | Settings | Shortcuts | QuickOpen
-        | RecentProjects | DictationWords => true,
-        Sidebar | Narrower | Wider | Search | CancelField | SearchSaved | SearchMessages
-        | SavedPage(..) | LoadSaved | Archived | Step(_) | Region(_) => true,
-        Dismiss | ToggleAttention | Notify(_) | ChooseNotifications | SavePreferences
-        | ClearPreferences | Reveal | CloseWindow | Voice(_) => true,
-        Pick | Returned(_) | NextReview | NextUnread => true,
-        SetUpAct(act) => *act != picker::setup::Act::Start,
+        Command::Chats(chats::Command::Project(i)) => *i == index && *i != 0,
+        Command::Activity(activity::Command::List)
+        | Command::Activity(activity::Command::Filter(_))
+        | Command::Commands
+        | Command::Settings(settings::Command::Open)
+        | Command::Shortcuts
+        | Command::Files(files::Command::QuickOpen)
+        | Command::Chats(chats::Command::RecentProjects)
+        | Command::Voice(voice::Command::Words) => true,
+        Command::Sidebar
+        | Command::Narrower
+        | Command::Wider
+        | Command::Chats(chats::Command::Search)
+        | Command::CancelField
+        | Command::Chats(chats::Command::SearchSaved)
+        | Command::Chats(chats::Command::SearchMessages)
+        | Command::Chats(chats::Command::SavedPage(..))
+        | Command::Chats(chats::Command::LoadSaved)
+        | Command::Chats(chats::Command::Archived)
+        | Command::Step(_)
+        | Command::Region(_) => true,
+        Command::Dismiss
+        | Command::Activity(activity::Command::ToggleAttention)
+        | Command::Activity(activity::Command::Notify(_))
+        | Command::Activity(activity::Command::ChooseNotifications)
+        | Command::Settings(settings::Command::SavePreferences)
+        | Command::Settings(settings::Command::ClearPreferences)
+        | Command::Chats(chats::Command::Reveal)
+        | Command::CloseWindow
+        | Command::Voice(voice::Command::Input(_)) => true,
+        Command::Chats(chats::Command::Pick)
+        | Command::Activity(activity::Command::Returned(_))
+        | Command::Activity(activity::Command::NextReview)
+        | Command::Activity(activity::Command::NextUnread) => true,
+        Command::Worktrees(worktrees::Command::SetUpAct(act)) => *act != picker::setup::Act::Start,
         _ => cmd.changes_text_size(),
     }
 }
@@ -118,9 +143,15 @@ mod tests {
     #[test]
     fn the_steps_of_a_set_up_lie_above_a_page() {
         for act in [Act::Hide, Act::Cancel, Act::Again, Act::Leave] {
-            assert!(keeps_page(&Command::SetUpAct(act), 1), "{act:?}");
+            assert!(
+                keeps_page(&Command::Worktrees(worktrees::Command::SetUpAct(act)), 1),
+                "{act:?}"
+            );
         }
         // This one shows the chat that the prompt goes to.
-        assert!(!keeps_page(&Command::SetUpAct(Act::Start), 1));
+        assert!(!keeps_page(
+            &Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)),
+            1
+        ));
     }
 }

@@ -58,6 +58,53 @@ mod tests {
     use crate::project::fixture;
 
     #[test]
+    fn setup_and_unfinished_share_one_lease_and_reopen_unchanged() {
+        let (data, main, folder) = (fixture(), fixture(), fixture());
+        let path = FILE.path(&data, &main);
+        let pending = path.with_file_name("pending");
+        let choices = || setup::Choices::open(&data, &main);
+        let setup = setup::Setup {
+            files: vec!["dev.local".into()],
+            command: "make ready".into(),
+        };
+        let held = choices().unwrap();
+        crate::disk::create(&pending).unwrap();
+        assert!(note(&data, &main, &folder, true).is_err());
+        assert!(pending.exists() && !path.exists());
+        fs::remove_file(&pending).unwrap();
+        held.write(&setup).unwrap();
+
+        let held = setup::wait(&data, &main, FILE).unwrap();
+        crate::disk::create(&pending).unwrap();
+        assert!(choices().is_err());
+        assert!(pending.exists());
+        drop(held);
+        note(&data, &main, &folder, true).unwrap();
+        assert!(!pending.exists());
+
+        let bytes =
+            || [path.with_file_name("setup.json"), path.clone()].map(|p| fs::read(p).unwrap());
+        let saved = bytes();
+        let project = fingerprint(main.as_os_str().as_encoded_bytes());
+        let tag = tag(&folder).unwrap();
+        let expected = [
+            r#"{"project":"@P","version":1,"files":["dev.local"],"command":"make ready"}"#,
+            r#"{"project":"@P","version":1,"folders":["@F"]}"#,
+        ];
+        for (raw, text) in saved.iter().zip(expected) {
+            #[cfg(windows)]
+            let raw = &windows::protect(raw.clone(), false).unwrap();
+            assert_eq!(
+                raw,
+                text.replace("@P", &project).replace("@F", &tag).as_bytes()
+            );
+        }
+        assert_eq!(choices().unwrap().read().unwrap(), setup);
+        assert_eq!(among(&data, &main, &[&folder]), [&*folder]);
+        assert_eq!(bytes(), saved);
+    }
+
+    #[test]
     fn a_folder_counts_until_its_set_up_ended_or_another_takes_its_place() {
         let (data, main, new) = (fixture(), fixture(), fixture());
         let (one, two) = (new.join("one"), new.join("two"));

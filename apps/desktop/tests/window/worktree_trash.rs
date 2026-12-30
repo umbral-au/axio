@@ -7,6 +7,7 @@ use super::pictures::{act, says, told};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::changes::worktrees::lost;
 use crate::changes::worktrees::remove::MISSING;
+use crate::{chats, files, prompt, worktrees};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -77,6 +78,7 @@ fn root_of(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> PathBuf {
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    crate::changes::worktrees::trash::check_trash_guard();
     let root = root_of(handle, cx);
     let (saved, work) = (
         root.with_file_name("lagoon-saved"),
@@ -123,7 +125,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             (at(&root).unwrap(), at(&work).unwrap())
         })
         .unwrap();
-    act(handle, cx, Command::RemoveThisWorktree);
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::RemoveThis),
+    );
     next_question(handle, cx, "Axio keeps this worktree for now").await;
     answer(handle, cx, 1).await;
     assert!(work.join("new.txt").is_file());
@@ -138,8 +144,12 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // A project that has to stay open leaves the one on screen selected, so
     // the text there is not kept for the other one.
     std::fs::write(work.join("lost.txt"), "tide").unwrap();
-    act(handle, cx, Command::File("lost.txt".into()));
-    act(handle, cx, Command::Project(here));
+    act(
+        handle,
+        cx,
+        Command::Files(files::Command::Open("lost.txt".into())),
+    );
+    act(handle, cx, Command::Chats(chats::Command::Project(here)));
     super::launch::write(handle, cx, "Only for the shore");
     std::fs::remove_file(work.join("lost.txt")).unwrap();
     choose(handle, cx, "work").await;
@@ -163,20 +173,28 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     std::fs::write(work.join("lost.txt"), "tide").unwrap();
-    act(handle, cx, Command::Project(there));
-    act(handle, cx, Command::CloseFile);
+    act(handle, cx, Command::Chats(chats::Command::Project(there)));
+    act(handle, cx, Command::Files(files::Command::Close));
     std::fs::remove_file(work.join("lost.txt")).unwrap();
 
     // Another command cancels the check, so nothing is asked later.
-    act(handle, cx, Command::RemoveThisWorktree);
-    act(handle, cx, Command::Draft);
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::RemoveThis),
+    );
+    act(handle, cx, Command::Prompt(prompt::Command::Draft));
     cx.background_executor()
         .timer(Duration::from_millis(1500))
         .await;
     assert!(!handle.read_with(cx, |app, _| app.confirming).unwrap());
 
     // A file that appears while the question is open stops the removal.
-    act(handle, cx, Command::RemoveThisWorktree);
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::RemoveThis),
+    );
     agree_once(handle, cx).await;
     std::fs::write(work.join("late.txt"), "tide").unwrap();
     answer(handle, cx, 1).await;
@@ -192,7 +210,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.display(w, cx);
         })
         .unwrap();
-    act(handle, cx, Command::RemoveThisWorktree);
+    act(
+        handle,
+        cx,
+        Command::Worktrees(worktrees::Command::RemoveThis),
+    );
     agree_once(handle, cx).await;
     answer(handle, cx, 1).await;
     until(handle, cx, "the removal", |app| !app.creating_worktree).await;
@@ -225,7 +247,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     next_question(handle, cx, lost::TITLE).await;
     answer(handle, cx, 0).await;
     until(handle, cx, "the answer", |app| !app.confirming).await;
-    act(handle, cx, Command::GetWorktreeBack);
+    act(handle, cx, Command::Worktrees(worktrees::Command::GetBack));
     next_question(handle, cx, lost::TITLE).await;
     answer(handle, cx, 0).await;
     until(handle, cx, "the answer", |app| !app.confirming).await;
