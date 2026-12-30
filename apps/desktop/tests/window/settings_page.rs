@@ -83,10 +83,20 @@ pub(super) fn describe(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String 
             app.act(Command::Settings(settings::Command::Open), w, cx)
         })
         .unwrap();
-    draw(handle, cx);
+    // The Mac's own text view draws the word itself.
+    let word = |cx: &mut AsyncApp| crate::runner::drawn(handle, cx, &"Search settings".into());
+    if cfg!(not(axio_appkit)) {
+        let (word, field) = (
+            word(cx),
+            crate::runner::drawn(handle, cx, &"settings-search".into()),
+        );
+        let starts = field.unwrap().left() + gpui::px(crate::editor::TEXT_LEFT);
+        assert_eq!(word.expect("an empty search says nothing").left(), starts);
+    }
     for _ in 0..2 {
         list_key(handle, cx, "q");
     }
+    assert!(word(cx).is_none(), "the word stands beside what was typed");
     handle
         .read_with(cx, |app, _| {
             let state = app.settings_page().unwrap();
