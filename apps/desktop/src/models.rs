@@ -1,6 +1,7 @@
 //! Which model answers in a chat and how hard it thinks.
 use super::*;
 pub mod choice;
+pub mod list;
 mod view;
 
 #[derive(Clone)]

@@ -1,12 +1,13 @@
 //! The chat's model and reasoning lists. The CLI lists both offline, and
 //! choosing only changes the flags of this chat's next turn.
 use super::*;
+use crate::Command;
 use crate::choice::{Catalogue, Choice, Lacks, Pick};
 use crate::pictures::Message;
 use crate::ui::muted;
 use gpui::{Div, ParentElement as _};
-use list::Fill;
-use std::borrow::Cow;
+use picker::{Entry, Picker, Place, ROW_LIMIT, Rows, list::Fill};
+use std::{borrow::Cow, sync::Arc};
 
 /// Which of a chat's choices a list offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,7 +26,7 @@ struct Models {
     listed: usize,
 }
 
-impl super::List for Models {
+impl picker::List for Models {
     fn title(&self, _: &Axio) -> Cow<'static, str> {
         "Model for this chat".into()
     }
@@ -79,7 +80,7 @@ impl Models {
 /// The reasoning levels of one model.
 struct Levels;
 
-impl super::List for Levels {
+impl picker::List for Levels {
     fn title(&self, _: &Axio) -> Cow<'static, str> {
         "Reasoning for this chat".into()
     }
@@ -204,11 +205,9 @@ impl Picker {
         Self::choices(Levels, entries)
     }
 
-    fn choices(list: impl super::List, entries: Vec<Entry>) -> Self {
-        let mut rows = Rows {
-            entries,
-            ..Default::default()
-        };
+    fn choices(list: impl picker::List, entries: Vec<Entry>) -> Self {
+        let mut rows = Rows::default();
+        rows.entries = entries;
         sift(&mut rows, "");
         Self::with(list, rows)
     }
@@ -233,7 +232,7 @@ const CHECKING: &str = "Checking the model…";
 const REPLACED: &str = "Checking the model… Your earlier send was cancelled. Nothing was sent.";
 
 #[derive(PartialEq)]
-pub(super) enum Purpose {
+pub(crate) enum Purpose {
     Send(Message),
     // Reviews this prompt for a new worktree.
     Worktree(Message),
@@ -249,7 +248,7 @@ pub struct Check {
 }
 
 impl Check {
-    pub(super) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
+    pub(crate) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
         Self {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),
@@ -267,7 +266,7 @@ impl Check {
             && self.purpose == other.purpose
     }
 
-    pub(super) fn owns(&self, chat: &crate::project::Chat) -> bool {
+    pub(crate) fn owns(&self, chat: &crate::project::Chat) -> bool {
         Arc::ptr_eq(&chat.queue_version, &self.owner)
     }
 
@@ -290,7 +289,7 @@ impl Axio {
     // Runs `done` with the models that apply here, unless the user moved to
     // another chat, changed this one or opened something else meanwhile.
     // Stop and approvals stay available, since the CLI can take seconds.
-    pub(super) fn list_models(
+    pub(crate) fn list_models(
         &mut self,
         purpose: Purpose,
         window: &mut Window,
@@ -337,7 +336,7 @@ impl Axio {
         .detach();
     }
 
-    pub(super) fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
+    pub(crate) fn superseded(&self, check: &Check, window: &Window) -> Option<&'static str> {
         if let Some(reason) = check.left(self.project().chat()) {
             return Some(reason);
         }
@@ -509,15 +508,17 @@ impl Axio {
     }
 }
 
+#[cfg(test)]
+fn search(picker: &mut Picker, typed: &str) {
+    let (list, rows) = picker.shown_mut::<Models>().unwrap();
+    list.search(rows, typed);
+}
+
 #[test]
 fn a_typed_model_id_is_offered_last_and_follows_the_query() {
     let row = r#"{"aliases":[],"credentials":"missing","default":true,"key_variable":"OPENAI_API_KEY","reasoning":["low"],"spec":"openai:gpt-tide"}"#;
     let list = Catalogue::parse(row, r#"{"key":"reasoning","value":null}"#).unwrap();
     let mut picker = Picker::models(Arc::new(list), &Choice::default());
-    let search = |p: &mut Picker, typed| {
-        let (list, rows) = p.shown_mut::<Models>().unwrap();
-        list.search(rows, typed);
-    };
     let labels = |p: &Picker| {
         let label = |i: &usize| p.entries[*i].label.clone();
         p.matches.iter().map(label).collect::<Vec<_>>()
@@ -583,7 +584,7 @@ fn the_list_offers_what_can_be_used_at_once_before_what_needs_a_key() {
         let none = r#"{"key":"reasoning","value":null}"#;
         let list = Catalogue::parse(&rows.join("\n"), none).unwrap();
         let mut picker = Picker::models(Arc::new(list), &Choice::default());
-        picker.search(query);
+        search(&mut picker, query);
         let label = |i: &usize| picker.entries[*i].label.clone();
         picker.matches.iter().map(label).collect::<Vec<_>>()
     };

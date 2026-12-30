@@ -9,7 +9,6 @@ mod decline;
 #[path = "worktrees/launch.rs"]
 pub(crate) mod launch;
 pub mod list;
-pub mod models;
 mod outline;
 mod paths;
 mod quick;

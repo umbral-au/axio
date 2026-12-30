@@ -2,8 +2,8 @@
 //! in its chat until the engine has started, so a failure never moves it. One
 //! that waited for a set-up stays until the engine says that its turn began.
 use super::branches::{CHECKOUT, Choice};
-use super::models::{Check, Purpose};
 use super::*;
+use crate::models::list::{Check, Purpose};
 use crate::pictures::Message;
 use changes::worktrees::{made::Made, setup, task};
 
