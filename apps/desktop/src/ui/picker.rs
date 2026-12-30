@@ -148,7 +148,8 @@ impl Axio {
                     .child(muted(hint).flex_shrink_0())
                     .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                     .when(returns.is_some(), |s| {
-                        s.cursor_pointer()
+                        s.capture_any_mouse_down(only_to_front)
+                            .cursor_pointer()
                             .hover(|s| s.bg(SURFACE_HOVER))
                             .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
                             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {

@@ -403,6 +403,17 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let now = twice(cx, row, title);
     assert_eq!(now, ((false, true), String::new(), (1, follows)));
 
+    // Close does nothing that somebody has to be protected from.
+    for marked in [true, false] {
+        handle
+            .update(cx, |app, w, cx| app.act(Command::Commands, w, cx))
+            .unwrap();
+        draw(handle, cx);
+        let close = button(cx, "dismiss-picker");
+        click_to_the_front(handle, cx, close.center(), marked);
+        assert!(!state(cx).0.0, "Commands stayed open");
+    }
+
     write(cx, "after");
     let queue = button(cx, "queue");
     let now = twice(cx, queue, "Queue");

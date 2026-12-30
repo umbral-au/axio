@@ -1,7 +1,7 @@
 //! The lines that a replacement would change, before anything does.
 use super::*;
 use crate::theme::*;
-use crate::ui::{Icon, PRIMARY, button, button_in, column, muted, row};
+use crate::ui::{Icon, PRIMARY, button, button_in, column, muted, only_to_front, row};
 use gpui::{Div, FontWeight, Role, Toggled, div};
 
 impl Axio {
@@ -48,7 +48,8 @@ impl Axio {
                     .aria_selected(picker.selected == n)
                     .when(picker.selected == n, |s| s.bg(SURFACE_SELECTED))
                     .when(!panel.confirming(), |s| {
-                        s.cursor_pointer()
+                        s.capture_any_mouse_down(only_to_front)
+                            .cursor_pointer()
                             .hover(|s| s.bg(SURFACE_HOVER))
                             .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                             .on_click(cx.listener(move |app, _, w, cx| app.act(cmd.clone(), w, cx)))
@@ -117,7 +118,8 @@ impl Axio {
                     }),
             )
             .when(!panel.confirming(), |s| {
-                s.child(button("toggle-replacements", toggle, None, all, cx))
+                let toggle = button("toggle-replacements", toggle, None, all, cx);
+                s.child(toggle.capture_any_mouse_down(only_to_front))
             })
             .when(panel.confirming(), |s| {
                 s.child(button(
@@ -128,7 +130,11 @@ impl Axio {
                     cx,
                 ))
             })
-            .child(submit.on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default()));
+            .child(
+                submit
+                    .capture_any_mouse_down(only_to_front)
+                    .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default()),
+            );
         #[cfg(feature = "navigation-trial")]
         let footer = footer.on_children_prepainted(runner::replace_controls);
         column().flex_1().items_center().p(px(18.)).child(

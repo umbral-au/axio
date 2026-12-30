@@ -8,8 +8,8 @@ Press ⇧⌘P to search common workspace commands. Use ↑ and ↓ to select
 a result, Return to open it or Escape to go back. Tab and ⇧Tab also
 step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.
-A click that brings Axio back from another app only shows the window.
-Click a result once more to run it.
+A click on a result that brings Axio back from another app only shows the
+window. Click it once more to run it.
 
 ## Find a setting
 

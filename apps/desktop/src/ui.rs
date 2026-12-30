@@ -481,8 +481,7 @@ impl Render for Axio {
             .children(self.replace_bar(fit.row, cx))
             .when(self.manage && self.index != 0, |s| s.child(tools))
             .when_some(self.picker.as_ref(), |d, picker| {
-                let panel = self.picker_panel(picker, cx);
-                d.child(panel.capture_any_mouse_down(only_to_front))
+                d.child(self.picker_panel(picker, cx))
             })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
             .when_some(open.filter(|_| self.picker.is_none()), |d, open| {
