@@ -44,7 +44,7 @@ impl Left {
     pub(crate) fn json(&self) -> Value {
         json!({"key":self.key,"state":self.state,"unread":self.unread,"time":self.time})
     }
-    pub(crate) fn read(row: &Value) -> io::Result<Self> {
+    fn read(row: &Value) -> io::Result<Self> {
         Ok(Self {
             key: row["key"]
                 .as_str()

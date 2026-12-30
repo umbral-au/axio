@@ -8,7 +8,7 @@ use windows_sys::Win32::{
 
 // Windows locks byte ranges on files, not directories. Deny deletion of the
 // directory and lease until the store is dropped. Never truncate a prior lease.
-pub(crate) fn lock(dir: &Path) -> io::Result<(File, File)> {
+pub(super) fn lock(dir: &Path) -> io::Result<(File, File)> {
     let directory = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)

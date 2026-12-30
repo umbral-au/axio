@@ -17,7 +17,7 @@ pub(crate) mod last_choice;
 pub(crate) mod layout;
 pub(crate) mod notifications;
 pub(crate) mod place;
-pub(crate) mod preferences;
+mod preferences;
 pub(crate) mod recent;
 pub(crate) mod setup;
 pub(crate) mod speech;
@@ -67,7 +67,7 @@ pub(crate) fn apart(data: &Path, root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn safe_file(path: &Path, meta: &fs::Metadata) -> bool {
+fn safe_file(path: &Path, meta: &fs::Metadata) -> bool {
     crate::disk::single(path, meta) && private(meta, 0o077)
 }
 

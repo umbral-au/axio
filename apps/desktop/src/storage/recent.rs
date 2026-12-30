@@ -36,7 +36,7 @@ pub(crate) fn eligible(path: &Path) -> bool {
             .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
-pub(crate) fn chat(row: &Value) -> io::Result<Option<String>> {
+pub(super) fn chat(row: &Value) -> io::Result<Option<String>> {
     match &row["chat"] {
         Value::Null => Ok(None),
         Value::String(id) if session_key(id) => Ok(Some(id.clone())),
