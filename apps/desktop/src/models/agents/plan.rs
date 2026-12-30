@@ -241,7 +241,7 @@ impl Found {
             }
         }
         parts.push(
-            "With Work without asking the agent can change files and run commands without telling Axio first, and Axio allows what it still asks for. So Axio can’t hold back a change to a file with unsaved edits. Such a turn ends when Axio is gone, unless you chose to let it keep working.".into(),
+            "With Work without asking the agent can change files and run commands without telling Axio first. Axio normally allows what the agent asks to do. Axio can’t hold back a change to a file with unsaved edits unless the agent asks first. Such a turn ends when Axio is gone, unless you chose to let it keep working.".into(),
         );
         if !self.modes.contains(&Mode::ReadOnly) {
             parts.push(format!(

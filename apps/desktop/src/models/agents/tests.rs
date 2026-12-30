@@ -341,7 +341,7 @@ fn the_question_says_who_gets_what_and_what_axio_cannot_hold_back() {
     let mut look = looked(&[("/account", json!("subscription")), ("/plan", json!("Max"))]);
     let detail = |look: &[Found]| Plan::new(&reef(), look).unwrap().detail();
     // The same for every agent, whoever keeps to the mode.
-    let alone = "With Work without asking the agent can change files and run commands without telling Axio first, and Axio allows what it still asks for. So Axio can’t hold back a change to a file with unsaved edits. Such a turn ends when Axio is gone, unless you chose to let it keep working.";
+    let alone = "With Work without asking the agent can change files and run commands without telling Axio first. Axio normally allows what the agent asks to do. Axio can’t hold back a change to a file with unsaved edits unless the agent asks first. Such a turn ends when Axio is gone, unless you chose to let it keep working.";
     let text = detail(&look);
     for part in [
         alone,
