@@ -352,15 +352,18 @@ pub fn came_back(cx: &mut App) {
     cx.default_global::<Press>().comes_back(Instant::now());
 }
 
-#[cfg(all(test, unix))]
-pub(crate) fn simulated_presses() -> impl FnMut(&str) -> bool {
+#[cfg(test)]
+pub(crate) fn simulated_presses(x11: bool) -> impl FnMut(&str, bool) -> Down {
     let mut press = Press {
-        x11: true,
+        x11,
         ..Press::default()
     };
-    move |key| {
+    move |key, came_back| {
+        if came_back {
+            press.comes_back(Instant::now());
+        }
         press.down(key, Instant::now());
-        taken(false, Some(&press)) == Down::New
+        taken(false, Some(&press))
     }
 }
 
