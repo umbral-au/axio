@@ -369,7 +369,8 @@ def agents_at_work():
     wait_until("the question after the crash", lambda: any(
         b'"desktop.review"' in line and b"third.txt" in line
         for record in runs("record") for line in record.read_bytes().splitlines()))
-    time.sleep(1)
+    # The next start looks again. It fails unless this question still waits, with no
+    # answer and no third file.
     if runs("keep"):
         sys.exit("A crash counted as a choice to let the agent work on.")
     if "shore/second.txt" not in made() or "shore/third.txt" in made():
@@ -377,7 +378,7 @@ def agents_at_work():
     agents_trial(agents / "shore", "--crashed")
     if len(runs("keep")) != 1:
         sys.exit("Keep working was not recorded again.")
-    time.sleep(1)
+    # The next start checks that too.
     if "shore/third.txt" in made():
         sys.exit("An agent answered the question that was left for the user.")
     agents_trial("-", "--asked")
