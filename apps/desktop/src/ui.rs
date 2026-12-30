@@ -52,6 +52,13 @@ pub(crate) fn brings_to_front(press: &MouseDownEvent, window: &Window) -> bool {
     press.first_mouse || !in_front(window)
 }
 
+/// Keeps such a press from what is under the pointer, which nobody chose.
+pub(crate) fn only_to_front(press: &MouseDownEvent, window: &mut Window, cx: &mut App) {
+    if brings_to_front(press, window) {
+        cx.stop_propagation();
+    }
+}
+
 /// Runs `then` when the window comes to the front or goes behind another one.
 pub(crate) fn watch_front<V: 'static>(
     window: &mut Window,
@@ -472,12 +479,7 @@ impl Render for Axio {
             .when(self.manage && self.index != 0, |s| s.child(tools))
             .when_some(self.picker.as_ref(), |d, picker| {
                 let panel = self.picker_panel(picker, cx);
-                // Nobody chose a row with the click that brings the window back.
-                d.child(panel.capture_any_mouse_down(|press, window, cx| {
-                    if brings_to_front(press, window) {
-                        cx.stop_propagation();
-                    }
-                }))
+                d.child(panel.capture_any_mouse_down(only_to_front))
             })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
             .when_some(open.filter(|_| self.picker.is_none()), |d, open| {

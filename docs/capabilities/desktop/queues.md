@@ -6,9 +6,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       sending a loaded draft. Filter Activity by queue presence. Search
       and reorder only within the current queue, reject stale choices and
       protect nonempty drafts. The click that brings the window to the
-      front runs no row of Commands or another list. The
+      front runs no row of a list and doesn't send, queue or resume. The
       [access trial](../../../apps/desktop/tests/window/access.rs) clicks
-      **Queue follow-up in this chat** that way during a turn.
+      **Send**, **Queue**, **Resume** and **Queue follow-up in this chat**
+      in Commands that way.
 
 - **33.** Keep drafts while retrying, confirm removal of a selected follow-up
       and refresh a saved transcript without replacing live turns. Keep

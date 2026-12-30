@@ -59,8 +59,16 @@ pub(crate) fn button_in(
     cmd: Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    face(id, label, glyph, fill.into()).on_click(cx.listener(
-        move |app, event: &gpui::ClickEvent, window, cx| {
+    // Stop is not one of them. It never waits for a second click.
+    let sends = matches!(
+        cmd,
+        Command::Turns(turns::Command::Ask)
+            | Command::Prompt(prompt::Command::QueueFollowUp | prompt::Command::SendQueued)
+    );
+    let control = face(id, label, glyph, fill.into())
+        .when(sends, |s| s.capture_any_mouse_down(only_to_front));
+    control.on_click(
+        cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
             // The same guard as on the button beside it, which allows less.
             if matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)))
                 && event.is_keyboard()
@@ -73,8 +81,8 @@ pub(crate) fn button_in(
                 return;
             }
             app.act(cmd.clone(), window, cx)
-        },
-    ))
+        }),
+    )
 }
 
 // A small button inside a row that does something itself.
