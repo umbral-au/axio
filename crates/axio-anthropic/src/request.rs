@@ -1,15 +1,11 @@
 //! Request encoding for a whole transcript and its tool declarations.
 
-use std::io;
-
+use axio_wire::request::Bounded;
 use serde::Serialize;
 use serde::ser::{SerializeSeq, Serializer};
 use serde_json::{Map, Value};
 
 use super::{Error, Thinking, valid_id, valid_name};
-
-/// The largest encoded request body.
-pub const REQUEST_LIMIT: usize = 16 * 1024 * 1024;
 
 /// The smallest thinking budget the API accepts.
 pub const MIN_BUDGET: u32 = 1024;
@@ -449,23 +445,5 @@ impl Serialize for Blocks<'_> {
             }
         }
         seq.end()
-    }
-}
-
-/// Fails the write that would pass the request limit, so an oversized
-/// transcript is refused without building the whole body.
-struct Bounded(Vec<u8>);
-
-impl io::Write for Bounded {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > REQUEST_LIMIT - self.0.len() {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        self.0.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }

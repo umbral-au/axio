@@ -20,7 +20,8 @@ mod request;
 mod search;
 
 pub use axio_wire::Busy;
-pub use request::{Function, Image, Input, Options, REQUEST_LIMIT, encode, encode_chatgpt};
+pub use axio_wire::request::REQUEST_LIMIT;
+pub use request::{Function, Image, Input, Options, encode, encode_chatgpt};
 
 const TOOL_NAMESPACE: &str = "axio";
 

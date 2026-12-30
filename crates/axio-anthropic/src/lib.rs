@@ -17,7 +17,8 @@ mod request;
 mod search;
 
 pub use axio_wire::Busy;
-pub use request::{Image, Input, MIN_BUDGET, Options, REQUEST_LIMIT, Reasoning, Tool, encode};
+pub use axio_wire::request::REQUEST_LIMIT;
+pub use request::{Image, Input, MIN_BUDGET, Options, Reasoning, Tool, encode};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {

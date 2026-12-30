@@ -2,6 +2,7 @@
 //! Provider formats and network I/O stay outside this crate.
 
 pub mod fields;
+pub mod request;
 pub mod sse;
 
 #[derive(Debug, PartialEq, Eq)]

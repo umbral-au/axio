@@ -8,12 +8,12 @@
 //! A provider that wants reasoning back gets it in `reasoning_content`, a
 //! field the API itself does not define.
 
+use axio_wire::request::Bounded;
 use axio_wire::valid_name;
 use serde::Serialize;
 use serde::ser::{SerializeSeq, Serializer};
 use serde_json::Value;
 
-use crate::request::Bounded;
 use crate::{BODY_LIMIT, Error, Function, Input, Reply, Stream, Usage, feed, sse, valid_id};
 
 mod events;
