@@ -184,8 +184,11 @@ impl Axio {
                 |s| s.child(muted("↑  Recall prompt").mr(px(8.))),
             )
             .when_some(fullness, |s, value| {
+                let label = muted(value.label());
+                #[cfg(feature = "navigation-trial")]
+                let label = label.on_children_prepainted(runner::watch("chat-context".into()));
                 s.child(
-                    muted(value.label())
+                    label
                         .id("chat-context")
                         .role(gpui::Role::Label)
                         .aria_label(value.description())

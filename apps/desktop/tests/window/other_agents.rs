@@ -115,9 +115,47 @@ async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: 
     draw(handle, cx);
 }
 
+// The number comes and goes while somebody types or is about to click. Only
+// empty room beside the controls gives way to it.
+async fn how_full(
+    turn: &mut Turn,
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<gpui::Pixels>,
+    cx: &mut AsyncApp,
+) {
+    use gpui::{px, size};
+    let number = |cx: &mut AsyncApp| drawn(handle, cx, &"chat-context".into());
+    let beside = |cx: &mut AsyncApp| {
+        ["draft", "finder"].map(|id| drawn(handle, cx, &id.into()).expect("it is not drawn"))
+    };
+    room(handle, size(px(1180.), px(774.)), cx).await;
+    let before = beside(cx);
+    assert!(number(cx).is_none(), "a number that nobody reported");
+    for (used, high) in [(68_400, false), (199_999, true)] {
+        turn.says(json!({"type":"agent.usage","context":{"used":used,"window":200_000}}));
+        until(handle, cx, "the number", |app| {
+            let last = app.project().chat().agent.fullness();
+            last.is_some_and(|it| it.high() == high)
+        })
+        .await;
+        assert!(number(cx).is_some(), "{used} is not shown");
+        assert_eq!(beside(cx), before, "{used} moved something");
+    }
+    prepare_viewport(handle.into(), size(px(730.), px(470.)), cx).await;
+    handle
+        .update(cx, |app, _, cx| {
+            app.set_text_size(crate::theme::TextSize::read(150).unwrap());
+            cx.notify();
+        })
+        .unwrap();
+    assert!(number(cx).is_none(), "it takes the room of the controls");
+    room(handle, target, cx).await;
+}
+
 pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
     room(handle, target, cx).await;
     let mut turn = Turn::new(handle, cx);
+    how_full(&mut turn, handle, target, cx).await;
     let plan = |state: &str| json!({"type":"agent.plan","steps":[{"text":"Look","state":"done"},{"text":"Write","state":state},{"text":"Check","state":"pending"}]});
     turn.says(plan("active"));
     until(handle, cx, "the plan", |app| {
