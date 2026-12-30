@@ -906,8 +906,8 @@ impl Answer {
         if !self.see_answer(run) && request.is_some_and(|n| run.answered(n, longest).is_err()) {
             self.unsettled();
         }
-        if self.outcome.is_none() {
-            self.doubt_reply(run.may_be_stopping());
+        if self.ended.is_none() {
+            self.settle_reply(Delivery::Unknown);
         }
     }
     // How long an answer can be for the process of this turn.

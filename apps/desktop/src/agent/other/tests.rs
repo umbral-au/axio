@@ -1621,6 +1621,101 @@ fn an_answer_to_a_question_stays_in_the_conversation() {
 }
 
 #[test]
+fn a_question_with_a_repeated_answer_field_stays_open() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let path = turn.dir.join("answer-1");
+    let repeated = r#"{"request":1,"answers":[{"options":[0],"options":[1]},{"options":[0]}]}"#;
+    let answer = json!({"request":1,"answers":[{"options":[1]},{"options":[0]}]});
+    let long = format!("{answer}\n");
+    let limit = axio_protocol::answer::AGENT_LIMIT;
+    let padded = format!("{}{}x", " ".repeat(limit - long.len()), long);
+    for bad in [format!("{repeated}\n"), padded, answer.to_string()] {
+        std::fs::write(&path, bad).unwrap();
+        turn.chat.agent.pump();
+        assert!(turn.chat.agent.questions().is_some());
+        assert!(!turn.shown().contains("Your answer"));
+    }
+}
+
+#[test]
+fn a_stop_can_overtake_a_reply_from_another_window() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    std::fs::write(
+        turn.dir.join("answer-1"),
+        "{\"request\":1,\"allow\":false}\n",
+    )
+    .unwrap();
+    std::fs::write(turn.dir.join("stop"), "").unwrap();
+    turn.chat.agent.pump();
+    assert!(turn.chat.agent.questions().is_none());
+    assert!(
+        turn.shown()
+            .contains("Axio can’t tell whether this arrived.")
+    );
+    turn.says(withdrawn(1));
+    assert!(turn.shown().contains("Didn’t arrive."));
+}
+
+#[test]
+fn a_later_stop_does_not_cast_doubt_on_answers_the_agent_used() {
+    for next in [false, true] {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(wants(1, tables()));
+        let run = turn.chat.agent.target().unwrap();
+        turn.chat.agent.reply(run, 1, false).unwrap();
+        turn.step(1, json!({"status":"done"}));
+        if next {
+            turn.says(wants(2, tables()));
+        } else {
+            turn.says(json!({"type":"turn.ended","outcome":"interrupted","stop":null}));
+        }
+        std::fs::write(turn.dir.join("stop"), "").unwrap();
+        let mut chat = Chat::default();
+        chat.agent.attach(&turn.dir).unwrap();
+        chat.agent.catch_up(Instant::now() + Duration::from_secs(5));
+        let answer = chat.agent.history.last().unwrap();
+        let words = &answer.other.as_ref().unwrap().words;
+        assert_eq!(words[0].state, Delivery::Arrived);
+        chat.agent.leave();
+    }
+}
+
+#[test]
+fn a_parallel_step_does_not_prove_an_answer_arrived() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(wants(1, tables()));
+    let run = turn.chat.agent.target().unwrap();
+    turn.chat.agent.reply(run, 1, false).unwrap();
+    turn.step(1, json!({"status":"done"}));
+    turn.gone();
+    assert!(
+        turn.shown()
+            .contains("Axio can’t tell whether this arrived.")
+    );
+}
+
+#[test]
+fn a_question_between_actions_cannot_undo_a_refusal() {
+    let mut turn = Turn::new(Mode::Alone);
+    turn.chat.agent.flight.as_mut().unwrap().kept = Some(0);
+    let action = |n| asks(n, json!({"action":"make low"}));
+    turn.says(action(1));
+    assert!(decline(&mut turn));
+    turn.says(action(2));
+    assert!(allow(&mut turn, false));
+    turn.says(withdrawn(2));
+    turn.says(wants(3, tables()));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    let run = turn.chat.agent.target().unwrap();
+    turn.chat.agent.reply(run, 3, false).unwrap();
+    turn.says(action(4));
+    assert!(!turn.chat.agent.approve_unasked(|_| false));
+    assert_eq!(replied(&turn, 4), None);
+}
+
+#[test]
 fn a_reply_that_the_turns_process_refuses_is_no_answer() {
     let mut turn = Turn::new(Mode::Review);
     let good = |n: u64| json!({"request":n,"answers":[{"options":[1]},{"options":[0,1]}]});
