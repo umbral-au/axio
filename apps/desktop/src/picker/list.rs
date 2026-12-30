@@ -7,6 +7,8 @@ use std::{any::Any, borrow::Cow};
 /// Where a list can add to the frame.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Place {
+    /// Beside the title, before what leads on and what closes the list.
+    Title,
     /// Behind the text, in the same box.
     Field,
     /// Between the text and the rows.
@@ -34,6 +36,11 @@ pub trait List: Any {
     /// Where keys work in it.
     fn keys(&self) -> &'static str {
         "Picker"
+    }
+    /// Where typing goes on in the text it opens with, in UTF-16 units. None if
+    /// the whole text is selected.
+    fn caret(&self, _: &str) -> Option<usize> {
+        None
     }
     /// The words beside the title, if not which of how many rows is selected.
     fn count(&self, _: &Rows, _: &Axio) -> Option<Cow<'static, str>> {
@@ -183,21 +190,23 @@ impl Axio {
         cx: &mut Context<Self>,
     ) {
         let field = list.field();
+        let caret = list.caret(text);
         self.picker = Some(Picker {
             row: back.row,
             restore: back.restore,
             ..Picker::with(list, rows)
         });
+        let end = || text.encode_utf16().count();
         self.field
-            .set(text, field, text.encode_utf16().count(), "", cx);
+            .set(text, field, caret.unwrap_or_else(end), "", cx);
         self.update_picker(0, window, cx);
-        if !text.is_empty() {
+        if caret.is_none() && !text.is_empty() {
             self.field.select_all();
         }
         self.type_in_list(window, cx);
     }
 
-    pub(super) fn show_choice(
+    pub(crate) fn show_choice(
         &mut self,
         mut picker: Picker,
         text: &str,

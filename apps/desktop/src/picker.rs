@@ -530,7 +530,7 @@ impl Picker {
         picker
     }
 
-    fn search(&mut self, query: &str) {
+    pub(crate) fn search(&mut self, query: &str) {
         if let Some(words) = self.dictionary.take() {
             self.search_dictionary(&words, query);
             self.dictionary = Some(words);
@@ -805,7 +805,7 @@ impl Picker {
             .map(|it| Command::Prompt(prompt::Command::MakeNext(it)))
     }
 
-    fn choice(&self) -> Option<Command> {
+    pub(crate) fn choice(&self) -> Option<Command> {
         if let Some(list) = self.list() {
             return list.choice(self);
         }

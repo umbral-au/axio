@@ -347,9 +347,7 @@ impl Axio {
             let activity = chat.map(activity);
             let mut state = None;
             let mut heard = None;
-            let hint = if let Some(own) = &own {
-                own.hint.to_string()
-            } else if let Some(row) = activity {
+            let hint = if let Some(row) = activity {
                 state = row.state;
                 if state.is_none() && row.detail.is_empty() {
                     e.hint.clone()
@@ -357,6 +355,8 @@ impl Axio {
                     heard = Some(format!("{}{}", e.label, row.heard));
                     row.detail
                 }
+            } else if let Some(own) = &own {
+                own.hint.to_string()
             } else {
                 e.hint.to_owned()
             };
@@ -549,6 +549,7 @@ impl Axio {
                                     .child(muted(keys::hint("⇧⌘⌫", "Ctrl+Shift+Del"))),
                                 )
                             })
+                            .map(|r| add(Place::Title, r, cx))
                             .when(
                                 self.index != 0
                                     && picker.terminal_name.is_none()
@@ -566,12 +567,6 @@ impl Axio {
                                     )
                                 },
                             )
-                            .when_some(picker.start_replace(), |s, cmd| {
-                                s.child(
-                                    button("project-replace", "Replace…", Icon::Pen, cmd, cx)
-                                        .child(muted(keys::hint("⌥⌘F", "Ctrl+Alt+F"))),
-                                )
-                            })
                             .child(
                                 button("dismiss-picker", "", Icon::Close, Command::CancelField, cx)
                                     .aria_label("Close picker"),
