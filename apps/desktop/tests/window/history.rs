@@ -826,8 +826,11 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 app.editor.raw.borrow_mut().marked = Some(end - 1..end);
             })
             .unwrap();
-        list_key(handle, cx, "enter");
+        // As a system hands it over: it has no text for Return.
+        down(handle, cx, "enter", false);
+        up(handle, cx, "enter");
         assert!(!checking(handle, cx), "a word being composed was sent");
+        holds(cx, &text);
         handle
             .update(cx, |app, _, _| app.editor.raw.borrow_mut().marked = None)
             .unwrap();
