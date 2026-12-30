@@ -39,8 +39,6 @@ impl Axio {
                 files::Naming::Folder(_) => "New folder",
                 files::Naming::Move(..) => "Rename or move file",
             }
-        } else if let Some(purpose) = picker.branches {
-            purpose.title()
         } else if picker.is_dictionary() {
             "Dictation words"
         } else if picker.terminal_name.is_some() {
@@ -95,9 +93,6 @@ impl Axio {
             }
             _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
             _ if let Some(own) = &own => own.to_string(),
-            _ if picker.branches.is_some() && picker.loading.is_some() => {
-                "Reading branches…".into()
-            }
             _ if picker.is_dictionary() => "Type a name, or what is heard = what to write".into(),
             _ if picker.terminal_name.is_some() => "Up to 24 characters · Clear to reset".into(),
             _ if picker.commit => if self.project().git_writing {
@@ -144,8 +139,6 @@ impl Axio {
             "Enter a one-line commit message. You’ll review the files before committing."
         } else if picker.task.is_some() {
             "Name the new branch. Git will use the same name for a folder beside this project."
-        } else if picker.branches.is_some() && picker.entries.is_empty() {
-            "No local branches yet. Make a commit first."
         } else if picker.setup.is_some() && self.field.text().trim().is_empty() {
             crate::picker::setup::NOTHING
         } else if picker.setup.is_some() {
@@ -526,7 +519,6 @@ impl Axio {
                                     && !picker.is_dictionary()
                                     && !picker.commit
                                     && picker.task.is_none()
-                                    && picker.branches.is_none()
                                     && !picker.queue
                                     && !picker.moving_draft
                                     && picker.list().is_none_or(|list| list.leads_on()),
