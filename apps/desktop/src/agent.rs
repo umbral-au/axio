@@ -25,7 +25,7 @@ use std::{
 
 mod other;
 mod run;
-pub use other::{Delivery, Helper, Other, Progress};
+pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use run::{expire, left};
 
 pub(crate) mod redact;

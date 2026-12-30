@@ -2,6 +2,8 @@
 use super::*;
 use rules::{OnField, OnList, OnPage, Rules};
 
+pub mod plan;
+
 #[derive(Clone)]
 pub enum Command {
     Files(turn_files::Action, u64),
@@ -10,6 +12,7 @@ pub enum Command {
     DecideAction(u64, u64, bool),
     AllowInChat(u64, u64),
     ForgetAllowed,
+    TogglePlan,
     DeclineNote(u64, u64),
     SendDecline(u64, u64),
     Stop,
@@ -130,6 +133,13 @@ impl Axio {
                 self.review_action(id, request, allow, window, cx);
             }
             Command::AllowInChat(id, request) => self.allow_command(id, request, window, cx),
+            Command::TogglePlan => {
+                self.strip_scroll.set_offset(Default::default());
+                let last = self.project_mut().chat_mut().agent.history.last_mut();
+                if let Some(other) = last.and_then(|answer| answer.other.as_mut()) {
+                    other.plan_open = !other.plan_open;
+                }
+            }
             Command::ForgetAllowed => {
                 self.project_mut().chat_mut().agent.forget_allowed();
                 self.tell("This chat asks before every command again.");

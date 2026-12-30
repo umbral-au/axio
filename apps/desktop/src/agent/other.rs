@@ -11,6 +11,8 @@ const TARGET: usize = 80;
 const ADDRESS: usize = 200;
 /// The steps a plan can have on screen.
 const PLAN: usize = 200;
+/// More steps of a plan than this fold the finished ones.
+pub const LONG_PLAN: usize = 8;
 /// A limit is worth a line from here on, in percent.
 const NEARLY: u64 = 80;
 /// A turn whose record is silent for this long says so.
@@ -29,6 +31,8 @@ pub struct Other {
     pub plan: Vec<Task>,
     /// The user wants to see the finished steps of a long plan.
     pub whole_plan: bool,
+    /// The list above the message box is open.
+    pub plan_open: bool,
     /// What still runs after the agent's answer.
     pub waits: Vec<String>,
     pub notices: Vec<String>,
@@ -212,6 +216,28 @@ impl Other {
         let done = |task: &&Task| task.progress == Progress::Done;
         let count = self.plan.iter().filter(done).count();
         (!self.plan.is_empty()).then_some((count, self.plan.len()))
+    }
+
+    /// The rows of a plan. The finished steps of a long one share the first.
+    pub fn plan_rows(&self) -> Vec<Task> {
+        let done = |task: &Task| task.progress == Progress::Done;
+        let count = self.plan.iter().filter(|task| done(task)).count();
+        if self.plan.len() <= LONG_PLAN || count < 2 || self.whole_plan {
+            return self.plan.clone();
+        }
+        let folded = Task {
+            text: format!("{count} done steps"),
+            progress: Progress::Done,
+        };
+        let rest = self.plan.iter().filter(|task| !done(task)).cloned();
+        std::iter::once(folded).chain(rest).collect()
+    }
+
+    /// The step the agent is at, or the next one.
+    pub fn at(&self) -> Option<&str> {
+        let first = |progress| self.plan.iter().find(|task| task.progress == progress);
+        let task = first(Progress::Active).or_else(|| first(Progress::Open))?;
+        Some(&task.text)
     }
 
     /// The limits that are nearly used up, each in a few words.

@@ -823,6 +823,32 @@ printf '%s\\n' '{}' '{}'",
 }
 
 #[test]
+fn a_long_plan_folds_what_is_done_and_names_where_the_agent_is() {
+    let plan = |done: usize, all: usize| {
+        let mut other = Other::new("Harbour");
+        other.plan = (0..all)
+            .map(|n| Task {
+                text: format!("Part {n}"),
+                progress: match n.cmp(&done) {
+                    std::cmp::Ordering::Less => Progress::Done,
+                    std::cmp::Ordering::Equal => Progress::Active,
+                    std::cmp::Ordering::Greater => Progress::Open,
+                },
+            })
+            .collect();
+        other
+    };
+    assert_eq!(plan(7, LONG_PLAN).plan_rows().len(), LONG_PLAN);
+    let long = plan(7, 10);
+    let rows: Vec<_> = long.plan_rows().into_iter().map(|row| row.text).collect();
+    assert_eq!(rows, ["7 done steps", "Part 7", "Part 8", "Part 9"]);
+    assert_eq!(long.at(), Some("Part 7"));
+    assert_eq!(plan(3, 3).at(), None);
+    // One finished step takes a row either way.
+    assert_eq!(plan(1, 10).plan_rows()[0].text, "Part 0");
+}
+
+#[test]
 fn an_end_that_nobody_asked_for_gives_its_reason_and_is_no_failure() {
     let said = "Nobody followed this turn, so it ended. Changes made so far stay.";
     for (cleanup, label) in [("complete", "Stopped"), ("unknown", "Unknown")] {

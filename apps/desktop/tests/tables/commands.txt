@@ -144,6 +144,7 @@ ReviewAction: click not the second of two
 DecideAction: click not the second of two
 AllowInChat: click not the second of two
 ForgetAllowed: as usual
+TogglePlan: as usual
 ApiKey: as usual
 MissingKey: as usual
 SignIn: as usual

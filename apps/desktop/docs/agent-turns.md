@@ -153,6 +153,10 @@ The agent's own name stands above its reply. Its steps have the same words
 as Axio's own, so **Read file**, **File change** and **Command** mean the
 same for every agent. Beside that, you see:
 
+- **Its plan**, as one line above the message box, such as "Plan · 3 of 7".
+  Press the line to list the steps. Tab reaches a long list, and the arrow
+  keys scroll it. After the turn the plan stays in the conversation. A plan
+  is only information, and you cannot edit it.
 - **Its helpers.** What a helper does never mixes with the agent's own
   steps. One line has the helper's name and shows or hides its steps.
 - **Places outside the folder** that a step names. Axio knows only what the

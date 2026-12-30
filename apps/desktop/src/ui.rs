@@ -95,6 +95,8 @@ struct Rows {
     notice: bool,
     // The height of a question shown whole, or none.
     question: gpui::Pixels,
+    // The height of the plan above the message box, or none.
+    strip: gpui::Pixels,
 }
 
 struct Said {
@@ -210,6 +212,7 @@ impl Fit {
             + when(rows.pictures && self.pictures > px(0.), self.pictures + px(2.))
             + self.said(rows)
             + rows.question
+            + rows.strip
     }
 
     // The part of `extra` that the messages take.
@@ -999,6 +1002,7 @@ impl Render for Axio {
             problem: self.notice.problem.is_some(),
             notice: !self.notice.text.is_empty(),
             question: px(0.),
+            strip: px(0.),
         };
         let composer =
             chat_visible && self.index != 0 && !self.work().expanded && self.page.is_none();
@@ -1011,6 +1015,23 @@ impl Render for Axio {
         });
         rows.question = card.as_ref().map_or(px(0.), |(_, height)| *height);
         let card = card.map(|(card, _)| card);
+        // A question needs the room more, and so does the conversation.
+        let plan = self
+            .plan()
+            .filter(|_| composer)
+            .and_then(|(other, mut open)| {
+                let steps = other.plan_rows().len();
+                let mut takes = |open: bool| {
+                    rows.strip = turns::plan::strip_height(open.then_some(steps), scale);
+                    Fit::takes_question(viewport.height, self.work().panel, prompt.1, rows)
+                };
+                open = open && takes(true);
+                let fits = open || takes(false);
+                if !fits {
+                    rows.strip = px(0.);
+                }
+                fits.then_some(open)
+            });
         let whole = composer && self.picker.is_none() && in_front(window);
         let asked = self.project().chat().agent.pending_review();
         let asked = asked
@@ -1247,7 +1268,7 @@ impl Render for Axio {
                         editor_height,
                         size(chat_width, room),
                         (fit.margin, fit.pictures),
-                        (card.as_ref(), said.take_if(|_| near)),
+                        (card.as_ref(), said.take_if(|_| near), plan),
                         window,
                         cx,
                     )
@@ -1726,7 +1747,7 @@ impl Axio {
             height: room,
         }: gpui::Size<gpui::Pixels>,
         (margin, pictures): (gpui::Pixels, gpui::Pixels),
-        (card, said): (Option<&question::Card>, Option<Said>),
+        (card, said, plan): (Option<&question::Card>, Option<Said>, Option<bool>),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2010,7 +2031,11 @@ impl Axio {
                 }
             }))
             .child(column_width(
-                column().px(px(20.)).child(composer).child(context),
+                column()
+                    .px(px(20.))
+                    .children(plan.and_then(|open| self.plan_strip(open, cx)))
+                    .child(composer)
+                    .child(context),
             ))
             .into_any_element()
     }
@@ -2193,10 +2218,14 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
         for scale in [0.85, 1., 1.5] {
             let line = px(20. * scale);
             for (panel, expanded) in [(false, false), (true, false), (true, true)] {
-                for (bits, question) in (0..128_u8).flat_map(|b| [(b, 0.), (b, 120.), (b, 320.)]) {
+                let heights = [(0., 0.), (120., 0.), (320., 0.), (0., 36.), (120., 252.)];
+                for (bits, (question, strip)) in
+                    (0..128_u8).flat_map(|b| heights.map(|height| (b, height)))
+                {
                     let on = |bit: u8| bits & (1 << bit) != 0;
                     let rows = Rows {
                         question: px(question * scale),
+                        strip: px(strip * scale),
                         find: on(0),
                         // Replace opens Find, and an expanded terminal hides both the
                         // file and the composer.
@@ -2207,7 +2236,7 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                         notice: on(5),
                         pictures: on(6) && !expanded,
                     };
-                    if question > 0. {
+                    if question + strip > 0. {
                         if expanded || !Fit::takes_question(px(height), panel, line, rows) {
                             continue;
                         }
@@ -2246,7 +2275,7 @@ fn combined_rows_leave_the_editor_controls_and_terminal_in_a_short_window() {
                                 (line * lines, line),
                                 requested,
                             );
-                            let mut total = drawn + term + rows.question;
+                            let mut total = drawn + term + rows.question + rows.strip;
                             if !expanded {
                                 assert!(editor >= line + px(24.));
                                 total += editor + px(PROMPT_CHROME - 14.) + fit.margin;

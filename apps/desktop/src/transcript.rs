@@ -6,7 +6,7 @@ pub use reading::Reading;
 
 use super::{
     agent::{
-        Answer, Delivery, Other, Page, Piece, Progress, STEPS, Step,
+        Answer, Delivery, LONG_PLAN, Other, Page, Piece, Progress, STEPS, Step,
         redact::{around, left_out},
     },
     markdown::{self, Block, Kind, Run},
@@ -450,9 +450,6 @@ fn looked(run: &[&Step]) -> String {
 const HELD: &str = "Axio closed before you chose whether this turn may go on without asking. It waits before its next change.";
 const SEEN: &str =
     "This question still waits for your answer. After that the turn goes on without asking.";
-
-// More steps of a plan than this hide the finished ones.
-const LONG_PLAN: usize = 8;
 
 /// The plan of another agent, once its turn is over.
 fn plan(out: &mut Vec<Block>, answer: usize, other: &Other) {
