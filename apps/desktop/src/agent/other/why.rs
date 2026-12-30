@@ -3,6 +3,27 @@
 use super::*;
 
 const PARTLY: &str = "The last step may have partly run, so check Changes.";
+const OUTLIVES: &str = "A command of this agent may still be running.";
+const MIDDLE: &str = " ended in the middle of the turn.";
+const UNKNOWN: &str = " Axio can’t tell whether your message arrived.";
+
+impl Answer {
+    /// Adds what may go on after a turn's process that ended without a report.
+    /// What outlives that one ends only the agent and what is in its group. An
+    /// agent can give a command a group of its own, except on Windows, where
+    /// the system ends them all.
+    pub(in crate::agent) fn unreported(&mut self) {
+        let Some(other) = self.other.as_ref().filter(|it| cfg!(unix) && it.begun) else {
+            return;
+        };
+        let message = match other.message {
+            Some(Delivery::Unknown) => format!("{UNKNOWN} It wasn’t sent again."),
+            _ => String::new(),
+        };
+        let said = format!("{}{message} {OUTLIVES}", self.cause);
+        self.cause = said.trim_start().to_owned().into();
+    }
+}
 
 impl Other {
     // When the last limit starts over that can be used up, if the agent said
@@ -11,6 +32,15 @@ impl Other {
         let full = |limit: &&Limit| limit.used.is_none_or(|used| used >= 100);
         let resets = self.limits.iter().filter(full).map(|limit| limit.resets);
         resets.collect::<Option<Vec<_>>>()?.into_iter().max()
+    }
+
+    // Whether nothing got to the agent, which is certain. If it did not get
+    // the message, a later word may still have arrived. Answers to its
+    // questions count here too. The turn's process goes only by the message
+    // and later words.
+    fn unsent(&self) -> bool {
+        let not = |state| state == Delivery::NotArrived;
+        self.message.is_some_and(not) && self.words.iter().all(|word| not(word.state))
     }
 
     /// Why a turn that did not complete ended, and what to do next.
@@ -42,6 +72,14 @@ impl Other {
             cause::TOO_OLD => format!("This version of {name} is too old for Axio."),
             cause::NOT_SIGNED_IN => format!("{name} isn’t signed in."),
             cause::START_TIMEOUT => format!("{name} didn’t start in time."),
+            // It never had the message, so no step of it can have run.
+            cause::SILENT | cause::CRASHED if self.unsent() => match &*failure.error {
+                // An older record puts every crash in the middle of the turn.
+                error if error.is_empty() || error.ends_with(MIDDLE) => {
+                    format!("{name} ended before it got your message.")
+                }
+                error => error.into(),
+            },
             cause::SILENT | cause::CRASHED => {
                 format!("{name} ended in the middle of its work. {PARTLY}")
             }
@@ -70,8 +108,8 @@ impl Other {
         };
         // Said only with the proof for it.
         said.push_str(match self.message {
-            Some(Delivery::NotArrived) => " Nothing was sent.",
-            Some(Delivery::Unknown) => " Axio can’t tell whether your message arrived.",
+            _ if self.unsent() => " Nothing was sent.",
+            Some(Delivery::Unknown) => UNKNOWN,
             _ => "",
         });
         if !failure.next.is_empty() {

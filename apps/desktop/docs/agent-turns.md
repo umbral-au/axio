@@ -195,6 +195,13 @@ be silent, so that alone does not mean anything went wrong.
 A turn that fails names the cause and what to do next. "Nothing was sent"
 stands there only with the proof for it.
 
+On macOS and Linux, **A command of this agent may still be running** stands
+there if the turn ended without a result, for example because Axio had to end
+it by force. A command that the agent started, such as a test run or a
+server, can go on then. Axio does not know which one. Look for it in
+Activity Monitor or with `ps`, and end it there if you don't want it. After a
+restart of the computer nothing of it runs any more.
+
 What the agent writes is untrusted. Axio removes hidden characters, cuts long
 names and shows the text only as text. A turn from a newer version of Axio
 may need something this one does not know. Axio then shows what it can and

@@ -32,6 +32,8 @@ pub struct Other {
     pub(super) id: String,
     /// Which program it is, such as `codex`.
     pub(super) kind: String,
+    /// The turn's process was about to start it.
+    pub(super) begun: bool,
     /// What the agent can do, which is all that Axio goes by.
     pub can: Can,
     pub models: Vec<Model>,
@@ -356,6 +358,7 @@ impl Answer {
             }
             EventName::AgentStarting => {
                 self.status = "Starting";
+                self.other_mut().begun = true;
                 if self.read_only && self.other_mut().kind == "claude" {
                     self.other_mut().told(
                         "Claude Code keeps to Read only itself. Your organisation’s managed hooks can still run.".into(),

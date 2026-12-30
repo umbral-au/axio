@@ -650,4 +650,25 @@ async fn stopping(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn
         })
         .unwrap();
     assert!(turn.answer(9).is_none());
+
+    // The turn's process is gone and left no result.
+    turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+    turn.engine.unlock().unwrap();
+    until(handle, cx, "the end", |app| {
+        !app.project().chat().agent.running()
+    })
+    .await;
+    handle
+        .read_with(cx, |app, _| {
+            let shown = &app.transcript.raw.borrow().text;
+            let outlives = shown.contains("A command of this agent may still be running.");
+            assert_eq!(outlives, cfg!(unix), "{shown}");
+        })
+        .unwrap();
+    // The app has removed the folder by now. `run` still has to find one, with
+    // a lock that is held: Windows refuses to unlock a file twice.
+    std::fs::create_dir_all(&turn.dir).unwrap();
+    turn.engine = crate::disk::create(&turn.dir.join("held")).unwrap();
+    turn.engine.lock().unwrap();
+    eprintln!("What may still run passed.");
 }

@@ -431,8 +431,8 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         ("too_old", "This version of Harbour is too old for Axio."),
         ("not_signed_in", "Harbour isn’t signed in."),
         ("start_timeout", "Harbour didn’t start in time."),
-        ("silent", "Harbour ended in the middle of its work."),
-        ("crashed", "Harbour ended in the middle of its work."),
+        ("silent", "The tide is out."),
+        ("crashed", "The tide is out."),
         ("protocol", "Harbour sent something Axio couldn’t read"),
         (
             "limit",
@@ -467,6 +467,155 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         // Axio's own setup has nothing to do with it.
         assert!(!turn.shown().contains("Check setup"));
     }
+}
+
+#[test]
+fn an_agent_that_did_not_get_the_message_is_not_told_as_one_at_work() {
+    let warning = "Harbour ended in the middle of its work. The last step may have partly run";
+    let why = "Axio could not start Harbour.";
+    let next = "Check the path to Harbour.";
+    for cause in ["crashed", "silent"] {
+        for state in [Some("not_arrived"), Some("arrived"), Some("unknown"), None] {
+            let mut turn = Turn::new(Mode::Review);
+            if let Some(state) = state {
+                turn.says(json!({"type":"agent.delivery","message":SENT,"state":state}));
+            }
+            turn.end("failed", json!({"cause":cause,"error":why,"next":next}));
+            let words = &turn.answer().cause;
+            if state == Some("not_arrived") {
+                assert_eq!(words, &format!("{why} Nothing was sent. {next}"));
+            } else {
+                assert!(words.starts_with(warning), "{state:?}: {words}");
+                assert!(words.ends_with(next) && !words.contains("Nothing was sent"));
+            }
+        }
+        // The turn's process gave no reason.
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+        turn.end("failed", json!({"cause":cause}));
+        assert_eq!(
+            turn.answer().cause,
+            "Harbour ended before it got your message. Nothing was sent."
+        );
+    }
+}
+
+#[test]
+fn an_older_reason_does_not_put_an_unsent_message_in_the_middle_of_a_turn() {
+    let mut turn = Turn::new(Mode::Review);
+    turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+    let error = "Harbour ended in the middle of the turn.";
+    turn.end("failed", json!({"cause":"crashed","error":error}));
+    assert_eq!(
+        turn.answer().cause,
+        "Harbour ended before it got your message. Nothing was sent."
+    );
+}
+
+#[test]
+fn nothing_was_sent_does_not_outlast_a_later_word() {
+    for cause in ["crashed", "limit"] {
+        for (state, unsent) in [
+            ("not_arrived", true),
+            ("unknown", false),
+            ("arrived", false),
+        ] {
+            let mut turn = Turn::new(Mode::Review);
+            for delivery in [
+                json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}),
+                json!({"type":"agent.delivery","steer":1,"state":state}),
+            ] {
+                turn.says(delivery);
+            }
+            turn.end("failed", json!({"cause":cause}));
+            let said = &turn.answer().cause;
+            assert_eq!(
+                said.contains("Nothing was sent."),
+                unsent,
+                "{state}: {said}"
+            );
+            let before = said.contains("before it got your message");
+            assert_eq!(before, unsent && cause == "crashed", "{state}: {said}");
+        }
+    }
+}
+
+const OUTLIVES: &str = "A command of this agent may still be running.";
+
+#[test]
+fn a_turn_that_ends_without_its_own_report_says_what_may_still_run() {
+    let started = || {
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.starting","name":"Harbour"}));
+        turn
+    };
+    // On Windows the system ends every command with the turn's process.
+    let said = |turn: &Turn| {
+        let said = turn.answer().cause.ends_with(OUTLIVES);
+        assert_eq!(turn.shown().matches(OUTLIVES).count(), usize::from(said));
+        said
+    };
+    let mut lost = started();
+    lost.step(1, json!({}));
+    lost.gone();
+    assert_eq!(lost.answer().status, "Incomplete reply");
+    assert!(lost.answer().cause.contains("lost touch with Harbour"));
+    assert_eq!(said(&lost), cfg!(unix));
+
+    // The user stopped it, and it did not get to its result.
+    for ended in [false, true] {
+        let mut turn = started();
+        turn.chat.agent.stop().unwrap();
+        if ended {
+            turn.says(json!({"type":"turn.ended","outcome":"interrupted","stop":null}));
+        }
+        turn.gone();
+        assert_eq!(turn.answer().status, "Stopped");
+        assert_eq!(turn.answer().cause, if cfg!(unix) { OUTLIVES } else { "" });
+        assert_eq!(said(&turn), cfg!(unix));
+    }
+
+    // What is known of the message is not lost over it.
+    for stopped in [false, true] {
+        let mut turn = started();
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"unknown"}));
+        if stopped {
+            turn.chat.agent.stop().unwrap();
+        }
+        turn.gone();
+        assert_eq!(said(&turn), cfg!(unix));
+        let unsure = "Axio can’t tell whether your message arrived. It wasn’t sent again.";
+        let lost = match stopped {
+            true => "",
+            false => {
+                "Axio lost touch with Harbour in the middle of its work. The last step may have partly run, so check Changes. "
+            }
+        };
+        if cfg!(unix) {
+            assert_eq!(turn.answer().cause, format!("{lost}{unsure} {OUTLIVES}"));
+        } else if stopped {
+            let label = "Axio can’t tell whether this arrived. It wasn’t sent again.";
+            assert!(turn.shown().contains(label), "{}", turn.shown());
+        }
+    }
+
+    // It looked for all of it itself.
+    for cleanup in ["complete", "unknown"] {
+        let mut turn = started();
+        turn.chat.agent.stop().unwrap();
+        turn.end("interrupted", json!({"cleanup":cleanup}));
+        assert!(!said(&turn), "{cleanup}: {}", turn.answer().cause);
+    }
+    // Another version of Axio may have reported it in words of its own.
+    let mut newer = started();
+    newer.write("{");
+    assert!(newer.broken());
+    newer.gone();
+    assert!(!said(&newer), "{}", newer.answer().cause);
+    // No agent was started yet.
+    let mut early = Turn::new(Mode::Review);
+    early.gone();
+    assert!(!said(&early), "{}", early.answer().cause);
 }
 
 #[test]
