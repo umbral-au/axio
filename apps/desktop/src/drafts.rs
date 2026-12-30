@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex};
 mod chats;
 pub(crate) use chats::Organization;
 mod capture;
+mod closing;
 mod controls;
 mod forget;
 mod panes;
