@@ -86,6 +86,7 @@ jobs:
       linux: true
       windows: true
       mac: true
+      mac_tests: true
       variants: true
 
   candidate:

@@ -54,11 +54,17 @@ class GateTests(unittest.TestCase):
                     self.assertIn(f"{missing}: skipped", self.judge(results(answers, *left)))
 
     def test_a_mac_is_named_and_not_waited_for(self):
+        window = "desktop-mac / window (macos-latest)"
         engine, desktop = "check (macos-latest)", "desktop-mac / tests (macos-latest)"
+        # Without the tests there, somebody has to run them on another Mac.
+        by_hand, app = "./scripts/check.sh", "./apps/desktop/check.sh"
+        left_out = dict(EVERYTHING, mac_tests="false")
         for answers, ran, named in (
-            (dict(NOTHING, engine="true", mac="true"), ("linux",), {engine}),
-            (dict(NOTHING, desktop="true", mac="true"), ("linux", "desktop"), {desktop}),
-            (EVERYTHING, JOBS, {engine, desktop}),
+            (dict(NOTHING, engine="true", mac="true"), ("linux",), {by_hand}),
+            (dict(NOTHING, desktop="true", mac="true"), ("linux", "desktop"), {window, app}),
+            (left_out, JOBS, {by_hand, window, app}),
+            (dict(NOTHING, engine="true", mac="true", mac_tests="true"), ("linux",), {engine}),
+            (EVERYTHING, JOBS, {engine, window, desktop}),
             (dict(EVERYTHING, mac="false"), JOBS, set()),
             (NOTHING, ("linux",), set()),
         ):
@@ -66,7 +72,7 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(self.judge(results(answers, *ran)), "")
                 notices = [line for line in self.printed.splitlines() if "::notice" in line]
                 self.assertEqual(len(notices), 1 if named else 0)
-                self.assertEqual({name for name in (engine, desktop)
+                self.assertEqual({name for name in (engine, window, desktop, by_hand, app)
                                   if name in "".join(notices)}, named)
         # A red gate says so too. Without an answer nobody asked for a Mac.
         self.assertTrue(self.judge(results(EVERYTHING, "linux")))
@@ -105,7 +111,7 @@ class GateTests(unittest.TestCase):
         self.assertIn("classify: missing", self.judge(needs))
 
     def test_an_answer_that_is_missing_or_unreadable_is_red(self):
-        for name in ("engine", "desktop", "variants", "mac", "windows"):
+        for name in ("engine", "desktop", "variants", "mac", "mac_tests", "windows"):
             for answer in (None, "", "no", "False"):
                 answers = dict(EVERYTHING, **{name: answer})
                 if answer is None:
