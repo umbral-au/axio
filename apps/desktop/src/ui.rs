@@ -4,6 +4,7 @@ pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod buttons;
 mod changes_view;
+mod conversation;
 mod dock;
 mod head;
 mod icons;
@@ -18,6 +19,8 @@ pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
 pub(crate) use buttons::{button, button_in};
 use buttons::{face, row_action};
+#[cfg(test)]
+use conversation::greeting;
 use gpui::{
     AnyElement, Div, FontWeight, PathBuilder, Render, Role, Stateful, Toggled, WindowControlArea,
     canvas, div, rgb,
@@ -34,7 +37,6 @@ pub(crate) use sidebar::{chat_names, page_row};
 #[cfg(test)]
 use terminal::grid_size;
 use terminal::terminal_cell;
-use turn::question_width;
 
 use page::Page;
 pub(crate) use theme::*;
@@ -47,12 +49,6 @@ fn in_front(window: &Window) -> bool {
     #[cfg(not(feature = "window-trial"))]
     let front = Window::is_window_active;
     front(window)
-}
-
-// The empty conversation has a title and a hint, plus a mark on tall layouts.
-fn greeting(room: gpui::Pixels, panel: bool, scale: f32) -> (bool, bool) {
-    let room = room / scale.max(1.);
-    (room >= px(110.), !panel && room >= px(162.))
 }
 
 struct ResizeSidebar;
@@ -757,309 +753,6 @@ fn terminal_leaves_the_composer_and_some_transcript_visible() {
     assert_eq!(terminal_height(px(470.), false), px(186.));
     assert_eq!(terminal_height(px(1400.), false), px(370.));
     assert_eq!(terminal_height(px(774.), true), px(706.));
-}
-
-impl Axio {
-    fn conversation(
-        &self,
-        editor_height: gpui::Pixels,
-        gpui::Size {
-            width,
-            height: room,
-        }: gpui::Size<gpui::Pixels>,
-        (margin, pictures): (gpui::Pixels, gpui::Pixels),
-        (card, said, plan): (Option<&question::Card>, Option<Said>, Option<bool>),
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let work = self.work();
-        let p = self.project();
-        let empty = !p.chat().has_messages();
-        let (show_greeting, show_mark) = greeting(room, work.panel, self.text_size.factor());
-        let messages = if empty && !show_greeting {
-            column()
-        } else if empty {
-            column()
-                .w_full()
-                .justify_center()
-                .items_center()
-                .gap(px(14.))
-                .pt(px(20.))
-                .pb(px(14.))
-                .when(show_mark, |s| s.child(mark(40.)))
-                .child(
-                    div()
-                        .text_center()
-                        .text_size(type_size(26.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(if self.local_composer() {
-                            "What’s on your mind?"
-                        } else {
-                            "What should we work on?"
-                        }),
-                )
-                .child(muted(self.start_hint()))
-        } else {
-            // Return follows the link that Tab has selected in here.
-            column()
-                .key_context("Transcript")
-                .w_full()
-                .mb(px(8.))
-                .border_2()
-                .border_color(if self.transcript.focused(window, cx) {
-                    FOCUS_RING
-                } else {
-                    CLEAR
-                })
-                .on_action(cx.listener(|app, _: &ActivateLink, _, _| {
-                    app.transcript.activate();
-                }))
-                .child(self.transcript.view.clone())
-        };
-        let label = project_label(&self.projects, self.index);
-        let compared = match &p.changes.snapshot {
-            Some(Ok(s)) if !p.changes.stale && !s.branch.is_empty() => Some(&s.branch),
-            Some(Ok(s)) if !p.changes.stale && !s.base.is_empty() => Some(&s.base),
-            _ => None,
-        };
-        let root = p.root.display();
-        // A chat that doesn't work in the project's own folder says where. The
-        // branch comes alone, as the end of a longer label may not fit.
-        let (location, glyph, place) = match (group::branch(&self.projects, self.index), compared) {
-            (Some(branch), _) => (branch.into(), Icon::Branch, format!("{label} · {root}")),
-            (None, Some(at)) => (format!("{label} · {at}"), Icon::Folder, root.to_string()),
-            (None, None) => (label, Icon::Folder, root.to_string()),
-        };
-        let context = row()
-            .gap(px(7.))
-            .h(px(33.))
-            .flex_shrink_0()
-            .child(
-                button(
-                    "finder",
-                    location,
-                    glyph,
-                    Command::Chats(chats::Command::Reveal),
-                    cx,
-                )
-                .aria_label(format!(
-                    "{} · {place}",
-                    keys::hint("Show in Finder", "Show project folder")
-                ))
-                .text_size(type_size(12.))
-                .min_w_0()
-                .flex_shrink(1.),
-            )
-            .child(div().flex_1())
-            .when(
-                !empty
-                    && p.chat().note.is_empty()
-                    && p.dock.is_none()
-                    && window.viewport_size().width > px(840.) * self.text_size.factor(),
-                |s| s.child(muted("↑  Recall prompt").mr(px(8.))),
-            )
-            .children(self.web_status(self.narrow_prompt(window), cx))
-            .child(self.access_status(cx));
-        #[cfg(not(feature = "voice-local"))]
-        let context = self.dictation_row(context, cx);
-        #[cfg(feature = "voice-local")]
-        let context = self.conversation_row(context, cx);
-        #[cfg(feature = "voice-local")]
-        let context = if self.voice_controls && self.agent_draft_ready() && !work::scripted() {
-            // An eligible draft is idle, so a voice message is what `context` shows.
-            let feedback = self.voice_message.is_some();
-            row()
-                .h(px(33.))
-                .flex_shrink_0()
-                .gap(px(8.))
-                .when(!feedback || !self.compact_prompt(window), |s| {
-                    s.child(
-                        self.choice_controls(cx)
-                            .when(feedback, |s| s.max_w(px(280.)).overflow_hidden()),
-                    )
-                })
-                .child(if feedback {
-                    context.flex_1().min_w_0()
-                } else {
-                    div().flex_1()
-                })
-                .child(
-                    button(
-                        "agent-send",
-                        "Send to agent…",
-                        Icon::Up,
-                        Command::Turns(turns::Command::Ask),
-                        cx,
-                    )
-                    .aria_label(keys::hint(
-                        "Send draft to agent for confirmation, Command Return",
-                        "Send draft to agent for confirmation, Control Enter",
-                    )),
-                )
-        } else {
-            context
-        };
-        let prompt = div()
-            .w_full()
-            .h(editor_height)
-            .child(self.editor.view.clone());
-        let prompt = self.voice_prompt(prompt, cx);
-        let prompt = prompt.when(self.project_composer(), |p| self.file_drop_target(p, cx));
-        let composer = input(6., self.editor.focused(window, cx))
-            .rounded(px(13.))
-            .gap(px(2.))
-            .flex_shrink_0()
-            .w_full()
-            .when(!p.chat().pictures.is_empty() && pictures > px(0.), |s| {
-                let tray = &p.chat().pictures;
-                s.child(pictures::row(tray, &self.shelf, pictures, window, cx))
-            })
-            .child(prompt)
-            .when(self.queue_row(), |s| {
-                let count = p.chat().follow_ups.len();
-                let empty = p.chat().note.is_empty();
-                let state = p.chat().queue_state();
-                let narrow = width < px(285. + 240. * self.text_size.factor());
-                let summary = if p.allows_turn(agent::Mode::ReadOnly) {
-                    "Read only available"
-                } else {
-                    "Draft kept"
-                };
-                s.child(
-                    row()
-                        .pl(px(8.))
-                        .justify_between()
-                        .when(count == 0, |s| s.child(muted(summary)))
-                        .when(count > 0, |s| {
-                            s.child(
-                                button(
-                                    "review-queue",
-                                    format!("{count} queued"),
-                                    Icon::History,
-                                    Command::Prompt(prompt::Command::FollowUps),
-                                    cx,
-                                )
-                                .aria_label(format!(
-                                    "Review {count} queued follow-ups in this window. {state}"
-                                )),
-                            )
-                            .when(!narrow, |s| s.child(muted(state)))
-                            .child(div().flex_1())
-                        })
-                        .when(count > 0 && empty && p.chat().queue_paused(), |s| {
-                            let running = p.chat().agent.running();
-                            s.child(
-                                button(
-                                    "send-queued",
-                                    if running { "Resume" } else { "Send next" },
-                                    Icon::Up,
-                                    Command::Prompt(prompt::Command::SendQueued),
-                                    cx,
-                                )
-                                .aria_label(if running {
-                                    "Let the queue go on after this turn"
-                                } else {
-                                    "Send the next follow-up, then the rest in order"
-                                }),
-                            )
-                        })
-                        .when(
-                            count > 0 && !p.chat().queue_paused() && !p.chat().agent.running(),
-                            |s| {
-                                s.child(
-                                    button(
-                                        "pause-queue",
-                                        "Pause",
-                                        Icon::Stop,
-                                        Command::Turns(turns::Command::Stop),
-                                        cx,
-                                    )
-                                    .aria_label("Keep the next follow-up from sending"),
-                                )
-                            },
-                        )
-                        .child(if empty {
-                            button(
-                                "load-next",
-                                "Load next",
-                                Icon::History,
-                                Command::Prompt(prompt::Command::NextFollowUp),
-                                cx,
-                            )
-                            .aria_label("Load next follow-up into the draft for review")
-                        } else {
-                            button(
-                                "queue",
-                                "Queue",
-                                Icon::Chat,
-                                Command::Prompt(prompt::Command::QueueFollowUp),
-                                cx,
-                            )
-                            .aria_label("Queue this follow-up to send after the turns before it")
-                        }),
-                )
-            })
-            .when_some(card, |s, card| {
-                s.child(self.question_card(card, question_width(width)))
-            })
-            .child(self.composer_actions(width, card.is_some(), window, cx))
-            // The box looks like one field, so a press beside the text or
-            // between the buttons goes to the text. A button keeps its press.
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|app, _, window, cx| {
-                    if !window.default_prevented() {
-                        window.prevent_default();
-                        app.focus_editor(window, cx);
-                    }
-                }),
-            );
-        #[cfg(feature = "window-trial")]
-        let composer = composer.on_children_prepainted(window_trial::interaction::measure_composer);
-        // The conversation spans the pane so its scroller sits at the edge.
-        // It keeps its own text in the same column as the composer.
-        let column_width = |d: Div| d.w_full().max_w(px(736.)).flex_shrink_0();
-        column()
-            .flex_1()
-            .items_center()
-            .pb(margin)
-            .when(empty && !work.panel, |s| s.justify_center())
-            .child(if empty {
-                messages
-                    .max_w(px(736.))
-                    .px(px(20.))
-                    .overflow_hidden()
-                    .when(work.panel, |s| s.flex_1())
-                    .when(!work.panel, |s| s.h(px(162.)))
-            } else {
-                messages.flex_1()
-            })
-            .children(said.map(|said| {
-                let said = column()
-                    .w_full()
-                    .px(px(20.))
-                    .children(said.problem)
-                    .children(said.notice);
-                #[cfg(feature = "window-trial")]
-                let said = said.on_children_prepainted(window_trial::interaction::measure_said);
-                if empty && !work.panel {
-                    // Laid over the greeting, whose height keeps the composer
-                    // in the middle.
-                    column_width(column().h(px(0.)).relative())
-                        .child(said.absolute().bottom_0().left_0())
-                } else {
-                    column_width(said)
-                }
-            }))
-            .child(column_width(
-                column()
-                    .px(px(20.))
-                    .children(plan.and_then(|open| self.plan_strip(open, cx)))
-                    .child(composer)
-                    .child(context),
-            ))
-            .into_any_element()
-    }
 }
 
 #[test]
