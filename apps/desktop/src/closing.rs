@@ -12,12 +12,12 @@ const READING: Duration = Duration::from_secs(1);
 const TERMINALS: &str = "Open terminals will close and their running commands will stop.";
 
 /// What the user wants for the agents at work.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(PartialEq)]
 pub(super) enum Agents {
     Work,
     Stop,
-    /// Closes even if one cannot be told to stop.
-    StopOrWork,
+    /// Closes even if one of these turns cannot be told to stop.
+    StopOrWork(BTreeSet<u64>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -53,6 +53,49 @@ impl AtWork {
             queued: !chat.follow_ups.is_empty(),
         })
     }
+}
+
+// Whoever wants the turns in `asked` to stop does not want a queue to go on
+// after one of them. It may have ended by itself while the question was open,
+// and Axio may stay open.
+fn hold_queues<'a>(chats: impl Iterator<Item = &'a mut Chat>, asked: &BTreeSet<u64>) {
+    for chat in chats.filter(|it| asked.contains(&it.agent.latest_id)) {
+        chat.pause_queue();
+    }
+}
+
+/// Stops every turn at once, before any is waited for. Also returns those that
+/// were told to. One that could not be may only go on if the user was asked
+/// about exactly that turn.
+pub(super) fn stop_turns(chats: &mut [&mut Chat], agents: &Agents) -> (End, BTreeSet<u64>) {
+    let named = match agents {
+        Agents::StopOrWork(turns) => Some(turns),
+        _ => None,
+    };
+    let (mut stopped, mut unheard) = (BTreeSet::new(), false);
+    for chat in &mut *chats {
+        let Some(turn) = chat.agent.untold() else {
+            continue;
+        };
+        if chat.agent.stop_to_close().is_ok() {
+            stopped.insert(turn);
+        } else {
+            unheard |= named.is_none_or(|turns| !turns.contains(&turn));
+        }
+    }
+    if !unheard {
+        return (End::Closed, stopped);
+    }
+    let mut before = true;
+    for chat in chats.iter_mut().filter(|it| it.agent.untold().is_some()) {
+        before &= chat.agent.stays_unclosed();
+    }
+    let end = if before || named.is_some() {
+        End::Unheard
+    } else {
+        End::Open
+    };
+    (end, stopped)
 }
 
 fn listed(agents: &[AtWork]) -> String {
@@ -243,7 +286,7 @@ impl Axio {
             });
             while let Some((asked, agents)) = next.take() {
                 let anyway = this.update_in(cx, |app, window, cx| {
-                    match app.finish_closing(&unavailable, &asked, agents, window) {
+                    match app.finish_closing(&unavailable, &asked, &agents, window) {
                         End::Open => None,
                         End::Closed => {
                             window.remove_window();
@@ -252,10 +295,10 @@ impl Axio {
                         End::Unheard => Some(app.ask_to_leave_agents(window, cx)),
                     }
                 });
-                if let Ok(Some(anyway)) = anyway
+                if let Ok(Some((named, anyway))) = anyway
                     && anyway.await.is_some()
                 {
-                    next = Some((asked, Agents::StopOrWork));
+                    next = Some((asked, Agents::StopOrWork(named)));
                 }
             }
             let _ = this.update(cx, |app, cx| {
@@ -297,12 +340,13 @@ impl Axio {
         Some((turns, reply))
     }
 
-    // Asks about the agents that nobody could tell to stop, a second time.
+    // Asks about the agents that nobody could tell to stop, a second time, and
+    // names their turns for the answer.
     fn ask_to_leave_agents(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl Future<Output = Option<()>> + use<> {
+    ) -> (BTreeSet<u64>, impl Future<Output = Option<()>> + use<>) {
         let agents = self.at_work();
         let who = match &agents[..] {
             [_] => "This agent",
@@ -313,14 +357,15 @@ impl Axio {
             listed(&agents)
         );
         let answers = vec![("Close anyway", ())];
-        decision::ask_or(
+        let reply = decision::ask_or(
             "Keep Axio open",
             "Close Axio anyway?",
             &detail,
             answers,
             window,
             cx,
-        )
+        );
+        (agents.iter().map(|a| a.turn).collect(), reply)
     }
 
     // Does what the user chose for the turns in `asked`.
@@ -328,9 +373,12 @@ impl Axio {
         &mut self,
         unavailable: &BTreeSet<PathBuf>,
         asked: &BTreeSet<u64>,
-        agents: Agents,
+        agents: &Agents,
         window: &Window,
     ) -> End {
+        if *agents != Agents::Work {
+            hold_queues(self.chats_mut(), asked);
+        }
         if self
             .projects
             .iter()
@@ -346,7 +394,7 @@ impl Axio {
             self.fail("Another turn started. Workspace kept open. Close it again to choose what your agents do.");
             return End::Open;
         }
-        if agents == Agents::Work
+        if *agents == Agents::Work
             && let Err(e) = self.keep_agents(window)
         {
             self.fail(if e.kind() == std::io::ErrorKind::WouldBlock {
@@ -357,30 +405,18 @@ impl Axio {
             return End::Open;
         }
         let mut stopped = BTreeSet::new();
-        let mut unheard = false;
-        if agents != Agents::Work {
-            for chat in self.chats_mut() {
-                // All of them stop at once, before any is waited for.
-                if let Some(turn) = chat.agent.untold() {
-                    match chat.agent.stop_to_close() {
-                        Ok(()) => _ = stopped.insert(turn),
-                        Err(_) => unheard = true,
-                    }
-                }
-            }
-        }
-        if agents == Agents::Stop && unheard {
-            let mut before = true;
-            for chat in self.chats_mut().filter(|it| it.agent.untold().is_some()) {
-                before &= chat.agent.stays_unclosed();
-            }
-            if before {
+        if *agents != Agents::Work {
+            let mut chats: Vec<_> = self.chats_mut().collect();
+            let (end, told) = stop_turns(&mut chats, agents);
+            match end {
+                End::Closed => stopped = told,
                 // The next question says it.
-                self.chats_mut().for_each(|chat| _ = chat.agent.unsaid());
-                return End::Unheard;
+                End::Unheard => chats.iter_mut().for_each(|it| _ = it.agent.unsaid()),
+                End::Open => _ = self.say_unheard(),
             }
-            self.say_unheard();
-            return End::Open;
+            if end != End::Closed {
+                return end;
+            }
         }
         for chat in self.chats_mut() {
             if !stopped.contains(&chat.agent.latest_id) {
@@ -500,6 +536,38 @@ mod tests {
             assert!(matches!(chat.flow, work::queue::Flow::Due));
             assert_eq!(chat.unread, !shown);
         }
+    }
+
+    #[test]
+    fn a_queue_starts_no_turn_again_that_the_user_wanted_to_stop() {
+        use crate::agent::tests::{left_behind, whole_turn};
+        use work::queue::Flow;
+        let data = project::fixture();
+        let turn = whole_turn("reef", "High.");
+        let ended = || {
+            let mode = Some(agent::Mode::Review);
+            let (dir, engine) = left_behind(&data, mode, None, &turn);
+            let mut chat = Chat::default();
+            chat.agent.attach(&dir).unwrap();
+            chat.turn_started();
+            let next = project::FollowUp::new("And the low tide?", drafts::now());
+            chat.follow_ups.push_back(next);
+            drop(engine);
+            let end = Instant::now() + Duration::from_secs(5);
+            while !chat.catch_up(end, true, |_| false) {
+                assert!(chat.agent.running() && Instant::now() < end);
+            }
+            assert!(matches!(chat.flow, Flow::Due));
+            chat
+        };
+        let (mut due, mut checking, mut other) = (ended(), ended(), ended());
+        checking.flow = Flow::Checking(Default::default());
+        let asked = [&due, &checking].map(|chat| chat.agent.latest_id).into();
+        hold_queues([&mut due, &mut checking, &mut other].into_iter(), &asked);
+        assert!(due.queue_paused(), "the queue goes on");
+        assert!(checking.queue_paused(), "the check still counts");
+        assert!(matches!(other.flow, Flow::Due), "nobody asked about it");
+        assert_eq!(due.follow_ups.len(), 1);
     }
 
     fn agent(project: &str, stance: &'static str, alone: bool, asks: bool) -> AtWork {

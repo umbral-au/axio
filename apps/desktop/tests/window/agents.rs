@@ -163,9 +163,10 @@ async fn keep(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // An answer covers only the turns that the question named.
     handle
         .update(cx, |app, w, _| {
-            for agents in [Agents::Stop, Agents::StopOrWork, Agents::Work] {
+            let anyway = Agents::StopOrWork(Default::default());
+            for agents in [Agents::Stop, anyway, Agents::Work] {
                 let none = Default::default();
-                let end = app.finish_closing(&none, &Default::default(), agents, w);
+                let end = app.finish_closing(&none, &Default::default(), &agents, w);
                 assert_eq!(end, End::Open);
             }
             assert!(running(app) == 2 && app.notice.problem.is_some());
