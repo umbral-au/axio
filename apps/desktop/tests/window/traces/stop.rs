@@ -106,7 +106,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             untouched(data, "pause B while A runs");
             finish();
         }
-        "stop twice" | "change chat" | "late with queue" => {
+        "failed with queue" | "stop twice" | "change chat" | "late with queue" => {
             if case == "change chat" {
                 act(handle, cx, Command::Chat(1, 1));
                 act(handle, cx, Command::Stop);
@@ -115,11 +115,15 @@ pub(super) async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, data: &Pa
             } else {
                 handle
                     .update(cx, |app, w, cx| {
-                        app.editor.raw.borrow_mut().insert("next in queue");
+                        app.editor.raw.borrow_mut().insert("A follow-up");
                         app.act(Command::Ask, w, cx);
                         assert_eq!(app.project().chat().queue_state(), "Sends after this turn");
                     })
                     .unwrap();
+            }
+            if case == "failed with queue" {
+                finish();
+                return;
             }
             act(handle, cx, Command::Stop);
             next_question(handle, cx, "Stop this turn?").await;

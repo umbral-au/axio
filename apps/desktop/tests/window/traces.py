@@ -14,7 +14,7 @@ import time
 
 
 CASES = {
-    "stop": ["stop twice", "change chat", "due", "checking", "late with queue",
+    "stop": ["failed with queue", "stop twice", "change chat", "due", "checking", "late with queue",
              "old target", "missing folder"],
     "answers": [
         "direct model", "direct access", "direct web",
@@ -136,6 +136,11 @@ def engine():
                      turn_outcome="interrupted", exit_code=130, cleanup="complete")
                 return
             record(data, "finish without stop")
+            if case == "failed with queue" and about["prompt"] == "A message":
+                emit(type="turn.ended", outcome="failed")
+                emit(type="result", session=session, version=1, outcome="failed",
+                     turn_outcome="failed", exit_code=1, cleanup="complete")
+                return
         if os.environ["AXIO_TRACE_AREA"] == "answers" and not case.startswith("direct "):
             questions(data, turn, case, about)
         if case in ("direct during", "direct blocked") and about["prompt"] == "A message":
