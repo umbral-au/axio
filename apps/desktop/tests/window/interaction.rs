@@ -94,6 +94,7 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     from_another_app(handle, cx);
     held_tab(handle, cx);
     early_tab(handle, cx);
+    chosen_before(handle, cx);
     eprintln!("Keyboard decisions passed.");
 }
 
@@ -177,6 +178,48 @@ fn early_tab(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         list_key(handle, cx, key);
         list_key(handle, cx, "enter");
         assert_eq!(answered(&mut answer), Some(Some(1)), "a later {key}");
+    }
+    LOOKED.set(true);
+}
+
+// The keyboard was on a real answer when the window went behind another one. A
+// Return that comes right after it is back may be the end of something else.
+fn chosen_before(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    LOOKED.set(false);
+    let read = || std::thread::sleep(crate::question::READ);
+    let ask = |cx: &mut AsyncApp| {
+        let answers = vec![("Discard and close", 1)];
+        let answer = question(handle, cx, "Keep open", "Close it?", "", answers);
+        draw(handle, cx);
+        answer
+    };
+    let away = |cx: &mut AsyncApp| {
+        FRONT.set(false);
+        draw(handle, cx);
+        FRONT.set(true);
+        draw(handle, cx);
+    };
+    let sends = crate::keys::hint("cmd-enter", "ctrl-enter");
+    for key in ["enter", "space", sends] {
+        let mut answer = ask(cx);
+        read();
+        list_key(handle, cx, "tab");
+        away(cx);
+        list_key(handle, cx, key);
+        assert_eq!(answered(&mut answer), None, "an early {key} answered");
+        read();
+        list_key(handle, cx, "tab");
+        list_key(handle, cx, if key == sends { "enter" } else { key });
+        assert_eq!(answered(&mut answer), Some(Some(1)), "a later {key}");
+
+        // The next question takes the place of this one.
+        let mut answer = ask(cx);
+        list_key(handle, cx, "tab");
+        list_key(handle, cx, key);
+        assert_eq!(answered(&mut answer), None, "{key} answered the next one");
+        away(cx);
+        list_key(handle, cx, "escape");
+        assert_eq!(answered(&mut answer), Some(None), "Escape had to wait");
     }
     LOOKED.set(true);
 }
@@ -750,7 +793,7 @@ thread_local! {
     static ACTIONS: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
     static TURNS: std::cell::RefCell<Vec<Rects>> = const { std::cell::RefCell::new(Vec::new()) };
     static REVIEW: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
-    /// Whether a Tab finds a question that somebody has read already.
+    /// Whether a key finds a question that somebody has read already.
     pub static LOOKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     pub static FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     static QUESTION: std::cell::RefCell<Rects> = const { std::cell::RefCell::new(Vec::new()) };
