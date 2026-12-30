@@ -4,10 +4,11 @@
 use super::navigation::clicks::draw;
 use super::stand_in::{Turn, act, mouse, ready, room, until};
 use super::{drawn, front::FRONT, list_key};
+use crate::question::READ;
 use crate::{Axio, Command, terminal, theme::TextSize, turns};
 use gpui::{
-    AnyWindowHandle, AsyncApp, Context, ElementId, KeyDownEvent, KeyUpEvent, Keystroke, Pixels,
-    PlatformInput, Point, Size, Window, WindowHandle, point, px,
+    AnyWindowHandle, AsyncApp, Bounds, Context, ElementId, KeyDownEvent, KeyUpEvent, Keystroke,
+    Pixels, PlatformInput, Point, Size, Window, WindowHandle, point, px,
 };
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -43,8 +44,11 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         presses.moves(kind, cx).await;
         presses.stays(kind, cx).await;
         presses.held(kind, cx).await;
+        presses.lost(kind, cx).await;
         presses.early(kind, cx).await;
+        presses.undrawn(kind, cx).await;
         presses.repeats(kind, cx).await;
+        presses.words(kind, cx).await;
     }
     presses.allows(cx).await;
     presses.chooses(cx).await;
@@ -62,12 +66,16 @@ fn send(handle: WindowHandle<Axio>, cx: &mut AsyncApp, event: PlatformInput) {
         .unwrap();
 }
 
-// X11 does not mark a press that repeats.
 fn tap(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
+    comes_up(handle, cx, key, false);
+}
+
+// A key goes down, marked as a repeat or not, and comes up. X11 marks none.
+fn comes_up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str, is_held: bool) {
     let keystroke = Keystroke::parse(key).unwrap();
     let down = KeyDownEvent {
         keystroke: keystroke.clone(),
-        is_held: false,
+        is_held,
         prefer_character_input: false,
     };
     send(handle, cx, PlatformInput::KeyDown(down));
@@ -129,20 +137,47 @@ impl Presses {
         ElementId::Name(id.into())
     }
 
-    fn place(&self, cx: &mut AsyncApp, id: &ElementId) -> Point<Pixels> {
+    // Draws once and says where that put it.
+    fn bounds(&self, cx: &mut AsyncApp, id: &ElementId) -> Bounds<Pixels> {
         let place = drawn(self.handle, cx, id);
-        place
-            .unwrap_or_else(|| panic!("{id:?} is not drawn"))
-            .center()
+        place.unwrap_or_else(|| panic!("{id:?} is not drawn"))
     }
 
-    // Down and up at the same moment, as from a screen reader.
-    fn click(&self, cx: &mut AsyncApp, id: &ElementId) {
-        let place = self.place(cx, id);
+    fn place(&self, cx: &mut AsyncApp, id: &ElementId) -> Point<Pixels> {
+        self.bounds(cx, id).center()
+    }
+
+    // Down and up at the same moment, as from a screen reader, on what was
+    // drawn last.
+    fn click_at(&self, cx: &mut AsyncApp, place: Point<Pixels>) {
         for down in [true, false] {
             mouse(self.handle, cx, place, down, 1);
         }
+    }
+
+    fn click(&self, cx: &mut AsyncApp, id: &ElementId) {
+        let place = self.place(cx, id);
+        self.click_at(cx, place);
         draw(self.handle, cx);
+    }
+
+    // The press comes right after the first draw that has the change. One more
+    // draw would hide a time that starts again too late.
+    fn right_after(
+        &mut self,
+        what: &str,
+        id: &ElementId,
+        before: Bounds<Pixels>,
+        cx: &mut AsyncApp,
+    ) -> bool {
+        let after = self.bounds(cx, id);
+        self.click_at(cx, after.center());
+        let moved = after != before;
+        eprintln!("{what} moved the buttons: {moved}");
+        let answered = self.answered();
+        self.expect(&format!("{what} right after"), answered, !moved);
+        draw(self.handle, cx);
+        moved
     }
 
     // The window goes behind another one and comes back, and is drawn only then.
@@ -214,24 +249,59 @@ impl Presses {
             let what = format!("{kind:?}, {name}");
             let id = self.ask(kind, cx).await;
             ready(self.handle, cx).await;
-            let before = self.place(cx, &id);
+            let before = self.bounds(cx, &id);
             self.handle.update(cx, change).unwrap();
-            draw(self.handle, cx);
-            let moved = self.place(cx, &id) != before;
-            eprintln!("{what} moved the buttons: {moved}");
-            self.click(cx, &id);
-            let answered = self.answered();
-            self.expect(&format!("{what} right after"), answered, !moved);
+            self.right_after(&what, &id, before, cx);
             self.finish(&what, &id, cx).await;
             self.handle.update(cx, back).unwrap();
             draw(self.handle, cx);
         }
+        self.without_terminal(cx);
+    }
+
+    fn without_terminal(&self, cx: &mut AsyncApp) {
         self.handle
             .update(cx, |app, _, _| {
                 app.work_mut().panel = false;
                 app.work_mut().terminals = Default::default();
+                app.layout.terminal_height = None;
             })
             .unwrap();
+    }
+
+    // The user does nothing. The agent writes a plan, which a tall terminal
+    // makes room for, so the buttons move.
+    async fn words(&mut self, kind: Kind, cx: &mut AsyncApp) {
+        let what = format!("{kind:?}, a plan");
+        self.handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
+                app.layout.terminal_height = Some(px(2000.));
+            })
+            .unwrap();
+        let id = self.ask(kind, cx).await;
+        ready(self.handle, cx).await;
+        let before = self.bounds(cx, &id);
+        let steps = json!([{"text":"Look at the tide","state":"active"}]);
+        self.turn.says(json!({"type":"agent.plan","steps":steps}));
+        self.handle
+            .update(cx, |app, _, cx| {
+                app.project_mut().chat_mut().agent.pump();
+                assert!(app.plan().is_some(), "no plan");
+                cx.notify();
+            })
+            .unwrap();
+        if !self.right_after(&what, &id, before, cx) {
+            self.wrong.push(format!("{what}: it moved nothing"));
+        }
+        self.finish(&what, &id, cx).await;
+        self.turn.says(json!({"type":"agent.plan","steps":[]}));
+        until(self.handle, cx, "the end of the plan", |app| {
+            app.plan().is_none()
+        })
+        .await;
+        self.without_terminal(cx);
+        draw(self.handle, cx);
     }
 
     // Words arrive above and the clock runs, for two seconds. The buttons stay,
@@ -278,6 +348,68 @@ impl Presses {
         self.finish(&what, &id, cx).await;
     }
 
+    // A press on the button is over, but its release got lost with another
+    // window, or came while the button had moved and did not count yet. A later
+    // press beside the button that ends on it answers nothing either.
+    async fn lost(&mut self, kind: Kind, cx: &mut AsyncApp) {
+        let size = |percent| {
+            move |app: &mut Axio, _: &mut Window, cx: &mut Context<Axio>| {
+                app.set_text_size(TextSize::read(percent).unwrap());
+                cx.notify();
+            }
+        };
+        for moves in [false, true] {
+            let why = if moves {
+                "beside it"
+            } else {
+                "in another window"
+            };
+            let what = format!("{kind:?}, an old press let go {why}");
+            let id = self.ask(kind, cx).await;
+            ready(self.handle, cx).await;
+            let place = self.place(cx, &id);
+            mouse(self.handle, cx, place, true, 1);
+            if moves {
+                self.handle.update(cx, size(120)).unwrap();
+                draw(self.handle, cx);
+                mouse(self.handle, cx, point(px(4.), px(4.)), false, 1);
+            } else {
+                self.away(cx);
+            }
+            ready(self.handle, cx).await;
+            let button = self.bounds(cx, &id);
+            let beside = point(button.right() + px(2.), button.center().y);
+            mouse(self.handle, cx, beside, true, 1);
+            mouse(self.handle, cx, button.center(), false, 1);
+            draw(self.handle, cx);
+            let answered = self.answered();
+            self.expect(&what, answered, false);
+            self.finish(&what, &id, cx).await;
+            self.handle.update(cx, size(100)).unwrap();
+            draw(self.handle, cx);
+        }
+    }
+
+    // The time is over, but nothing has drawn the button again since. Sleeping
+    // here keeps everything else from doing so.
+    async fn undrawn(&mut self, kind: Kind, cx: &mut AsyncApp) {
+        let what = format!("{kind:?}, pressed before it was drawn again");
+        let id = self.ask(kind, cx).await;
+        self.click_undrawn(cx, &id);
+        let answered = self.answered();
+        self.expect(&what, answered, true);
+        self.finish(&what, &id, cx).await;
+    }
+
+    fn click_undrawn(&self, cx: &mut AsyncApp, id: &ElementId) {
+        let place = self.place(cx, id);
+        std::thread::sleep(READ);
+        let asked = |app: &Axio, _: &gpui::App| app.asked.as_ref().is_some_and(|it| it.ready);
+        assert!(!self.handle.read_with(cx, asked).unwrap(), "drawn already");
+        self.click_at(cx, place);
+        draw(self.handle, cx);
+    }
+
     // It goes down at 500 ms and comes up at 800. Nothing is left of it, the
     // keyboard stays where it was too.
     async fn early(&mut self, kind: Kind, cx: &mut AsyncApp) {
@@ -306,12 +438,14 @@ impl Presses {
 
     // The button has the keyboard, and Return or Space went down in another
     // window. On X11 its next repeat looks like a new press. Other systems mark
-    // it, so what looks new there is new.
+    // it, so what looks new there is new. A marked one never counts.
     async fn repeats(&mut self, kind: Kind, cx: &mut AsyncApp) {
         let x11 = |_: &Axio, cx: &gpui::App| cx.compositor_name() == "X11";
         let marked = !self.handle.read_with(cx, x11).unwrap();
-        for key in ["enter", "space"] {
-            let what = format!("{kind:?}, {key} held since another window");
+        let presses = ["enter", "space"].map(|key| [(key, false), (key, true)]);
+        for (key, is_held) in presses.into_iter().flatten() {
+            let mark = if is_held { ", marked" } else { "" };
+            let what = format!("{kind:?}, {key} held since another window{mark}");
             let id = self.ask(kind, cx).await;
             ready(self.handle, cx).await;
             // Down on the button and up beside it only moves the keyboard.
@@ -321,9 +455,9 @@ impl Presses {
             draw(self.handle, cx);
             self.away(cx);
             ready(self.handle, cx).await;
-            tap(self.handle, cx, key);
+            comes_up(self.handle, cx, key, is_held);
             let answered = self.answered();
-            self.expect(&what, answered, marked);
+            self.expect(&what, answered, marked && !is_held);
             if !answered {
                 wait(cx, Duration::from_millis(150)).await;
                 tap(self.handle, cx, key);
@@ -358,7 +492,8 @@ impl Presses {
         ready(self.handle, cx).await;
         mouse(self.handle, cx, place, false, 1);
         draw(self.handle, cx);
-        let open = |cx: &AsyncApp| self.handle.read_with(cx, |app, _| app.confirming).unwrap();
+        let handle = self.handle;
+        let open = |cx: &AsyncApp| handle.read_with(cx, |app, _| app.confirming).unwrap();
         let early = open(cx);
         if early {
             list_key(self.handle, cx, "escape");
@@ -373,6 +508,16 @@ impl Presses {
         }
         self.expect(what, early, false);
         self.expect(&format!("{what}, then a proper press"), proper, true);
+        // Its time starts again once Axio's own question is gone.
+        self.away(cx);
+        self.click_undrawn(cx, &id);
+        let soon = open(cx);
+        if soon {
+            list_key(self.handle, cx, "escape");
+            self.closes(cx).await;
+        }
+        let what = "Allow in chat, pressed before it was drawn again";
+        self.expect(what, soon, true);
         self.finish(what, &once, cx).await;
     }
 
@@ -416,7 +561,6 @@ impl Presses {
 #[cfg(feature = "window-trial")]
 fn dialog(handle: WindowHandle<Axio>, mut wrong: Vec<String>, cx: &mut AsyncApp) -> Vec<String> {
     use super::front::{self, LOOKED};
-    use crate::question::READ;
     use crate::window_trial::interaction::{self, BUTTONS};
     LOOKED.set(false);
     let read = || std::thread::sleep(READ);
@@ -435,14 +579,14 @@ fn dialog(handle: WindowHandle<Axio>, mut wrong: Vec<String>, cx: &mut AsyncApp)
         draw(handle, cx);
         BUTTONS.take()[1].center()
     };
+    // Drawn once, and where that put the button.
     let text = |cx: &mut AsyncApp, percent| {
         handle
-            .update(cx, |app, w, _| {
+            .update(cx, |app, _, _| {
                 app.set_text_size(TextSize::read(percent).unwrap());
-                w.refresh();
             })
             .unwrap();
-        draw(handle, cx);
+        discard(cx)
     };
     let mut expect =
         |what: &str, answer: &mut interaction::Answer, wanted: Option<Option<usize>>| {
@@ -459,8 +603,7 @@ fn dialog(handle: WindowHandle<Axio>, mut wrong: Vec<String>, cx: &mut AsyncApp)
     let mut answer = ask(cx);
     let before = discard(cx);
     read();
-    text(cx, 150);
-    let after = discard(cx);
+    let after = text(cx, 150);
     assert_ne!(before, after, "larger text moved nothing");
     interaction::click(handle, cx, after, 1);
     if !expect("moved right before a click", &mut answer, None) {
@@ -512,6 +655,25 @@ fn dialog(handle: WindowHandle<Axio>, mut wrong: Vec<String>, cx: &mut AsyncApp)
     if !expect("held while the window was away", &mut answer, None) {
         interaction::click(handle, cx, place, 1);
         expect("a click after that", &mut answer, Some(Some(1)));
+    }
+
+    // That press is over, but nobody saw the mouse let go. The next one begins
+    // beside the panel and ends on the button.
+    let mut answer = ask(cx);
+    let place = discard(cx);
+    read();
+    mouse(handle, cx, place, true, 1);
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| front::comes_back(w, cx))
+        .unwrap();
+    draw(handle, cx);
+    read();
+    mouse(handle, cx, point(px(4.), px(4.)), true, 1);
+    mouse(handle, cx, place, false, 1);
+    draw(handle, cx);
+    if !expect("an old press and a new one beside it", &mut answer, None) {
+        interaction::click(handle, cx, place, 1);
+        expect("a click after those", &mut answer, Some(Some(1)));
     }
     LOOKED.set(true);
     wrong
