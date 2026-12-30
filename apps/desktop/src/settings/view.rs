@@ -13,6 +13,13 @@ use gpui::{AnyElement, Div, FontWeight, Pixels, Role, Stateful, div};
 impl SettingsPage {
     pub(crate) fn search_box(&self, window: &Window, cx: &App) -> Div {
         let focused = self.search.focused(window, cx);
+        // Level with the word beside it. Only the Mac's own text view centres
+        // its line.
+        let above = if cfg!(axio_appkit) {
+            px(0.)
+        } else {
+            ((px(32.) - px(20.) * (window.rem_size() / px(16.))) / 2.).max(px(0.))
+        };
         row()
             .w(px(286.))
             .h(px(36.))
@@ -30,6 +37,7 @@ impl SettingsPage {
                     .flex_1()
                     .min_w_0()
                     .h_full()
+                    .pt(above)
                     .child(self.search.view.clone()),
             )
     }
