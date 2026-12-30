@@ -63,9 +63,9 @@ live is part of the open data-location decision under
   and `the_home_folder_is_never_treated_as_a_project`;
   `crates/axio-runtime/src/places/tests.rs`
   `the_project_is_the_repository_root_or_the_folder_but_never_home`;
-  `tests/cli/settings.rs` `help_and_version_read_no_settings_files`,
+  `apps/cli/tests/cli/settings.rs` `help_and_version_read_no_settings_files`,
   `the_model_comes_from_the_highest_layer_that_sets_it` and
-  `the_home_folder_is_never_a_project`; `tests/cli/reasoning.rs`
+  `the_home_folder_is_never_a_project`; `apps/cli/tests/cli/reasoning.rs`
   `the_setting_chooses_a_level_and_the_flag_wins` ·
   **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
 
@@ -112,11 +112,11 @@ live is part of the open data-location decision under
   `a_project_cannot_set_instruction_limits`,
   `before_trust_only_the_rules_of_project_settings_apply` and
   `project_rules_can_narrow_permissions_but_never_widen_them`;
-  `tests/cli/settings.rs`
+  `apps/cli/tests/cli/settings.rs`
   `an_undecided_folder_only_narrows_and_lists_the_settings_that_wait`,
   `rules_alone_apply_before_trust_and_say_where_they_come_from` and
   `a_projects_rule_beats_what_the_user_allows_before_trust`;
-  `tests/cli/interactive/trust.rs`
+  `apps/cli/tests/cli/interactive/trust.rs`
   `trusting_a_folder_lists_what_would_apply_and_applies_only_what_narrows`,
   `declining_keeps_the_settings_off_and_is_not_asked_again` and
   `escape_keeps_the_rules_and_leaves_the_question_for_the_next_session`;
@@ -125,7 +125,7 @@ live is part of the open data-location decision under
   `only_the_user_sets_compaction_thresholds_for_each_model`,
   `a_project_cannot_set_the_step_limit` and
   `a_project_may_choose_the_reasoning_level_once_trusted`;
-  `tests/cli/compaction.rs` `a_project_cannot_set_a_threshold` ·
+  `apps/cli/tests/cli/compaction.rs` `a_project_cannot_set_a_threshold` ·
   **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
 
 ## CFG-003 · Relocatable user directory
@@ -196,15 +196,15 @@ live is part of the open data-location decision under
   `AXIO_MODEL`, which chooses the model for one process over every
   settings file when no `--model` flag does. A reference generated from
   the settings schema (statement 3) is later work. Evidence:
-  `tests/cli/settings.rs`
-  `the_model_comes_from_the_highest_layer_that_sets_it`; `tests/cli.rs`
+  `apps/cli/tests/cli/settings.rs`
+  `the_model_comes_from_the_highest_layer_that_sets_it`; `apps/cli/tests/cli.rs`
   `invalid_settings_from_the_environment_exit_2_and_name_the_variable`,
   `invalid_provider_settings_exit_2_and_name_the_setting`,
   `an_anthropic_model_needs_its_own_key_and_valid_settings` and
   `the_json_result_names_the_model_and_sums_its_usage`;
-  `tests/cli/endpoints.rs`
+  `apps/cli/tests/cli/endpoints.rs`
   `a_go_development_endpoint_gets_the_development_key_and_never_the_go_key`;
-  `tests/cli/usage.rs` `local_commands_never_load_the_model_catalogue` ·
+  `apps/cli/tests/cli/usage.rs` `local_commands_never_load_the_model_catalogue` ·
   **Docs.** [Headless tasks](../architecture.md#headless-tasks)
 
 ## CFG-006 · Settings validation with suggestions
@@ -241,10 +241,10 @@ live is part of the open data-location decision under
   `rules_and_models_are_checked_the_same_way_everywhere`,
   `a_reasoning_level_is_one_of_the_scale` and
   `an_endpoint_may_list_the_reasoning_levels_it_accepts`;
-  `tests/cli/settings.rs`
+  `apps/cli/tests/cli/settings.rs`
   `a_mistake_in_a_settings_file_is_reported_and_the_run_goes_on` and
   `an_untrusted_project_cannot_write_control_characters_to_the_terminal`;
-  `tests/cli/reasoning.rs` `an_invalid_level_exits_2_without_echoing_it` ·
+  `apps/cli/tests/cli/reasoning.rs` `an_invalid_level_exits_2_without_echoing_it` ·
   **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
 
 ## CFG-007 · Published settings schema
@@ -300,12 +300,12 @@ live is part of the open data-location decision under
   `step_writes_respect_an_existing_dotted_key_and_other_turn_settings`,
   `a_user_model_must_be_listed_by_a_configured_endpoint` and
   `a_write_explains_which_scope_changed_even_when_another_value_applies`
-  in `tests/cli/config.rs`. Read tests include
+  in `apps/cli/tests/cli/config.rs`. Read tests include
   `config_lists_each_setting_with_its_origin_and_the_project_trust`,
   `config_json_and_get_report_the_same_settings`,
   `config_and_get_report_every_supported_setting_in_its_shape` and
   `config_refuses_unknown_settings_and_arguments_without_echoing_them`;
-  `src/config.rs` `a_misspelt_setting_names_the_closest`.
+  `apps/cli/src/config.rs` `a_misspelt_setting_names_the_closest`.
   The session view includes model changes. See
   `setup_config_shows_the_current_session_override_without_a_request`. ·
   **Docs.** [Configuration](../target-architecture.md#configuration)
@@ -336,7 +336,7 @@ live is part of the open data-location decision under
   `saving_the_model_cannot_make_the_settings_too_large_to_read` in
   `crates/axio-runtime/src/settings/tests.rs`. Three CLI processes
   editing different user defaults retain all three values
-  (`tests/cli/config.rs`, `concurrent_user_edits_preserve_all_keys_and_leave_no_temporary_files`).
+  (`apps/cli/tests/cli/config.rs`, `concurrent_user_edits_preserve_all_keys_and_leave_no_temporary_files`).
   Crash tests for settings saves and credential writes remain open.
 
   For trust records, eight writers, each with its own
@@ -352,7 +352,7 @@ live is part of the open data-location decision under
   `an_interrupted_write_leaves_the_old_or_the_new_record_and_no_temporary_file`,
   `the_trust_record_is_private` and
   `a_trust_record_that_does_not_parse_is_refused_and_left_alone`;
-  `tests/cli/settings.rs`
+  `apps/cli/tests/cli/settings.rs`
   `an_unusable_trust_record_leaves_the_folder_untrusted_with_a_notice` ·
   **Docs.** [Settings and trust](../architecture.md#settings-and-trust)
 
@@ -384,7 +384,7 @@ live is part of the open data-location decision under
   `a_file_or_folder_of_another_user_is_refused`;
   `crates/axio-runtime/src/session/tests.rs`
   `the_store_is_refused_in_a_data_folder_that_others_can_write`;
-  `tests/cli/settings.rs`
+  `apps/cli/tests/cli/settings.rs`
   `a_trust_record_others_can_write_is_not_honoured` ·
   **Docs.** [Settings and trust](../architecture.md#settings-and-trust),
   [Permissions and containment](../target-architecture.md#permissions-and-containment)
@@ -475,7 +475,7 @@ live is part of the open data-location decision under
 - **Verification.** PTY script; unit test
 - **Stage.** 07 · **Status.** Partially implemented. The first frame
   points to model selection and hidden key entry in the shell
-  (`tests/cli/interactive.rs`, `first_run_leads_with_model_selection_and_hidden_key_setup`).
+  (`apps/cli/tests/cli/interactive.rs`, `first_run_leads_with_model_selection_and_hidden_key_setup`).
   A resumable setup flow and its headless behaviour remain open.
   · **Docs.** [Launch and first run](../interaction.md#launch-and-first-run)
 
@@ -501,10 +501,10 @@ live is part of the open data-location decision under
   settings files, the project's trust, the default model, whether its
   endpoint lists it and a key is available, and each endpoint's key
   variable. Missing built-in keys get an `auth set` hint
-  (`tests/cli/help.rs`, `doctor_suggests_saving_a_missing_key`). Statements 1 to 4 hold for these checks: each passes,
+  (`apps/cli/tests/cli/help.rs`, `doctor_suggests_saving_a_missing_key`). Statements 1 to 4 hold for these checks: each passes,
   warns or fails with a fix, no key value or endpoint URL is printed,
   `--json` writes one object per finding and nothing is contacted or
-  written ([setup tests](../../tests/cli/setup.rs)). Installation,
+  written ([setup tests](../../apps/cli/tests/cli/setup.rs)). Installation,
   sandbox, tool servers, sessions, Git, skills, themes and terminal
   capabilities are not checked yet. · **Docs.** [Diagnostics](../target-architecture.md#diagnostics)
 
@@ -550,6 +550,6 @@ live is part of the open data-location decision under
 - **Stage.** 09 · **Status.** Partially implemented: in Axio Desktop, an
   open linked worktree is listed under its repository while the main
   folder is open too, and the settings and trust of each path are left as
-  they were ([group tests](../../desktop/src/group.rs)). The command line
+  they were ([group tests](../../apps/desktop/src/group.rs)). The command line
   does not list worktrees this way, and statements 1 and 3 are later
   work. · **Docs.** [Permissions and containment](../target-architecture.md#permissions-and-containment)

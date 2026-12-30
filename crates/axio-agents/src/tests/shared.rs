@@ -8,7 +8,7 @@ use crate::{
 };
 
 // Axio's own review of a change, which the text here must not fall behind.
-#[path = "../../../../src/ask/review_text.rs"]
+#[path = "../../../../apps/cli/src/ask/review_text.rs"]
 #[allow(dead_code)]
 mod review_text;
 

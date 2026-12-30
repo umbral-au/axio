@@ -39,7 +39,7 @@ MAC = """The Mac files are signed with a Developer ID and approved by Apple.
 
 def check_tag(tag):
     if tag != f"v{VERSION}":
-        raise ValueError(f"The tag must be v{VERSION}, from Cargo.toml, not {tag!r}.")
+        raise ValueError(f"The tag must be v{VERSION}, from apps/cli/Cargo.toml, not {tag!r}.")
 
 
 def check_readme(text, version):

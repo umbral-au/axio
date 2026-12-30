@@ -154,15 +154,15 @@ def voice(files):
     the modules that those use.
     """
     found = {path: "is Swift" for path in files
-             if path.startswith("desktop/") and path.endswith(".swift")}
+             if path.startswith("apps/desktop/") and path.endswith(".swift")}
     found |= {path: "names a voice feature" for path, text in files.items()
-              if path.startswith("desktop/") and path.endswith(".rs") and VOICE.search(text)}
+              if path.startswith("apps/desktop/") and path.endswith(".rs") and VOICE.search(text)}
 
     def of(module):
         return [path for path in files if path == f"{module}.rs" or path.startswith(f"{module}/")]
 
     modules = [home(path) / name for path, text in files.items()
-               if path.startswith("desktop/src/") and path.endswith(".rs")
+               if path.startswith("apps/desktop/src/") and path.endswith(".rs")
                for name in VOICE_MODULE.findall(text)]
     for module in modules:
         for path in of(module):
@@ -171,7 +171,7 @@ def voice(files):
                 # Only the first name of each entry in a group is a module.
                 names = [one] if one else re.findall(r"(?:^|,)\s*(\w+)", re.sub(r"\{.*?\}", "", group))
                 for name in names:
-                    for used in (f"desktop/src/{name}.rs", f"desktop/src/{name}/mod.rs"):
+                    for used in (f"apps/desktop/src/{name}.rs", f"apps/desktop/src/{name}/mod.rs"):
                         if used in files:
                             found.setdefault(used, f"is used by {path}")
     return found

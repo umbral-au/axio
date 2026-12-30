@@ -1,0 +1,42 @@
+[package]
+name = "axio"
+version = "0.1.0-alpha.3"
+edition = "2024"
+rust-version = "1.98"
+description = "A coding agent for the terminal"
+repository = "https://github.com/umbral-au/axio"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+axio-agents = { path = "../../crates/axio-agents" }
+axio-core = { path = "../../crates/axio-core" }
+axio-runtime = { path = "../../crates/axio-runtime" }
+axio-term = { path = "../../crates/axio-term" }
+ctrlc = "=3.5.4"
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(unix)'.dev-dependencies]
+vt100 = "0.18.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Wdk_Storage_FileSystem",
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Storage_FileSystem",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }

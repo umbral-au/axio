@@ -27,7 +27,7 @@ if os.name == "posix":
     import termios
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "tests/fixtures/ask/answer.json"
+FIXTURE = ROOT / "apps/cli/tests/fixtures/ask/answer.json"
 PLATFORMS = ("linux", "darwin")
 ROWS, COLS = 30, 80
 # Starting targets from the performance guide, in milliseconds. They guide

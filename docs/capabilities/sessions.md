@@ -92,15 +92,15 @@ Compaction content and the model's view of history are shared with
 - **Stage.** 06 · **Status.** Implemented. Statement 1 holds on Unix:
   `axio ask` killed with SIGKILL while its command increments a
   counter, then continued, names the call as possibly partly run,
-  leaves the counter at 1 and keeps the completed read (`tests/cli/resume.rs`
+  leaves the counter at 1 and keeps the completed read (`apps/cli/tests/cli/resume.rs`
   `continuing_after_a_kill_never_runs_the_interrupted_command_again`),
-  and the interactive session names it on resume (`tests/cli/interactive/resume.rs`
+  and the interactive session names it on resume (`apps/cli/tests/cli/interactive/resume.rs`
   `a_resumed_session_names_a_call_that_may_have_partly_run`). The first
   usable fixture does the same for `axio ask` on Linux, macOS and
   Windows: killed while its tests run, then continued, the run is named
   as possibly partly run, the tests' log of runs shows it ran once, and
   every completed step, including an edit, is kept and not repeated
-  (`tests/cli/scenario.rs`
+  (`apps/cli/tests/cli/scenario.rs`
   `a_bug_is_found_fixed_and_tested_across_an_interruption`).
   Statements 2 to 4 hold for the runtime's session store. Evidence: `crates/axio-runtime/src/session/tests.rs`
   (`a_fault_at_every_write_and_byte_leaves_exactly_the_written_records`,
@@ -108,7 +108,7 @@ Compaction content and the model's view of history are shared with
   `records_of_every_kind_survive_a_reopen`,
   `damage_before_the_tail_is_reported_and_changes_nothing`,
   `each_step_is_committed_before_the_next_starts_and_before_tools_run`).
-  `axio ask` and the interactive session record every turn (`tests/cli.rs`
+  `axio ask` and the interactive session record every turn (`apps/cli/tests/cli.rs`
   `the_run_is_recorded_as_a_session_in_the_data_folder`).
   · **Docs.** [Session log](../architecture.md#session-log)
 
@@ -157,9 +157,9 @@ Compaction content and the model's view of history are shared with
   reading the session from statement 2, hold. The lock is the operating
   system's and ends when its owner dies. Statement 3 is exercised by
   `continuing_after_a_kill_never_runs_the_interrupted_command_again`
-  in `tests/cli/resume.rs`. The picker marks busy sessions. The writer
+  in `apps/cli/tests/cli/resume.rs`. The picker marks busy sessions. The writer
   can branch its own session (`branching_sends_the_earlier_turns_and_the_revised_prompt`
-  in `tests/cli/interactive/resume.rs`). Showing the lock owner's
+  in `apps/cli/tests/cli/interactive/resume.rs`). Showing the lock owner's
   process id and branching from a second process remain open.
   Evidence: `crates/axio-runtime/src/session/tests.rs` (`a_second_writer_is_refused_until_the_first_is_dropped`).
   · **Docs.** [Session log](../architecture.md#session-log)
@@ -234,8 +234,8 @@ Compaction content and the model's view of history are shared with
   `unknown_kinds_open_as_placeholders_and_the_log_stays_writable`),
   `crates/axio-runtime/src/session/tests/history.rs`
   (`unknown_records_on_the_branch_are_counted`),
-  `tests/cli/interactive/resume.rs` (`a_session_in_a_newer_format_opens_read_only`)
-  and `tests/cli/resume.rs`
+  `apps/cli/tests/cli/interactive/resume.rs` (`a_session_in_a_newer_format_opens_read_only`)
+  and `apps/cli/tests/cli/resume.rs`
   (`a_session_in_a_newer_format_is_not_continued_or_changed`). The
   `seen` field a file call's result gained within format 1 is ignored
   by an earlier reader, which resumes with an empty change ledger as
@@ -353,17 +353,17 @@ Compaction content and the model's view of history are shared with
 - **Verification.** PTY script; Command test; hosted benchmark.
 - **Stage.** 06 · **Status.** Partially implemented: statement 1 holds
   for `axio --continue` and `axio ask --continue`, which continue the
-  session of this folder written last (`tests/cli/interactive/resume.rs`
+  session of this folder written last (`apps/cli/tests/cli/interactive/resume.rs`
   `the_exit_line_resumes_the_session_without_reprinting_it`,
-  `tests/cli/interactive/commands.rs`
+  `apps/cli/tests/cli/interactive/commands.rs`
   `the_model_flag_chooses_the_interactive_model` for the launcher and
   temporary model in the resume hint,
-  `tests/cli/resume.rs`
+  `apps/cli/tests/cli/resume.rs`
   `continue_resumes_the_latest_session_in_this_folder_with_its_turns`,
   `crates/axio-runtime/src/session/tests/history.rs`
   `the_latest_session_is_the_last_written_in_its_workspace`). A
   compacted session continues from its summary, in both commands
-  (`tests/cli/interactive/resume.rs`
+  (`apps/cli/tests/cli/interactive/resume.rs`
   `a_compacted_session_continues_from_its_summary`). For statement 2,
   opening a 1,000-turn log and rebuilding its branch took a median of
   36 ms in a local debug build and 5.2 ms in a local release build
@@ -377,14 +377,14 @@ Compaction content and the model's view of history are shared with
   each completed file call records its file's path and content hash,
   and both commands restore the change ledger from the active branch,
   so an unchanged file is edited without another read and one changed
-  since is refused as stale (`tests/cli/resume.rs`
+  since is refused as stale (`apps/cli/tests/cli/resume.rs`
   `a_continued_session_edits_what_the_model_saw_unless_it_changed`,
-  `tests/cli/scenario.rs`
+  `apps/cli/tests/cli/scenario.rs`
   `a_bug_is_found_fixed_and_tested_across_an_interruption`,
-  `tests/cli/interactive/scenario.rs`
+  `apps/cli/tests/cli/interactive/scenario.rs`
   `a_bug_is_fixed_with_approvals_across_ctrl_c_and_continue`). A log
   written before these records existed continues with nothing read
-  (`tests/cli/resume.rs` `an_older_log_continues_with_nothing_read`). ·
+  (`apps/cli/tests/cli/resume.rs` `an_older_log_continues_with_nothing_read`). ·
   **Docs.** [Resume on launch](../interaction.md#sessions-in-the-interface),
   [Resuming and branching](../architecture.md#resuming-and-branching)
 
@@ -418,8 +418,8 @@ Compaction content and the model's view of history are shared with
   `a_session_open_elsewhere_is_marked_and_listing_leaves_it_open`,
   `a_newer_format_and_damage_are_reported`,
   `each_log_is_read_only_up_to_a_bound`),
-  `src/interactive/sessions/tests.rs` and
-  `tests/cli/interactive/resume.rs`
+  `apps/cli/src/interactive/sessions/tests.rs` and
+  `apps/cli/tests/cli/interactive/resume.rs`
   (`resume_lists_this_folders_sessions_and_continues_the_chosen_one`,
   `the_picker_shows_no_sessions_one_in_use_and_a_newer_format_and_esc_keeps_the_session`,
   `the_picker_keeps_to_narrow_windows_and_lists_the_newest_hundred`,
@@ -443,7 +443,7 @@ Compaction content and the model's view of history are shared with
   unique start of one or the path of a log, and an ambiguous start
   lists the matches and exits 2. `--new-session` uses a chosen id and
   refuses one in use with exit code 2, for `axio` and `axio ask`.
-  Evidence: `tests/cli/resume.rs`
+  Evidence: `apps/cli/tests/cli/resume.rs`
   (`a_session_is_named_by_id_unique_prefix_or_path`) and
   `crates/axio-runtime/src/session/tests/history.rs`
   (`an_id_prefix_names_its_sessions`,
@@ -473,9 +473,9 @@ Compaction content and the model's view of history are shared with
   line naming both folders. A session continued in another folder
   keeps its recorded folder, so `--continue` there does not find it.
   Branching instead of continuing, when the folder is gone, is not
-  offered yet. Evidence: `tests/cli/resume.rs`
+  offered yet. Evidence: `apps/cli/tests/cli/resume.rs`
   (`a_session_from_another_folder_is_refused_without_changing_anything`)
-  and `tests/cli/interactive/resume.rs`
+  and `apps/cli/tests/cli/interactive/resume.rs`
   (`a_session_from_another_folder_asks_before_it_is_opened`). · **Docs.** [Sessions and persistence](../target-architecture.md#sessions-and-persistence)
 
 ## SES-016 · Resume a group of independent sessions
@@ -527,7 +527,7 @@ Compaction content and the model's view of history are shared with
   session as on exit and names how to continue it; the next prompt
   creates a session with a new id and only its own prompts, and the
   earlier turns stay in scrollback. A session that has recorded nothing
-  yet is kept (`tests/cli/interactive/commands.rs`
+  yet is kept (`apps/cli/tests/cli/interactive/commands.rs`
   `new_starts_a_fresh_session_and_the_previous_one_stays_resumable`) ·
   **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface)
 
@@ -550,7 +550,7 @@ Compaction content and the model's view of history are shared with
 - **Stage.** 06 · **Status.** Partially implemented: statements 1 and 3
   hold. `/branch` lists the active branch's prompts, and branching at
   the second of three and sending an edit sends turn 1 and the edit
-  only, with no file changed (`tests/cli/interactive/resume.rs`
+  only, with no file changed (`apps/cli/tests/cli/interactive/resume.rs`
   `branching_sends_the_earlier_turns_and_the_revised_prompt`). The host
   waits for the worker before changing history or accepting another
   submission. A failed read preserves the original branch for retry
@@ -568,7 +568,7 @@ Compaction content and the model's view of history are shared with
   resuming continues the newest branch and choosing the old one waits
   for SES-021. A branch keeps what the model had seen of each file at
   its fork point, so an edit that assumes a change made on the old
-  branch fails as stale and writes nothing (`tests/cli/interactive/resume.rs`
+  branch fails as stale and writes nothing (`apps/cli/tests/cli/interactive/resume.rs`
   `a_branch_keeps_what_the_model_saw_at_its_fork_point`;
   `crates/axio-runtime/src/session/tests/reads.rs`
   `a_branch_holds_what_the_model_saw_at_its_fork_point`). Restoring
@@ -667,7 +667,7 @@ Compaction content and the model's view of history are shared with
 - **Verification.** Unit test; scripted provider fixture.
 - **Stage.** 06 · **Status.** Partially implemented. Desktop shows a
   local first-prompt title and optionally remembers a custom name for
-  seven days in this project. The [restart trial](../../desktop/tests/window/history.rs)
+  seven days in this project. The [restart trial](../../apps/desktop/tests/window/history.rs)
   checks the name after reopening and reverting to the original.
   CLI renaming, shared session titles and model-written titles remain
   open. · **Docs.** [Sessions in the interface](../interaction.md#sessions-in-the-interface)
@@ -695,7 +695,7 @@ Compaction content and the model's view of history are shared with
   It reads the logs offline, omits IDs that need redaction and applies
   the remaining filters before paging. Statements 2 and 3 hold. Statement 1
   has no benchmark yet. Listing every workspace and indexing wait for
-  SES-051. Evidence: `tests/cli/sessions.rs`
+  SES-051. Evidence: `apps/cli/tests/cli/sessions.rs`
   (`sessions_lists_this_folders_sessions_newest_first`,
   `sessions_finds_a_phrase_in_any_prompt_of_this_folder`,
   `searches_saved_prompts_by_pipe_without_putting_text_in_process_arguments`,
@@ -725,7 +725,7 @@ Compaction content and the model's view of history are shared with
 - **Stage.** 13 · **Status.** Partially implemented: for the turns of
   Axio Desktop. `axio runs` lists the ones that work or wait, for how long
   and on what, without a prompt, command or file name, and `axio runs stop`
-  ends one. Evidence: `tests/cli/runs/listing.rs`
+  ends one. Evidence: `apps/cli/tests/cli/runs/listing.rs`
   `a_working_turn_is_listed_with_its_tool_until_it_dies`,
   `a_question_is_listed_until_it_is_answered_without_what_it_is_about`,
   `a_turn_that_died_with_an_open_question_no_longer_waits`,
@@ -825,15 +825,15 @@ Compaction content and the model's view of history are shared with
   `compaction_keeps_every_prompt_and_final_answer_verbatim`,
   `ledger_entries_carry_forward_across_compactions`,
   `a_summary_has_the_documented_sections` and
-  `the_summary_request_keeps_the_newest_reasoning_whole`; `tests/cli/interactive.rs`
+  `the_summary_request_keeps_the_newest_reasoning_whole`; `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`,
   `a_scripted_summary_replaces_the_older_items_with_its_ledger` and
   `a_turn_over_the_threshold_compacts_automatically_and_the_session_goes_on`;
-  `tests/cli/compaction.rs`
+  `apps/cli/tests/cli/compaction.rs`
   `crossing_the_threshold_compacts_before_the_next_request_and_reports_it`
   and `a_long_turn_keeps_its_latest_reads_and_its_plan_across_compaction`.
   Statement 1 also holds after the session is resumed
-  (`tests/cli/interactive/resume.rs`
+  (`apps/cli/tests/cli/interactive/resume.rs`
   `a_compacted_session_continues_from_its_summary`) ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
@@ -855,12 +855,12 @@ Compaction content and the model's view of history are shared with
   nothing is older than the entries kept, no summary is requested, and
   a summary no smaller than what it replaces is dropped. Protocol hosts
   gain the command with the protocol. Evidence:
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`,
   `compact_waits_for_something_to_compact_and_is_refused_mid_turn`,
   `compact_refuses_when_nothing_older_than_the_recent_work_could_go` and
   `compact_refuses_a_summary_no_smaller_than_what_it_replaces`;
-  `tests/cli/interactive/resume.rs`
+  `apps/cli/tests/cli/interactive/resume.rs`
   `a_resumed_session_compacts_before_its_next_prompt` ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
@@ -890,7 +890,7 @@ Compaction content and the model's view of history are shared with
   `the_newest_turns_within_the_budget_stay_unchanged`,
   `nothing_older_than_the_kept_window_means_nothing_to_compact` and
   `a_turn_larger_than_the_budget_is_compacted_in_parts`;
-  `tests/cli/compaction.rs`
+  `apps/cli/tests/cli/compaction.rs`
   `a_long_turn_keeps_its_latest_reads_and_its_plan_across_compaction` ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
@@ -913,9 +913,9 @@ Compaction content and the model's view of history are shared with
   `a_compaction_checkpoint_keeps_every_earlier_record`;
   `crates/axio-runtime/src/session/tests/history.rs`
   `a_compaction_belongs_to_the_branch_it_was_written_on`;
-  `tests/cli/interactive.rs`
+  `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`;
-  `tests/cli/interactive/resume.rs`
+  `apps/cli/tests/cli/interactive/resume.rs`
   `branching_before_a_compaction_rebuilds_the_conversation_from_the_log` ·
   **Docs.** [Instructions and compaction](../architecture.md#instructions-and-compaction)
 
@@ -999,7 +999,7 @@ Compaction content and the model's view of history are shared with
   the items replaced, estimated tokens before and after, the tokens the
   summary request used, their estimated cost and the elapsed time, or
   why nothing was compacted (statement 1). Turns have no timer yet
-  (statement 2). Evidence: `tests/cli/interactive.rs`
+  (statement 2). Evidence: `apps/cli/tests/cli/interactive.rs`
   `compaction_keeps_prompts_and_answers_and_the_next_request_carries_it`,
   `compact_refuses_a_summary_no_smaller_than_what_it_replaces` and
   `a_turn_over_the_threshold_compacts_automatically_and_the_session_goes_on` ·
@@ -1077,7 +1077,7 @@ Compaction content and the model's view of history are shared with
   With an exact ID, `--page N` bounds the response, `--snapshot` checks
   continuity and `--with-recall` includes recent whole questions.
   With a snapshot, `--page all` streams ordered pages as JSON lines.
-  Statements 1 to 3 hold. Evidence: `tests/cli/sessions.rs`
+  Statements 1 to 3 hold. Evidence: `apps/cli/tests/cli/sessions.rs`
   (`export_writes_the_active_branch_as_markdown_without_internals`,
   `structured_export_preserves_roles_and_excludes_private_records`,
   `transcript_pages_are_bounded_searchable_and_bound_to_an_exact_snapshot`,
@@ -1086,7 +1086,7 @@ Compaction content and the model's view of history are shared with
   `session_output_omits_saved_keys_and_custom_endpoint_values`,
   `a_full_export_shows_calls_with_credentials_redacted`,
   `export_chooses_the_latest_session_here_or_refuses`,
-  `export_to_a_file_never_replaces_one`) and `src/redact/tests.rs` ·
+  `export_to_a_file_never_replaces_one`) and `apps/cli/src/redact/tests.rs` ·
   **Docs.** [Listing and export](../architecture.md#listing-and-export),
   [Roadmap 06](../roadmap.md#06--sessions)
 
@@ -1154,7 +1154,7 @@ Compaction content and the model's view of history are shared with
 - **Stage.** 06 · **Status.** Partially implemented: statements 1 and 2 hold.
   A resumed interactive session shows the last request, the folded
   answer, how the session ended and each call that may have partly run,
-  saying it was not run again (`tests/cli/interactive/resume.rs`
+  saying it was not run again (`apps/cli/tests/cli/interactive/resume.rs`
   `a_resumed_session_names_a_call_that_may_have_partly_run`), even when
   a compaction has since replaced the call
   (`crates/axio-runtime/src/session/tests/history.rs`
@@ -1163,18 +1163,18 @@ Compaction content and the model's view of history are shared with
   or removed outside Axio since Axio wrote them, and untracked files
   changed by shell commands (`crates/axio-runtime/src/session/tests/undo.rs`
   `resume_file_summary_reports_intact_external_and_command_changes`,
-  `tests/cli/interactive/undo.rs`
+  `apps/cli/tests/cli/interactive/undo.rs`
   `undo_survives_resume_and_resume_summarises_changed_and_externally_edited_files`).
   `axio ask` writes one stderr line per interrupted call and for files
   changed outside Axio, and emits a `resume.files` JSON event when the
-  resumed branch has recorded changes (`tests/cli/resume.rs`
+  resumed branch has recorded changes (`apps/cli/tests/cli/resume.rs`
   `continuing_after_a_kill_never_runs_the_interrupted_command_again`,
   `ask_records_file_and_command_changes_and_continue_summarises_external_edits`),
-  on Windows too (`tests/cli/scenario.rs`
+  on Windows too (`apps/cli/tests/cli/scenario.rs`
   `a_bug_is_found_fixed_and_tested_across_an_interruption`). After
   Ctrl+C stopped a turn during a command, the resumed session says the
   last turn was stopped and names the command
-  (`tests/cli/interactive/scenario.rs`
+  (`apps/cli/tests/cli/interactive/scenario.rs`
   `a_bug_is_fixed_with_approvals_across_ctrl_c_and_continue`).
   New commits (statement 3), checks and pending approvals are not
   summarised yet. · **Docs.** [What changed since you left](../interaction.md#sessions-in-the-interface)
@@ -1198,12 +1198,12 @@ Compaction content and the model's view of history are shared with
   for turns in Axio Desktop while their engine lives. A question waits when
   the app closes or crashes and the next launch shows it
   (`a_question_waits_for_its_answer_and_silence_approves_nothing` in
-  `tests/cli/runs.rs`,
+  `apps/cli/tests/cli/runs.rs`,
   `every_turn_that_went_on_is_counted_by_what_it_needs` in
-  `desktop/src/meanwhile.rs` and the restart trial in
-  `desktop/tests/window/agents.rs`). A file that changed meanwhile is not
+  `apps/desktop/src/meanwhile.rs` and the restart trial in
+  `apps/desktop/tests/window/agents.rs`). A file that changed meanwhile is not
   written (`stopped_malformed_declined_or_stale_review_cannot_write` in
-  `tests/cli/desktop.rs`). A question ends with its engine, as at a
+  `apps/cli/tests/cli/desktop.rs`). A question ends with its engine, as at a
   log-out, and the terminal client does not keep one. Not tested on
   Windows. ·
   **Docs.** [Desktop](../architecture.md#desktop)
