@@ -888,4 +888,4 @@ fi
         self.assertEqual(rust, re.findall(r"^step .*? (cargo .+)$", local, re.M))
         self.assertEqual([cmd.split()[1] for cmd in rust], ["fmt", "clippy", "test"])
         self.assertIn("--no-fail-fast", rust[2])
-        self.assertEqual(commands[-1][-3:], ["discover", "-s", "scripts"])
+        self.assertEqual(commands[-1][-2:], [".github/ci/side_by_side.py", "scripts"])
