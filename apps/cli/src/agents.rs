@@ -11,7 +11,7 @@
 //! | `id`, `kind`, `name` | As a turn's `about` wants them |
 //! | `program` | The absolute path of the program that would run |
 //! | `version`, `lowest` | Its version, and the lowest one Axio can use |
-//! | `state` | `ready`, `not_installed`, `inside_project` when Axio found it only there and did not ask it, `too_old`, `not_signed_in`, or `unknown` when the program did not say |
+//! | `state` | `ready`, `not_installed`, `inside_project` when Axio found it only there and did not ask it, `launcher` when Axio could not find the program that a launcher stands for, `too_old`, `not_signed_in`, or `unknown` when the program did not say or Axio could not follow the links to it |
 //! | `account` | `subscription`, `api_key` or `other`, never whose it is |
 //! | `plan` | The name of the plan, if the agent tells it |
 //! | `sign_in` | What a person types in a terminal to sign in |
@@ -59,22 +59,43 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     let command = agent.version_command().program;
     // Desktop names the program by its path in text.
     let found = program::find(command, project);
-    let inside = matches!(found, Err(program::Missing::InsideProject));
-    let program = found.ok().filter(|it| it.path.to_str().is_some());
+    let missing = found.as_ref().err().copied();
+    let mut program = found.ok().filter(|it| it.path.to_str().is_some());
+    let resolved = program
+        .as_mut()
+        .map(|it| it.resolve(runtime, agent, &Cancel::new(), &|| false).0);
+    let refusal = resolved.and_then(Result::err);
+    let program = program.filter(|_| refusal.is_none());
     let (version, sign_in) = match &program {
         None => (Err(program::VersionError::Unreadable), SignIn::Unknown),
         Some(program) => ask(runtime, agent, program),
     };
     let filter = Filter::new();
     let timed_out = matches!(version, Err(program::VersionError::TimedOut));
+    let no_folder = match &version {
+        Err(program::VersionError::NoFolder(refusal)) => {
+            Some(format!("{} {}.", refusal.said, refusal.next))
+        }
+        _ => None,
+    };
     let version = version.ok().and_then(|it| filter.name(&it));
     let lowest = agent.lowest_version();
     let old = version.as_deref().map(|it| agent.is_too_old(it));
     let (state, next) = match (&program, old, &sign_in) {
-        (None, ..) if inside => (
+        (None, ..) if let Some(refusal) = &refusal => (
+            refusal.state,
+            Some(format!("{} {}.", refusal.said, refusal.next)),
+        ),
+        (None, ..) if matches!(missing, Some(program::Missing::InsideProject)) => (
             "inside_project",
             Some(format!(
                 "Axio does not ask programs inside this project. Open a folder that does not hold `{command}`."
+            )),
+        ),
+        (None, ..) if matches!(missing, Some(program::Missing::Unread)) => (
+            "unknown",
+            Some(format!(
+                "Axio could not follow the links to `{command}`, so it did not ask it. Put the folder of the program itself on your search path."
             )),
         ),
         (None, ..) => (
@@ -91,6 +112,7 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
                 agent.name()
             )),
         ),
+        _ if no_folder.is_some() => ("unknown", no_folder),
         (_, Some(true), _) => (
             "too_old",
             Some(format!(
@@ -146,19 +168,15 @@ fn about(runtime: &Runtime, agent: Agent, project: &Path) -> Value {
     })
 }
 
-/// Asks both at once, as each may take its time. They run in the home
-/// folder, so that no project's settings have a part in it.
+/// Asks both at once, as each may take its time.
 fn ask(
     runtime: &Runtime,
     agent: Agent,
     program: &program::Program,
 ) -> (Result<String, program::VersionError>, SignIn) {
-    let home = std::env::home_dir().filter(|home| home.is_dir());
-    let folder = home.unwrap_or_else(std::env::temp_dir);
     thread::scope(|scope| {
-        let version =
-            scope.spawn(|| program::version(runtime, program, agent, &folder, &Cancel::new()).0);
-        let status = program::status(runtime, program, agent, &folder);
+        let version = scope.spawn(|| program::version(runtime, program, agent, &Cancel::new()).0);
+        let status = program::status(runtime, program, agent);
         (
             version
                 .join()
