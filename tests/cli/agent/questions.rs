@@ -97,6 +97,7 @@ fn what_lies_outside_is_told_with_its_place_and_never_allowed_again_by_itself() 
     let line = "cat /made/up/notes";
     let mut script = claude::open("default");
     script.extend([
+        claude::tool("f", "Read", json!({"file_path": "$own/file"})),
         claude::tool("r", "Read", json!({"file_path": "/made/up/table"})),
         claude::output("r", "tide", false),
         claude::tool("t", "Bash", json!({"command": line})),
@@ -119,7 +120,14 @@ fn what_lies_outside_is_told_with_its_place_and_never_allowed_again_by_itself() 
         .map(|it| (it["item"]["outside"].clone(), it["item"]["places"].clone()))
         .collect();
     let place = |place: &str| (json!(true), json!([place]));
-    assert_eq!(places, [place("/made/up/table"), place("/made/up/notes")]);
+    assert_eq!(
+        places,
+        [
+            (json!(false), Value::Null),
+            place("/made/up/table"),
+            place("/made/up/notes")
+        ]
+    );
 }
 
 #[test]

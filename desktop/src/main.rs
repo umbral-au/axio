@@ -3170,11 +3170,25 @@ fn main() -> std::process::ExitCode {
                 }
             })
             .detach();
-            if !trial {
+            // macOS brings an app forward that someone opens, and leaves one
+            // behind that was started in the background. Any other start, as
+            // from a terminal, has to ask for the front.
+            if !trial && !opened_by_macos() {
                 cx.activate(true);
             }
         });
     result.get()
+}
+
+// The first process of macOS starts what someone opens.
+#[cfg(target_os = "macos")]
+fn opened_by_macos() -> bool {
+    std::os::unix::process::parent_id() == 1
+}
+
+#[cfg(not(target_os = "macos"))]
+fn opened_by_macos() -> bool {
+    false
 }
 
 #[cfg(test)]
