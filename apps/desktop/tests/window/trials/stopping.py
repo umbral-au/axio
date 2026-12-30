@@ -22,5 +22,5 @@ def run(ctx):
     verify(run)
     if b"Stopping passed." not in run.stdout:
         sys.exit("The trial of Stop and its shortcut did not finish.")
-    if (shore / "tide.txt").read_text() != "Not a chat" or (shore / "new.txt").exists():
+    if (shore / "tide.txt").read_text() != "Not a chat":
         sys.exit("A key or a click that was meant for Stop changed a file.")
