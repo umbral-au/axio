@@ -7,9 +7,12 @@ use crate::{Command, keys::Region, project::Dock};
 const HEAD: &str = "\
 # What happens to open things before a command runs. Usually the list, the page,
 # Find, the text field with its search and the chat's menu close, the last message
-# goes, a spoken reply goes on, and each click counts. A line says only what is
-# different, and in brackets when. A command without a line of its own words does
-# all of the usual.
+# goes, and each click counts. A spoken reply goes on, but stops while speech is
+# hands-free. A line says only what is different, and in brackets when. A command
+# without a line of its own words does all of the usual.
+#
+# \"reply\" is about a reply without hands-free speech, \"hands-free\" about one with
+# it. A command that stops the reply does so in both.
 #
 # Not in this table: what a command refuses to do, and why. That most of them need
 # a window, a field or a list to tell. The commands that end before all of this:
@@ -62,7 +65,7 @@ fn states() -> Vec<State> {
     all
 }
 
-fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str); 9] {
+fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str); 10] {
     let own = match cmd {
         Command::Project(i) => *i,
         _ => 1,
@@ -108,6 +111,15 @@ fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str)
                 rules.before != Before::Nothing && rules.stops_reply,
                 "stops",
                 "goes on",
+            ),
+        ),
+        (
+            "hands-free",
+            "reply stops",
+            either(
+                rules.before == Before::Nothing,
+                "reply goes on",
+                "reply stops",
             ),
         ),
         (

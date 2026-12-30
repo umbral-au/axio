@@ -1,8 +1,11 @@
 # What happens to open things before a command runs. Usually the list, the page,
 # Find, the text field with its search and the chat's menu close, the last message
-# goes, a spoken reply goes on, and each click counts. A line says only what is
-# different, and in brackets when. A command without a line of its own words does
-# all of the usual.
+# goes, and each click counts. A spoken reply goes on, but stops while speech is
+# hands-free. A line says only what is different, and in brackets when. A command
+# without a line of its own words does all of the usual.
+#
+# "reply" is about a reply without hands-free speech, "hands-free" about one with
+# it. A command that stops the reply does so in both.
 #
 # Not in this table: what a command refuses to do, and why. That most of them need
 # a window, a field or a list to tell. The commands that end before all of this:
@@ -73,11 +76,11 @@ DeleteFile: as usual
 DeleteRow: as usual
 NextReview: page stays
 NextUnread: page stays
-LargerText: list stays; page stays; before nothing else closes
-SmallerText: list stays; page stays; before nothing else closes
-DefaultText: list stays; page stays; before nothing else closes
+LargerText: list stays; page stays; hands-free reply goes on; before nothing else closes
+SmallerText: list stays; page stays; hands-free reply goes on; before nothing else closes
+DefaultText: list stays; page stays; hands-free reply goes on; before nothing else closes
 ResetLayout: as usual
-Voice: page stays; before nothing else closes
+Voice: page stays; hands-free reply goes on; before nothing else closes
 KeptWords: as usual
 AllowMicrophone: as usual
 SpeechModel: as usual
@@ -93,17 +96,17 @@ VoiceSetup: as usual  @voice
 ToggleVoice: as usual  @voice
 ToggleInterruption: list stays (settings); page stays (settings)  @voice
 ToggleShortReplies: list stays (settings); page stays (settings)  @voice
-ToggleReplies: list stays (settings); page stays (settings); before nothing else closes  @voice
-StartConversation: before nothing else closes  @voice
-SpeakNow: before nothing else closes  @voice
+ToggleReplies: list stays (settings); page stays (settings); hands-free reply goes on; before nothing else closes  @voice
+StartConversation: hands-free reply goes on; before nothing else closes  @voice
+SpeakNow: hands-free reply goes on; before nothing else closes  @voice
 FindOutput: before only dictation ends
 SelectOutput: before only dictation ends
 ShowReplace: before only dictation ends
 ReplaceOne: before only dictation ends
 ReplaceAll: before only dictation ends
 ShowFind: before only dictation ends
-MatchCase: list stays; before nothing else closes
-WholeWord: list stays; before nothing else closes
+MatchCase: list stays; hands-free reply goes on; before nothing else closes
+WholeWord: list stays; hands-free reply goes on; before nothing else closes
 FindSelection: before only dictation ends
 EditLines.Up: find stays
 EditLines.Down: find stays
