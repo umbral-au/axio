@@ -18,7 +18,7 @@ For the rest of the application, see [AUT-037](README.md).
   text around the cursor. Their
   [tests](../../../apps/desktop/dictation/tests/text.rs) use typed transcripts,
   not real speech.
-  [Key tests](../../../apps/desktop/src/dictation_key.rs) tell the key from a
+  [Key tests](../../../apps/desktop/src/voice/dictation_key.rs) tell the key from a
   shortcut, [session tests](../../../apps/desktop/src/voice.rs) cover taps, late
   words and a changed draft, and the
   [key trial](../../../apps/desktop/tests/window/dictation.rs) holds it in a
@@ -26,7 +26,7 @@ For the rest of the application, see [AUT-037](README.md).
   [Recording tests](../../../apps/desktop/dictation/src/listen.rs) feed made-up
   sound through release, cancellation, time limit and a microphone that
   goes away. [Model tests](../../../apps/desktop/dictation/tests/model.rs) refuse
-  short and changed files, [download tests](../../../apps/desktop/src/speech_model.rs)
+  short and changed files, [download tests](../../../apps/desktop/src/voice/speech_model.rs)
   stop, fail, retry and remove, and [helper tests](../../../apps/cli/src/speech_model.rs)
   follow redirects from a local server. A question can read status, show the
   selected or sole running turn in a project, or ask to stop the selected
@@ -39,7 +39,7 @@ For the rest of the application, see [AUT-037](README.md).
   local prerequisites without opening the microphone. The spoken rendering
   abbreviates long answers and directs the listener to the chat for code
   and tables. It leaves the transcript and follow-up context intact.
-  [Playback tests](../../../apps/desktop/src/conversation.rs) exercise short and
+  [Playback tests](../../../apps/desktop/src/voice/conversation.rs) exercise short and
   standard output. [Session tests](../../../apps/desktop/src/voice.rs) check that
   waiting for playback persists across turns without disabling later
   sessions when the preference changes. The
@@ -81,7 +81,7 @@ For the rest of the application, see [AUT-037](README.md).
   [event tests](../../../apps/desktop/src/voice.rs), [scripted turns](../../../apps/desktop/src/agent/tests.rs),
   [native edits](../../../apps/desktop/tests/TextViewUndo.m),
   [generated speech](../../../apps/desktop/tests/SpeechTrial.swift),
-  [conversation state](../../../apps/desktop/src/conversation.rs) and
+  [conversation state](../../../apps/desktop/src/voice/conversation.rs) and
   [on-device round trip](../../../apps/desktop/tests/ConversationTrial.swift).
   [Portable trial tests](../../../apps/desktop/src/local/tests.rs) check PCM,
   cancellation and release, source selection, refusal of components
@@ -108,8 +108,8 @@ For the rest of the application, see [AUT-037](README.md).
   separately per platform.
   On macOS run `./apps/desktop/check.sh --speech` to measure the response to generated
   speech on silent playback, including batched input and false starts.
-  [Setup tests](../../../apps/desktop/src/speech.rs) check launch modes and polling
-  cadence. [Speaker tests](../../../apps/desktop/src/conversation.rs) cover link
+  [Setup tests](../../../apps/desktop/src/voice/speech.rs) check launch modes and polling
+  cadence. [Speaker tests](../../../apps/desktop/src/voice/conversation.rs) cover link
   labels, fenced code, Unicode and truncation.
   These cover 1–4 where installed assets allow. Check 5 separately with
   an authorised microphone before release. The speech model has recognised

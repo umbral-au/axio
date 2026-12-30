@@ -9,11 +9,7 @@ mod chats;
 mod choice;
 mod closing;
 mod commits;
-#[cfg(feature = "voice-local")]
-mod conversation;
 mod decision;
-mod dictate;
-mod dictation_key;
 mod drafts;
 #[cfg(axio_appkit)]
 mod editor;
@@ -52,9 +48,6 @@ mod settings;
 #[cfg(unix)]
 mod shell;
 mod sign_in;
-#[cfg(feature = "voice-local")]
-mod speech;
-mod speech_model;
 mod state;
 mod storage;
 mod symbols;
@@ -72,7 +65,6 @@ mod voice;
 mod work;
 mod workspace;
 mod worktrees;
-mod writing;
 
 use areas::Held;
 use axio_files::disk;
@@ -85,6 +77,9 @@ use gpui::{
 };
 use project::{Dock, Project};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "voice-local")]
+use voice::{conversation, speech};
+use voice::{dictate, dictation_key, speech_model, writing};
 
 actions!(
     axio,

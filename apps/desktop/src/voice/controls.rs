@@ -1,7 +1,10 @@
 //! Controls of the trial build that can converse on this device.
-use super::*;
+use crate::theme::*;
+use crate::ui::*;
 use crate::voice::{Input, Mode};
+use crate::*;
 use gpui::MouseButton::Left;
+use gpui::{Div, FontWeight, Role, Stateful, div};
 
 fn source() -> &'static str {
     if speech::microphone() {
@@ -11,7 +14,7 @@ fn source() -> &'static str {
     }
 }
 
-pub(super) fn live_status(
+pub(crate) fn live_status(
     recording: bool,
     speaking: bool,
     paused: bool,
@@ -104,11 +107,11 @@ fn hold(
 }
 
 impl Axio {
-    pub(super) fn compact_prompt(&self, window: &Window) -> bool {
+    pub(crate) fn compact_prompt(&self, window: &Window) -> bool {
         self.narrow_prompt(window) || work::scripted()
     }
 
-    pub(super) fn conversation_hint(&self) -> &'static str {
+    pub(crate) fn conversation_hint(&self) -> &'static str {
         if self.voice.hands_free.is_some() {
             "Pause when you finish. Say “stop listening” to end."
         } else if !speech::microphone() {
@@ -125,7 +128,7 @@ impl Axio {
         }
     }
 
-    pub(super) fn conversation_row(&self, context: Div, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn conversation_row(&self, context: Div, cx: &mut Context<Self>) -> Div {
         let text = self.voice_text();
         let feedback = text.as_deref();
         let message = if let Some(session) = self.voice.hands_free {
@@ -207,7 +210,7 @@ impl Axio {
         })
     }
 
-    pub(super) fn prompt_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn prompt_controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let compact = self.compact_prompt(window);
         let typed = !self.project().chat().note.trim().is_empty();
         let controls = row().h(px(35.)).gap(px(3.)).text_size(type_size(12.));
@@ -403,7 +406,7 @@ impl Axio {
             )
     }
 
-    pub(super) fn voice_prompt(&self, view: Div, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn voice_prompt(&self, view: Div, cx: &mut Context<Self>) -> Div {
         if !self.voice_controls {
             return self.agent_prompt(view, true, cx);
         }

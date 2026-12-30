@@ -2,9 +2,6 @@ pub(crate) mod activity;
 mod browse;
 pub(crate) use browse::Browser;
 mod choice;
-#[cfg(feature = "voice-local")]
-mod conversation;
-mod dictation;
 mod dock;
 mod parts;
 mod picker;
@@ -346,7 +343,7 @@ pub(crate) fn muted(label: impl Into<gpui::SharedString>) -> Div {
         .text_color(TEXT_MUTED)
         .child(label.into())
 }
-fn dot(color: gpui::Rgba) -> Div {
+pub(crate) fn dot(color: gpui::Rgba) -> Div {
     div().size(px(7.)).flex_shrink_0().rounded_full().bg(color)
 }
 fn mark(d: f32) -> impl IntoElement {
@@ -690,7 +687,7 @@ pub(crate) fn button(
     button_in(None, id, label, glyph, cmd, cx)
 }
 
-fn button_in(
+pub(crate) fn button_in(
     fill: impl Into<Option<Fill>>,
     id: impl Into<gpui::ElementId>,
     label: impl Into<String>,
@@ -2850,7 +2847,7 @@ impl Axio {
     }
 
     /// Whether the prompt has little room beside it.
-    fn narrow_prompt(&self, window: &Window) -> bool {
+    pub(crate) fn narrow_prompt(&self, window: &Window) -> bool {
         let width = window.viewport_size().width;
         let sidebar = if self.sidebar {
             sidebar_width(self.sidebar_width, width)

@@ -3,6 +3,17 @@
 //! or request a confirmation.
 //! No event in this protocol can send a prompt or confirm an action.
 mod commands;
+#[cfg(feature = "voice-local")]
+mod controls;
+#[cfg(feature = "voice-local")]
+pub mod conversation;
+pub mod dictate;
+pub mod dictation_key;
+mod row;
+#[cfg(feature = "voice-local")]
+pub mod speech;
+pub mod speech_model;
+pub mod writing;
 
 use dictation::Ended;
 use std::time::{Duration, Instant};

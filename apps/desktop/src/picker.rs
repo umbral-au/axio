@@ -6,6 +6,7 @@ use std::sync::Arc;
 mod activity_list;
 pub mod branches;
 mod decline;
+#[path = "voice/dictionary.rs"]
 mod dictionary;
 mod launch;
 pub mod list;

@@ -316,8 +316,9 @@ class AreaTests(unittest.TestCase):
     def test_only_voice_and_what_builds_it_need_the_second_variant(self):
         for path in ("apps/desktop/dictation/src/listen.rs", "apps/desktop/dictation/tests/text.rs",
                      "apps/desktop/dictation/src/text/spelling.txt", "apps/desktop/src/local/duplex.rs",
-                     "apps/desktop/src/conversation.rs", "apps/desktop/src/speech.rs", "apps/desktop/src/voice.rs",
-                     "apps/desktop/src/dictate.rs", "apps/desktop/src/dictation_key.rs",
+                     "apps/desktop/src/voice/conversation.rs", "apps/desktop/src/voice/speech.rs",
+                     "apps/desktop/src/voice.rs", "apps/desktop/src/voice/dictate.rs",
+                     "apps/desktop/src/voice/dictation_key.rs",
                      "apps/desktop/src/LocalSpeech.swift", "apps/desktop/tests/window/dictation.rs",
                      "apps/desktop/check.sh", "apps/desktop/build.sh", ".github/workflows/desktop.yml"):
             with self.subTest(path=path):

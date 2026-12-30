@@ -1,10 +1,13 @@
 //! The row under the prompt while dictation has something to say.
-use super::*;
+use crate::theme::*;
+use crate::ui::*;
 use crate::voice::Input;
+use crate::*;
 use gpui::MouseButton::Left;
+use gpui::{Div, Role, Stateful};
 
 impl Axio {
-    pub(super) fn dictation_status(&self) -> Option<&'static str> {
+    pub(crate) fn dictation_status(&self) -> Option<&'static str> {
         let hold = self.voice.active?;
         Some(if hold.released {
             "Transcribing on this device · Esc to cancel"
@@ -17,7 +20,7 @@ impl Axio {
         })
     }
 
-    pub(super) fn voice_text(&self) -> Option<String> {
+    pub(crate) fn voice_text(&self) -> Option<String> {
         Some(match self.voice_message.as_ref()? {
             #[cfg(feature = "voice-local")]
             VoiceMessage::Status => work::workspace_status(&self.projects, self.index),
@@ -29,7 +32,7 @@ impl Axio {
     }
 
     /// What an empty chat suggests.
-    pub(super) fn start_hint(&self) -> String {
+    pub(crate) fn start_hint(&self) -> String {
         #[cfg(feature = "voice-local")]
         if self.voice_controls {
             return self.conversation_hint().into();
@@ -42,7 +45,7 @@ impl Axio {
         }
     }
 
-    pub(super) fn dictation_row(&self, otherwise: Div, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn dictation_row(&self, otherwise: Div, cx: &mut Context<Self>) -> Div {
         let status = self.dictation_status().map(str::to_owned);
         match status.or_else(|| self.voice_text()) {
             Some(text) => self.voice_feedback(&text).children(self.voice_actions(cx)),
@@ -71,7 +74,7 @@ impl Axio {
 
     // The row keeps its height, since a hold ends if its button moves from
     // under the pointer. Two lines of text fit at the default size.
-    pub(super) fn voice_feedback(&self, text: &str) -> Div {
+    pub(crate) fn voice_feedback(&self, text: &str) -> Div {
         row().h(px(33.)).flex_shrink_0().child(
             muted(text.to_owned())
                 .id("voice-feedback")
@@ -90,7 +93,7 @@ impl Axio {
         )
     }
 
-    pub(super) fn voice_actions(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    pub(crate) fn voice_actions(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let one = |id, label: Option<_>, command, cx: &mut Context<Self>| {
             label
                 .map(|label: &'static str| {
@@ -137,13 +140,13 @@ impl Axio {
     }
 
     #[cfg(not(feature = "voice-local"))]
-    pub(super) fn voice_prompt(&self, view: Div, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn voice_prompt(&self, view: Div, cx: &mut Context<Self>) -> Div {
         self.agent_prompt(view, self.project_composer(), cx)
     }
 
     // The prompt that writes to an agent. The scratchpad has no paths to
     // insert, but it takes dictation all the same.
-    pub(super) fn agent_prompt(&self, view: Div, paths: bool, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn agent_prompt(&self, view: Div, paths: bool, cx: &mut Context<Self>) -> Div {
         let base = if paths { "AgentComposer" } else { "Prompt" };
         let holding = if self.voice.active.is_some() {
             " Holding"

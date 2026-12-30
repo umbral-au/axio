@@ -1,6 +1,6 @@
 //! In-memory conversations, deliberately separate from the project engine.
 //! Model output can only update a transcript and the local speaker.
-use super::*;
+use crate::*;
 use std::{
     ffi::CString,
     time::{Duration, Instant},
@@ -497,7 +497,7 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "audio-fixtures"))]
-#[path = "local/model_trial.rs"]
+#[path = "../local/model_trial.rs"]
 mod model_trial;
 
 #[cfg(test)]

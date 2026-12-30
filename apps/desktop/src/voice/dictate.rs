@@ -1,8 +1,8 @@
 //! From a held key to words: the microphone, the recogniser and the speech
 //! model that it needs. Nothing records unless a key or button is held, and
 //! neither sound nor words are ever written to disk.
-use super::*;
 use crate::speech_model::{self, MODEL, Status, Store};
+use crate::*;
 use dictation::{Dictation, Failure, Recogniser, State, engine};
 use std::time::Duration;
 
