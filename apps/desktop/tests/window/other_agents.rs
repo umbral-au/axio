@@ -243,6 +243,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     }
 
     questions(handle, cx, &mut turn).await;
+    keyboard(handle, cx, &mut turn).await;
 
     handle
         .update(cx, |app, _, _| {
@@ -384,11 +385,94 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         )
     );
     handle
-        .update(cx, |app, _, cx| {
+        .update(cx, |app, w, cx| {
+            assert!(app.editor.focused(w, cx));
             let draft = app.editor.text();
             assert!(draft.starts_with("a later thought"), "{draft}");
             app.editor.set("", (3, "Agent prompt"), 0, "", cx);
             app.capture();
         })
         .unwrap();
+}
+
+// A question can go away or be replaced in the middle of a sentence.
+async fn keyboard(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) {
+    let ask = |number| {
+        json!({"type":"desktop.question","request":number,"questions":[
+        {"text":"Which?","free":true,"options":[{"label":"High"},{"label":"Low"}]},
+        {"text":"Why?","free":true} ]})
+    };
+    let shown = |number| {
+        move |app: &Axio| {
+            app.project()
+                .chat()
+                .agent
+                .questions()
+                .is_some_and(|(_, it)| it.request == number)
+        }
+    };
+    let sidebar = handle
+        .update(cx, |app, _, _| std::mem::take(&mut app.layout.sidebar))
+        .unwrap();
+    act(
+        handle,
+        cx,
+        Command::Files(crate::files::Command::Open("wave.txt".into())),
+    );
+    turn.says(ask(7));
+    until(handle, cx, "a field to write in", shown(7)).await;
+    let before = handle
+        .update(cx, |app, w, cx| {
+            assert!(app.project().editing());
+            w.focus(&gpui::Focusable::focus_handle(&app.answer.view, cx), cx);
+            app.answer.raw.borrow_mut().insert("an unfinished answer");
+            (app.editor.text(), app.document.text())
+        })
+        .unwrap();
+    list_key(handle, cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().agent.questions().unwrap().1.at, 0);
+        })
+        .unwrap();
+    turn.says(json!({"type":"request.withdrawn","request":7}));
+    turn.says(ask(8));
+    until(handle, cx, "the replacement question", shown(8)).await;
+    list_key(handle, cx, "1");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.transcript.focused(w, cx));
+            assert!(app.answer.text().is_empty());
+            assert!(app.notice.text.contains("not sent"));
+            assert!(
+                !app.project()
+                    .chat()
+                    .agent
+                    .questions()
+                    .unwrap()
+                    .1
+                    .now()
+                    .options[0]
+                    .chosen
+            );
+            w.focus(&app.choices_focus, cx);
+        })
+        .unwrap();
+    turn.says(json!({"type":"request.withdrawn","request":8}));
+    until(handle, cx, "the withdrawal", |app| {
+        app.project().chat().agent.questions().is_none()
+    })
+    .await;
+    list_key(handle, cx, "x");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.transcript.focused(w, cx));
+            assert_eq!((app.editor.text(), app.document.text()), before);
+            app.layout.sidebar = sidebar;
+            app.project_mut().dock = None;
+            app.notice.settle();
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    assert!(turn.answer(7).is_none() && turn.answer(8).is_none());
 }

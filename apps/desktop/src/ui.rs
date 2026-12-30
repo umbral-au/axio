@@ -102,13 +102,13 @@ impl Render for Axio {
             composer && Fit::takes_question(viewport.height, self.work().panel, prompt.1, rows)
         });
         rows.question = card.as_ref().map_or(px(0.), |(_, height)| *height);
-        self.show_words(cx);
         let asked = self.project().chat().agent.questions();
         let form = asked.filter(|_| composer).and_then(|(_, it)| {
             let space = Fit::question_room(viewport.height, self.work().panel, prompt.1, rows);
             let space = space.min(viewport.height / 2.);
             questions::height(it, turn::question_width(chat_width), space, scale)
         });
+        self.show_words(form.is_some(), window, cx);
         rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
         // A question needs the room more, and so does the conversation.
@@ -566,7 +566,11 @@ impl Render for Axio {
             .on_action(cx.listener(|app, _: &NextQuestion, window, cx| {
                 // Sending takes a press of its own.
                 let asked = app.project().chat().agent.questions();
-                if let Some((run, it)) = asked.filter(|(_, it)| !it.last()) {
+                if let Some((run, it)) = asked.filter(|(_, it)| !it.last())
+                    && app.answer_for == Some((run, it.request, it.at))
+                    && app.answer.focused(window, cx)
+                    && app.has_read(run, it.request)
+                {
                     let next =
                         Command::Turns(turns::Command::TurnQuestion(run, it.request, it.at, true));
                     app.act(next, window, cx);
