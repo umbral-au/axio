@@ -10,6 +10,7 @@ use axio_protocol::tool;
 use axio_protocol::{LINE_LIMIT as LIMIT, VERSION, exit};
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     io,
     ops::Range,
     path::{Path, PathBuf},
@@ -22,7 +23,9 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+mod other;
 mod run;
+pub use other::{Delivery, Helper, Other, Progress};
 pub use run::{expire, left};
 
 pub(crate) mod redact;
@@ -33,6 +36,8 @@ use review_text::{DECLINED, INVISIBLE, NOTED, PREVIEW_LIMIT, TOO_LONG};
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
+// The process of another agent's turn has 5 seconds for all of that.
+const OTHER_GRACE: Duration = Duration::from_secs(7);
 // JSON can escape every byte of the longest change, beside a path and an id.
 const _: () = assert!(2 * PREVIEW_LIMIT + 64 * 1024 < LIMIT);
 /// The steps a turn lists. Later ones are only counted.
@@ -41,6 +46,8 @@ pub const STEPS: usize = 128;
 const FEW: usize = 5;
 const INVALID: &str = "Invalid engine stream";
 const UNREADABLE: &str = "From another version of Axio";
+// It ended by itself, and something it started may still run.
+const UNSURE: &str = "Ended";
 const UNCHECKED: &str = "May still be working";
 const OVERLONG: &str = "Event too long";
 
@@ -193,6 +200,13 @@ pub struct Step {
     pub(crate) flipped: bool,
     /// What a web search found, or the one page it opened.
     pub pages: Vec<Page>,
+    // What another agent calls it.
+    pub(crate) title: String,
+    /// The places it names outside the folder, as far as another agent's turn
+    /// tells them.
+    pub outside: String,
+    /// The helper of another agent that did it.
+    pub helper: Option<Helper>,
 }
 
 /// A page on the web, whose title and address its owner chose.
@@ -242,7 +256,9 @@ impl Step {
     /// Whether the output is on screen. By itself only that of a step which
     /// did not end as Done is.
     pub fn open(&self) -> bool {
-        !self.output.is_empty() && (self.result != "Done") != self.flipped
+        !self.output.is_empty()
+            && (self.result != "Done") != self.flipped
+            && self.helper.as_ref().is_none_or(|helper| helper.open)
     }
 }
 
@@ -254,6 +270,7 @@ impl std::hash::Hash for Step {
         (self.result, self.output.len(), self.all).hash(state);
         (self.folded, self.flipped, self.unasked).hash(state);
         self.pages.len().hash(state);
+        (&self.title, &self.outside, &self.helper).hash(state);
     }
 }
 
@@ -264,6 +281,8 @@ pub enum Piece<'a> {
     Steps(Range<usize>),
     /// How many more steps there were than `tools` holds.
     Unlisted(usize),
+    /// What the user said while another agent worked.
+    Word(&'a other::Word),
 }
 
 #[derive(Debug, Hash)]
@@ -367,7 +386,7 @@ pub struct Answer {
     // Somebody asked for a stop, even if the turn completed first.
     stopped: bool,
     // Why a turn that did not complete ended, in one plain line.
-    pub cause: &'static str,
+    pub cause: Cow<'static, str>,
     // The engine's error output after `redact`.
     pub diagnostic: String,
     // Whether the conversation shows the diagnostic.
@@ -390,9 +409,13 @@ pub struct Answer {
     // Where each message that says something lies in `text`, which outlives
     // `messages`.
     said: Vec<(Option<u64>, Range<usize>)>,
+    /// Counts the changes to `text` that did more than add to its end.
+    pub joined: u64,
     // The result's own account of a turn that did not complete.
     error: String,
     why: Option<&'static str>,
+    /// What only a turn of another agent has.
+    pub other: Option<Other>,
 }
 impl Answer {
     pub fn complete(&self) -> bool {
@@ -429,7 +452,7 @@ impl Answer {
             "Stopped" => "Stopped",
             "Tool refused" if self.why == Some(USER_DECLINED) => "Declined",
             "Tool refused" => "Blocked",
-            UNREADABLE | UNCHECKED => "Unknown",
+            UNREADABLE | UNSURE | UNCHECKED => "Unknown",
             _ => "Failed",
         }
     }
@@ -443,9 +466,22 @@ impl Answer {
                 self.messages.len() - 1
             })
     }
+    fn add_text(&mut self, at: usize, delta: &str) {
+        let last = at + 1 == self.messages.len();
+        let message = &mut self.messages[at].1;
+        let appends = last && !message.trim().is_empty();
+        message.push_str(delta);
+        if appends && let Some((_, text)) = self.said.last_mut() {
+            self.text.push_str(delta);
+            text.end = self.text.len();
+        } else {
+            self.join();
+        }
+    }
     // Separates messages as `axio sessions export` does, so a chat reads the
     // same once it is reopened.
     fn join(&mut self) {
+        self.joined += 1;
         self.text.clear();
         self.said.clear();
         for (id, message) in &self.messages {
@@ -470,7 +506,17 @@ impl Answer {
         let mut out = Vec::new();
         let mut placed = 0;
         let mut unlisted = self.unlisted.first();
+        let words = self.other.iter().flat_map(|other| &other.words);
+        let mut words = words.filter(|word| !word.text.is_empty()).peekable();
         for (id, text) in self.said.iter().chain([&rest]) {
+            while let Some(word) = words.next_if(|word| Some(word.after) < *id) {
+                let from = placed;
+                placed += self.tools[from..].partition_point(|step| step.id <= word.after);
+                if from < placed {
+                    out.push(Piece::Steps(from..placed));
+                }
+                out.push(Piece::Word(word));
+            }
             let from = placed;
             placed += self.tools[from..].partition_point(|step| Some(step.id) < *id);
             if from < placed {
@@ -506,7 +552,8 @@ impl Answer {
             return;
         }
         for steps in self.runs() {
-            for run in self.tools[steps].chunk_by_mut(|a, b| a.quiet() && b.quiet()) {
+            let quiet = |step: &Step| step.quiet() && step.helper.is_none();
+            for run in self.tools[steps].chunk_by_mut(|a, b| quiet(a) && quiet(b)) {
                 if run.len() > FEW {
                     run.iter_mut().for_each(|step| step.folded = true);
                 }
@@ -545,6 +592,9 @@ impl Answer {
     fn event(&mut self, line: &[u8]) -> Result<(), ()> {
         let v: Value = serde_json::from_slice(line).map_err(|_| ())?;
         let kind = EventName::parse(v["type"].as_str().ok_or(())?);
+        if self.other.is_some() && self.outcome.is_none() {
+            return self.other_event(&v, kind);
+        }
         // Nothing follows an open question but its answer or the end of the
         // turn, which another program can stop.
         if self.outcome.is_some() || (self.review.is_some() && kind != EventName::TurnEnded) {
@@ -572,16 +622,7 @@ impl Answer {
                     return Err(());
                 }
                 let at = self.message(v["id"].as_u64());
-                let last = at + 1 == self.messages.len();
-                let message = &mut self.messages[at].1;
-                let appends = last && !message.trim().is_empty();
-                message.push_str(delta);
-                if appends && let Some((_, text)) = self.said.last_mut() {
-                    self.text.push_str(delta);
-                    text.end = self.text.len();
-                } else {
-                    self.join();
-                }
+                self.add_text(at, delta);
                 self.status = "Responding";
             }
             EventName::ItemCompleted if v["item"]["type"] == item::MESSAGE => {
@@ -994,19 +1035,22 @@ fn spent(usage: &Value, cost: &Value) -> String {
         1 => parts.push("1 web search".into()),
         n => parts.push(format!("{} web searches", grouped(n))),
     }
-    if cost["source"] == "estimate"
-        && let Some(usd) = cost["usd"].as_f64().filter(|n| (0. ..1e9).contains(n))
-    {
-        let fine = (usd * 1e4).round() as u64;
-        let cents = (usd * 100.).round() as u64;
-        parts.push(match fine {
-            _ if usd == 0. => "$0".into(),
-            0 => "<$0.0001".into(),
-            1..10_000 => format!("~$0.{fine:04}"),
-            _ => format!("~${}.{:02}", grouped(cents / 100), cents % 100),
-        });
+    if cost["source"] == "estimate" {
+        parts.extend(money(&cost["usd"]));
     }
     parts.join(" · ")
+}
+
+fn money(usd: &Value) -> Option<String> {
+    let usd = usd.as_f64().filter(|n| (0. ..1e9).contains(n))?;
+    let fine = (usd * 1e4).round() as u64;
+    let cents = (usd * 100.).round() as u64;
+    Some(match fine {
+        _ if usd == 0. => "$0".into(),
+        0 => "<$0.0001".into(),
+        1..10_000 => format!("~$0.{fine:04}"),
+        _ => format!("~${}.{:02}", grouped(cents / 100), cents % 100),
+    })
 }
 
 fn grouped(count: u64) -> String {
@@ -1213,6 +1257,8 @@ struct Flight {
     // It lasts until this window has read that far.
     goes_on: Option<u64>,
     stopped: Option<Instant>,
+    // How long it may take to stop.
+    grace: Duration,
     // Since when nobody could tell whether the engine of a stopped turn lives.
     unsure: Option<Instant>,
     error: Option<&'static str>,
@@ -1291,7 +1337,7 @@ impl Drop for Flight {
         if self.alive() {
             self.stop();
             // Several can have been asked at once, and share that time.
-            let deadline = self.stopped.unwrap_or_else(Instant::now) + STOP_GRACE;
+            let deadline = self.stopped.unwrap_or_else(Instant::now) + self.grace;
             while self.alive() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(8));
             }
@@ -1522,16 +1568,46 @@ impl Agent {
         self.launch(turn).map_err(Prepared::discarded)
     }
 
+    /// Starts a turn of another agent, whose own turn `cmd` runs.
+    #[cfg_attr(
+        not(all(test, unix)),
+        allow(dead_code, reason = "nothing starts one yet")
+    )]
+    pub fn start_other(
+        &mut self,
+        cmd: Command,
+        mode: Mode,
+        agent: run::Who,
+        message: impl Into<Message>,
+    ) -> io::Result<()> {
+        let used = match &agent.model {
+            Some(model) => format!("{} · {model}", agent.name),
+            None => agent.name.clone(),
+        };
+        let turn = self.prepare_for(Some(agent), cmd, mode, used, message.into())?;
+        self.launch(turn).map_err(Prepared::discarded)
+    }
+
     /// Makes the folder of a turn, message included, and starts nothing.
     /// `used` names the model and level it is sent with.
     pub fn prepare(
         &self,
-        mut cmd: Command,
+        cmd: Command,
         mode: Mode,
         used: String,
         message: impl Into<Message>,
     ) -> io::Result<Prepared> {
-        let Message { text, pictures } = message.into();
+        self.prepare_for(None, cmd, mode, used, message.into())
+    }
+
+    fn prepare_for(
+        &self,
+        agent: Option<run::Who>,
+        mut cmd: Command,
+        mode: Mode,
+        used: String,
+        Message { text, pictures }: Message,
+    ) -> io::Result<Prepared> {
         if self.running() || text.trim().is_empty() || text.len() > 65536 || text.contains('\0') {
             return Err(io::Error::other(
                 "Use a non-empty prompt up to 64 KiB and wait for the current turn.",
@@ -1548,12 +1624,14 @@ impl Agent {
             session: self.session.clone(),
             used,
             started: SystemTime::now(),
-            web_search: self.web && mode != Mode::Alone,
+            web_search: self.web && mode != Mode::Alone && agent.is_none(),
+            agent,
             known: true,
         };
         let (run, record, errors) = run::Run::create(&run::data(&cmd)?, &about, &pictures)?;
         cmd.args(["--desktop-run", run.id()]);
-        if let Some(id) = &self.session {
+        // The folder of another agent's turn names the chat.
+        if let Some(id) = self.session.as_ref().filter(|_| about.agent.is_none()) {
             cmd.args(["--session", id]);
         }
         crate::work::default_interrupt(&mut cmd);
@@ -1670,6 +1748,11 @@ impl Agent {
             written,
             goes_on: None,
             stopped: None,
+            grace: if about.agent.is_some() {
+                OTHER_GRACE
+            } else {
+                STOP_GRACE
+            },
             unsure: None,
             error: (!about.known).then_some(UNREADABLE),
             hint: None,
@@ -1692,6 +1775,7 @@ impl Agent {
             status: if about.known { "Starting" } else { UNREADABLE },
             root: about.project,
             read_only: about.mode == Mode::ReadOnly,
+            other: about.agent.map(|agent| Other::new(&agent.name)),
             ..Default::default()
         });
         if self.history.len() > HISTORY_LIMIT {
@@ -2071,13 +2155,13 @@ impl Agent {
             f.unsure = None;
             return false;
         }
-        if f.unsure.get_or_insert_with(Instant::now).elapsed() < STOP_GRACE {
+        if f.unsure.get_or_insert_with(Instant::now).elapsed() < f.grace {
             return false;
         }
         let answer = self.history.last_mut().unwrap();
         answer.receipt = None;
         answer.status = UNCHECKED;
-        answer.cause = cause(UNCHECKED, None, None);
+        answer.cause = cause(UNCHECKED, None, None).into();
         // An answer this window has not seen may yet let a step run.
         for step in &mut answer.tools {
             step.held = false;
@@ -2090,7 +2174,7 @@ impl Agent {
         let Some(f) = self.flight.as_mut() else {
             return false;
         };
-        if f.stopped.is_some_and(|at| at.elapsed() >= STOP_GRACE) {
+        if f.stopped.is_some_and(|at| at.elapsed() >= f.grace) {
             f.kill();
         }
         if f.child.is_some() && !f.alive() {
@@ -2121,6 +2205,7 @@ impl Agent {
                     {
                         f.give_up(INVALID, answer);
                     }
+                    answer.see_words(&f.run);
                     if f.read <= self.stood.record {
                         self.stood.request = answer.last_request;
                         self.stood.ended |= answer.outcome.is_some() || f.error.is_some();
@@ -2204,7 +2289,10 @@ impl Agent {
                         "Tool refused" | "Turn failed" => answer.why,
                         _ => None,
                     };
-                    answer.cause = cause(answer.status, answer.stop, hint);
+                    answer.cause = match &answer.other {
+                        Some(other) => other.cause(answer.status, hint).into(),
+                        None => cause(answer.status, answer.stop, hint).into(),
+                    };
                     answer.settle();
                     if !answer.cause.is_empty() {
                         answer.diagnostic =

@@ -564,5 +564,8 @@ ORC-029 is about coding agents that are not Axio's own.
   `a_crash_of_the_turn_leaves_nothing_running`; 6 `kept.rs`; 7
   `apps/cli/tests/cli/agent.rs`. All but `list.rs` run on Windows too, without the
   tests there that name what only Unix has. No turn with a real agent is
-  recorded. Statements 8 and 9 are open.
+  recorded. Of statement 9, Desktop shows a turn and what came of it, also
+  one that it finds when it starts: `apps/desktop/src/agent/other/tests.rs`.
+  It neither starts one nor answers its questions, so statement 9 is open,
+  and so is statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)

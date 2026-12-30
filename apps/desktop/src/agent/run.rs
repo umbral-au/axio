@@ -3,8 +3,10 @@
 // turn reads the same whether or not this app started it.
 use crate::{disk, pictures::Picture};
 use axio_protocol::answer::OBSERVATION_LIMIT as ANSWER_LIMIT;
-use axio_protocol::folder::{self as names, ANSWER_PREFIX, PICTURE_PREFIX};
-use serde_json::Value;
+use axio_protocol::folder::{
+    self as names, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, STEER_PREFIX,
+};
+use serde_json::{Value, json};
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Write},
@@ -18,8 +20,8 @@ mod left;
 mod lock;
 mod record;
 
-pub use about::About;
 use about::about;
+pub use about::{About, Who};
 pub use folder::data;
 use folder::{clear, folder, make, new_id, renew, runs};
 pub use left::{expire, left};
@@ -164,6 +166,38 @@ impl Run {
         };
         let reply: Value = serde_json::from_reader(file.take(ANSWER_LIMIT)).unwrap_or_default();
         Some(reply["allow"] != false)
+    }
+
+    /// Hands the agent at work a word from the user, under the next number
+    /// that is free, and returns that. The record says what came of it.
+    #[cfg_attr(not(test), allow(dead_code, reason = "nothing sends one yet"))]
+    pub fn steer(&self, message: &str, text: &str) -> io::Result<u64> {
+        for number in 1.. {
+            let steer = json!({"steer": number, "message": message, "text": text});
+            let draft = self.file(&format!("{STEER_PREFIX}{number}.{}", new_id()));
+            let sent = disk::create(&draft)
+                .and_then(|mut file| writeln!(file, "{steer}"))
+                .and_then(|()| {
+                    disk::move_new(&draft, &self.file(&format!("{STEER_PREFIX}{number}")))
+                });
+            match sent {
+                Ok(()) => return Ok(number),
+                Err(e) => {
+                    let _ = fs::remove_file(&draft);
+                    if e.kind() != io::ErrorKind::AlreadyExists {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    }
+
+    /// The text of the word `number`, whichever window sent it.
+    pub fn steered(&self, number: u64) -> Option<String> {
+        let file = disk::read(&self.file(&format!("{STEER_PREFIX}{number}"))).ok()?;
+        let steer: Value = serde_json::from_reader(file.take(ABOUT_LIMIT)).ok()?;
+        Some(steer["text"].as_str()?.to_owned())
     }
 
     /// Asks the turn to stop. Its engine ends commands, saves the chat and

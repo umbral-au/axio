@@ -31,9 +31,53 @@ pub(crate) fn left_behind(
     session: Option<&str>,
     events: &[Value],
 ) -> (PathBuf, std::fs::File) {
+    let (dir, held) = behind(data, mode.unwrap_or(Mode::Review), session, None, events);
+    if mode.is_none() {
+        let other = std::fs::read_to_string(dir.join("about")).unwrap();
+        std::fs::write(
+            dir.join("about"),
+            other.replace("\"format\":1", "\"format\":2"),
+        )
+        .unwrap();
+    }
+    (dir, held)
+}
+
+/// The same for a turn of another agent.
+pub(crate) fn left_by_other(
+    data: &Path,
+    mode: Mode,
+    session: Option<&str>,
+    events: &[Value],
+) -> (PathBuf, std::fs::File) {
+    behind(data, mode, session, Some(harbour()), events)
+}
+
+/// An agent that nobody has.
+pub(crate) fn harbour() -> run::Who {
+    run::Who {
+        message: "0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11".into(),
+        id: "harbour-1".into(),
+        kind: "acp".into(),
+        name: "Harbour".into(),
+        program: "/opt/harbour/bin/harbour".into(),
+        command: vec!["harbour".into(), "--stdio".into()],
+        model: Some("large".into()),
+        effort: None,
+        anew: false,
+    }
+}
+
+fn behind(
+    data: &Path,
+    mode: Mode,
+    session: Option<&str>,
+    agent: Option<run::Who>,
+    events: &[Value],
+) -> (PathBuf, std::fs::File) {
     use std::io::Write;
     let about = run::About {
-        mode: mode.unwrap_or(Mode::Review),
+        mode,
         prompt: "check the tide".into(),
         shown: Vec::new(),
         project: data.to_owned(),
@@ -41,6 +85,7 @@ pub(crate) fn left_behind(
         used: String::new(),
         started: SystemTime::now(),
         web_search: false,
+        agent,
         known: true,
     };
     let (mut run, mut record, _errors) = run::Run::create(data, &about, &[]).unwrap();
@@ -52,14 +97,6 @@ pub(crate) fn left_behind(
     held.lock().unwrap();
     held.write_all(b"held\n").unwrap();
     run.leave();
-    if mode.is_none() {
-        let other = std::fs::read_to_string(dir.join("about")).unwrap();
-        std::fs::write(
-            dir.join("about"),
-            other.replace("\"format\":1", "\"format\":2"),
-        )
-        .unwrap();
-    }
     (dir, held)
 }
 
@@ -1938,7 +1975,7 @@ fn a_change_nobody_could_review_is_explained_to_the_user_in_other_words() {
             let agent = run(&vec![reason; count]);
             let answer = agent.last();
             assert_eq!((answer.status, answer.label()), ("Tool refused", "Blocked"));
-            for text in [answer.cause, &answer.tools[0].output] {
+            for text in [&*answer.cause, &answer.tools[0].output] {
                 assert!(text.contains(why) && text.contains(help), "{text}");
                 assert!(!text.contains("Advice"), "{text}");
             }
@@ -2492,7 +2529,7 @@ fn stopping_a_turn_that_had_already_finished_keeps_its_result() {
         assert_eq!(answer.status, status, "exit {code} after {late:?}");
         assert_eq!(answer.complete(), status == "Complete");
         assert!(!answer.finished(), "the user asked it to stop");
-        assert_eq!((answer.cause, answer.text.as_str()), ("", "All done."));
+        assert_eq!((&*answer.cause, answer.text.as_str()), ("", "All done."));
     }
 }
 
