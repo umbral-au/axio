@@ -2,7 +2,6 @@ use super::steps::set_up_steps;
 use super::*;
 use crate::activity::row::activity;
 use crate::picker::Place;
-use crate::picker::setup::{Act, Change};
 
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
@@ -45,8 +44,6 @@ impl Axio {
             "Remove Git worktree"
         } else if picker.worktrees {
             "Switch Git worktree"
-        } else if picker.recent {
-            "Recent projects"
         } else if picker.moving_draft {
             "Move draft to another chat"
         } else if picker.queue {
@@ -81,7 +78,10 @@ impl Axio {
             {
                 "Preview when ready…".to_owned()
             }
-            _ if picker.pending_open.is_some() => "Opening when ready…".to_owned(),
+            _ if picker.pending_open.is_some() => {
+                let own = picker.list().map(|list| list.pending());
+                own.unwrap_or("Opening when ready…").to_owned()
+            }
             _ if let Some(own) = &own => own.to_string(),
             _ if picker.commit => if self.project().git_writing {
                 "Committing…"
@@ -277,17 +277,6 @@ impl Axio {
             | Command::Worktrees(worktrees::Command::ReviewRemoval(at)) = &e.command
             {
                 (at.row.path.to_str().unwrap_or(""), at.title.as_str())
-            } else if let Command::Chats(chats::Command::Resume(entry)) = &e.command
-                && picker.recent
-            {
-                (
-                    entry.path.parent().and_then(|p| p.to_str()).unwrap_or(""),
-                    entry
-                        .path
-                        .file_name()
-                        .and_then(|p| p.to_str())
-                        .unwrap_or(&e.label),
-                )
             } else if picker.files {
                 e.label.rsplit_once('/').unwrap_or(("", e.label.as_str()))
             } else {
@@ -323,79 +312,8 @@ impl Axio {
                 _ => hint,
             };
             let glyph = match e.command {
-                Command::Files(files::Command::Create(..))
-                | Command::Files(files::Command::New)
-                | Command::Files(files::Command::Open(_))
-                | Command::Prompt(prompt::Command::InsertPath)
-                | Command::Prompt(prompt::Command::PlacePath(_))
-                | Command::Files(files::Command::Focus) => Icon::File,
-                Command::Worktrees(worktrees::Command::Switch)
-                | Command::Worktrees(worktrees::Command::Visit(_))
-                | Command::Worktrees(worktrees::Command::ReviewRemoval(_))
-                | Command::Worktrees(worktrees::Command::Branches(_))
-                | Command::Worktrees(worktrees::Command::PickBase(_))
-                | Command::Worktrees(worktrees::Command::SetUp)
-                | Command::Worktrees(worktrees::Command::ShowSetUp)
-                | Command::Worktrees(worktrees::Command::ReviewTask(..)) => Icon::Branch,
-                Command::Chats(chats::Command::RecentProjects)
-                | Command::Files(files::Command::NewFolder)
-                | Command::Files(files::Command::CreateFolder(..))
-                | Command::Files(files::Command::Toggle)
-                | Command::Chats(chats::Command::Pick)
-                | Command::Worktrees(worktrees::Command::GetBack)
-                | Command::Chats(chats::Command::Resume(_))
-                | Command::Chats(chats::Command::RememberProject(_)) => Icon::Folder,
-                Command::Chats(chats::Command::ForgetRecent(_))
-                | Command::Files(files::Command::Delete)
-                | Command::Worktrees(worktrees::Command::Remove)
-                | Command::Worktrees(worktrees::Command::RemoveThis)
-                | Command::Worktrees(worktrees::Command::ChangeSetUp(
-                    Change::Skip(_) | Change::RunNothing | Change::Forget,
-                ))
-                | Command::Worktrees(worktrees::Command::SetUpAct(Act::Cancel)) => Icon::Close,
-                Command::Worktrees(worktrees::Command::ChangeSetUp(Change::Copy(_))) => Icon::File,
-                Command::Worktrees(worktrees::Command::ChangeSetUp(Change::Run(_))) => {
-                    Icon::Terminal
-                }
-                Command::Worktrees(worktrees::Command::SetUpAct(Act::Again)) => Icon::Reload,
-                Command::Worktrees(worktrees::Command::SetUpAct(Act::Start)) => Icon::Chat,
-                Command::Worktrees(worktrees::Command::SetUpAct(_)) => Icon::Check,
-                Command::Turns(turns::Command::WebSearch) => Icon::Search,
-                Command::Models(models::Command::Choose(_))
-                | Command::Turns(turns::Command::Access) => Icon::Chat,
-                Command::Chats(chats::Command::New) | Command::Chats(chats::Command::NewHere) => {
-                    Icon::Note
-                }
-                Command::Chats(chats::Command::Show(..))
-                | Command::Activity(crate::activity::Command::Returned(_))
-                | Command::Activity(crate::activity::Command::NextUnread)
-                | Command::Prompt(prompt::Command::MoveDraft)
-                | Command::Prompt(prompt::Command::MoveDraftTo(_)) => Icon::Chat,
-                Command::Activity(crate::activity::Command::List)
-                | Command::Activity(crate::activity::Command::Filter(_))
-                | Command::Prompt(prompt::Command::DraftRecovery) => Icon::History,
-                Command::Settings(settings::Command::Open) => Icon::Settings,
                 Command::ResetLayout => Icon::Reload,
-                Command::Narrower | Command::Wider => Icon::Sidebar,
-                Command::Activity(crate::activity::Command::NextReview)
-                | Command::Changes(changes::Command::CompareScope(_)) => Icon::Diff,
-                Command::Sidebar => Icon::Sidebar,
-                Command::Prompt(prompt::Command::Draft) => Icon::Chat,
-                Command::Chats(chats::Command::Latest) => Icon::Down,
-                Command::Files(files::Command::GoToLine)
-                | Command::Files(files::Command::JumpTo(..))
-                | Command::Files(files::Command::GoToSymbol)
-                | Command::Files(files::Command::JumpToSymbol(_)) => Icon::Location,
-                Command::Files(files::Command::LocationBack) => Icon::Back,
-                Command::Files(files::Command::LocationForward) => Icon::Forward,
-                Command::Chats(chats::Command::Rename)
-                | Command::Files(files::Command::Move)
-                | Command::Files(files::Command::MoveTo(..)) => Icon::Pen,
-                Command::Changes(changes::Command::Toggle)
-                | Command::Changes(changes::Command::Lines)
-                | Command::Changes(changes::Command::Open(..)) => Icon::Diff,
-                Command::Chats(chats::Command::Archived)
-                | Command::Chats(chats::Command::ChatOrganization) => Icon::Archive,
+                Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
                 _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
             };
             let cmd = e.command.clone();

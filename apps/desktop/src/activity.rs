@@ -35,6 +35,15 @@ impl areas::Act for Command {
             ..Rules::default()
         }
     }
+
+    fn icon(&self) -> ui::Icon {
+        match self {
+            Command::Returned(_) | Command::NextUnread => ui::Icon::Chat,
+            Command::List | Command::Filter(_) => ui::Icon::History,
+            Command::NextReview => ui::Icon::Diff,
+            _ => ui::Icon::Search,
+        }
+    }
 }
 
 pub struct Here;
