@@ -161,6 +161,18 @@ class SourceTests(unittest.TestCase):
             "main.rs", "reef.rs", "shell.rs", "wave/mod.rs", "sand.rs", "coast.rs", "fixture.rs",
             "Talk.swift")})
 
+    def test_voice_modules_are_found_in_folders_too(self):
+        gate = '#[cfg(feature = "voice-local")]\n'
+        files = {
+            "desktop/src/main.rs": "mod talk;\nmod ui;",
+            "desktop/src/talk/mod.rs": gate + "mod reef;",
+            "desktop/src/talk/reef.rs": "use crate::sand;", "desktop/src/sand.rs": "",
+            "desktop/src/ui.rs": gate + "mod wave;", "desktop/src/ui/wave.rs": "",
+            "desktop/src/ui/wave/deep.rs": "", "desktop/src/wave.rs": "", "desktop/src/reef.rs": "",
+        }
+        self.assertEqual(set(sources.voice(files)), {f"desktop/src/{name}" for name in (
+            "talk/mod.rs", "talk/reef.rs", "sand.rs", "ui.rs", "ui/wave.rs", "ui/wave/deep.rs")})
+
     def test_every_file_of_this_repository_is_read_to_its_end(self):
         # A quote or bracket read wrongly could hide the rest of a file.
         files = repository()

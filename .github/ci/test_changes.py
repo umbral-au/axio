@@ -40,7 +40,7 @@ class RuleTests(unittest.TestCase):
                 entry = [change(f"changelog.d/{part}-find-it.md", status)]
                 with self.subTest(part=part, status=status):
                     self.assertIsNone(changes.needs_full_ci(entry))
-                    self.assertEqual(set(changes.areas(entry, set(), ()).values()), {None})
+                    self.assertEqual(set(changes.areas(entry, set(), set(), ()).values()), {None})
 
     def test_no_change_runs_full_ci(self):
         self.assertEqual(changes.needs_full_ci([]), "No files changed.")
@@ -149,8 +149,13 @@ def repository():
 class AreaTests(unittest.TestCase):
     """Which changes need the engine's checks, Desktop, Windows or a Mac."""
 
+    @classmethod
+    def setUpClass(cls):
+        files, listed = repository()
+        cls.shared = sources.outside("desktop", files, listed)
+
     def areas(self, *paths, mac=(), labels=()):
-        found = changes.areas([change(path) for path in paths], set(mac), labels)
+        found = changes.areas([change(path) for path in paths], set(mac), self.shared, labels)
         return {name for name, reason in found.items() if reason}
 
     def test_an_engine_change_needs_the_engine_on_windows_too(self):
@@ -176,13 +181,28 @@ class AreaTests(unittest.TestCase):
             for status in "AMD":
                 file = change(path, status)
                 with self.subTest(path=path, status=status):
-                    self.assertEqual(changes.areas([file], (), ())["windows"] is None,
+                    self.assertEqual(changes.areas([file], (), (), ())["windows"] is None,
                                      changes.refusal(file) is None)
 
     def test_an_engine_file_that_desktop_reads_needs_both(self):
-        for path in changes.SHARED:
+        self.assertGreater(len(self.shared), 5)
+        for path in self.shared:
             with self.subTest(path=path):
-                self.assertLessEqual({"engine", "desktop", "windows"}, self.areas(path))
+                # A folder is a crate that Desktop depends on.
+                file = path + "src/deep/tide.rs" if path[-1] == "/" else path
+                self.assertLessEqual({"engine", "desktop", "windows"}, self.areas(file))
+
+    def test_a_crate_that_desktop_depends_on_needs_both_whatever_changes_in_it(self):
+        def needed(path):
+            found = changes.areas([change(path)], (), {"crates/tide/", "src/wave.rs"}, ())
+            return {name for name, reason in found.items() if reason}
+
+        for path in ("crates/tide/src/lib.rs", "crates/tide/src/deep/reef.rs", "src/wave.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(needed(path), {"engine", "desktop", "windows"})
+        for path in ("crates/tides/src/lib.rs", "src/wave.rs.txt", "src/wave/reef.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(needed(path), {"engine", "windows"})
 
     def test_no_change_needs_everything(self):
         self.assertEqual(self.areas(), EVERYTHING)
@@ -201,12 +221,12 @@ class AreaTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn("mac", self.areas("src/usage.rs", path))
         # Its reason names the file and the area.
-        reason = changes.areas([change("src/auth.rs")], (), ())["mac"]
+        reason = changes.areas([change("src/auth.rs")], (), (), ())["mac"]
         self.assertIn("`src/auth.rs`", reason)
         self.assertIn("sign-in and keys", reason)
 
     def test_a_deleted_risky_file_counts(self):
-        self.assertTrue(changes.areas([change("src/auth.rs", "D")], (), ())["mac"])
+        self.assertTrue(changes.areas([change("src/auth.rs", "D")], (), (), ())["mac"])
 
     def test_other_changes_need_a_mac_only_with_code_for_it(self):
         for path in ("crates/axio-core/src/permission.rs", "desktop/src/question.rs",
@@ -317,21 +337,10 @@ class AreaTests(unittest.TestCase):
         # A renamed file must not silently leave a list.
         listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
                                 capture_output=True).stdout.decode().split("\0")
-        for start in (*changes.KNOWN, *changes.DESKTOP, *changes.SHARED, *changes.VARIANTS,
+        for start in (*changes.KNOWN, *changes.DESKTOP, *changes.VARIANTS,
                       *(path for paths in changes.RISKY.values() for path in paths)):
             with self.subTest(start=start):
                 self.assertTrue(any(path.startswith(start) for path in listed))
-
-    def test_every_engine_file_that_desktop_reads_is_on_the_list(self):
-        files, listed = repository()
-        found = sources.outside("desktop", files, listed)
-        self.assertGreater(len(found), 5)
-        for path in found:
-            with self.subTest(path=path):
-                # A folder is a crate that Desktop depends on.
-                self.assertIn("desktop", self.areas(path + "x.rs" if path[-1] == "/" else path))
-        # A file that nothing reads any more must leave the list again.
-        self.assertEqual(set(changes.SHARED) - set(found), set())
 
     def test_every_voice_file_is_on_the_list_for_the_second_variant(self):
         files, _ = repository()
@@ -576,9 +585,52 @@ class GitTests(unittest.TestCase):
                 self.assertIn("- **Mac:** `src/mac.rs`", summary)
                 self.assertEqual(changes.mac_code(repo.base, repo.root), {"src/mac.rs"})
 
+    def test_what_desktop_reads_is_found_on_both_sides_of_a_change(self):
+        includes = '#[path = "../../src/lib.rs"]\nmod shared;\n'
+
+        def desktop(text):
+            return lambda repo: repo.write("desktop/src/main.rs", text)
+
+        def gone(repo):
+            repo.git("rm", "-q", "src/lib.rs")
+
+        for why, before, after in (("read since this change", "fn main() {}\n", desktop(includes)),
+                                   ("read until this change", includes, desktop("fn main() {}\n")),
+                                   ("no longer there", includes, gone)):
+            with self.subTest(why):
+                repo = self.repo = Repository(self)
+                desktop(before)(repo)
+                repo.base = repo.commit()
+                repo.pull_request(after)
+                self.assertEqual(changes.read_by_desktop(repo.base, repo.root), {"src/lib.rs"})
+
+    def test_an_engine_file_runs_desktops_checks_once_desktop_reads_it(self):
+        def write(repo):
+            repo.write("desktop/src/main.rs", 'include_str!("../../src/lib.rs");\n')
+            repo.write("desktop/Cargo.toml", '[dependencies]\ntide = { path = "../crates/tide" }\n')
+            # What a document names is not read.
+            repo.write("desktop/README.md", "See [the start](../src/other.rs).\n")
+            repo.write("crates/tide/Cargo.toml", "[package]\n")
+            repo.write("crates/tide/src/lib.rs", "")
+            repo.write("src/other.rs", "")
+
+        both = answers("engine", "desktop", "windows")
+        for path, expected in (("src/lib.rs", both), ("crates/tide/src/lib.rs", both),
+                               ("crates/tide/src/new.rs", both), ("src/other.rs", ENGINE)):
+            with self.subTest(path=path):
+                repo = self.repo = Repository(self)
+                write(repo)
+                repo.base = repo.commit()
+                env = repo.pull_request(lambda r: r.write(path, "pub fn g() {}\n"))
+                output, summary = self.classified(env)
+                self.assertEqual(output, expected)
+                if expected == both:
+                    self.assertIn(f"- **Desktop:** Desktop reads `{path}`.", summary)
+
     def test_a_search_that_fails_is_a_doubt(self):
-        with self.assertRaises(subprocess.CalledProcessError):
-            changes.mac_code("no-such-commit", self.repo.root)
+        for search in (changes.mac_code, changes.read_by_desktop):
+            with self.subTest(search=search), self.assertRaises(subprocess.CalledProcessError):
+                search("no-such-commit", self.repo.root)
         env = self.repo.pull_request(lambda r: r.write("src/lib.rs", "pub fn g() {}\n"))
         with patch.object(changes, "MAC_CODE", "("):
             output, summary = self.classified(env)
