@@ -82,6 +82,7 @@ fn put(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
 /// Every step starts and ends with `text` in the message box of an idle chat.
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
     choice(handle, cx).await;
+    new_line(handle, cx, text).await;
     switch(handle, cx).await;
     rows(handle, cx).await;
     link(handle, cx).await;
@@ -118,9 +119,8 @@ async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     for (marked, other) in [
         (false, None),
         (true, None),
-        // Neither says that the first one came up.
+        // It doesn't say that the first one came up.
         (false, Some("shift")),
-        (false, Some("left")),
     ] {
         // Only X11 doesn't mark the repeats.
         if !marked && !x11(cx) {
@@ -152,6 +152,36 @@ async fn choice(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert!(sent(handle, cx), "the next press was lost");
         wait(cx, 150).await;
     }
+}
+
+// GPUI loses the release of Return on X11 if Shift comes up in the same moment.
+async fn new_line(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    if !x11(cx) {
+        return;
+    }
+    for lost in ["shift-enter", "enter", SENDS] {
+        put(handle, cx, text);
+        wait(cx, 800).await;
+        down(handle, cx, lost, false);
+        assert_eq!(sent(handle, cx), lost != "shift-enter", "{lost}");
+        wait(cx, 750).await;
+        down(handle, cx, "enter", false);
+        assert!(!sent(handle, cx), "a repeat of {lost} sent");
+        // A key that X11 repeats has ended the repeats of the one before.
+        tap(handle, cx, "a");
+        wait(cx, 150).await;
+        down(handle, cx, "enter", false);
+        assert!(
+            sent(handle, cx),
+            "Return was lost after {lost} and a letter"
+        );
+        down(handle, cx, "enter", false);
+        assert!(!sent(handle, cx), "its own repeat sent");
+        up(handle, cx, "enter");
+        wait(cx, 150).await;
+    }
+    put(handle, cx, text);
+    wait(cx, 800).await;
 }
 
 fn x11(cx: &AsyncApp) -> bool {

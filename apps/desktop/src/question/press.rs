@@ -22,11 +22,13 @@ pub enum Down {
 }
 
 /// Follows Space and Return through the app, for the questions and for all that
-/// sends. A key is new again only when that key itself came up. Other keys, or
-/// a change of the field with the keyboard, say nothing about it.
+/// sends. A key is new again only when that key itself came up. Most other keys,
+/// or a change of the field with the keyboard, say nothing about it.
 ///
 /// A key that is held down arrives as repeated presses. X11 does not mark them,
-/// and quick releases can come in between.
+/// and quick releases can come in between. GPUI loses the release of a key
+/// there if another one comes up in the same moment, such as Shift. So for what
+/// sends, a key is new too once X11 repeats another one instead.
 #[derive(Default)]
 struct Press {
     // Whether repeats arrive without a mark.
@@ -37,8 +39,9 @@ struct Press {
     came_up: [Option<Instant>; 2],
     // When the window came back, until it is known that the key came up there.
     back: [Option<Instant>; 2],
-    // Whether another key has ended the repeats of one from before that. Only
-    // what sends goes by it. An answer has to know that the key came up.
+    // Whether another key has ended the repeats since the key went down last,
+    // or since the window came back. Only what sends goes by it. An answer has
+    // to know that the key came up.
     ended: [bool; 2],
     began: Option<Began>,
     // Whether the last Return that went down is a new one.
@@ -72,8 +75,9 @@ impl Press {
         ["space", "enter"].iter().position(|key| *key == name)
     }
 
-    // X11 repeats only the key that went down last. Modifiers don't repeat, and
-    // the one before them goes on.
+    // X11 repeats only the key that went down last, and none once that one came
+    // up. Modifiers don't repeat, and the key before them goes on. Others do end
+    // it too, such as Escape, but nobody needs them here.
     fn ends_repeats(name: &str) -> bool {
         const NAMED: [&str; 8] = [
             "space",
@@ -103,7 +107,8 @@ impl Press {
         if Self::ends_repeats(name) {
             self.tab_back = false;
             for other in (0..2).filter(|other| Some(*other) != key) {
-                self.ended[other] |= self.back[other].take().is_some();
+                let back = self.back[other].take().is_some();
+                self.ended[other] |= back || self.held[other].is_some();
             }
         }
         let Some(key) = key else { return };
@@ -406,12 +411,22 @@ mod tests {
         "escape",
         "f5",
     ];
-    const REPEATING: [&str; 8] = ["a", "7", "é", "tab", "up", "left", "backspace", "space"];
+    const REPEATING: [&str; 9] = [
+        "a",
+        "7",
+        "é",
+        ",",
+        "tab",
+        "up",
+        "left",
+        "backspace",
+        "space",
+    ];
 
-    /// Only its own release makes a key new again, for a question and for all
-    /// that sends.
+    /// Only its own release makes a key new again for a question. For what sends
+    /// on X11, one that X11 repeats does too. Return can't repeat after that.
     #[test]
-    fn no_other_key_makes_a_held_one_new() {
+    fn a_held_key_stays_held_until_x11_repeats_another() {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let others = || SILENT.into_iter().chain(REPEATING).chain(["enter"]);
@@ -430,13 +445,15 @@ mod tests {
                         if comes_up {
                             keys.up(other, at(80));
                         }
-                        for ms in [900, 930] {
+                        let ended = !marks && !SILENT.contains(&other);
+                        for (ms, new) in [(900, ended), (930, false)] {
                             keys.down(key, at(ms));
                             if marks {
                                 keys.repeated();
                             }
                             if key == "enter" {
-                                assert_eq!(keys.down, Down::Held, "it sent: {what}");
+                                let down = if new { Down::New } else { Down::Held };
+                                assert_eq!(keys.down, down, "at {ms}: {what}");
                             }
                         }
                         keys.up(key, at(940));
@@ -455,6 +472,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The release of Return is lost if Shift comes up in the same moment.
+    #[test]
+    fn return_sends_after_a_new_line_whose_release_was_lost() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = x11();
+        let mut both = |typed: &[&str], ms: u64| {
+            keys.down("shift", at(ms));
+            keys.down("enter", at(ms + 60));
+            // Only Shift is heard to come up.
+            keys.down("shift", at(ms + 140));
+            for (n, key) in (1..).zip(typed) {
+                keys.down(key, at(ms + 200 * n));
+                keys.up(key, at(ms + 200 * n + 60));
+            }
+            keys.down("enter", at(ms + 900));
+            let down = keys.down;
+            keys.up("enter", at(ms + 980));
+            (down, keys.pressed, keys.tap)
+        };
+        assert_eq!(both(&["a"], 0), (Down::New, true, None));
+        assert_eq!(both(&["o", "k"], 2000), (Down::New, true, None));
+        // It can be a repeat as long as nothing else was pressed.
+        assert_eq!(both(&[], 4000), (Down::Held, false, None));
+        // One that did come up counts no sooner than before.
+        keys.down("enter", at(6000));
+        keys.up("enter", at(6050));
+        keys.down("a", at(6060));
+        keys.down("enter", at(6100));
+        assert_eq!(keys.down, Down::Held);
     }
 
     /// X11 doesn't tell a key that was down before from a new press.
@@ -517,13 +566,6 @@ mod tests {
             keys.down("enter", at(1500));
             assert_eq!(keys.down, Down::New);
         }
-        // A key that is held since after the return gains nothing from them.
-        let mut keys = x11();
-        keys.comes_back(at(0));
-        keys.down("enter", at(500));
-        keys.down("a", at(520));
-        keys.down("enter", at(1200));
-        assert_eq!(keys.down, Down::Held);
     }
 
     /// On every system. Where repeats are marked, what sends goes by the mark.
