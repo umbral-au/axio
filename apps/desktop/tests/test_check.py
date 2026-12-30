@@ -39,12 +39,20 @@ for folder in debug debug/Axio.app/Contents/Helpers; do
     chmod 755 "$CARGO_TARGET_DIR/$folder/axio"
 done
 """
-# Compiles any AppKit test into one that passes, or fails for $FAIL_NATIVE.
+NATIVE = ("Quit.m", "TextViewReview.m", "TextViewUndo.m", "TranscriptView.m",
+          "SpeechTrial.swift", "ConversationTrial.swift")
 XCRUN = """#!/bin/bash
 source=${*: -3:1}
 echo "xcrun $source" >> "$CALLS"
-if [[ $source == "tests/${FAIL_NATIVE:-}.m" ]]; then exit 5; fi
-printf '#!/bin/sh\\necho "System Quit passed."\\n' > "${*: -1}"
+name=${source##*/}
+name=${name%.*}
+if [[ $name == "${FAIL_NATIVE:-}" ]]; then exit 5; fi
+case $source in
+    tests/Quit.m) line="System Quit passed." ;;
+    *.swift) line="$name passed." ;;
+    *) line="$name passed" ;;
+esac
+printf '#!/bin/sh\\necho "%s"\\nexit %s\\n' "${OUTPUT-$line}" "${STATUS:-0}" > "${*: -1}"
 chmod 755 "${*: -1}"
 """
 # Stands in for the two scripts that drive the app.
@@ -58,9 +66,21 @@ sys.exit(os.environ.get("FAIL_TRIALS"))
 """
 
 
+class BuildTests(unittest.TestCase):
+    def test_every_native_source_and_header_is_watched(self):
+        build = (DESKTOP / "build.rs").read_text("utf-8")
+        watched = set(re.findall(r'cargo:rerun-if-changed=(src/[^"]+\.[mh])"', build))
+        views = re.search(r'for name in \[([^]]+)\] \{\s*compile_view\(name, &format!\("src/\{name\}\.m"\)\);', build)
+        self.assertIsNotNone(views)
+        watched.update(f"src/{name}.m" for name in re.findall(r'"([^"]+)"', views[1]))
+        files = {path.relative_to(DESKTOP).as_posix() for path in (DESKTOP / "src").rglob("*")
+                 if path.suffix in (".m", ".h")}
+        self.assertEqual(watched, files)
+
+
 @unittest.skipUnless(os.name == "posix", "requires Unix shell scripts")
 class CheckTests(unittest.TestCase):
-    def check(self, *args, system="Linux", **extra):
+    def check(self, *args, system="Linux", native=NATIVE, **extra):
         with tempfile.TemporaryDirectory() as home:
             home = Path(home).resolve()
             tools = home / "tools"
@@ -70,6 +90,8 @@ class CheckTests(unittest.TestCase):
             shutil.copy2(DESKTOP / "check.sh", desktop)
             window = desktop / "tests/window"
             window.mkdir(parents=True)
+            for name in native:
+                (desktop / "tests" / name).touch()
             for name in ("trials.py", "voice_trials.py"):
                 (window / name).write_text(TRIALS)
             for script in ("scripts/notices.py", ".github/ci/shipped.py"):
@@ -309,13 +331,27 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(run.returncode, 9)
         self.assertEqual(calls[-1], "build ")
 
+    def test_native_discovery_requires_a_pass_from_each_program(self):
+        for option, source in (((), "Pebble.m"), ((), "Quit.m"), (("--speech",), "OceanTrial.swift")):
+            with self.subTest(source=source):
+                run, calls = self.check(*option, system="Darwin", native=(source, "Ignore.swift"))
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual([c for c in calls if c.startswith("xcrun")], [f"xcrun tests/{source}"])
+                run, _ = self.check(*option, system="Darwin", native=())
+                self.assertNotEqual(run.returncode, 0)
+                for setting in (dict(OUTPUT=""), dict(OUTPUT="Skipped recognition."),
+                                dict(OUTPUT="Another trial passed."), dict(STATUS="8"),
+                                dict(FAIL_NATIVE=Path(source).stem)):
+                    run, _ = self.check(*option, system="Darwin", native=(source,), **setting)
+                    self.assertNotEqual(run.returncode, 0, setting)
+
     def test_a_hosted_mac_shows_every_fault_and_still_fails(self):
         run, passing = self.check(system="Darwin")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual([call for call in passing if call.startswith("xcrun")], [
             f"xcrun tests/{name}.m"
-            for name in ("TextViewUndo", "Quit", "TextViewReview", "TranscriptView")])
-        for fail in ("TextViewUndo", "Quit", "TranscriptView"):
+            for name in ("Quit", "TextViewReview", "TextViewUndo", "TranscriptView")])
+        for fail in ("Quit", "TextViewReview", "TextViewUndo", "TranscriptView"):
             with self.subTest(fail=fail):
                 run, calls = self.check(system="Darwin", FAIL_NATIVE=fail, AXIO_KEEP_GOING="1")
                 self.assertEqual(calls, passing)

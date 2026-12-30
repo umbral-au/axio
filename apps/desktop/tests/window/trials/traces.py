@@ -13,6 +13,8 @@ import tempfile
 import time
 
 
+ORDER = 19
+LINUX_ONLY = True
 CASES = {
     "queue": [
         "wrong grant", "right grant", "another project", "change access", "change provider",
@@ -195,7 +197,7 @@ def observe(folder, app, env, verify, case):
 
 
 def compare(area, lines):
-    path = Path(__file__).with_name("traces") / (area + ".txt")
+    path = Path(__file__).parent.parent / "traces" / (area + ".txt")
     now = "\n".join(lines) + "\n"
     stored = path.read_text() if path.is_file() else ""
     out = os.environ.get("AXIO_TABLES_OUT")
@@ -222,7 +224,9 @@ def compare(area, lines):
     return False
 
 
-def run(root, app, env, verify):
+def run(ctx):
+    from voice_trials import app, verify
+    root, env = ctx.root, ctx.env
     passed = True
     for area, cases in CASES.items():
         lines = ["Every engine call: HOME = AXIO_DIR = trial data, AXIO_DEV_SCRIPT unset, empty stdin."]

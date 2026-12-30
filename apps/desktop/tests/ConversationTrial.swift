@@ -64,6 +64,7 @@ import FoundationModels
         print(
           "Recognized follow-up, remembered the island, rejected a duplicate final and rendered",
           total, "speech frames.")
+        print("ConversationTrial passed.")
         return
       }
     }

@@ -760,7 +760,7 @@ permission modes keep working names until the first terminal release.
   standard output. [Session tests](../../apps/desktop/src/voice.rs) check that
   waiting for playback persists across turns without disabling later
   sessions when the preference changes. The
-  [voice window trial](../../apps/desktop/tests/window/trial.rs) checks mute,
+  [voice window trial](../../apps/desktop/tests/window/voice_settings.rs) checks mute,
   reply length, cancellation feedback and hiding unsupported interruption controls with generated
   input and no active audio device.
   [Session tests](../../apps/desktop/src/voice.rs) cover keyboard interruption
@@ -1326,7 +1326,7 @@ permission modes keep working names until the first terminal release.
   open and keep the text of drafts and queues out of what is shown and
   spoken. [Key tests](../../apps/desktop/src/keys.rs) cover Escape with and
   without a list above the page. The
-  [window trial](../../apps/desktop/tests/window/trial.rs) opens the page over a
+  [window trial](../../apps/desktop/tests/window/reopen.rs) opens the page over a
   draft, closes it in each way, moves through the list, searches, tries to
   send and opens the chat that waits. The
   [agents trial](../../apps/desktop/tests/window/agents.rs) checks that a page
@@ -1492,7 +1492,7 @@ permission modes keep working names until the first terminal release.
   histories and stale branches. The [window trial](../../apps/desktop/tests/window/worktrees.rs)
   checks branch selection, cancellation and opening the confirmed folder.
 - **Verification for 51 and 52.** [Review tests](../../apps/cli/tests/cli/desktop.rs)
-  cover decisions and tool results. The [workspace trial](../../apps/desktop/tests/window/trial.rs)
+  cover decisions and tool results. The [workspace trial](../../apps/desktop/tests/window/reopen.rs)
   exercises cancellation and stale confirmations. [Search tests](../../apps/desktop/src/saved/matches.rs)
   and the [history trial](../../apps/desktop/tests/window/history.rs) check
   excerpts, scope and opening the matching reply.
@@ -1501,11 +1501,11 @@ permission modes keep working names until the first terminal release.
   input, closing and the four-tab limit.
 - **Verification for 49.** [Attention tests](../../apps/desktop/src/attention.rs)
   cover transitions and title counts. [Preference tests](../../apps/desktop/src/drafts/preferences.rs)
-  and the [window trial](../../apps/desktop/tests/window/trial.rs) exercise
+  and the [window trial](../../apps/desktop/tests/window/reopen.rs) exercise
   the setting. The desktop controls how a signal appears.
 - **Verification for 48.** [Change tests](../../apps/desktop/src/changes.rs)
   check the line and chat identity and screen the text.
-  The [window trial](../../apps/desktop/tests/window/trial.rs) quotes both
+  The [window trial](../../apps/desktop/tests/window/reopen.rs) quotes both
   sides, rejects a hidden line and undoes the insertions without sending.
 - **Verification for 47.** [Repository tests](../../apps/desktop/src/changes/worktrees.rs)
   exercise Git records and changed destinations. The
@@ -1605,7 +1605,7 @@ permission modes keep working names until the first terminal release.
   recover a failed question and a newer draft separately. The
   [macOS Quit test](../../apps/desktop/tests/Quit.m) routes system quit
   requests through a window that can refuse to close.
-- **Verification for 33.** [Window trials](../../apps/desktop/tests/window/trial.rs)
+- **Verification for 33.** [Window trials](../../apps/desktop/tests/window/reopen.rs)
   check stale queue removal and retry while keeping a draft. The
   [history trial](../../apps/desktop/tests/window/history.rs) checks refresh,
   switching chats and declining an action during a local model check.
@@ -1628,7 +1628,7 @@ permission modes keep working names until the first terminal release.
   reports its first window and in which words. The [Desktop workflow](../../.github/workflows/desktop.yml) runs
   the window and development package checks on desktop changes, after
   each merge and before a release.
-  For 24–28, [window trials](../../apps/desktop/tests/window/trial.rs)
+  For 24–28, [window trials](../../apps/desktop/tests/window/resume.rs)
   start without a project, resume both kinds of shortcut, keep file focus
   during delayed history loading, reject forgotten entries and hold a
   follow-up through a scripted review. They also exercise shortcut lookup,
@@ -1659,7 +1659,7 @@ permission modes keep working names until the first terminal release.
   reconstruct both versions after distant edits. The
   [native review test](../../apps/desktop/tests/TextViewReview.m) checks
   source text, margin marks, line endings, search and private pasteboard
-  output. The [window trial](../../apps/desktop/tests/window/trial.rs)
+  output. The [window trial](../../apps/desktop/tests/window/reopen.rs)
   checks selection, the read-only review and undo after switching back.
   For 21, the [history trial](../../apps/desktop/tests/window/history.rs)
   browses 53 sessions by keyboard and checks stale queries, draft
@@ -1672,7 +1672,7 @@ permission modes keep working names until the first terminal release.
   engine export above 4 MiB, page boundaries, identity, roles and format
   changes. [Rendering tests](../../apps/desktop/src/transcript.rs) keep
   fragments inert and reject stale links.
-  For 19–20, the [window trial](../../apps/desktop/tests/window/trial.rs)
+  For 19–20, the [window trial](../../apps/desktop/tests/window/reopen.rs)
   exercises zoom, selection, undo, picker focus, layout recovery,
   long lists, nested folders, pointer activation and folder-aware file
   creation. [File tree tests](../../apps/desktop/src/project/tree.rs) check
@@ -1687,7 +1687,7 @@ permission modes keep working names until the first terminal release.
   [Activity tests](../../apps/desktop/src/picker.rs) keep the selection and
   query when the list changes. For 18, [navigation tests](../../apps/desktop/src/changes.rs)
   cover stale and dirty files, Unicode line breaks and incomplete previews.
-  For 15–18, the [window trial](../../apps/desktop/tests/window/trial.rs)
+  For 15–18, the [window trial](../../apps/desktop/tests/window/reopen.rs)
   exercises Settings, simultaneous reviews, stale decisions and file
   creation, filters Activity, undoes an inserted patch, jumps to a
   changed line and checks recovery in a second process.
@@ -1714,7 +1714,7 @@ permission modes keep working names until the first terminal release.
   allows a command, which runs again without a question until that is taken
   back. The adapter tests repeat it with one more space, inside a longer
   command, as text of a file and against a deny rule.
-  For 14, the [window trial](../../apps/desktop/tests/window/trial.rs) checks
+  For 14, the [window trial](../../apps/desktop/tests/window/reopen.rs) checks
   selection and undo. [Saved history tests](../../apps/desktop/src/saved.rs)
   check prompt search, export and folder scope.
   Run `./apps/desktop/check.sh` on each desktop platform.
@@ -1741,7 +1741,7 @@ permission modes keep working names until the first terminal release.
   agent tests check ordering, exact chat targeting and elapsed time.
   For 10, [project search tests](../../apps/desktop/src/picker/search.rs)
   and the native undo test cover edited text, Unicode, file boundaries,
-  indentation, rendering and undo. The [window trial](../../apps/desktop/tests/window/trial.rs)
+  indentation, rendering and undo. The [window trial](../../apps/desktop/tests/window/reopen.rs)
   steps through results across tabs, checks stale clicks and deleted
   files, switches projects and exercises Quick Open during a scan.
   [Picker tests](../../apps/desktop/src/picker.rs) check late matches beyond
