@@ -31,7 +31,6 @@ mod window_trial;
 use portable as editor;
 mod find;
 mod first_window;
-mod group;
 mod keys;
 mod markdown;
 mod meanwhile;
@@ -74,6 +73,7 @@ mod workspace;
 mod worktrees;
 mod writing;
 
+use areas::Held;
 use axio_files::disk;
 use dictation::Ended;
 use editor::Editor;
@@ -84,6 +84,7 @@ use gpui::{
 };
 use project::{Dock, Project};
 use std::path::{Path, PathBuf};
+use worktrees::group;
 
 actions!(
     axio,
@@ -1498,17 +1499,6 @@ impl Axio {
         }
     }
 
-    fn end_composition(&mut self) {
-        self.grid_press = None;
-        self.grid_link = false;
-        // Focus belongs to the window. A project switch can precede its blur event.
-        for project in &mut self.projects {
-            if let Some(shell) = project.work.shell_mut() {
-                shell.selected.release();
-                shell.mark = Default::default();
-            }
-        }
-    }
     fn line_target(&self) -> Option<project::lines::Target> {
         let p = self.project();
         if !p.editing() || p.review || self.work().expanded {
@@ -1813,657 +1803,41 @@ impl Axio {
         let previous_files = (self.project().dock == Some(Dock::Files)).then_some(self.index);
         let reveal =
             self.project().editing() && matches!(cmd, Command::Files(files::Command::Toggle));
+        let held = Held {
+            position,
+            row,
+            search,
+        };
         let mut reload = false;
         match cmd {
-            Command::Voice(voice::Command::Input(input)) => self.voice_input(input, window, cx),
-            Command::Voice(voice::Command::KeptWords(copy)) => {
-                self.voice_message = None;
-                if let Some(words) = self.kept_words.take()
-                    && copy
-                {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(words));
-                    self.tell("Dictated words copied.");
-                }
-                self.focus_editor(window, cx);
-            }
-            Command::Voice(voice::Command::AllowMicrophone(shown)) => {
-                self.allow_microphone(shown, window, cx)
-            }
-            Command::Voice(voice::Command::Model) => self.speech_model(window, cx),
-            Command::Voice(voice::Command::FetchModel(start)) => {
-                self.fetch_model(start, window, cx)
-            }
-            Command::Voice(voice::Command::ToggleKey) => self.toggle_dictation_key(),
-            Command::Voice(voice::Command::ToggleStyle) => self.toggle_dictation_style(),
-            Command::Voice(voice::Command::NextSpelling) => self.next_spelling(),
-            Command::Voice(voice::Command::Words) => self.open_picker(cmd, window, cx),
-            Command::Voice(voice::Command::EditWord(word)) => self.edit_word(&word, cx),
-            Command::Voice(voice::Command::AddWord(word)) => self.change_word(&word, true, cx),
-            Command::Voice(voice::Command::RemoveWord(word)) => self.change_word(&word, false, cx),
-            #[cfg(feature = "voice-local")]
-            Command::Voice(voice::Command::StartConversation) => {
-                self.start_conversation(window, cx)
-            }
-            #[cfg(feature = "voice-local")]
-            Command::Voice(voice::Command::SpeakNow) => self.speak_now(window, cx),
-            #[cfg(feature = "voice-local")]
-            Command::Voice(voice::Command::Setup) => self.voice_setup(window, cx),
-            #[cfg(feature = "voice-local")]
-            Command::Voice(voice::Command::Toggle) => {
-                if cfg!(feature = "voice-integrated") && !self.decision_pending(window) {
-                    self.interrupt_reply();
-                    self.drop_voice();
-                    self.voice_controls = !self.voice_controls;
-                    self.tell(if self.voice_controls {
-                        "Local voice selected. Mic off until you hold a button or start a conversation."
-                    } else {
-                        "Agent selected. Voice off. Sending requires confirmation."
-                    });
-                    self.focus_editor(window, cx);
-                }
-            }
-            #[cfg(feature = "voice-local")]
-            Command::Voice(voice::Command::ToggleInterruption) => {
-                self.voice.wait_for_playback = !self.voice.wait_for_playback;
-            }
-            #[cfg(feature = "voice-local")]
-            Command::Voice(voice::Command::ToggleShortReplies) => {
-                self.replies.short = !self.replies.short;
-            }
-            #[cfg(feature = "voice-local")]
-            Command::Voice(voice::Command::ToggleReplies) => {
-                self.replies.muted = !self.replies.muted;
-                self.replies.quiet();
-                if !keep_settings {
-                    self.focus_editor(window, cx);
-                }
-            }
+            Command::Files(cmd) => match self.run_files(cmd, held, window, cx) {
+                Some(again) => reload = again,
+                None => return,
+            },
+            Command::Changes(cmd) => reload = self.run_changes(cmd, window, cx),
+            Command::Terminal(cmd) => self.run_terminal(cmd, window, cx),
+            Command::Voice(cmd) => self.run_voice(cmd, keep_settings, window, cx),
+            Command::Models(cmd) => self.run_models(cmd, window, cx),
+            Command::Worktrees(cmd) => self.run_worktrees(cmd, window, cx),
+            Command::Activity(cmd) => self.run_activity(cmd, window, cx),
+            Command::Settings(cmd) => self.run_settings(cmd, window, cx),
+            Command::Turns(cmd) => self.run_turns(cmd, window, cx),
+            Command::Chats(cmd) => reload = self.run_chats(cmd, held, window, cx),
+            Command::Prompt(cmd) => self.run_prompt(cmd, window, cx),
             Command::Find(cmd) => self.run_find(cmd, window, cx),
             Command::ProjectSearch(cmd) => self.run_search(cmd, window, cx),
             // Picking one ends before this.
             Command::Commits(_) => self.open_commits(window, cx),
-            Command::Chats(chats::Command::Refresh) => {
-                self.read_saved_page(workspace::SavedRead::Refresh, window, cx)
-            }
-            Command::Chats(chats::Command::Latest) => {
-                self.act(Command::Prompt(prompt::Command::Draft), window, cx);
-                if let Some(cursor) = &self.project().chat().saved_cursor
-                    && cursor.page < cursor.pages
-                {
-                    self.read_saved_page(workspace::SavedRead::Page(cursor.pages), window, cx);
-                } else {
-                    self.transcript.latest();
-                }
-            }
-            Command::Files(files::Command::Create(_, name)) => {
-                match self.project_mut().create_file(&name) {
-                    Ok(()) => {
-                        self.dismiss_picker(window, cx);
-                        self.document.forget(&self.file_key());
-                        self.tell(format!("Created {name}"));
-                        reload = true;
-                    }
-                    Err(error) => self.fail(format!("Could not create the file. {error}")),
-                }
-            }
-            Command::Files(files::Command::CreateFolder(_, name)) => {
-                self.create_folder(&name, window, cx)
-            }
-            Command::Files(files::Command::MoveTo(_, target, to)) => {
-                self.confirm_move(target, to, window, cx)
-            }
-            Command::Files(files::Command::QuickOpen)
-            | Command::Files(files::Command::New)
-            | Command::Files(files::Command::NewFolder)
-                if self.index == 0 =>
-            {
-                self.pick(false, window, cx)
-            }
-            Command::Files(files::Command::Move)
-            | Command::Files(files::Command::MoveRow(_))
-            | Command::Files(files::Command::Delete)
-            | Command::Files(files::Command::DeleteRow(_))
-                if self.index == 0 =>
-            {
-                self.tell("Open a project first.")
-            }
-            Command::Files(files::Command::Move) => self.manage_focused(false, row, window, cx),
-            Command::Files(files::Command::Delete) => self.manage_focused(true, row, window, cx),
-            Command::Files(files::Command::MoveRow(path)) => self.name_file(&path, window, cx),
-            Command::Files(files::Command::DeleteRow(path)) => {
-                self.confirm_delete(&path, window, cx)
-            }
-            Command::Files(files::Command::JumpToSymbol(jump)) => {
-                let selection = self.project().current().and_then(|buffer| {
-                    project::Selection::from_bytes(&buffer.text, jump.range, false)
-                });
-                self.dismiss_picker(window, cx);
-                if !selection.is_some_and(|at| self.document.restore_location(at)) {
-                    self.tell("Couldn’t select that symbol. Try Find in File.");
-                }
-                self.focus_surface(window, cx);
-            }
-            Command::Files(files::Command::JumpTo(_, _, line, column)) => {
-                if self.document.jump_to(line, column) {
-                    self.dismiss_picker(window, cx);
-                    self.focus_surface(window, cx);
-                } else if let Some(picker) = &mut self.picker {
-                    picker.reject_position();
-                    self.field.select_all();
-                }
-            }
             Command::ProjectEdit(action) => self.project_edit(action, window, cx),
-            Command::Worktrees(worktrees::Command::Send) => self.send_in_worktree(window, cx),
-            Command::Worktrees(worktrees::Command::RemoveThis) => {
-                self.check_removal(None, window, cx)
-            }
-            Command::Worktrees(worktrees::Command::GetBack) => self.show_way_back(window, cx),
-            Command::Worktrees(worktrees::Command::ChangeSetUp(change)) => {
-                self.change_set_up(change, window, cx)
-            }
-            Command::Worktrees(worktrees::Command::ShowSetUp) => self.show_set_up(window, cx),
-            Command::Worktrees(worktrees::Command::SetUpAct(act)) => {
-                self.set_up_act(act, window, cx)
-            }
-            Command::Prompt(prompt::Command::MoveDraftTo(target)) => {
-                self.move_to_chat(&target, window, cx)
-            }
-            Command::Prompt(prompt::Command::DropPaths(_)) => unreachable!(),
-            Command::Prompt(prompt::Command::AddPicture) => self.choose_pictures(window, cx),
-            Command::Prompt(prompt::Command::RemovePicture(digest)) => {
-                self.remove_picture(&digest, window, cx)
-            }
-            Command::Prompt(prompt::Command::PlacePath(path)) => self.place_path(&path, window, cx),
-            Command::Worktrees(worktrees::Command::Visit(_))
-            | Command::Worktrees(worktrees::Command::ReviewRemoval(_))
-            | Command::Turns(turns::Command::SendDecline(..))
-            | Command::Worktrees(worktrees::Command::PickBase(_))
-            | Command::Changes(changes::Command::ReviewCommit(_))
-            | Command::Worktrees(worktrees::Command::ReviewTask(..)) => unreachable!(),
-            Command::Changes(changes::Command::IndexFile(target)) => {
-                self.review_file((*target).clone(), window, cx)
-            }
-            Command::Turns(turns::Command::DeclineNote(..))
-            | Command::Terminal(terminal::Command::Rename(_))
-            | Command::Changes(changes::Command::CommitStaged)
-            | Command::Worktrees(worktrees::Command::Switch)
-            | Command::Worktrees(worktrees::Command::Remove)
-            | Command::Worktrees(worktrees::Command::SetUp)
-            | Command::Worktrees(worktrees::Command::Branches(_))
-            | Command::Files(files::Command::QuickOpen)
-            | Command::Prompt(prompt::Command::MoveDraft)
-            | Command::Prompt(prompt::Command::InsertPath)
-            | Command::Files(files::Command::GoToLine)
-            | Command::Files(files::Command::GoToSymbol)
-            | Command::Commands
-            | Command::Settings(settings::Command::Open)
-            | Command::Shortcuts
-            | Command::Prompt(prompt::Command::FollowUps)
-            | Command::Chats(chats::Command::RecentProjects)
-            | Command::Files(files::Command::New)
-            | Command::Files(files::Command::NewFolder)
-            | Command::Changes(changes::Command::Lines)
-            | Command::Activity(activity::Command::Filter(_)) => self.open_picker(cmd, window, cx),
-            Command::Activity(activity::Command::List) => {
-                self.toggle_page(page::Page::Activity, window, cx)
-            }
-            Command::Chats(chats::Command::Pick) => self.pick(false, window, cx),
-            Command::Settings(settings::Command::SavePreferences)
-            | Command::Settings(settings::Command::ClearPreferences) => self.save_preferences(
-                matches!(cmd, Command::Settings(settings::Command::ClearPreferences)),
-            ),
-            Command::Chats(chats::Command::RememberProject(owner)) => {
-                self.remember_project(owner, window, cx)
-            }
-            Command::Chats(chats::Command::ResumeAll(entries)) => {
-                self.resume_all(entries, window, cx)
-            }
-            Command::Chats(chats::Command::Resume(entry)) => self.resume_project(entry, window, cx),
-            Command::Chats(chats::Command::ForgetRecent(entry)) => self.forget_recent(entry),
-            Command::Activity(activity::Command::Returned(turn)) => {
-                self.open_returned(turn, window, cx)
-            }
-            Command::Turns(turns::Command::GoOn(turn)) => {
-                let free = !self.decision_pending(window);
-                let agent = &mut self.project_mut().chat_mut().agent;
-                match free.then(|| agent.go_on(turn)) {
-                    Some(Ok(true)) => {
-                        let waits = agent.asks().is_some();
-                        self.tell(if waits {
-                            "This question waits for you. After it, this turn works without asking."
-                        } else {
-                            "This turn works without asking from its next question on."
-                        });
-                        self.watch_work(window, cx);
-                    }
-                    Some(Err(_)) => self.fail(
-                        "Axio couldn’t read what this turn has asked, so it still waits. Try again.",
-                    ),
-                    _ => {}
-                }
-            }
-            Command::Settings(settings::Command::KeepPlace) => self.keep_place(window, cx),
-            Command::Chats(chats::Command::Reopen) => self.reopen(window, cx),
-            Command::Terminal(terminal::Command::Toggle) => self.toggle_terminal(window, cx),
-            Command::Terminal(terminal::Command::Taller)
-            | Command::Terminal(terminal::Command::Shorter)
-                if self.work().panel =>
-            {
-                let height = window.viewport_size().height;
-                let current = self
-                    .terminal_height
-                    .unwrap_or_else(|| ui::terminal_height(height, false));
-                self.work_mut().expanded = false;
-                let step = if matches!(cmd, Command::Terminal(terminal::Command::Taller)) {
-                    px(54.)
-                } else {
-                    px(-54.)
-                };
-                self.terminal_height = Some(ui::clamp_height(height, current + step));
-            }
-            Command::Terminal(terminal::Command::Reset) => self.terminal_height = None,
-            Command::Terminal(terminal::Command::Taller)
-            | Command::Terminal(terminal::Command::Shorter) => self.tell(keys::hint(
-                "Open the terminal with ⌘J.",
-                "Open the terminal with Ctrl+J.",
-            )),
-            Command::Terminal(terminal::Command::Expand) => {
-                self.work_mut().expanded = !self.work().expanded;
-                window.focus(&self.terminal_focus, cx);
-            }
-            Command::Terminal(terminal::Command::Interrupt(_)) => self.send_keys(&[3], window, cx),
-            Command::Terminal(terminal::Command::New(..))
-            | Command::Terminal(terminal::Command::Restart(_)) => {
-                if self.launch_shell(matches!(
-                    cmd,
-                    Command::Terminal(terminal::Command::Restart(_))
-                )) {
-                    self.show_terminal(window, cx);
-                }
-            }
-            Command::Turns(turns::Command::Files(action, run)) => {
-                self.turn_files(action, run, window, cx)
-            }
-            Command::Terminal(terminal::Command::Select(id)) => {
-                self.select_terminal(id, window, cx)
-            }
-            Command::Terminal(terminal::Command::Split(id, other)) => {
-                self.split_terminal(id, other, window, cx)
-            }
-            Command::Terminal(terminal::Command::Single(..)) => self.single_terminal(window, cx),
-            Command::Terminal(terminal::Command::SetName(id, text)) => {
-                self.work_mut().terminals.rename(id, &text);
-                self.show_terminal(window, cx);
-            }
-            Command::Terminal(terminal::Command::Close(id)) => self.close_terminal(id, window, cx),
-            Command::Turns(turns::Command::Ask) if self.input == Some(Field::Rename) => {
-                self.apply_title(window, cx)
-            }
-            Command::Turns(turns::Command::Ask) if self.input.is_some() => {
-                self.cancel_field(window, cx)
-            }
-            Command::Turns(turns::Command::Ask) if self.index == 0 => self.pick(false, window, cx),
-            Command::Files(files::Command::EditLines(action, target)) => {
-                let text = self.document.text();
-                match project::lines::plan(&text, &target.path, target.selection, action) {
-                    Ok(edit) => {
-                        if self.document.edit_lines(target.revision, edit) {
-                            self.capture();
-                            self.focus_surface(window, cx);
-                        } else {
-                            self.tell("Finish editing before changing lines.");
-                        }
-                    }
-                    Err(message) => self.tell(message),
-                }
-            }
-            Command::Prompt(prompt::Command::AddSelection) => self.add_selection(window, cx),
-            Command::Terminal(terminal::Command::AddOutput(_)) => self.add_output(window, cx),
-            Command::Terminal(terminal::Command::OpenOutput(_)) => {
-                self.open_output(None, window, cx)
-            }
-            Command::Terminal(terminal::Command::OpenOutputAt(_, location)) => {
-                self.open_output(Some(location), window, cx)
-            }
-            Command::Changes(changes::Command::AddPatch(target)) => {
-                if !self.confirming && !self.work().expanded && self.index != 0 {
-                    let block = self.project().patch_context(self.index, &target);
-                    self.append_to_draft(block, "Patch added", window, cx);
-                }
-            }
-            Command::Changes(changes::Command::CommentLine(target)) => {
-                let block = self.project().comment_context(self.index, &target);
-                if self.append_to_draft(block, "Line added", window, cx) {
-                    self.tell("Line added to the draft. Type your comment below it.");
-                }
-            }
-            // The key that sends also queues, and says when that goes out.
-            Command::Turns(turns::Command::Ask) if self.project().chat().agent.running() => {
-                self.act(Command::Prompt(prompt::Command::QueueFollowUp), window, cx);
-            }
-            Command::Turns(turns::Command::Ask) => self.confirm_agent(window, cx),
-            Command::Turns(turns::Command::ReviewAction(id, request, open)) => {
-                self.project_mut()
-                    .chat_mut()
-                    .agent
-                    .show_review(id, request, open);
-            }
-            Command::Turns(turns::Command::DecideAction(id, request, allow)) => {
-                self.review_action(id, request, allow, window, cx);
-            }
-            Command::Turns(turns::Command::AllowInChat(id, request)) => {
-                self.allow_command(id, request, window, cx)
-            }
-            Command::Settings(settings::Command::ApiKey(provider)) => {
-                self.api_key(provider, None, window, cx)
-            }
-            Command::Settings(settings::Command::MissingKey) => self.missing_key(window, cx),
-            Command::Settings(settings::Command::SignIn) => self.sign_in(None, window, cx),
-            Command::Settings(settings::Command::StopSignIn) => self.stop_sign_in(),
-            Command::Turns(turns::Command::ForgetAllowed) => {
-                self.project_mut().chat_mut().agent.forget_allowed();
-                self.tell("This chat asks before every command again.");
-            }
-            Command::Turns(turns::Command::Stop) => {
-                if let Some(id) = self.project().chat().agent.target() {
-                    self.confirm_stop(id, window, cx);
-                } else if self.project_mut().chat_mut().pause_queue() {
-                    self.tell("Queue paused. Nothing was sent.");
-                } else if self.projects.iter().any(|p| p.work.running()) {
-                    self.tell("This chat is idle. Open Agent activity to find the running turn.");
-                } else {
-                    self.tell("No turn is running.");
-                }
-            }
-            Command::Models(models::Command::Open) => self.choose_model(None, window, cx),
-            Command::Turns(turns::Command::Access) => self.choose_access(window, cx),
-            Command::Turns(turns::Command::WebSearch) => self.choose_web_search(window, cx),
-            Command::Models(models::Command::Choose(pick)) => {
-                self.choose_for_chat(pick, window, cx)
-            }
-            Command::Prompt(prompt::Command::QueueFollowUp)
-            | Command::Prompt(prompt::Command::NextFollowUp)
-            | Command::Prompt(prompt::Command::SendQueued)
-                if self.index == 0 =>
-            {
-                self.tell("Open a project first.")
-            }
-            Command::Prompt(prompt::Command::SendQueued) => self.resume_queue(window, cx),
-            Command::Prompt(prompt::Command::RemoveFollowUp(item)) => {
-                self.confirm_removal(item, window, cx)
-            }
-            Command::Prompt(prompt::Command::MakeNext(item)) => {
-                if self.project_mut().chat_mut().make_next(&item) {
-                    self.tell_queue("Moved to the front of this queue. Nothing sent.");
-                }
-            }
-            Command::Prompt(prompt::Command::QueueFollowUp) if self.still_loading() => {}
-            Command::Prompt(prompt::Command::QueueFollowUp)
-            | Command::Prompt(prompt::Command::NextFollowUp)
-            | Command::Prompt(prompt::Command::LoadFollowUp(_)) => {
-                let queue = matches!(cmd, Command::Prompt(prompt::Command::QueueFollowUp));
-                let project = self.project_mut();
-                let result = match cmd {
-                    Command::Prompt(prompt::Command::LoadFollowUp(item)) => {
-                        project.load_follow_up(Some(&item))
-                    }
-                    Command::Prompt(prompt::Command::QueueFollowUp) => project.chat_mut().queue(),
-                    _ => project.load_follow_up(None),
-                };
-                match result {
-                    Err(reason) => self.tell(reason),
-                    Ok(()) => {
-                        self.editor.forget(&format!(
-                            "chat {} {}",
-                            self.index,
-                            self.project().selected
-                        ));
-                        self.display_chat(window, cx);
-                        if queue {
-                            self.tell_queued(window, cx);
-                        } else {
-                            self.tell_queue("Follow-up loaded for review.");
-                        }
-                    }
-                }
-            }
-            Command::Prompt(prompt::Command::ReusePrompt(run, true)) => {
-                match self.project_mut().chat_mut().queue_for_retry(run) {
-                    Err(reason) => self.tell(reason),
-                    Ok(()) => {
-                        self.editor.forget(&format!(
-                            "chat {} {}",
-                            self.index,
-                            self.project().selected
-                        ));
-                        self.display_chat(window, cx);
-                        self.tell_queue(if self.project().queues.is_some() {
-                            "Draft queued. Previous prompt ready for review. Nothing sent."
-                        } else {
-                            "Draft queued in this window only. Previous prompt ready. Nothing sent."
-                        });
-                    }
-                }
-            }
-            Command::Prompt(prompt::Command::ReusePrompt(run, false)) => {
-                if let Some(answer) = self.project().chat().retry_target(run)
-                    && !self.project().chat().has_draft()
-                {
-                    let (missing, pictures) = (
-                        answer.pictures.len() < answer.shown.len(),
-                        answer.pictures.clone(),
-                    );
-                    self.focus_editor(window, cx);
-                    if self
-                        .editor
-                        .insert(self.editor.draft_stamp(), &answer.prompt)
-                    {
-                        self.capture_prompt();
-                        self.project_mut().chat_mut().pictures.put(pictures);
-                        if missing {
-                            self.tell(
-                                "Axio no longer has the pictures of this prompt. Add them again.",
-                            );
-                        }
-                    } else {
-                        self.tell("Focus the empty prompt and try again.");
-                    }
-                } else {
-                    self.tell("The draft or turn changed. Nothing replaced.");
-                }
-            }
-            Command::Chats(chats::Command::Manage) => self.manage = !self.manage,
-            Command::Chats(chats::Command::Search) => self.show_field(Field::Search, window, cx),
-            Command::Chats(chats::Command::Rename) => self.show_field(Field::Rename, window, cx),
-            Command::Chats(chats::Command::ApplyTitle) => self.apply_title(window, cx),
+            Command::Commands | Command::Shortcuts => self.open_picker(cmd, window, cx),
             Command::CancelField => self.cancel_field(window, cx),
-            Command::Changes(changes::Command::PullRequest(action)) => {
-                self.pull_request(action, window, cx)
-            }
-            Command::Chats(chats::Command::Pin) => {
-                self.project_mut().chat_mut().pinned = !self.project().chat().pinned;
-                self.remember_current(self.project().selected);
-            }
-            Command::Chats(chats::Command::Archive)
-                if !self.project().chat().follow_ups.is_empty() =>
-            {
-                self.tell("Finish queued follow-ups before archiving this chat.")
-            }
-            Command::Chats(chats::Command::Archive) => {
-                let archived = self.project().selected;
-                self.project_mut().archive_chat();
-                if self.project().work.chats[archived].archived {
-                    self.remember_current(archived);
-                    self.show_next_chat(window, cx);
-                }
-                self.switch_to_chat(window, cx);
-            }
-            Command::Chats(chats::Command::Delete) => self.confirm_delete_chat(window, cx),
-            Command::Chats(chats::Command::Archived) => self.archived = !self.archived,
-            Command::Chats(chats::Command::Show(i, n))
-                if self.projects[i].work.chats[n].deleted =>
-            {
-                self.tell("That chat was deleted.");
-            }
-            Command::Chats(chats::Command::Show(i, n)) => {
-                let switched = self.index != i;
-                self.index = i;
-                let restoring = self.project().work.chats[n].archived;
-                self.project_mut().choose_chat(n);
-                if restoring {
-                    self.remember_current(n);
-                }
-                if switched {
-                    self.display(window, cx);
-                }
-                self.switch_to_chat(window, cx);
-                if let Some(query) = search {
-                    self.open_match(query, window, cx);
-                    self.end_message_search();
-                }
-            }
-            Command::Chats(chats::Command::New) if self.index == 0 => self.pick(false, window, cx),
-            Command::Chats(chats::Command::New) | Command::Chats(chats::Command::NewHere) => {
-                let from = self.index;
-                let here = matches!(cmd, Command::Chats(chats::Command::NewHere));
-                self.index = group::start_chat(&mut self.projects, from, here);
-                if self.index != from {
-                    self.display(window, cx);
-                }
-                self.switch_to_chat(window, cx);
-            }
-            Command::Chats(chats::Command::LoadSaved) => {
-                for i in self.folders_here() {
-                    self.load_saved(i, None, None, None, window, cx);
-                }
-            }
-            Command::Chats(chats::Command::SavedPage(owner, direction)) => {
-                if self.folders_here().contains(&owner) {
-                    self.load_saved(owner, None, search, Some(direction), window, cx);
-                }
-            }
-            Command::Chats(chats::Command::SearchSaved) => {
-                if let Some(query) = search {
-                    for i in self.folders_here() {
-                        self.load_saved(i, None, Some(query.clone()), None, window, cx);
-                    }
-                }
-            }
-            Command::Chats(chats::Command::SearchMessages) => {
-                if let Some(query) = search {
-                    self.search_messages(query, window, cx);
-                }
-            }
-            Command::Chats(chats::Command::Restore(index, id)) => {
-                if index != self.index {
-                    self.act(Command::Chats(chats::Command::Project(index)), window, cx);
-                }
-                if index == self.index {
-                    self.load_saved(index, Some(id), search, None, window, cx);
-                }
-                self.end_message_search();
-            }
-            Command::Files(files::Command::Toggle) | Command::Changes(changes::Command::Toggle)
-                if self.index == 0 =>
-            {
-                self.pick(false, window, cx)
-            }
-            Command::Files(files::Command::Toggle) | Command::Changes(changes::Command::Toggle) => {
-                let dock = if matches!(cmd, Command::Files(files::Command::Toggle)) {
-                    Dock::Files
-                } else {
-                    Dock::Changes
-                };
-                let p = self.project_mut();
-                p.work.expanded = false;
-                p.dock = if p.dock == Some(dock) {
-                    None
-                } else {
-                    Some(dock)
-                };
-                if p.dock == Some(Dock::Changes) {
-                    if p.snapshot.is_none() {
-                        self.compare(window, cx);
-                    } else if !p.inspecting {
-                        // Files can change while nobody looks. A comparison
-                        // that still runs has only just started.
-                        p.stale = true;
-                        self.refresh_changes(window, cx);
-                    }
-                }
-                if self.project().dock == Some(Dock::Files) {
-                    window.focus(&self.file_browser.focus, cx);
-                } else {
-                    self.focus_editor(window, cx);
-                }
-            }
-            Command::Changes(changes::Command::Open(owner, at)) => {
-                if self.index == owner {
-                    match self.project_mut().open_change(&at) {
-                        Ok(line) => {
-                            self.display(window, cx);
-                            if !self.document.jump_to(line, 1) {
-                                self.tell("The line is outside the editor.");
-                            }
-                        }
-                        Err(e) => self.fail(e.to_string()),
-                    }
-                }
-            }
-            Command::Changes(changes::Command::CompareScope(scope)) => {
-                if self.index != 0 && !self.project().comparing {
-                    let p = self.project_mut();
-                    p.work.expanded = false;
-                    p.dock = Some(Dock::Changes);
-                    p.change_scope = scope;
-                    p.reference = None;
-                    self.compare(window, cx);
-                    self.focus_editor(window, cx);
-                } else if self.project().comparing {
-                    self.tell("Finish the current comparison first.");
-                }
-            }
-            Command::Changes(changes::Command::Compare) => self.compare(window, cx),
-            Command::Changes(changes::Command::ReviewDraft(path)) => {
-                reload = self.project_mut().review_draft(&path)
-            }
-            Command::Changes(changes::Command::Patch(i)) => {
-                self.project_mut().open_row(i);
-                // A patch that was being read can have held a newer list back.
-                self.refresh_changes(window, cx);
-            }
-            Command::Changes(changes::Command::PatchPage(target)) => {
-                let owner = self.index;
-                if self.project_mut().turn_page(owner, &target) {
-                    self.project().show_patch();
-                } else {
-                    self.tell("The comparison changed. Check the file again.");
-                }
-            }
-            Command::Files(files::Command::Editor) => {
-                self.project_mut().dock = Some(Dock::Editor);
-                reload = true;
-            }
             Command::HideDock => {
                 self.project_mut().dock = None;
                 self.focus_editor(window, cx);
             }
-            Command::Chats(chats::Command::CopyAnswer(i)) => {
-                if let Some(a) = self.project().chat().agent.history.get(i) {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(a.text.clone()));
-                    self.tell("Reply copied");
-                }
-            }
-            Command::Terminal(terminal::Command::Doctor) => self.check_setup(window, cx),
             Command::Dismiss => {
                 self.notice = Notice::default();
                 self.focus_surface(window, cx);
-            }
-            Command::Chats(chats::Command::CopySession) => {
-                if let Some(id) = &self.project().chat().agent.session {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.clone()));
-                    self.tell("Session ID copied");
-                }
             }
             Command::Sample => {
                 if let Some(root) = self.sample.clone()
@@ -2476,151 +1850,7 @@ impl Axio {
                     reload = true;
                 }
             }
-            Command::Chats(chats::Command::Project(i)) => {
-                let home = group::home(&self.projects, i);
-                let p = &mut self.projects[home];
-                if self.index == i && i != 0 {
-                    p.collapsed = !p.collapsed;
-                } else {
-                    p.collapsed = false;
-                    self.index = i;
-                    reload = true
-                }
-            }
-            Command::Files(files::Command::LocationBack)
-            | Command::Files(files::Command::LocationForward) => {
-                match self.project_mut().navigate(matches!(
-                    cmd,
-                    Command::Files(files::Command::LocationForward)
-                )) {
-                    Ok(Some(at)) => {
-                        self.display(window, cx);
-                        if !self.document.restore_location(at) {
-                            self.tell("This editor position is unavailable.");
-                        }
-                    }
-                    Ok(None) => self.tell("No more editor locations."),
-                    Err(e) => self.tell(e),
-                }
-            }
-            Command::Files(files::Command::Reopen) => match self.project_mut().reopen_file() {
-                Ok((selection, skipped)) => {
-                    self.display(window, cx);
-                    if let Some(at) = selection {
-                        self.document.restore_location(at);
-                    }
-                    if skipped > 0 {
-                        self.tell(format!(
-                            "Skipped {skipped} unavailable. Try again when the files return."
-                        ));
-                    }
-                }
-                Err(message) => self.tell(message),
-            },
-            Command::Files(files::Command::Previous) | Command::Files(files::Command::Next) => {
-                let file = self
-                    .project()
-                    .adjacent(matches!(cmd, Command::Files(files::Command::Next)));
-                if let Some(name) = file {
-                    self.act(
-                        Command::Files(files::Command::Open(name.to_owned())),
-                        window,
-                        cx,
-                    );
-                } else {
-                    self.tell(keys::hint(
-                        "Open a file with ⌘P.",
-                        "Open a file with Ctrl+P.",
-                    ));
-                }
-            }
-            Command::Files(files::Command::ResolveUnavailable(owner, file)) => {
-                if owner == self.index
-                    && self.project().active.as_ref() == Some(&file)
-                    && self
-                        .project()
-                        .current()
-                        .is_some_and(|b| b.conflict == Some(project::Conflict::Unavailable))
-                {
-                    self.resolve_file(window, cx);
-                }
-            }
-            Command::Files(files::Command::Close) if self.project().editing() => {
-                let key = self.file_key();
-                match self.project_mut().close_file() {
-                    Ok(()) => {
-                        self.document.forget(&key);
-                        reload = true;
-                    }
-                    Err(_)
-                        if self.project().current().is_some_and(|b| {
-                            b.dirty() || b.conflict == Some(project::Conflict::Unavailable)
-                        }) =>
-                    {
-                        self.resolve_file(window, cx);
-                    }
-                    Err(e) => self.fail(e.to_string()),
-                }
-            }
-            Command::Files(files::Command::Close) => self.tell("No file in the editor."),
-            Command::Files(files::Command::Open(name))
-            | Command::Files(files::Command::OpenAt(name, _, _)) => {
-                match self.project_mut().select(&name) {
-                    Ok(()) => {
-                        self.work_mut().expanded = false;
-                        self.project_mut().dock = Some(Dock::Editor);
-                        self.project_mut().review = false;
-                        if let Some((line, column)) = position {
-                            self.display(window, cx);
-                            if !self.document.jump_to(line, column) {
-                                self.tell(format!("No position at line {line}, column {column}."));
-                            }
-                        } else {
-                            reload = true
-                        }
-                    }
-                    Err(e) => self.fail(e.to_string()),
-                }
-            }
-            Command::Files(files::Command::Folder(dir)) => {
-                let p = self.project_mut();
-                if let Err(e) = p.files.toggle(&p.root, &dir) {
-                    self.fail(e.to_string())
-                } else {
-                    p.file_scan = None;
-                }
-            }
-            Command::Files(files::Command::Reload) => {
-                if self.project().editing() {
-                    self.confirm_reload(window, cx)
-                }
-            }
             Command::Refresh => self.refresh_files(false, window, cx),
-            Command::Prompt(prompt::Command::Draft) => {
-                self.work_mut().expanded = false;
-                if self.compact(window) {
-                    self.project_mut().dock = None;
-                }
-                self.focus_editor(window, cx);
-            }
-            Command::Files(files::Command::Focus) if self.index == 0 => {
-                self.pick(false, window, cx)
-            }
-            Command::Files(files::Command::Focus)
-                if self.project().editing() && !self.work().expanded =>
-            {
-                self.focus_region(keys::Region::Dock, window, cx);
-            }
-            Command::Files(files::Command::Focus) => {
-                self.work_mut().expanded = false;
-                if self.project().active.is_some() {
-                    self.project_mut().dock = Some(Dock::Editor);
-                    reload = true;
-                } else {
-                    self.project_mut().dock = Some(Dock::Files);
-                    window.focus(&self.file_browser.focus, cx);
-                }
-            }
             // Inside the conversation Tab walks its links before moving on.
             Command::Step(forward)
                 if self.transcript.focused(window, cx) && self.transcript.step(forward) => {}
@@ -2640,153 +1870,6 @@ impl Axio {
                 if let Some(next) = keys::next_region(current, &shown, forward) {
                     self.focus_region(next, window, cx);
                 }
-            }
-            Command::Files(files::Command::CombineEdits(owner, name)) => {
-                if self.index != owner
-                    || !self.project().editing()
-                    || self.project().review
-                    || self.project().active.as_ref() != Some(&name)
-                {
-                    return;
-                }
-                if self.project_mut().check_disk() {
-                    self.tell("The file changed again. Check the latest version first.");
-                    cx.notify();
-                    return;
-                }
-                let Some(buf) = self.project().current() else {
-                    return;
-                };
-                let Some(project::Conflict::Changed(disk)) = &buf.conflict else {
-                    return;
-                };
-                if buf.recovered_base.is_some() {
-                    return;
-                }
-                let Some(at) = self.document.location() else {
-                    self.tell("Finish editing, then try again.");
-                    cx.notify();
-                    return;
-                };
-                let Some((text, selection)) =
-                    project::combine_at(&buf.original, &buf.text, disk, at)
-                else {
-                    self.fail("Could not safely separate these edits. Review or save a copy.");
-                    cx.notify();
-                    return;
-                };
-                if self.document.combine(&text, &buf.original, disk, selection) {
-                    let disk = disk.clone();
-                    let buf = self.project_mut().buffers.get_mut(&name).unwrap();
-                    buf.original = disk;
-                    buf.text = text;
-                    buf.keep_history = false;
-                    buf.conflict = None;
-                    self.tell("Combined in the editor. Review before saving.");
-                } else {
-                    self.fail("Finish editing, then try again.");
-                }
-            }
-            Command::Files(files::Command::Review) => {
-                if self.project().active.is_some() {
-                    self.project_mut().check_disk();
-                    self.project_mut().review = !self.project().review;
-                    self.project_mut().dock = Some(Dock::Editor);
-                    self.work_mut().expanded = false;
-                    reload = true
-                }
-            }
-            Command::Activity(activity::Command::ToggleAttention) => self.quiet = !self.quiet,
-            Command::Activity(activity::Command::Notify(kind)) => {
-                self.press_notifications(kind, window, cx)
-            }
-            Command::Activity(activity::Command::ChooseNotifications) => {
-                self.choose_notifications(window, cx)
-            }
-            #[cfg(unix)]
-            Command::Terminal(terminal::Command::ToggleStartup) => {
-                self.bare_shell = !self.bare_shell;
-                self.tell(if self.bare_shell {
-                    "New terminals will skip your shell startup files."
-                } else {
-                    "New terminals will load your shell startup files."
-                });
-            }
-            Command::Files(files::Command::ToggleWrap) => {
-                self.unwrapped = !self.unwrapped;
-                if self.project().editing() && !self.project().review {
-                    self.document.wrap(!self.unwrapped);
-                }
-                self.tell(if self.unwrapped {
-                    "Line wrapping off"
-                } else {
-                    "Line wrapping on"
-                });
-            }
-            Command::Files(files::Command::CloseOtherSaved) => {
-                let closed = self.project_mut().close_other_saved();
-                for name in &closed {
-                    self.document.forget(&format!("file {} {name}", self.index));
-                }
-                self.tell(format!("Closed {} saved tabs", closed.len()));
-            }
-            Command::Files(files::Command::SaveAll) => {
-                let result = self.project_mut().save_all();
-                self.sync_saved_file();
-                self.project_mut().stale |= work::outdates(work::Activity::Saved);
-                match result {
-                    Ok(0) => self.tell("All files are up to date"),
-                    Ok(n) => {
-                        reload = self.project().review;
-                        self.project_mut().review = false;
-                        self.tell(format!("Saved {n} file{}", if n == 1 { "" } else { "s" }));
-                    }
-                    Err(e) => self.fail(e.to_string()),
-                }
-            }
-            Command::Files(files::Command::Save) if self.project().saves_file() => {
-                match self.project_mut().save() {
-                    Ok(()) => {
-                        self.sync_saved_file();
-                        let p = self.project();
-                        reload = p.review && p.editing();
-                        if p.editing() {
-                            self.tell("Saved to disk");
-                        } else {
-                            // The file is out of sight, so say which one it was.
-                            self.tell(format!("Saved {}", p.active.as_deref().unwrap()));
-                        }
-                        self.project_mut().stale |= work::outdates(work::Activity::Saved);
-                        self.project_mut().review = false
-                    }
-                    Err(e) => self.fail(e.to_string()),
-                }
-            }
-            Command::Chats(chats::Command::ChatOrganization) => {
-                self.manage_organization(window, cx)
-            }
-            Command::Chats(chats::Command::CloseProject) => self.close_project(window, cx),
-            Command::Prompt(prompt::Command::FollowUpRecovery) => self.manage_queues(window, cx),
-            Command::Prompt(prompt::Command::DraftRecovery)
-            | Command::Chats(chats::Command::RemoveProject) => self.manage_drafts(
-                matches!(cmd, Command::Chats(chats::Command::RemoveProject)),
-                window,
-                cx,
-            ),
-            Command::Files(files::Command::CopyTo)
-            | Command::Files(files::Command::Save)
-            | Command::Prompt(prompt::Command::SaveDraft) => self.copy_to(cmd, window, cx),
-            Command::Prompt(prompt::Command::Recover)
-            | Command::Prompt(prompt::Command::RecoverDraft) => self.recover_copy(
-                matches!(cmd, Command::Prompt(prompt::Command::Recover)),
-                window,
-                cx,
-            ),
-            Command::Activity(activity::Command::NextReview) => {
-                self.next_activity(picker::Filter::Review, window, cx)
-            }
-            Command::Activity(activity::Command::NextUnread) => {
-                self.next_activity(picker::Filter::Unread, window, cx)
             }
             Command::LargerText | Command::SmallerText | Command::DefaultText => {
                 let size = if matches!(cmd, Command::DefaultText) {
@@ -2817,11 +1900,6 @@ impl Axio {
                     px(-24.)
                 };
                 self.sidebar_width = ui::sidebar_width(width + adjustment, viewport);
-            }
-            Command::Chats(chats::Command::Reveal) => {
-                if self.index != 0 {
-                    cx.reveal_path(&self.project().root)
-                }
             }
             Command::Close => {
                 let terminal = self.work().panel;
@@ -2879,6 +1957,31 @@ impl Axio {
         }
         window.set_window_edited(self.projects.iter().any(Project::dirty));
         cx.notify()
+    }
+
+    fn toggle_dock(&mut self, dock: Dock, window: &mut Window, cx: &mut Context<Self>) {
+        let p = self.project_mut();
+        p.work.expanded = false;
+        p.dock = if p.dock == Some(dock) {
+            None
+        } else {
+            Some(dock)
+        };
+        if p.dock == Some(Dock::Changes) {
+            if p.snapshot.is_none() {
+                self.compare(window, cx);
+            } else if !p.inspecting {
+                // Files can change while nobody looks. A comparison
+                // that still runs has only just started.
+                p.stale = true;
+                self.refresh_changes(window, cx);
+            }
+        }
+        if self.project().dock == Some(Dock::Files) {
+            window.focus(&self.file_browser.focus, cx);
+        } else {
+            self.focus_editor(window, cx);
+        }
     }
 }
 

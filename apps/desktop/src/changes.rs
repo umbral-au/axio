@@ -1,6 +1,8 @@
 // Changes for a project: which comparison it shows, what a person does with it,
 // every question before Axio writes to a repository, worktrees and pull requests.
 // Reading a repository, staging and committing are in axio-git.
+mod commands;
+mod compare;
 mod navigation;
 mod own;
 mod place;
@@ -12,6 +14,7 @@ pub mod review;
 #[cfg(test)]
 #[path = "../../../crates/axio-git/src/changes/samples.rs"]
 mod samples;
+#[path = "worktrees/repository/mod.rs"]
 pub mod worktrees;
 pub use axio_git::changes::{
     Change, Kind, Location, PREVIEW_WIDTH, Reference, Scope, Snapshot, branches, history,

@@ -1,6 +1,9 @@
 //! Only the selected pane owns focus, marked text and keyboard actions.
 use super::*;
-use gpui::{Pixels, Size};
+use crate::Command;
+use crate::theme::*;
+use crate::ui::{column, dot, mono_family, muted, row, sidebar_width};
+use gpui::{AnyElement, Pixels, Role, Size, div};
 
 pub(super) fn split_width(area: Pixels, cell: Size<Pixels>) -> Option<Pixels> {
     // The outer panel already budgets one pair of 13px gutters.
@@ -31,7 +34,7 @@ impl Axio {
         .is_some()
     }
 
-    pub(super) fn resize_terminals(&mut self, width: Pixels, height: Pixels, cell: Size<Pixels>) {
+    pub(crate) fn resize_terminals(&mut self, width: Pixels, height: Pixels, cell: Size<Pixels>) {
         let panes = self
             .work()
             .terminals
@@ -156,4 +159,13 @@ impl Axio {
         let panes = panes.on_children_prepainted(runner::terminal_panes);
         panes.into_any_element()
     }
+}
+
+#[test]
+fn split_terminal_width_accounts_for_both_gutters_and_zoom() {
+    let cell = size(px(8.), px(18.));
+    assert!(split_width(px(450.), cell).is_none());
+    assert!(split_width(px(700.), size(px(12.), px(27.))).is_none());
+    let width = split_width(px(700.), cell).unwrap();
+    assert!(width >= px(320.) && width * 2. + px(26.) <= px(700.));
 }

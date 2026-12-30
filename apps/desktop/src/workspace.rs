@@ -32,10 +32,6 @@ impl Axio {
             });
         });
     }
-    /// The projects under the heading of the one on screen.
-    pub fn folders_here(&self) -> Vec<usize> {
-        group::members(&self.projects, group::home(&self.projects, self.index))
-    }
     /// After a chat left the list, shows the first one of its heading.
     pub fn show_next_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let home = group::home(&self.projects, self.index);
@@ -516,118 +512,6 @@ impl Axio {
                 cx.notify();
             });
         }));
-    }
-
-    pub fn compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.index == 0 || self.project().comparing {
-            return;
-        }
-        let p = self.project_mut();
-        p.comparing = true;
-        p.patch = None;
-        p.stale = false;
-        self.inspect(self.index, window, cx);
-    }
-
-    /// Compares again behind the list on screen if something changed since.
-    /// Events ask for this, never a timer.
-    pub fn refresh_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let checking = self.git_check.is_some();
-        let p = self.project_mut();
-        if p.dock != Some(Dock::Changes)
-            || p.snapshot.is_none()
-            || !p.stale
-            || p.inspecting
-            || p.git_writing
-            || checking
-        {
-            return;
-        }
-        p.stale = false;
-        self.inspect(self.index, window, cx);
-    }
-
-    // Only one worker reads Git for a project. What is asked for while it
-    // runs starts when it ends.
-    fn inspect(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let p = &mut self.projects[index];
-        if std::mem::replace(&mut p.inspecting, true) {
-            return;
-        }
-        let root = p.root.clone();
-        let scope = p.change_scope;
-        let reference = p.reference.clone();
-        let replaces = p.comparing;
-        self.refresh_branch(index, cx);
-        let task = cx.background_executor().spawn(async move {
-            match reference.as_deref() {
-                Some(changes::Reference::Branch(b)) => changes::inspect_since(&root, b),
-                Some(changes::Reference::Commit(c)) => changes::history::inspect(&root, c),
-                None => changes::inspect_scope(&root, scope),
-            }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, move |app, window, cx| {
-                let p = &mut app.projects[index];
-                p.inspecting = false;
-                cx.notify();
-                if p.comparing && !replaces {
-                    // Another list was chosen meanwhile.
-                    return app.inspect(index, window, cx);
-                }
-                let again = p.stale;
-                if replaces {
-                    p.finish_comparison(result);
-                    if p.patch.is_none() {
-                        p.change_scroll.set_offset(gpui::Point::default());
-                    }
-                } else {
-                    p.refresh_comparison(result);
-                    // The next frame draws the list, the one after it can move it.
-                    cx.on_next_frame(window, move |_, window, cx| {
-                        cx.on_next_frame(window, move |app, _, cx| {
-                            app.projects[index].settle_row();
-                            cx.notify();
-                        });
-                    });
-                }
-                if again && index == app.index {
-                    app.refresh_changes(window, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Reads whose worktree a folder is and on which branch, after something
-    /// that could have changed it. Git isn't started for this. The disk may be
-    /// slow, so the window doesn't wait for it.
-    pub fn refresh_branch(&mut self, index: usize, cx: &mut Context<Self>) {
-        let p = &mut self.projects[index];
-        if !p.git || !p.linking.begin() {
-            return;
-        }
-        let (root, folder) = (p.root.clone(), p.root.clone());
-        let read = cx
-            .background_executor()
-            .spawn(async move { group::Linked::read(&folder) });
-        cx.spawn(async move |this, cx| {
-            let found = read.await;
-            let _ = this.update(cx, |app, cx| {
-                let p = &mut app.projects[index];
-                if p.root != root {
-                    return;
-                }
-                if p.linking.end() {
-                    app.refresh_branch(index, cx);
-                }
-                if group::relate(&mut app.projects, index, found, app.index) {
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     pub fn find_saved_prompt(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {

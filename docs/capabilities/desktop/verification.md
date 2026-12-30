@@ -7,7 +7,7 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   cover the separate settings file. [File tests](../../../apps/desktop/src/project/manage.rs)
   check moves, links and changed destinations. [Model tests](../../../apps/desktop/src/choice/tests.rs)
   and [agent tests](../../../apps/desktop/src/agent/tests.rs) exercise the offline
-  catalogue and result stream. [Terminal tests](../../../apps/desktop/src/terminal/tests.rs)
+  catalogue and result stream. [Terminal tests](../../../apps/desktop/src/terminal/session/tests.rs)
   cover keys and shutdown. The window trial checks quit before a recovery
   tick, composed input on Unix and focus changes. [Archive tests](../../../apps/desktop/tests/test_package.py)
   check contents and launchers, and the launch check against made-up apps
@@ -109,8 +109,8 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   Use `--voice-local` for the optional offline adapter. The
   [scripted agent tests](../../../apps/desktop/src/agent/tests.rs),
   [editor tests](../../../apps/desktop/src/project.rs) and
-  [PTY tests](../../../apps/desktop/src/terminal/tests.rs) cover 1–3.
-  [Windows console startup tests](../../../apps/desktop/src/terminal/conpty.rs)
+  [PTY tests](../../../apps/desktop/src/terminal/session/tests.rs) cover 1–3.
+  [Windows console startup tests](../../../apps/desktop/src/terminal/session/conpty.rs)
   check that the terminal answers a split device query before delivering
   queued input and drops that input if the shell never reaches a prompt.
   On Windows the PTY tests also launch a host with redirected streams
