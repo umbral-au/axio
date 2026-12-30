@@ -68,10 +68,10 @@ jobs:
         if: ${{ !cancelled() && (needs.classify.result != 'success' || needs.classify.outputs.engine != 'false') }}
         run: python -B .github/ci/verify.py
 
-  # A pull request needs Windows and a Mac only for sign-in and keys, processes,
-  # the release, manifests, code for that system, paths that changes.py does not
-  # know, and the label `full`. Windows also checks workflows and CI scripts.
-  # Otherwise they run after the merge. GitHub counts the skipped check as passed.
+  # A pull request needs Windows for every change that is not documentation, and
+  # a Mac only for sign-in and keys, processes, the release, manifests, code for
+  # it, paths that changes.py does not know, and the label `full`. Otherwise the
+  # Mac runs after the merge. GitHub counts a skipped check as passed.
   windows:
     name: check (windows-latest)
     needs: classify

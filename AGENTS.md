@@ -52,10 +52,9 @@ limits. CLI tests are in `tests/cli.rs`.
 - Agents push their finished branch, which starts no CI, and do not
   open the PR. The lead or owner reviews the branch and opens it.
 - A PR runs only what it can break: the engine, Desktop or both, on
-  Linux. Windows and a Mac run there only for sign-in, keys, processes,
-  the release, manifests and files with code for that system, Windows
-  also for workflows and CI scripts, and Desktop's local voice and voice
-  trial only for voice code.
+  Linux and Windows. A Mac runs there only for sign-in, keys, processes,
+  the release, manifests and files with code for it, and Desktop's local
+  voice and voice trial only for voice code.
   [The lists](.github/ci/changes.py) and the label `full` ask for them.
   The job `gate` must be green. It does not wait for the Mac, whose
   checks somebody reads before merging a change that needs them.

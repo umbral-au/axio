@@ -145,10 +145,10 @@ sound. No check downloads the speech model. For packaging changes run
 the end. On GitHub the [Desktop workflow](.github/workflows/desktop.yml)
 runs the tests beside the window trials and packaging, in two jobs for
 each system. An ordinary pull request tests the variant that ships, on
-Linux. [Voice code](#verification) and every run after a merge add local
-voice and the voice window trial there. Changes that need Windows or a
-Mac and every run after a merge add that system, the Mac with its AppKit
-text views. On a Mac an ordinary pull request runs
+Linux and Windows. [Voice code](#verification) and every run after a
+merge add local voice and the voice window trial there. Changes that need
+a Mac and every run after a merge add the Mac, with its AppKit text
+views. On a Mac an ordinary pull request runs
 `./desktop/check.sh --shipped`, which leaves out a second round of the
 tests with the interface of Linux and Windows. Without the option the
 command runs both rounds.
@@ -261,12 +261,10 @@ Linux checks repository privacy and the CI scripts on every PR.
 | Change | Runs |
 | --- | --- |
 | Documentation only | Nothing else |
-| The engine: anything outside `desktop/` | The engine's checks on Linux |
-| Desktop: its sources, tests and sample | Desktop on Linux, in the variant that ships |
+| The engine: anything outside `desktop/` | The engine's checks on Linux and Windows |
+| Desktop: its sources, tests and sample | Desktop on Linux and Windows, in the variant that ships |
 | An engine file that Desktop compiles or reads | Both |
-| Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile | The same on Windows and a Mac too |
-| A file with code for Windows or for one kind of system, a test with code for Windows, a workflow or a CI script | The same on Windows too |
-| A file with code for the Mac | The same on a Mac too |
+| Sign-in and keys, starting and stopping processes, the release, a manifest or lockfile, a file with code for the Mac | The same on a Mac too |
 | Desktop's voice code, or the workflow and scripts that build it | Desktop also in its second variant, with local voice and the voice trial. If it needs a Mac, that runs its second round too |
 | A path on none of its lists, a doubt, or the label `full` | Everything |
 
@@ -274,8 +272,8 @@ The engine's checks are formatting on Linux, Clippy, workspace tests and
 offline script tests. Their [script](.github/ci/verify.py) checks
 temporary files and goes on after a failed check, so one run shows every
 fault. If the engine did not change, `check (ubuntu-latest)` says so in
-its summary. `check (windows-latest)` is skipped when the change does not
-need it, which GitHub counts as passed.
+its summary. `check (windows-latest)` is skipped then, which GitHub counts
+as passed.
 
 The job `gate` reports on every PR. It is red unless each job on Linux
 and Windows, in the engine and in Desktop, that classification asked for ran and passed, and also if
@@ -283,22 +281,20 @@ classification itself failed. Read `gate` first: it names every job at
 fault. It does not wait for a Mac. If the change needs one, a notice names
 the checks to read before the merge.
 
-A change needs Windows or a Mac before the merge only where that system may
-do something in its own way: sign-in and keys, processes, the release,
-manifests and lockfiles, and files with code for it. What only Unix or only
-Linux builds is code for Windows too, since Windows builds the other side.
-Tests do not count, except tests with code for Windows, which say nothing
-until Windows ran them. Everything else runs there after the merge, also
-approvals and deleting, and the summary says when to read that run. If you
-expect a difference in shared code, such as timing, line endings, paths or
-the size of a window, or change a workflow's job on the Mac, add the label
+Every change that is not documentation is checked on Windows before the
+merge. A change needs a Mac before the merge only where that system may do
+something in its own way: sign-in and keys, processes, the release,
+manifests and lockfiles, and files with code for it. Tests do not count.
+Everything else runs on a Mac after the merge, also approvals and deleting.
+If you expect a difference in shared code, such as timing, paths or the
+size of a window, or change a workflow's job on the Mac, add the label
 `full`.
 
 Three tests keep the lists complete. [One](.github/ci/test_sources.py) fails
 when code that deletes, overwrites, renames, starts or ends something is
-missing from both risky lists. Add the file to `RISKY` if a Mac or Windows
-does it in its own way and to `LATER` if not, or to the test's exceptions with a
-reason. [The other](.github/ci/test_changes.py) fails
+on no list. Add the file to `RISKY` if a Mac does it in its own way, to the
+test's `SAME_ON_A_MAC` if not, or to its `EXCEPTIONS` with the reason why it
+is not risky. [The other](.github/ci/test_changes.py) fails
 when Desktop reads an engine file that is not listed as shared, or a
 listed file is no longer read. A third in the same file fails when code
 for local voice is in a file that no list names.
@@ -561,8 +557,8 @@ to authentication, data access, workflow permissions or publishing.
    the merge. Rerun interrupted required jobs manually.
 3. Squash with the reviewed title. Confirm the resulting tree on
    `main` before removing the temporary branch.
-4. Read the run after the merge, also on Windows and the Mac, which many
-   changes meet there for the first time. If it is red, repair `main` or
+4. Read the run after the merge, also on the Mac, which many changes meet
+   there for the first time. If it is red, repair `main` or
    take the change back before merging more into that area. A red Mac or
    Windows on `main` stops merges of Desktop changes until it is repaired.
 

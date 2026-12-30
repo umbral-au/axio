@@ -52,11 +52,10 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
 
 - **Need.** Catch platform regressions without making every merge wait
   for a scarce runner.
-- **Behaviour.** PRs run on Linux. The engine's checks and Desktop's each
-  run when it, its checks or a file that both read changes. Windows and
-  macOS run for sign-in and keys, processes, the release, manifests and
-  files with code for that system. Windows also runs for workflows, CI
-  scripts and tests with code for it. The engine's checks on Linux and
+- **Behaviour.** PRs run on Linux and Windows. The engine's checks and
+  Desktop's each run when it, its checks or a file that both read changes.
+  macOS runs for sign-in and keys, processes, the release, manifests and
+  files with code for it. The engine's checks on Linux and
   Windows are required, and one that is not needed counts as passed.
   Desktop's second variant, on a Mac a second round of the tests, and the
   voice trial run for voice code, and all of them for unknown paths and the
@@ -91,9 +90,10 @@ CFG-016. See [diagnostics](../target-architecture.md#diagnostics) and the
       it names the checks to read before the merge.
   12. The lists of engine files that Desktop reads and of voice code match
       the code.
-  13. A pull request asks for a Mac or Windows if a changed file, before or
-      after the change, has code for it. A file that deletes, starts or
-      ends something is on a list that says when both check it.
+  13. A pull request asks for Windows if any changed file is not
+      documentation, and for a Mac if a changed file, before or after the
+      change, has code for it. A file that deletes, starts or ends
+      something is on a list that says when a Mac checks it.
   14. Chosen tests run only when a person starts them. A name that matches
       no test fails, what was typed never becomes a command, and no
       required check counts the run.

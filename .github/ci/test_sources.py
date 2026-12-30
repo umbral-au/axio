@@ -11,6 +11,21 @@ EXCEPTIONS = {
     "crates/axio-runtime/src/environment/mod.rs":
         "It only asks Git what changed. How that process starts and ends is in process/.",
 }
+# A Mac does these the way Linux and Windows do, so it checks them after the
+# merge unless they have code for it. Each file is named, never a whole folder.
+SAME_ON_A_MAC = {
+    "crates/axio-runtime/src/files/ledger.rs", "crates/axio-runtime/src/files/undo.rs",
+    "crates/axio-runtime/src/lib.rs", "crates/axio-runtime/src/outputs/mod.rs",
+    "crates/axio-runtime/src/runs.rs", "crates/axio-runtime/src/session/blobs.rs",
+    "crates/axio-runtime/src/session/delete.rs", "crates/axio-runtime/src/session/mod.rs",
+    "crates/axio-runtime/src/settings/save.rs", "crates/axio-runtime/src/settings/trust.rs",
+    "desktop/dictation/src/model.rs", "desktop/src/agent.rs", "desktop/src/agent/run.rs",
+    "desktop/src/changes.rs", "desktop/src/changes/pull_request/run.rs",
+    "desktop/src/changes/write.rs", "desktop/src/disk.rs", "desktop/src/drafts.rs",
+    "desktop/src/project.rs", "desktop/src/project/manage.rs", "desktop/src/recovery.rs",
+    "desktop/src/saved.rs", "desktop/src/speech_model.rs", "desktop/src/turn_files.rs",
+    "src/agent/program.rs", "src/sessions.rs",
+}
 
 
 def repository():
@@ -21,15 +36,15 @@ def repository():
 
 
 def is_risky(path):
-    """Whether a list in changes.py names this file, for a Mac and Windows before the merge or after it."""
-    return any(path.startswith(starts) for risky in (changes.RISKY, changes.LATER)
-               for starts in risky.values())
+    """Whether changes.py asks for a Mac before the merge whenever this file changes."""
+    return any(path.startswith(starts) for starts in changes.RISKY.values())
 
 
 def unlisted(files):
     """The lines with such a call in files that no list and no exception names."""
     return [line for path, lines in sources.calls(files).items()
-            if path not in EXCEPTIONS and not is_risky(path) for line in lines]
+            if path not in SAME_ON_A_MAC and path not in EXCEPTIONS and not is_risky(path)
+            for line in lines]
 
 
 class SourceTests(unittest.TestCase):
@@ -154,11 +169,11 @@ class SourceTests(unittest.TestCase):
                      "crates/axio-runtime/src/process/unix/watcher.rs"):
             self.assertIn(path, ended)
 
-    def test_risky_code_is_on_the_risky_list(self):
+    def test_risky_code_needs_a_mac_or_a_decision_that_it_does_not(self):
         files = repository()
         self.assertGreater(len(sources.calls(files)), 30)
-        self.assertEqual(unlisted(files), [], "Add each file to RISKY in changes.py if a Mac or "
-                                              "Windows does it in its own way, to LATER if not, or to "
+        self.assertEqual(unlisted(files), [], "Add each file to RISKY in changes.py if a Mac does "
+                                              "it in its own way, to SAME_ON_A_MAC here if not, or to "
                                               "EXCEPTIONS here with the reason why it is not risky.")
 
     def test_a_risky_file_on_no_list_is_noticed(self):
@@ -167,9 +182,15 @@ class SourceTests(unittest.TestCase):
                 text = f"fn f() {{ {call} }}"
                 self.assertEqual(len(unlisted({"src/new_tide.rs": text})), 1)
                 self.assertEqual(unlisted({"src/sessions.rs": text, "src/interrupt.rs": text}), [])
+                # A new file beside one that is named has to be decided too.
+                self.assertEqual(len(unlisted({"src/sessions/tide.rs": text})), 1)
 
     def test_no_exception_is_out_of_date(self):
         found = sources.calls(repository())
+        for path in SAME_ON_A_MAC:
+            with self.subTest(path=path):
+                self.assertIn(path, found)
+                self.assertFalse(is_risky(path) or path in EXCEPTIONS)
         for path, reason in EXCEPTIONS.items():
             with self.subTest(path=path):
                 self.assertIn(path, found)

@@ -741,21 +741,16 @@ required, a skipped one counts as passed, and `gate` has been required with them
   cache makes a job slower, never red. A pull request saves nothing. The
   run after a merge, the daily run, the rehearsal and the release build
   everything new.
-- **Windows before a merge.** Approved 30 December 2026. The same rule as
-  for the Mac, from the same table: sign-in and keys, processes, the
-  release, manifests and lockfiles, files with code for Windows, and any
-  path on no list. What only Unix or only Linux builds counts too, since
-  Windows builds the other side. So do workflows and CI scripts, which
-  Windows runs in its own way. Tests count only if they have code for
-  Windows, because such a test says nothing until Windows ran it. Over the
-  41 runs that were red on Windows alone, the rule asks for Windows in 40.
-  The other one added only a shared test about hard links. Of 60 merges, 14
-  would not have waited for Windows, and 8 of the newest 26. Desktop's
-  checks on Windows are jobs of their own, so that its verdict sees one
-  that was asked for and did not run.
-- **Risk that stays.** A fault that only a Mac or Windows shows can reach
-  `main` with an ordinary change, such as another timing, path or text size
-  in shared code. The run after the merge finds it, and repairing `main`
+- **Windows before a merge.** Approved 30 December 2026. Every change that
+  is not documentation: an engine change runs the engine's checks there, a
+  Desktop change Desktop's, and a file that both read runs both. For a few
+  hours a narrower rule, like the one for the Mac, let ordinary changes
+  wait for the run after the merge. Desktop's checks on Windows are jobs of
+  their own, so that its verdict sees one that was asked for and did not
+  run.
+- **Risk that stays.** A fault that only a Mac shows can reach `main` with
+  an ordinary change, such as another timing, path or text size in shared
+  code. The run after the merge finds it, and repairing `main`
   comes before other work. Whoever merges reads that run. A red Mac or
   Windows there stops merges of Desktop changes until it is repaired. A
   release cannot be drafted with it.
