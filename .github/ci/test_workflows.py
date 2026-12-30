@@ -55,8 +55,182 @@ def evaluate(expression, **values):
     return eval(python.replace("&&", "and").replace("||", "or"), {"__builtins__": {}})
 
 
+PULL = dict(github_event_name="pull_request", github_ref="refs/pull/7/merge")
+MERGED = dict(github_event_name="push", github_ref="refs/heads/main")
+UNCACHED = [dict(MERGED, github_event_name=event) for event in ("schedule", "workflow_dispatch")]
+
+
+def expanded(text):
+    """The text with every step that an alias stands for."""
+    steps = dict(re.findall(r"(?ms)^      - &(\w+)\n        (.+?)(?=^      - |^  \S|^$|\Z)", text))
+    text = re.sub(r"(?m)^      - &\w+\n        ", "      - ", text)
+    return re.sub(r"(?m)^      - \*(\w+)\n", lambda m: "      - " + steps[m[1]], text)
+
+
+def cache_faults(texts):
+    """Where the workflows break the rule for the cache of built dependencies.
+
+    Only the run after a merge saves it, from a build that started with nothing,
+    and only if no entry has that name yet. Only pull requests read it. Both may
+    ask what is there. The daily run, the rehearsal and the release do nothing of
+    this. Axio's own packages are taken out before saving and before use, and a
+    failed answer or download never fails the job.
+    """
+    faults = []
+    for file, text in texts.items():
+        text = expanded(re.sub(r"(?m)^\s*#.*\n", "", text))
+        if re.search(r"(?m)^\s+(- )?cache\S*:|rust-cache|sccache", text):
+            faults.append(f"{file}: another kind of cache")
+        for job, lines in jobs(text).items():
+            steps = re.split(r"(?m)^      - ", lines.split("    steps:\n", 1)[-1])[1:]
+            for i, part in enumerate(steps):
+                action = re.search(r"uses: (actions/cache\S*)@", part)
+                if not action:
+                    if "restore-keys" in part:
+                        faults.append(f"{file}, {job}: another kind of cache")
+                    continue
+                where = f"{file}, {job}"
+                kind = action[1] + (" to look" if "          lookup-only: true\n" in part else "")
+                saving = kind == "actions/cache/save"
+                known = dict(steps_fetch_outcome="success", steps_key_outcome="success",
+                             steps_key_outputs_key="dependencies-1", steps_strip_outputs_ready="true",
+                             steps_look_outputs_cache_hit="true")
+
+                def on(lines, event, **changed):
+                    when = re.search(r"(?m)^        if: (?:\$\{\{ )?(.+?)(?: \}\})?$", lines)
+                    when = when[1].replace("!cancelled()", "'yes'") if when else "'yes'"
+                    return bool(evaluate(when, **{**known, **changed}, **event))
+
+                runs = [name for name, event in (
+                    ("pull", PULL), ("fork", dict(PULL, github_event_pull_request_head_repo_fork="1")),
+                    ("merged", MERGED), ("branch", dict(MERGED, github_ref="refs/heads/other")),
+                    ("daily", UNCACHED[0]), ("hand, rehearsal or release", UNCACHED[1]),
+                ) if on(part, event)]
+                allowed = {"actions/cache/restore to look": ["pull", "fork", "merged"],
+                           "actions/cache/restore": ["pull", "fork"],
+                           "actions/cache/save": ["merged"]}.get(kind)
+                if file != "desktop.yml" or runs != allowed:
+                    faults.append(f"{where}: {kind} on {runs}")
+                needed = {"actions/cache/restore": "steps_look_outputs_cache_hit",
+                          "actions/cache/save": "steps_strip_outputs_ready"}
+                for missing in {"steps_key_outputs_key", needed.get(kind, "steps_key_outputs_key")}:
+                    # Without a name nothing was looked up.
+                    gone = {missing: ""} | ({"steps_look_outputs_cache_hit": ""}
+                                            if kind == "actions/cache/restore" else {})
+                    if any(on(part, event, **gone) for event in (PULL, MERGED)):
+                        faults.append(f"{where}: {kind} without {missing}")
+                if "path: ${{ env.CARGO_TARGET_DIR }}\n" not in part + "\n":
+                    faults.append(f"{where}: another folder")
+                if "key: ${{ steps.key.outputs.key }}\n" not in part + "\n":
+                    faults.append(f"{where}: another key")
+                if not saving and "        continue-on-error: true\n" not in part:
+                    faults.append(f"{where}: {kind} can fail the job")
+                # An older entry may be named, never loaded.
+                if ("restore-keys: ${{ steps.key.outputs.prefix }}\n" in part) != kind.endswith("look") \
+                        or part.count("restore-keys") != kind.endswith("look"):
+                    faults.append(f"{where}: {kind} with another entry")
+                if kind.endswith("look"):
+                    continue
+                beside = steps[i - 1] if saving else (steps + [""])[i + 1]
+                if saving:
+                    if "dependencies.py strip" not in beside:
+                        faults.append(f"{where}: Axio's own packages are left in")
+                    if on(beside, MERGED) or not on(beside, MERGED, steps_look_outputs_cache_hit=""):
+                        faults.append(f"{where}: saves an entry that exists, or never saves")
+                elif "dependencies.py use" not in beside or not all(
+                        on(beside, PULL, steps_look_outputs_cache_hit=hit) for hit in ("true", "")):
+                    faults.append(f"{where}: Axio's own packages are left in")
+    return faults
+
+
 class WorkflowTests(unittest.TestCase):
-    def test_workflows_are_pinned_uncached_and_only_the_release_job_writes(self):
+    def test_only_merges_save_the_built_dependencies_and_only_pull_requests_read_them(self):
+        texts = {path.name: workflow(path.name) for path in WORKFLOWS.iterdir()}
+        self.assertEqual(cache_faults(texts), [])
+        desktop = texts["desktop.yml"]
+        self.assertEqual(desktop.count("actions/cache/restore@"), 2)
+        self.assertEqual(desktop.count("actions/cache/save@"), 1)
+        parts = jobs(desktop)
+        self.assertIn("actions/cache/restore@", parts["tests"])
+        self.assertIn("actions/cache/save@", parts["tests"])
+        for name in ("key", "look", "restore", "use", "strip", "save"):
+            self.assertIn(f"      - &{name}\n", parts["tests"])
+            self.assertIn(f"      - *{name}\n", parts["window"])
+        for name in ("mac-tests", "mac-window", "verdict"):
+            self.assertNotRegex(parts[name], r"actions/cache|- \*|dependencies\.py")
+
+    @unittest.skipUnless(os.name == "posix", "requires Unix shell scripts")
+    def test_a_fault_around_the_cache_says_so_and_builds_everything(self):
+        tests = jobs(expanded(workflow("desktop.yml")))["tests"]
+
+        def run(name, works):
+            command = re.search(r"(?ms)^        run: (?:\|\n)?(.+?)(?=^      \S|\Z)", step(tests, name))[1]
+            with tempfile.TemporaryDirectory() as tmp:
+                python = Path(tmp) / "python3"
+                python.write_text(f"#!/bin/sh\nexit {0 if works else 1}\n")
+                python.chmod(0o755)
+                target = Path(tmp) / "target"
+                (target / "debug").mkdir(parents=True)
+                output = Path(tmp) / "output"
+                output.touch()
+                done = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", command], text=True,
+                    capture_output=True, env=dict(PATH=tmp + os.pathsep + os.environ["PATH"],
+                                                  GITHUB_OUTPUT=str(output), CARGO_TARGET_DIR=str(target)))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual("::warning::" in done.stdout, not works, name)
+                return output.read_text(), target.exists()
+
+        self.assertEqual(run("Name the built dependencies", False), ("", True))
+        # What could not be cleaned is thrown away, never used or saved.
+        self.assertEqual(run("Take out anything but dependencies", False), ("", False))
+        self.assertEqual(run("Take out anything but dependencies", True), ("", True))
+        self.assertEqual(run("Keep only the dependencies", False), ("", True))
+        self.assertEqual(run("Keep only the dependencies", True), ("ready=true\n", True))
+        # The checks themselves never wait for any of it.
+        for name, part in (("tests", "Build and test native desktop and offline voice paths"),
+                           ("window", "Drive the app in a real window")):
+            self.assertIn("        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}\n",
+                          step(jobs(workflow("desktop.yml"))[name], part))
+
+    def test_every_way_around_the_cache_rule_is_noticed(self):
+        texts = {path.name: workflow(path.name) for path in WORKFLOWS.iterdir()}
+        restore = "github.event_name == 'pull_request'"
+        save = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        step = ("      - uses: actions/cache@" + "0" * 40 + "\n        with:\n"
+                "          path: ${{ env.CARGO_TARGET_DIR }}\n"
+                "          key: ${{ steps.key.outputs.key }}\n")
+
+        def changed(file, old, new):
+            self.assertIn(old, texts[file])
+            return cache_faults({**texts, file: texts[file].replace(old, new)})
+
+        for file in ("release.yml", "rehearse.yml", "ci.yml", "resume.yml"):
+            with self.subTest("a cache in " + file):
+                self.assertTrue(changed(file, "    steps:\n", "    steps:\n" + step))
+        for why, old, new in (
+            ("a save on a pull request", save, restore),
+            ("a save on any branch", save, "github.event_name == 'push'"),
+            ("a save by hand", save, "github.ref == 'refs/heads/main'"),
+            ("the daily run and the release read it", restore, "github.event_name != 'push'"),
+            ("one action that also saves", "actions/cache/restore@", "actions/cache@"),
+            ("our own packages are saved", "dependencies.py strip", "dependencies.py key"),
+            ("our own packages are used", "dependencies.py use", "dependencies.py key"),
+            ("an older cache that nearly fits", "          key: ${{ steps.key.outputs.key }}\n",
+             "          key: ${{ steps.key.outputs.key }}\n          restore-keys: dependencies-\n"),
+            ("loading what was only looked for", "          lookup-only: true\n", ""),
+            ("reading without a key", " && steps.key.outputs.key != ''", ""),
+            ("fetching what is not there", " && steps.look.outputs.cache-hit == 'true'", ""),
+            ("a failed answer or download fails the job", "        continue-on-error: true\n", ""),
+            ("saving what is saved already", " && steps.look.outputs.cache-hit != 'true'", ""),
+            ("saving what was not cleaned", " && steps.strip.outputs.ready == 'true'", ""),
+            ("a fixed key", "key: ${{ steps.key.outputs.key }}", "key: dependencies"),
+            ("another folder", "path: ${{ env.CARGO_TARGET_DIR }}", "path: ~/.cargo"),
+        ):
+            with self.subTest(why):
+                self.assertTrue(changed("desktop.yml", old, new))
+
+    def test_workflows_are_pinned_and_only_the_release_job_writes(self):
         self.assertEqual({p.name for p in WORKFLOWS.iterdir()},
                          {"ci.yml", "desktop.yml", "full.yml", "resume.yml", "rehearse.yml",
                           "release.yml"})
@@ -74,8 +248,6 @@ class WorkflowTests(unittest.TestCase):
                     self.assertRegex(action, r"@[0-9a-f]{40}$")
             self.assertNotIn("secrets", text)
             self.assertEqual(text.count("actions/checkout@"), text.count("persist-credentials: false"))
-            self.assertNotIn("actions/cache", text)
-            self.assertNotRegex(text, r"(?m)^\s+cache:")
             self.assertNotIn("pull_request_target", text)
 
     def test_pr_checks_keep_their_names_and_only_linux_checks_docs(self):
@@ -320,7 +492,15 @@ class WorkflowTests(unittest.TestCase):
         inputs = text.split("    inputs:\n", 1)[1].split("    outputs:\n", 1)[0]
         self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["portable", "mac", "variants"])
         self.assertEqual(inputs.count("        required: true\n"), 3)
-        self.assertNotIn("continue-on-error", text)
+        # Only the two steps that ask GitHub's cache may fail, and never a check.
+        lenient = [part for job in parts.values() for part in re.split(r"(?m)^      - ", job)
+                   if "continue-on-error" in part]
+        self.assertEqual([re.search(r"(?m)^        name: (.+)", part)[1] for part in lenient],
+                         ["Look for the built dependencies", "Fetch the built dependencies"])
+        for part in lenient:
+            self.assertRegex(part, r"(?m)^        uses: actions/cache/restore@")
+            self.assertNotRegex(part, r"(?m)^        run:")
+        self.assertEqual(text.count("continue-on-error"), 2)
 
     def test_a_failed_step_does_not_hide_the_next(self):
         for name, job in jobs(workflow("desktop.yml")).items():
