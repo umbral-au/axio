@@ -535,8 +535,8 @@ async fn renaming(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         act(handle, cx, Command::Chats(chats::Command::Rename));
         // The field takes the keyboard only with the next frame.
         wait(cx, 200).await;
-        // Windows draws no frame for a hidden window, so this does what it would.
-        #[cfg(windows)]
+        // Only on Linux does a hidden window get one, so this does what it would.
+        #[cfg(not(target_os = "linux"))]
         {
             handle
                 .update(cx, |app, w, cx| {

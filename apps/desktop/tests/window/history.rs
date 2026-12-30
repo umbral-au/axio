@@ -996,7 +996,7 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         wait_loaded(handle, cx).await;
 
-        list_key(handle, cx, "ctrl-a");
+        list_key(handle, cx, crate::keys::hint("cmd-a", "ctrl-a"));
         list_key(handle, cx, "backspace");
         handle.update(cx, |app, _, _| app.notice.settle()).unwrap();
         list_key(handle, cx, "enter");
@@ -1006,7 +1006,7 @@ async fn return_sends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 assert!(app.notice.text.is_empty() && app.notice.problem.is_none());
             })
             .unwrap();
-        list_key(handle, cx, "ctrl-z");
+        list_key(handle, cx, crate::keys::hint("cmd-z", "ctrl-z"));
         holds(cx, &text);
         // Undo selects again what was selected.
         list_key(handle, cx, "end");
