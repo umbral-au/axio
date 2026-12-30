@@ -12,7 +12,7 @@ pub struct Panes {
     visible: bool,
     text_size: crate::theme::TextSize,
     sidebar: u16,
-    pub(super) dock: u16,
+    pub(crate) dock: u16,
     terminal: Option<u16>,
 }
 
@@ -64,7 +64,7 @@ impl Axio {
         self.terminal_height = panes.terminal.map(|h| px(f32::from(h)));
     }
 
-    pub(super) fn current_panes(&self) -> Panes {
+    pub(crate) fn current_panes(&self) -> Panes {
         let size = |v| f32::from(v).round().clamp(1., 16384.) as u16;
         Panes {
             visible: self.sidebar,
@@ -88,13 +88,13 @@ impl Axio {
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Layout {
+pub(crate) struct Layout {
     panes: Panes,
     tabs: Vec<(String, usize)>,
     active: Option<String>,
 }
 
-pub(super) fn allowed(name: &str) -> bool {
+pub(crate) fn allowed(name: &str) -> bool {
     name.len() <= 4096
         && project::visible(Path::new(name))
         && project::relative_name(Path::new(name)) == name

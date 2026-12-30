@@ -50,7 +50,7 @@ about Axio, opens no window and uses no network, so another app can use it.
   by themselves. In the middle of a sentence they keep a capital for the
   user's own words, dates and words that the draft already writes that way,
   and lower the others. Desktop keeps the
-  [choices and the user's words](../../../apps/desktop/src/drafts/dictionary.rs).
+  [choices and the user's words](../../../apps/desktop/src/storage/dictionary.rs).
 - **[The model](../../../apps/desktop/dictation/src/model.rs)** is a constant with one
   address, a size and a SHA-256 checksum. The crate installs the bytes it
   is handed under a temporary name, syncs them and renames the file only if

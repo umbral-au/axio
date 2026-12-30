@@ -5,7 +5,7 @@ For the separate store for follow-ups, see [queues](queues.md).
 [Draft recovery](../../../apps/desktop/src/drafts.rs) is off by default. When enabled,
 it stores unsent prompts and unsaved file edits separately from CLI sessions.
 Restoring a copy opens an unsent draft or an unsaved buffer. Optional
-[layout metadata](../../../apps/desktop/src/drafts/layout.rs) shares the same lease,
+[layout metadata](../../../apps/desktop/src/storage/layout.rs) shares the same lease,
 atomic write and deletion rules. It expires independently and contains
 relative paths, positions, pane dimensions and text size. Restoring
 a layout cannot start a command. Restoring clean
@@ -19,11 +19,11 @@ cannot replace it. The native macOS editor routes system Quit through
 the workspace window's close check before AppKit begins termination.
 Window close and application quit flush the latest capture. Closing a
 project keeps the stores, while removing it erases the local project
-records. [Presentation preferences](../../../apps/desktop/src/drafts/preferences.rs)
+records. [Presentation preferences](../../../apps/desktop/src/storage/preferences.rs)
 have their own explicit save and clear actions. They contain no paths,
 credentials, transcript or microphone grants.
 
-[Recent projects](../../../apps/desktop/src/drafts/recent.rs) keeps at most eight
+[Recent projects](../../../apps/desktop/src/storage/recent.rs) keeps at most eight
 explicitly requested paths and optional saved session hashes for seven
 days. This separate index uses the same protected store under
 `desktop/recent/index`. Listing reads only the index. Selecting a shortcut
