@@ -340,22 +340,20 @@ impl Agent {
         let Some(f) = self.flight.as_mut().filter(late) else {
             return false;
         };
+        // One that is over takes no stop, and `pump` says how it ended.
+        if f.child.is_none() && f.lock.state() == run::State::Ended {
+            return false;
+        }
         let answer = self.history.last_mut().unwrap();
         let Err(e) = f.kill() else {
             f.unheard = None;
             answer.status = "Stopping";
             return !std::mem::replace(&mut f.told, true);
         };
-        if f.child.is_none() {
-            match f.lock.state() {
-                // `give_way` lets go of it in time.
-                run::State::Unknown => {
-                    answer.status = UNCHECKED;
-                    return std::mem::take(&mut f.told);
-                }
-                run::State::Ended => return false,
-                _ => {}
-            }
+        // `give_way` lets go of it in time.
+        if f.child.is_none() && f.lock.state() == run::State::Unknown {
+            answer.status = UNCHECKED;
+            return std::mem::take(&mut f.told);
         }
         (f.stopped, f.told, f.unsure) = (None, false, None);
         (answer.stopped, answer.unstopped) = (false, true);

@@ -1119,6 +1119,25 @@ mod closed_folder {
     }
 
     #[test]
+    fn a_turn_whose_stop_got_lost_is_not_said_to_have_stopped() {
+        for (mode, waited) in [(0o700, false), (0o700, true), (0o500, true)] {
+            let data = fixture();
+            let (mut agent, dir, engine) = waiting(&data, Mode::Review);
+            assert!(agent.stop_target(agent.target().unwrap()).unwrap());
+            fs::remove_file(dir.join("stop")).unwrap();
+            set(&dir, mode);
+            // It dies by itself, with nothing said about a stop.
+            end_engines([engine]);
+            if waited {
+                late(&mut agent);
+            }
+            finish(&mut agent);
+            assert_eq!(agent.last().status, "Incomplete reply", "{mode:o} {waited}");
+            assert!(!agent.last().finished());
+        }
+    }
+
+    #[test]
     fn an_answer_and_a_stop_that_could_not_be_written_leave_the_question() {
         let data = fixture();
         let (mut agent, dir, engine) = waiting(&data, Mode::Review);
