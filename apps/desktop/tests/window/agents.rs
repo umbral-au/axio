@@ -1116,7 +1116,9 @@ async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.editor.raw.borrow_mut().insert("");
         })
         .unwrap();
-    press(handle, cx, "stop");
+    // The click that brings the window back is enough for Stop.
+    let stop = drawn(handle, cx, &"stop".into()).expect("no Stop").center();
+    click_to_the_front(handle, cx, stop, true);
     answer(handle, cx, 1).await;
     assert_eq!(finish(handle, cx).await, "Stopped");
     // The button that was clicked went with the turn.
