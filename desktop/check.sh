@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ ( $# -gt 1 && $1 != --window ) || ( -n ${1:-} && ${1:-} != --voice-local && ${1:-} != --speech && ${1:-} != --models && ${1:-} != --window && ${1:-} != --voice-window ) ]]; then
-    echo "Usage: $0 [--voice-local | --speech | --models | --window [TRIAL...] | --voice-window]" >&2
+if [[ ( $# -gt 1 && $1 != --window ) || ( -n ${1:-} && ${1:-} != --shipped && ${1:-} != --voice-local && ${1:-} != --speech && ${1:-} != --models && ${1:-} != --window && ${1:-} != --voice-window ) ]]; then
+    echo "Usage: $0 [--shipped | --voice-local | --speech | --models | --window [TRIAL...] | --voice-window]" >&2
     exit 2
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/axio-desktop-check.XXXXXXXX")
@@ -172,8 +172,11 @@ codesign --verify --strict "$AXIO_TEST_ENGINE"
 test_workspace
 
 # Exercise the same text services and local adapter used by the other hosts.
-lint --features portable-ui,voice-local
-check cargo test --no-fail-fast --locked --offline --features portable-ui,voice-local -- --include-ignored
+# They test these themselves, so --shipped leaves this second round out.
+if [[ ${1:-} != --shipped ]]; then
+    lint --features portable-ui,voice-local
+    check cargo test --no-fail-fast --locked --offline --features portable-ui,voice-local -- --include-ignored
+fi
 
 # Explicit because this gate needs the macOS 26 SDK and installed English
 # voices. It never opens the input device or downloads an asset.

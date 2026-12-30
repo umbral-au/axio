@@ -293,6 +293,8 @@ class AreaTests(unittest.TestCase):
                      "desktop/check.sh", "desktop/build.sh", ".github/workflows/desktop.yml"):
             with self.subTest(path=path):
                 self.assertLessEqual({"desktop", "variants"}, self.areas("docs/guide.md", path))
+        # On a Mac, too, a change to its voice code runs the second round.
+        self.assertLessEqual({"mac", "variants"}, self.areas("desktop/src/LocalSpeech.swift"))
         # Risky code and code for the Mac need a Mac, not the other variant.
         for path in ("desktop/src/terminal.rs", "desktop/src/TextView.m", "src/auth.rs"):
             with self.subTest(path=path):
