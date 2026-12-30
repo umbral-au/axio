@@ -80,7 +80,7 @@ otherwise reads only the working directory.
   text goes with every request of the session.
 
 **Environment.** When a new session is created,
-[the runtime](../../crates/axio-runtime/src/environment/mod.rs) gathers
+[the runtime](../../crates/axio-engine/src/environment/mod.rs) gathers
 where it works and [the CLI](../../crates/axio-engine/src/context.rs) writes the section: the
 working directory, operating system and architecture, the shell's name,
 the local date, the model and its provider, what runs without approval
@@ -367,7 +367,7 @@ model a threshold of 5,400 and a share, while the user's threshold for
 it still wins. [Pseudo-terminal tests](../../apps/cli/tests/cli/interactive.rs)
 recover from a refusal in the interactive session and show context use
 on the turn's line.
-[Environment tests](../../crates/axio-runtime/src/environment/tests.rs)
+[Environment tests](../../crates/axio-engine/src/environment/tests.rs)
 read `HEAD` in a repository, a linked worktree, a submodule-style
 `gitdir:` file, both object formats and a folder outside Git, and check
 that an untrusted project runs no Git. On Unix, a synthetic repository
