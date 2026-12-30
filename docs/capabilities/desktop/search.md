@@ -26,7 +26,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   mouse clicks on old rows, replacement across files, Undo and page keys.
   [Picker tests](../../../apps/desktop/src/picker.rs) check positions and ranking.
   [Project search tests](../../../apps/desktop/src/search/scan.rs) check the
-  retained buffer after Undo and the next match after an edit.
+  retained buffer after Undo, and [step tests](../../../apps/desktop/src/search/results.rs)
+  the next match after an edit.
 
 - **44.** Narrow file, review and project searches by case and whole words.
       Apply the same rules to counts, navigation and replacement. Cancel
