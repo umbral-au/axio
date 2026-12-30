@@ -364,6 +364,57 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
     assert!(slips.is_empty(), "{slips:#?}");
 }
 
+// The click that brings the window to the front was meant for the window. Not
+// every system marks it, and a press can come in before the window is told.
+pub(super) fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::FRONT;
+    use gpui::{MouseDownEvent, MouseUpEvent, PlatformInput};
+    let id = "setting-Wrap editor lines";
+    let query = "Wrap editor";
+    list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
+    search(handle, cx, query);
+    let shown = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| value(app, query)).unwrap();
+    let send = |cx: &mut AsyncApp, event| {
+        gpui::AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+    };
+    let before = shown(cx);
+    let mut slips = Vec::new();
+    for marked in [true, false] {
+        let position = crate::runner::drawn(handle, cx, &id.into())
+            .unwrap()
+            .center();
+        FRONT.set(marked);
+        let down = MouseDownEvent {
+            position,
+            click_count: 1,
+            first_mouse: marked,
+            ..Default::default()
+        };
+        send(cx, PlatformInput::MouseDown(down));
+        FRONT.set(true);
+        draw(handle, cx);
+        let up = MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        };
+        send(cx, PlatformInput::MouseUp(up));
+        draw(handle, cx);
+        if shown(cx) != before {
+            slips.push(format!("The click to the front counted, marked {marked}"));
+            crate::runner::press(handle, cx, id);
+        }
+    }
+    assert!(slips.is_empty(), "{slips:#?}");
+    crate::runner::press(handle, cx, id);
+    assert_ne!(shown(cx), before, "the next click did nothing");
+    crate::runner::press(handle, cx, id);
+    assert_eq!(shown(cx), before);
+    list_key(handle, cx, "escape");
+}
+
 pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let id = "setting-Wrap editor lines";
     let query = "Wrap editor";
