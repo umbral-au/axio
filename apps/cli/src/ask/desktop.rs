@@ -6,12 +6,14 @@ use crate::redact::Redactor;
 use axio_protocol::answer::{NATIVE_LIMIT as ANSWER_LIMIT, exact};
 use axio_runtime::folders;
 use std::path::Component;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{process, thread};
 
-/// How long a turn asked to stop may take before its process ends anyway.
-/// It is longer than commands and the result may take together, since
-/// nothing else ends the engine once Desktop has gone.
+/// A stuck turn must end even when Desktop has gone. Only a turn already
+/// ending its agent gets time for the last checks, the log and the result.
+/// Both limits run from the same Stop.
 const STOP_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5000 });
+const RESULT_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 1500 } else { 6500 });
 
 /// Takes over the folder of the turn `id` and treats the end of the user's
 /// session as a request to stop.
@@ -56,9 +58,20 @@ fn late() -> Duration {
     Duration::ZERO
 }
 
+pub(crate) struct Watch(Arc<AtomicBool>);
+
+impl Watch {
+    /// The agent has exited or its group has been told to stop.
+    pub(crate) fn finishing(self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 /// Stops the turn once its folder asks for that.
-pub(crate) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result<()> {
+pub(crate) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result<Watch> {
     let folder = folder.clone();
+    let finishing = Arc::new(AtomicBool::new(false));
+    let watch = Watch(finishing.clone());
     thread::Builder::new()
         .name("axio-stop".into())
         .spawn(move || {
@@ -66,11 +79,15 @@ pub(crate) fn watch(folder: &Arc<Folder>, stop: axio_core::Cancel) -> io::Result
             while !folder.stopping() {
                 thread::sleep(runs::POLL);
             }
+            let stopped = Instant::now();
             stop.request();
-            thread::sleep(STOP_LIMIT);
+            thread::sleep(STOP_LIMIT.saturating_sub(stopped.elapsed()));
+            if finishing.load(Ordering::Acquire) {
+                thread::sleep(RESULT_LIMIT.saturating_sub(stopped.elapsed()));
+            }
             process::exit(i32::from(exit::INTERRUPTED));
-        })
-        .map(drop)
+        })?;
+    Ok(watch)
 }
 
 /// How a turn asks before it changes anything.
@@ -377,15 +394,37 @@ mod tests {
 
     #[test]
     fn a_turn_that_cannot_stop_still_ends_soon_after_its_stop_file() {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "ask::desktop::tests::a_turn_that_cannot_stop_still_ends_soon_after_its_stop_file",
+        ]);
+        stuck(child, false);
+    }
+
+    #[test]
+    fn a_turn_stuck_writing_its_result_still_ends() {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child.args([
+            "--exact",
+            "ask::desktop::tests::a_turn_stuck_writing_its_result_still_ends",
+        ]);
+        stuck(child, true);
+    }
+
+    fn stuck(mut child: Command, finishing: bool) {
         if let Some(data) = std::env::var_os(CHILD) {
             let folder = Arc::new(Folder::open(Path::new(&data), "one").unwrap());
             let (_turn, cancel) = axio_core::turn();
-            watch(&folder, cancel).unwrap();
-            // Stands for a turn that never notices the request.
+            let watch = watch(&folder, cancel).unwrap();
+            if finishing {
+                watch.finishing();
+            }
+            // A turn that never notices Stop, or one that cannot write.
             thread::sleep(Duration::from_secs(20));
             process::exit(0);
         }
-        let data = std::env::temp_dir().join(format!("axio-stop-{}", process::id()));
+        let data = std::env::temp_dir().join(format!("axio-stop-{finishing}-{}", process::id()));
         let dir = data.join("runs/one");
         let mut folders = fs::DirBuilder::new();
         folders.recursive(true);
@@ -398,13 +437,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("stop"), "").unwrap();
-        let ended = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "ask::desktop::tests::a_turn_that_cannot_stop_still_ends_soon_after_its_stop_file",
-            ])
-            .env(CHILD, &data)
-            .output();
+        let ended = child.env(CHILD, &data).output();
         fs::remove_dir_all(&data).unwrap();
         assert_eq!(ended.unwrap().status.code(), Some(130));
     }

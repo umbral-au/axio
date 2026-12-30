@@ -28,9 +28,10 @@ Only a lock that was free, in a file an engine had written to, says that a
 turn has ended. An error while opening or trying the lock says nothing. The
 turn then counts neither as ended nor as never sent, its folder stays, and
 Desktop looks again. An error that goes away changes nothing. If it stays
-for 3.5 seconds after the user stops the turn, Desktop lets go of the turn,
-says that it may still be working and leaves the folder for the next
-launch. Quitting waits no longer than that either.
+for 3.5 seconds after the user stops Axio's own turn, or 7 seconds for
+another agent, Desktop lets go of the turn, says that it may still be
+working and leaves the folder for the next launch. Quitting waits no
+longer than that either.
 
 A turn does not need the app that started it. [Closing the
 window](../../../apps/desktop/src/closing.rs) asks whether to keep the turns at work
@@ -231,5 +232,9 @@ Stop asks for confirmation and checks the turn ID again. It puts a file
 named `stop` in the turn's folder. The engine ends its commands, saves the
 session and writes its result. It does the same if the folder is deleted,
 since nobody could then answer or stop it. Desktop ends an engine it
-started if that takes over 3.5 seconds, and an engine ends itself after
-five. On macOS and Linux a log-out stops a turn in the same way.
+started after 3.5 seconds for Axio's own turn or 7 seconds for
+[another agent](../other-agents.md#turns-of-other-agents). Even when
+Desktop is gone, a stuck engine ends itself 5 seconds after it sees
+Stop. If the other agent has exited or its group has been told to stop,
+the engine has up to 6.5 seconds from the same Stop to finish cleanup
+and write the result. On macOS and Linux a log-out interrupts the turn too.

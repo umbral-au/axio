@@ -90,11 +90,19 @@ sandbox, which is why such a turn holds the folder alone too.
 Everything the agent says is cut to a limit, stripped of control characters
 and [filtered](../../apps/cli/src/agent/filter.rs) for credentials before it is written.
 A name that would not stay the same, such as that of a model, is left out,
-and a conversation whose id would not ends the turn. Stop has 5 seconds for
-all of it: the agent is asked to stop, its process group ends 2 seconds
-later, and the log and the result follow. Whatever the agent left running
-ends with the turn and is named in a notice. Agents give each command a
-process group of its own, so on Unix this process also
+and a conversation whose id would not ends the turn.
+
+Stop interrupts the agent. If it is still running after 2 seconds, Axio
+asks its process group to stop and gives it 1 second before using force
+on Unix. Windows ends the job at once. The turn's process ends after
+5 seconds if it gets stuck before it can stop the agent. Once the agent
+has exited or its group has been told to stop, the process has up to
+6.5 seconds from the same Stop to check what is left and write the log
+and result. Desktop gives a process it started 7 seconds in all.
+
+Whatever the agent left running ends with the turn and is named in a
+notice. Agents give each command a process group of its own, so on Unix
+this process also
 [looks for those](../../crates/axio-io/src/process/strays.rs), ten times a
 second and before each end, and ends them with the turn. That can also be a
 helper that a command leaves running on purpose, such as a key agent or a
@@ -110,7 +118,7 @@ may run outside its sandbox, and the question in the window has to say so.
 
 So a turn that works without asking cannot just wait when its windows are
 gone. If none follows it and the user had not let it work on, this process
-stops the agent and what it started within the same 5 seconds, and tells the
+stops the agent and what it started in the same way, and tells the
 turn as interrupted with the cause `unattended`. Nothing takes back what was
 changed until then. The record says that the agent and everything it was
 seen to start were stopped only once all of that has ended, and otherwise

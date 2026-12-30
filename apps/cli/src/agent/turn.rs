@@ -24,12 +24,12 @@ use super::filter::Filter;
 use super::log::Log;
 use super::program;
 use super::record::{self, Parcel, Record};
-use crate::ask::desktop::BUSY;
+use crate::ask::desktop::{BUSY, Watch};
 use crate::context::without_prefix;
 
 /// How long the agent may take to end the turn after an interrupt. Its
-/// group gets a second to stop then, and what is left of the 5 seconds that
-/// a stop may take in all is for the log and the result.
+/// group gets a second to stop then. The time for the final search for
+/// strays and the result never extends the wait for the agent.
 const INTERRUPT: Duration = Duration::from_secs(2);
 const GRACE: Duration = Duration::from_secs(1);
 const STOPPED: Duration = Duration::from_millis(4500);
@@ -190,7 +190,7 @@ impl Turn {
     }
 
     /// Runs the turn and gives the exit code.
-    pub(super) fn run(mut self) -> u8 {
+    pub(super) fn run(mut self, watch: Watch) -> u8 {
         self.tell(&record::started(self.log.id()));
         let mut over = match self.begin() {
             Ok(ready_by) => self.work(ready_by),
@@ -199,7 +199,7 @@ impl Turn {
         if self.unattended && over.cause == Cause::Interrupted {
             over.cause = Cause::Unattended;
         }
-        self.finish(over)
+        self.finish(over, watch)
     }
 
     pub(super) fn tell(&mut self, event: &Value) {
@@ -665,7 +665,7 @@ impl Turn {
 
     /// Ends the turn: tells what came of everything, ends the agent, and
     /// writes the log and the result.
-    fn finish(mut self, over: Over) -> u8 {
+    fn finish(mut self, over: Over, watch: Watch) -> u8 {
         self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         self.ending = true;
         // Once it leaves, what it started has lost its parent.
@@ -693,13 +693,14 @@ impl Turn {
         }
         self.log.commit();
         self.tell(&record::ended(over.cause));
-        let cleanup = self.close(match over.cause {
+        let patience = match over.cause {
             // There is nothing to wait for from one that never answered or
             // cannot be understood.
             Cause::StartTimeout | Cause::Protocol => GRACE,
             _ if self.gone => GRACE,
             _ => LEAVE,
-        });
+        };
+        let cleanup = self.close(patience, watch);
         if let Some(dialogue) = &self.dialogue {
             let errors = dialogue.errors();
             let cut = errors.len() == ERRORS_KEPT;
@@ -741,13 +742,14 @@ impl Turn {
     /// Lets the agent leave for as long as `patience`, and ends it and what
     /// it left running if it does not. What had to be ended is told by its
     /// name.
-    fn close(&mut self, patience: Duration) -> Cleanup {
+    fn close(&mut self, patience: Duration, watch: Watch) -> Cleanup {
         if self.dialogue.is_none() {
             // One that was still being started ends with this process.
-            return match self.starting {
-                true => Cleanup::Unknown,
-                false => Cleanup::Complete,
-            };
+            if self.starting {
+                return Cleanup::Unknown;
+            }
+            watch.finishing();
+            return Cleanup::Complete;
         }
         // Its driver does this, but there may be none yet, and once the log
         // cannot be written nothing of the driver's goes out.
@@ -771,12 +773,18 @@ impl Turn {
             self.listen(TICK);
             self.stopping = self.stopping.or(self.stopped().then(Instant::now));
         }
-        let forced = !ended(self);
-        if forced && let Some(dialogue) = &self.dialogue {
+        let Some(dialogue) = &self.dialogue else {
+            return Cleanup::Unknown;
+        };
+        let forced = dialogue.exit().is_none();
+        if forced {
             dialogue.stop();
             if let Some(strays) = &mut self.strays {
                 strays.stop();
             }
+        }
+        watch.finishing();
+        if forced {
             let asked = Instant::now();
             let limit = match self.stopping {
                 Some(at) => STOPPED.saturating_sub(at.elapsed()),
@@ -795,9 +803,6 @@ impl Turn {
             gone = !strayed || strays.end(GRACE);
             killed = strays.killed();
         }
-        let Some(dialogue) = &self.dialogue else {
-            return Cleanup::Unknown;
-        };
         let cleanup = match dialogue.exit() {
             Some(Ok(exit)) => match exit.cleanup {
                 process::Cleanup::Done if !gone => Cleanup::Incomplete,
@@ -901,6 +906,81 @@ fn uuid() -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_stopped_turn_can_finish_writing_its_result() {
+        const CHILD: &str = "AXIO_TEST_SLOW_RESULT";
+        if let Some(data) = std::env::var_os(CHILD) {
+            struct Slow(fs::File);
+            impl Write for Slow {
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                    if serde_json::from_slice::<Value>(bytes).unwrap()["type"] == "result" {
+                        // Longer than the stop watchdog's 200 ms in unit tests.
+                        thread::sleep(Duration::from_millis(400));
+                    }
+                    self.0.write_all(bytes)?;
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> io::Result<()> {
+                    self.0.flush()
+                }
+            }
+
+            let data = Path::new(&data);
+            let (folder, agent) = Folder::open_for_agent(data, "one").unwrap();
+            let folder = Arc::new(folder);
+            let log = Log::open(&folder, &agent, data).unwrap();
+            let record = Record::new(Box::new(Slow(
+                fs::File::create(data.join("record")).unwrap(),
+            )));
+            let (turn, cancel) = axio_core::turn();
+            let token = turn.stop_token();
+            let (seen, wait) = mpsc::channel();
+            let _wake = token
+                .register(move || {
+                    let _ = seen.send(());
+                })
+                .unwrap();
+            let watch = crate::ask::desktop::watch(&folder, cancel).unwrap();
+            // Start the slow write only after the watchdog has seen Stop.
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            let task = Turn::new(folder, agent, data, data, token, log, record);
+            let code = task.finish(Over::new(Cause::Interrupted), watch);
+            std::process::exit(code.into());
+        }
+
+        let data = std::env::temp_dir().join(format!("axio-result-{}", std::process::id()));
+        let dir = data.join("runs/one");
+        let mut folders = fs::DirBuilder::new();
+        folders.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+        folders.create(&dir).unwrap();
+        let about = serde_json::json!({"format":2, "mode":"review", "prompt":"go",
+            "message":uuid(), "agent":{"id":"codex", "kind":"codex", "name":"Example",
+            "program":data.join("unused")}});
+        fs::write(dir.join("about"), about.to_string()).unwrap();
+        fs::write(dir.join("stop"), "").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "agent::turn::tests::a_stopped_turn_can_finish_writing_its_result",
+            ])
+            .env(CHILD, &data)
+            .env("AXIO_DIR", &data)
+            .output();
+        let record = fs::read_to_string(data.join("record"));
+        fs::remove_dir_all(data).unwrap();
+        let child = child.unwrap();
+        assert_eq!(child.status.code(), Some(130), "{child:?}");
+        let record = record.unwrap();
+        let last: Value = serde_json::from_str(record.lines().last().unwrap()).unwrap();
+        assert_eq!(last["type"], "result", "{record}");
+        assert_eq!(last["outcome"], "interrupted");
+    }
+
     #[test]
     fn an_id_has_the_form_of_a_random_uuid_and_is_new_each_time() {
         let ids: std::collections::HashSet<String> = (0..1000).map(|_| super::uuid()).collect();

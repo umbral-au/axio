@@ -41,7 +41,7 @@ use review_text::{DECLINED, INVISIBLE, NOTED, PREVIEW_LIMIT, TOO_LONG};
 // The engine gets two seconds to stop tools and one to write its result.
 pub const HISTORY_LIMIT: usize = 100;
 const STOP_GRACE: Duration = Duration::from_millis(3500);
-// The process of another agent's turn has 5 seconds for all of that.
+// Another agent's turn can take up to 6.5 seconds from Stop to write its result.
 const OTHER_GRACE: Duration = Duration::from_secs(7);
 // JSON can escape every byte of the longest change, beside a path and an id.
 const _: () = assert!(2 * PREVIEW_LIMIT + 64 * 1024 < LIMIT);
