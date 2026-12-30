@@ -1,5 +1,8 @@
 use super::super::tests::{left_behind, whole_turn};
 use super::super::{Agent, Mode};
+#[cfg(unix)]
+use super::left::WEEK;
+use super::lock::START;
 use super::*;
 use crate::project::fixture;
 use serde_json::json;
