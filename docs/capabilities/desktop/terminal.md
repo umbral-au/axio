@@ -14,7 +14,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **35.** Keep a terminal selection with its text in scrollback. If it is
       lost, leave the clipboard unchanged. Keep controls within a short
       window and let keyboard users read and answer Linux confirmations.
-- **Verification for 35.** [Terminal tests](../../../apps/desktop/src/terminal/tests.rs)
+- **Verification for 35.** [Terminal tests](../../../apps/desktop/src/terminal/session/tests.rs)
   cover output during a drag, wide characters, fixed rows, full history
   and replaced text. The [interaction trial](../../../apps/desktop/tests/window/interaction.rs)
   exercises small scrolls and the Linux dialog in a hidden window, tests
@@ -24,7 +24,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       draft in one undoable step. Keep the selection separate from
       clipboard operations. Refuse a missing, lost or stale selection,
       likely credentials, invisible formatting and oversized prompts.
-- **Verification for 40.** [Terminal tests](../../../apps/desktop/src/terminal/tests.rs)
+- **Verification for 40.** [Terminal tests](../../../apps/desktop/src/terminal/session/tests.rs)
   cover wrapped and wide text, scrollback, evicted rows, partial credential
   selections, blank cells, hidden characters and byte limits.
   The [output trial](../../../apps/desktop/tests/window/output.rs) exercises
@@ -40,7 +40,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       Preserve the draft, file edits, Undo and editor navigation history.
 - **Verification for 41.** [Project tests](../../../apps/desktop/src/project/diagnostic.rs)
   cover diagnostic formats, Unicode columns, unsaved content, unavailable
-  positions, linked files and project boundaries. [Terminal tests](../../../apps/desktop/src/terminal/tests.rs)
+  positions, linked files and project boundaries. [Terminal tests](../../../apps/desktop/src/terminal/session/tests.rs)
   exercise wrapped and evicted selections, resizing, erased history and
   Unicode positions. The [window trial](../../../apps/desktop/tests/window/output.rs)
   checks direct clicks, pointer movement and changed terminal output.
@@ -60,7 +60,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **57.** Name terminal tabs and show two shells side by side. Scroll either
       shell and send input to the selected shell only. Keep both tabs
       alive when the window narrows or the user leaves the split.
-- **Verification for 57.** [Tab tests](../../../apps/desktop/src/work/terminals.rs)
+- **Verification for 57.** [Tab tests](../../../apps/desktop/src/terminal/tabs.rs)
   check name validation, shell identity, restart, focus order and close.
   The [terminal trial](../../../apps/desktop/tests/window/output.rs) checks
   naming, pointer focus, marked text, scrolling and narrow layouts.

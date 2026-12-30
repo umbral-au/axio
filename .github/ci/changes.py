@@ -65,7 +65,8 @@ VARIANTS = (".github/ci/dependencies.py", ".github/ci/linux_packages.sh",
             "apps/desktop/src/dictate.rs", "apps/desktop/src/dictation_key.rs",
             "apps/desktop/src/storage/speech.rs", "apps/desktop/src/local/", "apps/desktop/src/speech.rs",
             "apps/desktop/src/speech_model.rs", "apps/desktop/src/ui/conversation.rs",
-            "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/voice.rs", "apps/desktop/src/writing.rs",
+            "apps/desktop/src/ui/dictation.rs", "apps/desktop/src/voice.rs", "apps/desktop/src/voice/",
+            "apps/desktop/src/writing.rs",
             "apps/desktop/tests/ConversationTrial.swift", "apps/desktop/tests/SpeechTrial.swift",
             "apps/desktop/tests/window/dictation.rs", "apps/desktop/tests/window/voice_trials.py",
             "apps/desktop/tests/window/voice_settings.rs")
@@ -88,7 +89,7 @@ RISKY = {
         "crates/axio-io/src/process/", "crates/axio-runtime/src/shell/",
         "apps/desktop/src/changes/worktrees/setup/group.rs", "apps/desktop/src/local/output.rs",
         "apps/desktop/src/shell", "apps/desktop/src/terminal",
-        "apps/desktop/src/work/terminals.rs", "apps/tui/src/external.rs", "apps/cli/src/interrupt",
+        "apps/tui/src/external.rs", "apps/cli/src/interrupt",
     ),
     "moving to the Trash": ("apps/desktop/src/changes/worktrees/trash.rs",),
     "the release": (

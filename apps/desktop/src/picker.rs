@@ -616,7 +616,7 @@ impl Picker {
         }
         if let Some(id) = self.terminal_name {
             self.entries.clear();
-            if let Some(name) = work::terminal_label(query) {
+            if let Some(name) = terminal::terminal_label(query) {
                 let title = if name.is_empty() {
                     "Restore terminal number"
                 } else {

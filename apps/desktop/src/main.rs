@@ -1498,17 +1498,6 @@ impl Axio {
         }
     }
 
-    fn end_composition(&mut self) {
-        self.grid_press = None;
-        self.grid_link = false;
-        // Focus belongs to the window. A project switch can precede its blur event.
-        for project in &mut self.projects {
-            if let Some(shell) = project.work.shell_mut() {
-                shell.selected.release();
-                shell.mark = Default::default();
-            }
-        }
-    }
     fn line_target(&self) -> Option<project::lines::Target> {
         let p = self.project();
         if !p.editing() || p.review || self.work().expanded {

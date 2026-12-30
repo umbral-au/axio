@@ -21,7 +21,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       and the agent out of the PATH lookup and clean shells.
 - **Verification for 62.** [Shell tests](../../../apps/desktop/src/shell/tests.rs)
   cover startup noise, hangs, failures, unusable entries and withheld
-  variables with fake and installed shells. [Terminal tests](../../../apps/desktop/src/terminal/tests.rs)
+  variables with fake and installed shells. [Terminal tests](../../../apps/desktop/src/terminal/session/tests.rs)
   check startup files, the clean shell and the bundled setup check. The
   [window trial](../../../apps/desktop/tests/window/access.rs) runs a turn that
   needs a tool from a startup file. The [package check](../../../apps/desktop/package.py)

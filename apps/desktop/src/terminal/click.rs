@@ -1,8 +1,9 @@
 use super::*;
+use crate::Command;
 use gpui::{Pixels, Point, TextLayout};
 use std::rc::Rc;
 
-pub(super) struct Frame {
+pub(crate) struct Frame {
     target: work::OutputTarget,
     mark: terminal::composition::Mark,
     grid: terminal::Grid,
@@ -31,7 +32,7 @@ impl TerminalPress {
 }
 
 impl Frame {
-    pub(super) fn hover(
+    pub(crate) fn hover(
         &self,
         app: &mut Axio,
         position: Point<Pixels>,

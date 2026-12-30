@@ -9,7 +9,7 @@
   archives. Packaging for distribution is separate. Windows and Linux share the
   [Rust text surfaces](../../../apps/desktop/src/portable/mod.rs) and
   [editing tests](../../../apps/desktop/src/portable/model.rs). Native gates exercise
-  [terminal integration](../../../apps/desktop/src/terminal/tests.rs), recovery and
+  [terminal integration](../../../apps/desktop/src/terminal/session/tests.rs), recovery and
   the matching engine. Windows uses a per-tab pseudoconsole and DPAPI.
   Native platform checks and interactive accessibility testing remain
   necessary before release.
