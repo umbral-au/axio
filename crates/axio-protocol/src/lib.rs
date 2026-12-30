@@ -3,3 +3,6 @@
 
 pub mod review_text;
 pub mod token;
+
+#[cfg(test)]
+mod tests;
