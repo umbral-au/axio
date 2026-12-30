@@ -8,6 +8,7 @@ impl Axio {
         self.manage = false;
         let home = group::home(&self.projects, self.index);
         self.projects[home].collapsed = false;
+        self.list_chats(home, cx);
         if self.compact(window) {
             self.project_mut().dock = None;
         }

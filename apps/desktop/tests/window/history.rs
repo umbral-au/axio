@@ -22,7 +22,10 @@ pub(super) async fn wait_loaded(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let deadline = Instant::now() + Duration::from_secs(25);
     while handle
         .read_with(cx, |app, _| {
-            app.projects.iter().any(|p| p.history.loading) || app.find.pages.busy()
+            app.projects
+                .iter()
+                .any(|p| p.history.loading || p.history.listing())
+                || app.find.pages.busy()
         })
         .unwrap()
     {
@@ -58,6 +61,11 @@ pub async fn resume_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.index, 2);
+            assert!(
+                app.projects[1..=2]
+                    .iter()
+                    .all(|p| p.history.catalog.is_some())
+            );
             assert_eq!(app.editor.text(), "still typing");
             assert!(app.project().chat().agent.session.is_none());
             assert!(
@@ -82,7 +90,122 @@ pub async fn resume_all(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(app.recent.len(), 1);
         })
         .unwrap();
+    three_projects(handle, cx).await;
+    keep_place(handle, cx).await;
     eprintln!("Resume all passed.");
+}
+
+// Three projects each have more than five saved chats. Expand only the third.
+async fn three_projects(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            let third = app.project().root.with_file_name("third-project");
+            app.capture();
+            assert!(app.open(&third, w, cx));
+            app.display(w, cx);
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    let (before, sixth) = handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.index, 3);
+            for p in &app.projects[1..] {
+                assert!(!p.history.full && p.visible_saved("", false).len() > 5);
+            }
+            let count = app.chat_browser.scroll.children_count();
+            assert!(count < 30, "too many rows before Show more: {count}");
+            w.focus(&app.chat_browser.focus, cx);
+            w.focus_next(cx);
+            (count, app.project().visible_saved("", false)[5].id.clone())
+        })
+        .unwrap();
+    for _ in 0..6 {
+        super::list_key(handle, cx, "down");
+    }
+    super::list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(!app.projects[1].history.full && !app.projects[2].history.full);
+            assert!(app.projects[3].history.full);
+            assert_eq!(app.chat_browser.scroll.children_count(), before + 2);
+            assert!(app.chat_browser.focus.contains_focused(w, cx));
+            assert_eq!(app.project().selected, 0);
+        })
+        .unwrap();
+    super::list_key(handle, cx, "enter");
+    wait_loaded(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            assert_eq!(app.project().chat().agent.session.as_ref(), Some(&sixth));
+            app.act(Command::Chats(chats::Command::Project(2)), w, cx);
+            assert!(app.projects[3].history.full);
+            assert_eq!(app.editor.text(), "still typing");
+        })
+        .unwrap();
+}
+
+// Let the first project answer again while reading further down the second.
+async fn keep_place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::draw;
+    handle
+        .update(cx, |app, _, _| {
+            app.projects[1].history.catalog = None;
+            app.projects[1].history.full = true;
+            app.projects[2]
+                .work
+                .chats
+                .extend((0..60).map(|_| crate::project::Chat::default()));
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            w.focus(&app.chat_browser.focus, cx);
+            w.focus_next(cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .update(cx, |app, _, _| {
+            app.chat_browser.scroll.scroll_to_top_of_item(12)
+        })
+        .unwrap();
+    draw(handle, cx);
+    let (focus, top, rows) = handle
+        .update(cx, |app, w, cx| {
+            let scroll = &app.chat_browser.scroll;
+            let here = (
+                w.focused(cx).unwrap(),
+                scroll.top_item(),
+                scroll.children_count(),
+            );
+            assert_eq!(here.1, 12);
+            app.list_chats(1, cx);
+            here
+        })
+        .unwrap();
+    wait_loaded(handle, cx).await;
+    let (before, count) = handle
+        .update(cx, |app, w, cx| {
+            let scroll = &app.chat_browser.scroll;
+            assert!(scroll.children_count() > rows);
+            assert_eq!(scroll.top_item(), top + (scroll.children_count() - rows));
+            assert!(focus.is_focused(w));
+            assert_eq!(app.editor.text(), "still typing");
+            let here = (scroll.top_item(), scroll.children_count());
+            app.act(Command::Chats(chats::Command::Project(1)), w, cx);
+            here
+        })
+        .unwrap();
+    draw(handle, cx);
+    handle
+        .read_with(cx, |app, _| {
+            let scroll = &app.chat_browser.scroll;
+            // Refresh history appears above the visible part of the second project.
+            assert_eq!(scroll.children_count(), count + 1);
+            assert_eq!(scroll.top_item(), before + 1);
+        })
+        .unwrap();
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -92,22 +215,20 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     let index = handle
         .update(cx, |app, _, _| {
-            assert!(app.project().history.catalog.is_none());
+            assert!(app.project().history.listing() || app.project().history.catalog.is_some());
             assert!(app.editor.insert(app.editor.draft_stamp(), "unsent text"));
             app.index
         })
         .unwrap();
-    wait_loaded(handle, cx).await;
-    handle
+    super::interaction::draw(handle, cx);
+    let focus = handle
         .update(cx, |app, w, cx| {
             w.focus(&app.chat_browser.focus, cx);
             w.focus_next(cx);
+            w.focused(cx).unwrap()
         })
         .unwrap();
     let key = |cx: &mut AsyncApp, name| super::list_key(handle, cx, name);
-    wait_loaded(handle, cx).await;
-    key(cx, "down"); // Load saved chats
-    key(cx, "enter");
     wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
@@ -116,22 +237,40 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!(rows.len(), 50);
             assert_eq!(rows[0].id, "day-52");
             assert_eq!(rows[49].id, "day-03");
-            assert_eq!(p.chat().note, "unsent text");
+            assert_eq!(app.editor.text(), "unsent text");
+            assert_eq!(p.selected, 0);
+            assert!(p.chat().agent.session.is_none());
         })
         .unwrap();
     handle
         .update(cx, |app, w, cx| {
+            assert!(focus.is_focused(w));
             assert!(
                 app.chat_browser.focus.contains_focused(w, cx),
                 "loading the first page lost keyboard focus"
             );
         })
         .unwrap();
-    key(cx, "up"); // First result to Older chats
+    // Five rows and Show more. The page controls only arrive afterwards.
+    for _ in 0..6 {
+        key(cx, "down");
+    }
+    key(cx, "enter");
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().history.full);
+            assert_eq!(app.editor.text(), "unsent text");
+        })
+        .unwrap();
+    // From the sixth result to Older chats.
+    for _ in 0..6 {
+        key(cx, "up");
+    }
     key(cx, "enter");
     wait_loaded(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
+            assert_eq!(app.project().chat().note, "unsent text");
             let page = app.project().history.catalog.as_ref().unwrap();
             assert_eq!(page.offset, 50);
             assert_eq!(page.rows.len(), 3);
@@ -662,19 +801,18 @@ async fn send_anew(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 async fn verify_restart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    wait_loaded(handle, cx).await;
     let index = handle
         .read_with(cx, |app, _| {
             let p = app.project();
-            assert!(p.history.catalog.is_none());
+            assert!(p.history.catalog.is_some());
             assert!(p.chat().note.is_empty() && p.drafts.is_none());
             let keys = p.organized_keys();
             assert_eq!(keys.len(), 2);
-            // By itself it looks only for these, and may have found them already.
             assert!(p.organized.iter().all(|row| keys.contains(&row.key)));
             app.index
         })
         .unwrap();
-    load(handle, cx, Command::Chats(chats::Command::LoadSaved)).await;
     handle
         .update(cx, |app, w, cx| {
             let p = app.project();

@@ -39,7 +39,7 @@ AXIO_DIR="$review" AXIO_DEV_SCRIPT="$review/script.json" "$app" path/to/project
   provider error. Any other step makes the turn fail to start.
 - `AXIO_DIR` must be an absolute path. The bundled engine keeps its
   settings, credentials and sessions there, so the review leaves yours
-  alone and **Load saved chats** lists only sessions from that folder.
+  alone and the sidebar lists only sessions from that folder.
 
 The composer shows **Offline fixture** in place of the model, and each
 first send in a folder asks **Run the offline fixture?**. **Read only** blocks shell

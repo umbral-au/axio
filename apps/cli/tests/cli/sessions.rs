@@ -1456,3 +1456,33 @@ fn a_page_search_of_messages_names_the_reply_and_not_the_calls_around_it() {
     let token = found["snapshot"].as_str().unwrap();
     assert_eq!(search("tide", &["--snapshot", token]), found);
 }
+
+#[test]
+fn a_broken_file_does_not_hide_the_other_chats_in_the_first_page() {
+    let w = Workspace::new();
+    let folder = here(&w);
+    for (id, age) in [("early", 30), ("torn", 20), ("late", 10)] {
+        session(&w, id, &folder, &[prompt(id)], age);
+    }
+    let path = w.0.join("data/sessions/torn.jsonl");
+    let torn = fs::read_to_string(&path).unwrap() + "broken\n";
+    write(&w, "torn", &torn, 20);
+    write(&w, "unknown", "not even a header\n", 15);
+    let out = ok(&run(
+        &w,
+        &["sessions", "--json", "--limit", "51", "--offset", "0"],
+    ));
+    let rows: Vec<Value> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let states: Vec<_> = rows
+        .iter()
+        .map(|r| (r["id"].as_str().unwrap(), r["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        states,
+        [("late", "ready"), ("torn", "damaged"), ("early", "ready")]
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), torn);
+}
