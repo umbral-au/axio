@@ -606,7 +606,18 @@ impl Render for Axio {
             }))
             .on_action(handle!(StartChat, Command::Chats(chats::Command::New)))
             .on_action(handle!(CancelField, Command::CancelField))
-            .on_action(handle!(AskAgent, Command::Turns(turns::Command::Ask)))
+            .capture_key_up(|event, _, cx| {
+                if event.keystroke.key == "enter" {
+                    page::send_released(cx);
+                }
+            })
+            // AppKit can keep the Return release while Command is down.
+            .on_modifiers_changed(|event, _, cx| {
+                if cfg!(target_os = "macos") && !event.modifiers.platform {
+                    page::send_released(cx);
+                }
+            })
+            .on_action(cx.listener(Self::ask_from_key))
             .on_action(handle!(StopAgent, Command::Turns(turns::Command::Stop)))
             .on_action(handle!(Open, Command::Chats(chats::Command::Pick)))
             .on_action(handle!(Save, Command::Files(files::Command::Save)))

@@ -1,6 +1,7 @@
 //! A page fills the main area. What it covers stays as it was, so closing it
 //! goes back to the same chat, draft and panes.
 use super::*;
+use std::time::Instant;
 
 pub enum Page {
     Activity,
@@ -97,5 +98,93 @@ impl Axio {
         };
         self.focus_region(pane, window, cx);
         true
+    }
+}
+
+// A shortcut that only uncovered a draft must come up before it can
+// send. X11 can insert a release immediately before each repeat.
+#[derive(Default)]
+struct AfterPage {
+    closed: Option<Instant>,
+    released: Option<Instant>,
+}
+
+impl gpui::Global for AfterPage {}
+
+impl AfterPage {
+    fn closed(&mut self, at: Instant) {
+        self.closed = Some(at);
+        self.released = None;
+    }
+
+    fn released(&mut self, at: Instant) {
+        self.released = Some(at);
+    }
+
+    fn allows(&mut self, at: Instant) -> bool {
+        let Some(closed) = self.closed else {
+            return true;
+        };
+        let fresh = self
+            .released
+            .take()
+            .is_some_and(|up| at - up >= question::TAP / 4);
+        if !fresh || at - closed < question::READ {
+            return false;
+        }
+        self.closed = None;
+        true
+    }
+}
+
+pub fn send_released(cx: &mut App) {
+    if cx.has_global::<AfterPage>() {
+        cx.global_mut::<AfterPage>().released(Instant::now());
+    }
+}
+
+impl Axio {
+    pub(crate) fn ask_from_key(
+        &mut self,
+        _: &AskAgent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let covered = self.page.is_some();
+        if !covered && !cx.default_global::<AfterPage>().allows(Instant::now()) {
+            return;
+        }
+        self.act(Command::Turns(turns::Command::Ask), window, cx);
+        if covered && self.page.is_none() {
+            cx.default_global::<AfterPage>().closed(Instant::now());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_key_that_only_uncovered_a_draft_cannot_send_it() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut key = AfterPage::default();
+        assert!(key.allows(at(0)));
+        key.closed(at(0));
+        assert!(!key.allows(at(1000)), "a held key sent the draft");
+        for ms in (1100..2000).step_by(30) {
+            key.released(at(ms));
+            assert!(!key.allows(at(ms)), "an X11 repeat sent the draft");
+        }
+        key.released(at(2000));
+        assert!(key.allows(at(2130)));
+        key.closed(at(3000));
+        key.released(at(3050));
+        assert!(!key.allows(at(3699)));
+        key.closed(at(4000));
+        key.released(at(4050));
+        assert!(key.allows(at(4700)));
     }
 }

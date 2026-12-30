@@ -13,7 +13,7 @@ const TAB: usize = 4;
 pub const READ: Duration = Duration::from_millis(700);
 
 /// The longest press of a key that is not a hold.
-const TAP: Duration = Duration::from_millis(400);
+pub(crate) const TAP: Duration = Duration::from_millis(400);
 
 /// macOS and Windows never wait this long before a key repeats, so a press that
 /// comes later is a new one, and the release went to a dialog of the system.
