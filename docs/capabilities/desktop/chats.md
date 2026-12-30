@@ -182,8 +182,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   holds it down, tries it right after another chat came up or the window
   came back, behind a question, at the end of a composed word, while a file is on its
   way and right after its name came, and tries the setting. On Linux and
-  Windows [more presses](../../../apps/desktop/tests/window/presses.rs)
-  go on from a list, from the setting itself, from a page that closed, from
+  Windows [more presses](../../../apps/desktop/tests/window/presses.rs), in a
+  trial of their own, go on from a list, from the setting itself, from a page that closed, from
   another app, from an accent that nobody saw, beside an open field for a
   name and right after a draft was recovered or a picture was pasted. The [dictation
   trial](../../../apps/desktop/tests/window/dictation.rs) does so with

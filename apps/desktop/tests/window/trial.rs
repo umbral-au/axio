@@ -42,6 +42,10 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         match option {
             "--test-traces" => traces::run(handle, cx).await,
             "--test-interaction" => quit::interact(handle, target, cx).await,
+            "--test-other-agent" => {
+                other_agents::run(handle, target, cx).await;
+                notify::run(handle, cx).await;
+            }
             #[cfg(feature = "voice-local")]
             "--test-voice-settings" => voice_settings(handle, cx).await,
             "--test-quit" | "--test-after-quit" => quit::run(handle, option, cx).await,
@@ -49,6 +53,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-resume-all" => history::resume_all(handle, cx).await,
             "--test-resume" | "--test-resume-chat" => resume::run(handle, option, cx).await,
             "--test-history" => history::run(handle, cx).await,
+            #[cfg(not(axio_appkit))]
+            "--test-presses" => presses::run(handle, cx).await,
             "--test-access" => access::run(handle, cx).await,
             "--test-changes" => changes::run(handle, cx).await,
             "--test-agents" => agents::run(handle, cx).await,

@@ -108,8 +108,8 @@ fn waits(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<u64> {
         .unwrap()
 }
 
-// The trials before leave a small window with everything open, in which no
-// question has room beside its buttons.
+// In a small window with everything open no question has room beside its
+// buttons.
 async fn room(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, cx: &mut AsyncApp) {
     prepare_viewport(handle.into(), target, cx).await;
     handle
