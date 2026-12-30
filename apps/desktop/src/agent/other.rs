@@ -101,6 +101,8 @@ pub enum Delivery {
 #[derive(Clone, Debug, Hash)]
 pub struct Word {
     number: u64,
+    /// The question that it answers, which `text` then has as well.
+    pub answers: Option<u64>,
     pub text: String,
     pub state: Delivery,
     // The latest item when the agent got it.
@@ -444,7 +446,7 @@ impl Answer {
             EventName::TurnEnded if self.session.is_some() && self.ended.is_none() => {
                 self.ended = Some(v["outcome"].as_str().ok_or(())?.to_owned());
                 self.stop = stop(&v["stop"]);
-                self.review = None;
+                self.unask();
                 self.other_mut().waits.clear();
                 self.status = "Thinking";
                 return Ok(());
@@ -501,7 +503,12 @@ impl Answer {
                 }
             }
             EventName::DesktopReview if self.ended.is_none() => self.other_review(v)?,
-            EventName::DesktopReview => return Err(()),
+            EventName::DesktopQuestion if self.ended.is_none() => {
+                let next = self.next_request()?;
+                self.questions = Some(Questions::read(v, next, self.who())?);
+                self.last_request = next;
+            }
+            EventName::DesktopReview | EventName::DesktopQuestion => return Err(()),
             EventName::RequestWithdrawn => self.withdrawn(v["request"].as_u64().ok_or(())?),
             EventName::AgentNotice => self.other_mut().told(line(&v["text"])),
             EventName::AgentDelivery => {
@@ -510,10 +517,15 @@ impl Answer {
                 match v["steer"].as_u64() {
                     None if v["message"].is_string() => other.message = Some(state),
                     None => return Err(()),
-                    Some(number) => match other.words.iter_mut().find(|w| w.number == number) {
+                    Some(number) => match other
+                        .words
+                        .iter_mut()
+                        .find(|w| w.answers.is_none() && w.number == number)
+                    {
                         Some(word) => word.state = state,
                         None => other.words.push(Word {
                             number,
+                            answers: None,
                             text: String::new(),
                             state,
                             after: other.last,
@@ -539,7 +551,7 @@ impl Answer {
 
     // What the agent does now. Several steps can run at once.
     fn doing(&self) -> &'static str {
-        if self.review.is_some() {
+        if self.waits() {
             return "Needs you";
         }
         let other = self.other.as_ref();
@@ -558,12 +570,14 @@ impl Answer {
     }
 
     // Only one question is open at a time, and each has the next number.
+    fn next_request(&self) -> Result<u64, ()> {
+        let free = self.review.is_none() && self.questions.is_none();
+        self.last_request.checked_add(1).filter(|_| free).ok_or(())
+    }
+
     fn other_review(&mut self, v: &Value) -> Result<(), ()> {
-        let next = self.last_request.checked_add(1).ok_or(())?;
+        let next = self.next_request()?;
         let other = self.other.as_ref().ok_or(())?;
-        if self.review.is_some() {
-            return Err(());
-        }
         let mut review = Review::of_other(v, next, &self.root, other)?;
         if let Some(step) = self.tools.iter_mut().find(|step| {
             let call = review.call.as_ref();
@@ -587,12 +601,11 @@ impl Answer {
         if request != self.last_request {
             return;
         }
-        let late = self.review.is_none();
         let tried = self.review.as_ref().is_some_and(Review::tried);
-        let who = match &self.review {
-            Some(review) => review.other.as_ref().map(asks::Asks::who),
-            None => None,
-        };
+        let review = self.review.as_ref().and_then(|it| it.other.as_ref());
+        let asked = self.questions.take().map(|asked| asked.who);
+        let who = review.map(Asks::who).or(asked);
+        let late = who.is_none();
         let who = who.unwrap_or_else(|| self.who().to_owned());
         let call = self.review.take().and_then(|review| review.call);
         for step in &mut self.tools {
@@ -605,7 +618,11 @@ impl Answer {
         }
         let stopped = self.stopped;
         let other = self.other_mut();
-        if !stopped && other.notices.last().is_none_or(|last| last != AGAIN) {
+        let answer = |word: &&mut Word| word.answers == Some(request);
+        if let Some(word) = other.words.iter_mut().rev().find(answer) {
+            // It stands beside the answer itself.
+            word.state = Delivery::NotArrived;
+        } else if !stopped && other.notices.last().is_none_or(|last| last != AGAIN) {
             other.told(if late {
                 format!("{who} had stopped asking before your answer arrived.")
             } else {
@@ -812,6 +829,40 @@ impl Answer {
         Ok(())
     }
 
+    /// Closes the open questions and keeps what the user said to them, if
+    /// `reply` is an answer to these. The turn's process passes on no other.
+    pub(super) fn keep_reply(&mut self, reply: &Value) -> bool {
+        let asked = self.questions.as_ref();
+        let Some((answers, text)) = asked.and_then(|it| Some((it.request, it.told(reply)?))) else {
+            return false;
+        };
+        self.questions = None;
+        self.status = "Thinking";
+        let other = self.other_mut();
+        other.words.push(Word {
+            number: 0,
+            answers: Some(answers),
+            text,
+            state: Delivery::Arrived,
+            after: other.last,
+        });
+        true
+    }
+
+    /// The turn's process ended without a word about the last answer.
+    pub(super) fn doubt_reply(&mut self, stopping: bool) {
+        let request = self.last_request;
+        let Some(other) = &mut self.other else { return };
+        let last = other.last;
+        if let Some(word) = other.words.last_mut().filter(|word| {
+            word.answers == Some(request)
+                && word.state == Delivery::Arrived
+                && (stopping || word.after == last)
+        }) {
+            word.state = Delivery::Unknown;
+        }
+    }
+
     /// Reads what the user said to the agent, which only the folder has.
     pub(super) fn see_words(&mut self, run: &run::Run) {
         let words = self.other.iter_mut().flat_map(|other| &mut other.words);
@@ -897,7 +948,7 @@ impl Agent {
         let quiet = self.elapsed_seconds.saturating_sub(self.last_update);
         (last.other.as_ref()?.waits.is_empty()
             && self.target().is_some()
-            && self.pending_review().is_none()
+            && self.asks().is_none()
             && last.status != "Starting"
             && quiet >= QUIET)
             .then_some(quiet / 60)

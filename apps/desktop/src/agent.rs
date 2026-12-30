@@ -27,9 +27,11 @@ use std::{
 
 mod asks;
 mod other;
+mod questions;
 mod run;
 pub use asks::{Asks, Review};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
+pub use questions::{CHOICES, Choice, Questions};
 pub use run::{expire, left};
 
 pub(crate) mod redact;
@@ -97,9 +99,13 @@ pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Comm
 /// Whether a decline can carry `note`: one visible line of at most 1024 bytes,
 /// with no space around it, that does not look like it holds a credential.
 pub fn valid_decline_note(note: &str) -> bool {
-    review_text::note(note)
-        && !crate::drafts::sensitive("prompt", note)
-        && !note
+    review_text::note(note) && !secret(note)
+}
+
+// Whether words for an agent look like they hold a credential.
+fn secret(words: &str) -> bool {
+    crate::drafts::sensitive("prompt", words)
+        || words
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
             .any(redact::token::secret)
 }
@@ -314,6 +320,8 @@ pub struct Answer {
     // The item ids of the steps past `STEPS`.
     unlisted: Vec<u64>,
     pub review: Option<Review>,
+    /// What another agent wants to know. Only one of the two waits at once.
+    pub questions: Option<Questions>,
     last_request: u64,
     receipt: Option<String>,
     // The app started it with rules that only let it read.
@@ -861,6 +869,14 @@ impl Answer {
         }
         self.status = if allow { "Running action" } else { "Declined" };
     }
+    fn waits(&self) -> bool {
+        self.review.is_some() || self.questions.is_some()
+    }
+    // Nobody can answer any more.
+    fn unask(&mut self) {
+        self.review = None;
+        self.questions = None;
+    }
     fn open_review(&mut self) {
         if let Some(review) = &mut self.review {
             review.open = true;
@@ -869,6 +885,10 @@ impl Answer {
     // Another window can answer first, and a turn picked up again may have
     // been answered long ago.
     fn see_answer(&mut self, run: &run::Run) -> bool {
+        if let Some(asked) = &self.questions {
+            let reply = run.reply(asked.request).ok().flatten();
+            return reply.is_some_and(|reply| self.keep_reply(&reply));
+        }
         let request = self.review.as_ref().map(|review| review.request);
         let Some(Ok(Some(allow))) = request.map(|n| run.answered(n)) else {
             return false;
@@ -889,6 +909,9 @@ impl Answer {
         let request = self.review.as_ref().map(|review| review.request);
         if !self.see_answer(run) && request.is_some_and(|n| run.answered(n).is_err()) {
             self.unsettled();
+        }
+        if self.outcome.is_none() {
+            self.doubt_reply(run.may_be_stopping());
         }
     }
     // Closes the open question, whose action may run or not.
@@ -1278,13 +1301,13 @@ impl Flight {
             self.kill();
             // It can read no answer from here on.
             answer.see_last_answer(&self.run);
-            answer.review = None;
+            answer.unask();
             if self.stopped.is_none() {
                 answer.status = error;
             }
         } else {
             self.error = Some(UNREADABLE);
-            answer.review = None;
+            answer.unask();
             answer.notice.clear();
             answer.status = UNREADABLE;
         }
@@ -2038,6 +2061,7 @@ impl Agent {
     pub fn asks(&self) -> Option<(u64, u64)> {
         self.pending_review()
             .map(|(run, review)| (run, review.request))
+            .or_else(|| self.questions().map(|(run, it)| (run, it.request)))
     }
 
     pub fn show_review(&mut self, id: u64, request: u64, open: bool) {
@@ -2113,7 +2137,7 @@ impl Agent {
             f.stop();
             f.stopped = Some(Instant::now());
             let answer = self.history.last_mut().unwrap();
-            answer.review = None;
+            answer.unask();
             answer.notice.clear();
             answer.status = "Stopping";
             answer.stopped = true;
@@ -2187,7 +2211,7 @@ impl Agent {
                         self.stood.ended |= answer.outcome.is_some() || f.error.is_some();
                     }
                     // Another program can ask for the stop.
-                    if answer.review.is_some() || answer.outcome.is_some() {
+                    if answer.waits() || answer.outcome.is_some() {
                         answer.stopped |= f.run.stopping();
                     }
                     if f.goes_on.is_some() {
@@ -2219,7 +2243,7 @@ impl Agent {
                     changed |= answer.see_answer(&f.run);
                     // Nothing in the record says that another program asked
                     // for a stop while the question was open.
-                    if answer.review.is_some() {
+                    if answer.waits() {
                         answer.stopped |= f.run.stopping();
                     }
                     break;
@@ -2237,7 +2261,7 @@ impl Agent {
                     // The engine may have died after an answer let it act.
                     answer.see_last_answer(&f.run);
                     answer.stopped |= f.run.stopping();
-                    answer.review = None;
+                    answer.unask();
                     answer.notice.clear();
                     // A turn can finish before Stop reaches it. Any other
                     // result may only describe the interruption.

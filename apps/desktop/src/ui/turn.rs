@@ -8,7 +8,7 @@ pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {
 
 // Letters of the interface font are narrower than this on average. The note
 // still grows if they are not.
-fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
+pub(super) fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
     (px(note.len() as f32 * 12. * 0.56 * scale) / room.max(px(1.)))
         .ceil()
         .max(1.)
@@ -347,10 +347,13 @@ impl Axio {
     pub(super) fn composer_actions(
         &self,
         width: gpui::Pixels,
-        shown: bool,
+        (shown, form): (bool, bool),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        if let Some(actions) = self.questions_actions(width, form, cx) {
+            return actions;
+        }
         let Some((run, r)) = self.project().chat().agent.pending_review() else {
             #[cfg(feature = "voice-local")]
             if !self.voice_controls {

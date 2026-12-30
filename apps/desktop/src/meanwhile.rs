@@ -67,6 +67,16 @@ pub struct Arrivals {
     since: Instant,
 }
 
+#[cfg(feature = "window-trial")]
+impl Arrivals {
+    pub fn of(turn: u64) -> Self {
+        Self {
+            turns: vec![turn],
+            since: Instant::now(),
+        }
+    }
+}
+
 // Counts turns by how they stand, the ones that need the user first.
 fn summary<'a>(chats: impl Iterator<Item = &'a Chat>) -> String {
     let mut counts = [0; 6];

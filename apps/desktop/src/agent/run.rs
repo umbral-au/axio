@@ -2,7 +2,7 @@
 // file is for. Everything the app learns about a turn comes from here, so a
 // turn reads the same whether or not this app started it.
 use crate::{disk, pictures::Picture};
-use axio_protocol::answer::OBSERVATION_LIMIT as ANSWER_LIMIT;
+use axio_protocol::answer::{AGENT_LIMIT, OBSERVATION_LIMIT};
 use axio_protocol::folder::{
     self as names, ABOUT_LIMIT, ANSWER_PREFIX, PICTURE_PREFIX, STEER_PREFIX,
 };
@@ -163,19 +163,32 @@ impl Run {
     /// The answer to question `request`, if there is one: a yes or a no. The
     /// engine allows nothing for anything else in its place, so that is none.
     pub fn answered(&self, request: u64) -> io::Result<Option<bool>> {
+        let Some(reply) = self.read_answer(request, OBSERVATION_LIMIT)? else {
+            return Ok(None);
+        };
+        let yes = reply == json!({"request":request,"allow":true});
+        Ok((yes || reply["allow"] == false).then_some(yes))
+    }
+
+    /// A complete answer to another agent's questions.
+    pub(super) fn reply(&self, request: u64) -> io::Result<Option<Value>> {
+        self.read_answer(request, AGENT_LIMIT as u64)
+    }
+
+    fn read_answer(&self, request: u64, limit: u64) -> io::Result<Option<Value>> {
         let mut text = String::new();
         let read = disk::read(&self.file(&format!("{ANSWER_PREFIX}{request}")))
-            .and_then(|file| file.take(ANSWER_LIMIT).read_to_string(&mut text));
+            .and_then(|file| file.take(limit + 1).read_to_string(&mut text));
         match read {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) if e.kind() == io::ErrorKind::InvalidData => return Ok(None),
             read => read?,
         };
-        let reply: Value = serde_json::from_str(&text).unwrap_or_default();
-        let ends = text.ends_with('\n');
-        let yes = ends && reply == json!({"request":request,"allow":true});
-        let no = ends && reply["request"] == request && reply["allow"] == false;
-        Ok((yes || no).then_some(yes))
+        let reply: Option<Value> = serde_json::from_str(&text).ok();
+        let whole = |reply: &Value| {
+            text.len() as u64 <= limit && text.ends_with('\n') && reply["request"] == request
+        };
+        Ok(reply.filter(whole))
     }
 
     /// Hands the agent at work a word from the user, under the next number
@@ -260,7 +273,9 @@ impl Run {
     fn kept(&self) -> Option<u64> {
         let mut text = String::new();
         let file = disk::read(&self.file(names::KEEP)).ok()?;
-        file.take(ANSWER_LIMIT).read_to_string(&mut text).ok()?;
+        file.take(OBSERVATION_LIMIT)
+            .read_to_string(&mut text)
+            .ok()?;
         let seen = text.strip_prefix("{\"seen\":")?.strip_suffix("}\n")?;
         let seen = seen.parse().ok()?;
         (text == choice(seen)).then_some(seen)

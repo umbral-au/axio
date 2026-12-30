@@ -219,3 +219,24 @@ A chat that works without asking allows these actions itself. If you declined
 one, or the agent took its question back, and it asks for the same again in
 that turn, the question waits for you. Once a turn has to stop, no answer
 counts any more.
+
+## Answer another agent’s questions
+
+An agent can ask up to four questions at once. They appear above the buttons
+in the message box. Your draft stays where it is.
+
+- Click a choice or use **1** to **8** while the choices have the keyboard.
+  Squares let you choose several options. Circles let you choose one.
+- Where the agent accepts your own words, you can write up to 4,096 bytes.
+  Axio refuses likely credentials and hidden characters.
+- **Next** and **Back** move between questions and keep your answers.
+  Pressing Return in the answer field goes to the next question.
+  **Send answers** sends them all at once.
+- **Don’t answer** tells the agent you won’t answer these questions. Axio
+  leaves the decision to you even when the chat works without asking.
+- If there is too little room, **Answer…** closes the terminal and Find.
+
+The conversation shows your answers. If the agent withdrew a question
+before your answer arrived, you’ll see **Didn’t arrive**. The saved chat
+omits the questions and answers. If you quit with a question open, it waits
+for you, but you lose any answers you haven’t sent.

@@ -227,7 +227,7 @@ impl Document {
         !matches!(self.mode, 2 | 9 | 13)
     }
     pub fn field(&self) -> bool {
-        matches!(self.mode,4..=8|10..=12|14..=30|32|34|35)
+        matches!(self.mode,4..=8|10..=12|14..=30|32|34..=36)
     }
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
@@ -788,7 +788,8 @@ mod tests {
             [
                 (32, "Pull request title"),
                 (34, "What new worktrees get"),
-                (35, "Search choices for this set-up")
+                (35, "Search choices for this set-up"),
+                (36, "Your own words")
             ]
             .into_iter()
             .all(field)

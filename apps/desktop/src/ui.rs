@@ -7,6 +7,7 @@ mod dock;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
+mod questions;
 mod turn;
 use super::*;
 pub(crate) use crate::chats::names::project_label;
@@ -194,7 +195,17 @@ impl Fit {
     // Whether a question leaves every other row its full height and the
     // conversation a few lines. One that does not opens in the full view.
     fn takes_question(viewport: gpui::Pixels, panel: bool, line: gpui::Pixels, rows: Rows) -> bool {
-        Self::ROOMY.extra(rows) + px(72.) <= Self::spare(viewport, panel, false, line)
+        Self::question_room(viewport, panel, line, rows) >= px(0.)
+    }
+
+    // The height that is left for a question beside `rows`.
+    fn question_room(
+        viewport: gpui::Pixels,
+        panel: bool,
+        line: gpui::Pixels,
+        rows: Rows,
+    ) -> gpui::Pixels {
+        Self::spare(viewport, panel, false, line) - Self::ROOMY.extra(rows) - px(72.)
     }
 
     // Height beyond CHROME and PROMPT_CHROME. Negative once padding is reclaimed.
@@ -1021,6 +1032,14 @@ impl Render for Axio {
             composer && Fit::takes_question(viewport.height, self.work().panel, prompt.1, rows)
         });
         rows.question = card.as_ref().map_or(px(0.), |(_, height)| *height);
+        self.show_words(cx);
+        let asked = self.project().chat().agent.questions();
+        let form = asked.filter(|_| composer).and_then(|(_, it)| {
+            let space = Fit::question_room(viewport.height, self.work().panel, prompt.1, rows);
+            let space = space.min(viewport.height / 2.);
+            questions::height(it, question_width(chat_width), space, scale)
+        });
+        rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
         // A question needs the room more, and so does the conversation.
         let plan = self
@@ -1052,6 +1071,11 @@ impl Render for Axio {
                 );
                 (turn, r.request, text)
             });
+        let asked = asked.or_else(|| {
+            let questions = self.project().chat().agent.questions();
+            let (turn, it) = questions.filter(|_| whole && form.is_some())?;
+            Some((turn, it.request, format!("{} {}", it.at, it.now().text)))
+        });
         question::Shown::note(&mut self.asked, asked, std::time::Instant::now());
         let fit = Fit::new(
             viewport.height,
@@ -1279,7 +1303,7 @@ impl Render for Axio {
                         editor_height,
                         size(chat_width, room),
                         (fit.margin, fit.pictures),
-                        (card.as_ref(), said.take_if(|_| near), plan),
+                        (card.as_ref(), form, said.take_if(|_| near), plan),
                         window,
                         cx,
                     )
@@ -1468,6 +1492,15 @@ impl Render for Axio {
             }))
             .on_action(cx.listener(|app, _: &PickPageDown, window, cx| {
                 app.page_picker(true, window, cx);
+            }))
+            .on_action(cx.listener(|app, _: &NextQuestion, window, cx| {
+                // Sending takes a press of its own.
+                let asked = app.project().chat().agent.questions();
+                if let Some((run, it)) = asked.filter(|(_, it)| !it.last()) {
+                    let next =
+                        Command::Turns(turns::Command::TurnQuestion(run, it.request, it.at, true));
+                    app.act(next, window, cx);
+                }
             }))
             .on_action(cx.listener(|app, _: &PickSelected, window, cx| {
                 app.choose(window, cx);
@@ -1750,7 +1783,12 @@ impl Axio {
             height: room,
         }: gpui::Size<gpui::Pixels>,
         (margin, pictures): (gpui::Pixels, gpui::Pixels),
-        (card, said, plan): (Option<&question::Card>, Option<Said>, Option<bool>),
+        (card, form, said, plan): (
+            Option<&question::Card>,
+            Option<gpui::Pixels>,
+            Option<Said>,
+            Option<bool>,
+        ),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1984,7 +2022,8 @@ impl Axio {
             .when_some(card, |s, card| {
                 s.child(self.question_card(card, question_width(width)))
             })
-            .child(self.composer_actions(width, card.is_some(), window, cx))
+            .children(form.and_then(|height| self.questions_form(height, window, cx)))
+            .child(self.composer_actions(width, (card.is_some(), form.is_some()), window, cx))
             // The box looks like one field, so a press beside the text or
             // between the buttons goes to the text. A button keeps its press.
             .on_mouse_down(

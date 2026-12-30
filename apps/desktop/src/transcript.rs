@@ -764,7 +764,15 @@ pub fn blocks(chat: &Chat, reusable: bool) -> Vec<Block> {
                         Kind::Prompt,
                         vec![Run::new(markdown::clean(&word.text), 0)],
                     ));
-                    out.push(label(delivery(word.state, answer.who()), markdown::MUTED));
+                    let came = match (word.answers, word.state) {
+                        (None, state) => delivery(state, answer.who()),
+                        (_, Delivery::Arrived) => format!("Your answer to {}", answer.who()),
+                        (_, state) => {
+                            let came = delivery(state, answer.who());
+                            format!("Your answer to {}. {came}", answer.who())
+                        }
+                    };
+                    out.push(label(came, markdown::MUTED));
                 }
                 Piece::Unlisted(more) => out.push(label(
                     format!("Only the first {STEPS} steps are shown. {more} more followed."),
