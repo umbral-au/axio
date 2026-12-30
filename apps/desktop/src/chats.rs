@@ -122,7 +122,20 @@ impl areas::Act for Command {
         }
     }
 
-    fn ready(&self, app: &mut Axio, _: &mut Window, _: &mut Context<Axio>) -> Option<Held> {
+    fn ready(&self, app: &mut Axio, window: &mut Window, _: &mut Context<Axio>) -> Option<Held> {
+        // Leave the question and the keyboard alone, even for the shortcut.
+        if matches!(self, Command::Latest)
+            && (app.decision_pending(window)
+                || app.asked.is_some()
+                || app
+                    .project()
+                    .chat()
+                    .agent
+                    .pending_review()
+                    .is_some_and(|(_, r)| r.open))
+        {
+            return None;
+        }
         let search = (matches!(
             self,
             Command::Show(..)

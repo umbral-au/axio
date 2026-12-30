@@ -10,7 +10,8 @@ ORDER = 3
 def run(ctx):
     for mode in ["--test-interaction", "--test-quit", "--test-after-quit"]:
         run = subprocess.run([app.resolve(), "--window-trial", ctx.other, mode], cwd=ctx.root,
-            env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=45,
+            # A question has to stand for 0.7 s before an answer counts.
+            env=dict(os.environ, AXIO_DIR=str(ctx.shutdown)), timeout=90,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         verify(run)
         if mode == "--test-interaction" and b"Part of a change passed." not in run.stdout:

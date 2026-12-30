@@ -3,7 +3,7 @@ use crate::ui::*;
 use crate::voice::{Input, Mode};
 use crate::*;
 use gpui::MouseButton::Left;
-use gpui::{Div, FontWeight, Role, Stateful, div};
+use gpui::{Div, FontWeight, Pixels, Role, Stateful, div};
 
 fn source() -> &'static str {
     if speech::microphone() {
@@ -127,7 +127,12 @@ impl Axio {
         }
     }
 
-    pub(crate) fn conversation_row(&self, context: Div, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn conversation_row(
+        &self,
+        context: Div,
+        left: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let text = self.voice_text();
         let feedback = text.as_deref();
         let message = if let Some(session) = self.voice.hands_free {
@@ -205,7 +210,9 @@ impl Axio {
                 .child(muted("Esc to end"))
         });
         bar.unwrap_or_else(|| match message {
-            Some(text) => self.voice_feedback(text).children(self.voice_actions(cx)),
+            Some(text) => self
+                .voice_feedback(text, left)
+                .children(self.voice_actions(cx)),
             None => context,
         })
     }

@@ -173,14 +173,13 @@ set only while the view follows the end, and only the user's own click
 opens or closes a line. Only scrolling or a selection ends following. A
 change in the view's size does not, and otherwise keeps the top row.
 
-A question whose answer gives an agent rights, sends to a provider or
-deletes work goes through `ask` in
-[decision.rs](../../../apps/desktop/src/decision.rs). It is drawn in the window on
-every system and starts on the button that does nothing, because a
-system's dialog can start on another one. Its answers carry what they
-mean, so a list that varies cannot shift them. Other questions use the
-system's dialog, except on Linux. So does closing a file with unsaved
-edits, whose last button saves or reviews them.
+Every question that Axio asks goes through `ask` in
+[decision.rs](../../../apps/desktop/src/decision.rs), and a test there finds one
+that does not. It is drawn in the window on every system and starts on the
+button that does nothing, because a system's dialog can start on another
+one. Its answers carry what they mean, so a list that varies cannot shift
+them. While one is open, no other opens, the window does not close, and an
+approval under it has to be read anew. Only file panels are the system's.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of

@@ -522,12 +522,7 @@ impl Axio {
                         Vec::new()
                     };
                     // What the file itself says, if nothing above it matters.
-                    let file = match chat.state {
-                        "ready" => format!("{} turns", chat.turns),
-                        "in_use" => "In use".into(),
-                        "damaged" => "Damaged".into(),
-                        _ => "Newer format".into(),
-                    };
+                    let file = chat.stands();
                     let state = state::shown(&states);
                     let label = p.saved_label(chat).to_owned();
                     let excerpt = p.saved_match(&chat.id, &query).map(saved::Match::summary);

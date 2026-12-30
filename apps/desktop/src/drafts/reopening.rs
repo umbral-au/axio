@@ -3,7 +3,7 @@
 use super::place::{Found, erase_copies, full, probe, rows};
 use super::*;
 use crate::storage::place::LIMIT;
-use crate::{Axio, Context, PromptButton, PromptLevel, Window};
+use crate::{Axio, Context, Window, decision};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -308,17 +308,21 @@ impl Axio {
         };
         let on = self.place.is_some();
         let unavailable = self.place_unavailable;
-        let (title, detail, choices) = if on {
+        // Each answer says whether it deletes copies.
+        let (title, detail, answers) = if on {
             (
                 "Stop opening where you left off?",
                 "Axio will open to the start screen and delete its list of open projects. Your open work stays in this window.\n\nAxio stops copying drafts and layouts, except in projects where you chose Draft Recovery yourself since they opened. The copies it has made expire after seven days.\n\nDelete copies also removes the drafts and layouts Axio has kept for every project, including any you turned on with Draft Recovery.".to_owned(),
-                vec!["Turn off and delete copies", "Turn off, keep copies"],
+                vec![
+                    ("Turn off and delete copies", true),
+                    ("Turn off, keep copies", false),
+                ],
             )
         } else if unavailable {
             (
                 "Delete the list of open projects?",
                 "Another Axio window is using the list, or it can’t be read. Close other windows first. Deleting it turns off opening where you left off. Drafts and layouts stay on disk.".to_owned(),
-                vec!["Delete list"],
+                vec![("Delete list", true)],
             )
         } else {
             (
@@ -330,25 +334,26 @@ impl Axio {
                      Turn this off or delete the copies in Settings.",
                     data.display()
                 ),
-                vec!["Open where I left off"],
+                vec![("Open where I left off", false)],
             )
         };
-        let mut buttons = vec![PromptButton::cancel(if on || unavailable {
+        let keep = if on || unavailable {
             "Cancel"
         } else {
             "Not now"
-        })];
-        buttons.extend(choices.into_iter().map(PromptButton::new));
-        let answer = window.prompt(PromptLevel::Info, title, Some(&detail), &buttons, cx);
+        };
+        let answer = decision::ask_or(keep, title, &detail, answers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let choice = answer.await.unwrap_or(0);
+            let choice = answer.await;
             let _ = this.update_in(cx, |app, window, cx| {
                 app.confirming = false;
-                if choice != 0 && app.place.is_some() == on {
+                if let Some(delete) = choice
+                    && app.place.is_some() == on
+                {
                     app.capture();
                     if on {
-                        app.leave_place(&data, choice == 1);
+                        app.leave_place(&data, delete);
                     } else if unavailable {
                         app.delete_place(&data);
                     } else {

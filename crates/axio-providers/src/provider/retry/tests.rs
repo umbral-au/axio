@@ -89,6 +89,7 @@ fn every_failure_has_one_decision() {
         (status(403, Class::Authentication), None),
         (status(429, Class::Quota), None),
         (status(402, Class::Quota), None),
+        (status(429, Class::SpendLimit), None),
         (status(400, Class::ContextLength), None),
         (status(400, Class::Invalid), None),
         (status(404, Class::Invalid), None),

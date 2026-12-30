@@ -530,18 +530,12 @@ impl Axio {
             ),
             Status::Ready => ("Speech model", Some("Remove"), "Done"),
         };
-        let mut buttons = vec![PromptButton::cancel(back)];
-        buttons.extend(choice.map(PromptButton::new));
-        let response = window.prompt(
-            PromptLevel::Info,
-            title,
-            Some(&model_detail(status, engine::supported())),
-            &buttons,
-            cx,
-        );
+        let detail = model_detail(status, engine::supported());
+        let answers = choice.into_iter().map(|label| (label, ())).collect();
+        let response = decision::ask_or(back, title, &detail, answers, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
-            let chosen = matches!(response.await, Ok(1));
+            let chosen = response.await.is_some();
             let _ = this.update_in(cx, |app, window, cx| {
                 app.confirming = false;
                 if chosen {
