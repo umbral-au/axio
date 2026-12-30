@@ -2,16 +2,10 @@ use super::*;
 
 const CODE_SIZE: f32 = 12.;
 
-// The room inside the composer. The rest is the column's padding and the
-// composer's edge.
-fn composer_width(column: gpui::Pixels) -> gpui::Pixels {
-    column.min(px(736.)) - px(40. + 14.)
-}
-
-// The width of a question's text. The rest is the card's own padding and the
-// space beside its code.
+// The width of a question's text. The rest is the column's padding, the
+// composer's edge, the card's own and the space beside its code.
 pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {
-    composer_width(column) - px(18. + 12.)
+    column.min(px(736.)) - px(40. + 14. + 18. + 12.)
 }
 
 // Letters of the interface font are narrower than this on average. The note
@@ -58,25 +52,34 @@ impl Without {
 }
 
 impl Axio {
-    /// The row below the draft, with as much as its real width allows.
-    fn agent_controls(
+    /// The row below the draft. It is made once its real width is known, so
+    /// there is none behind a page that could keep a press on a button.
+    fn agent_controls(&self, width: gpui::Pixels, _window: &Window, cx: &mut Context<Self>) -> Div {
+        let view = cx.entity();
+        let fitting = gpui::container_query(move |room, window, cx| {
+            view.update(cx, |app, cx| app.fitting_row(width, room.width, window, cx))
+        });
+        div().w_full().h(px(35.)).flex_shrink_0().child(fitting)
+    }
+
+    /// The row with as much as there is room for.
+    fn fitting_row(
         &self,
         width: gpui::Pixels,
+        room: gpui::Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let room = composer_width(width);
-        let any = size(
-            gpui::AvailableSpace::MaxContent,
-            gpui::AvailableSpace::MaxContent,
-        );
-        let fits = Without::ORDER.into_iter().find(|&without| {
-            let row = self.agent_row(without, width, cx);
-            // It is measured outside the window, which sets this size.
-            let row = div().text_size(type_size(13.)).child(row);
-            row.into_any_element().layout_as_root(any, window, cx).width <= room
-        });
-        self.agent_row(fits.unwrap_or(Without::WorktreeLabel), width, cx)
+    ) -> AnyElement {
+        let any = gpui::AvailableSpace::MaxContent;
+        let mut row = gpui::Empty.into_any_element();
+        for without in Without::ORDER {
+            let controls = self.agent_row(without, width, cx);
+            row = controls.w_full().into_any_element();
+            if row.layout_as_root(size(any, any), window, cx).width <= room {
+                break;
+            }
+        }
+        row
     }
 
     fn agent_row(&self, without: Without, width: gpui::Pixels, cx: &mut Context<Self>) -> Div {
@@ -408,7 +411,7 @@ impl Axio {
         &self,
         width: gpui::Pixels,
         (shown, form): (bool, bool),
-        window: &mut Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         if let Some(actions) = self.questions_actions(width, form, cx) {

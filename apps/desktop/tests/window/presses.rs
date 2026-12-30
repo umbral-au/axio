@@ -497,6 +497,10 @@ async fn another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 // The button takes the keyboard with a press that ends beside it.
 async fn button(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use crate::runner::drawn;
+    super::message_box::held_until_settings(handle, cx, "send");
+    assert!(!sent(handle, cx), "a press from before Settings sent");
+    crate::runner::press(handle, cx, "send");
+    assert!(sent(handle, cx), "the next click was lost");
     let at = drawn(handle, cx, &"send".into()).expect("no button to send");
     let mouse = |cx: &mut AsyncApp, event: gpui::PlatformInput| {
         gpui::AnyWindowHandle::from(handle)

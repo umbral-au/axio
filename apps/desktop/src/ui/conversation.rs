@@ -30,7 +30,7 @@ impl Axio {
             Option<Said>,
             Option<bool>,
         ),
-        window: &mut Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let work = self.work();

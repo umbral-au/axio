@@ -2,11 +2,16 @@
 //! Send. Nothing is sent and no program starts.
 use super::interaction::draw;
 use super::other_agents::Turn;
-use super::{AsyncApp, Axio, WindowHandle};
+use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::agent::Answer;
-use crate::runner::{drawn_each, prepare_viewport};
+use crate::runner::{drawn, drawn_each, list_key, prepare_viewport, press};
 use crate::theme::TextSize;
-use gpui::{AnyWindowHandle, Pixels, Size, px, size};
+use crate::{files, keys::hint};
+use gpui::{
+    AnyWindowHandle, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point, Size, point, px,
+    size,
+};
+use std::time::{Duration, Instant};
 
 const LONG: &str = "coast:tide-large-experimental-2026-10-01-high";
 /// What its button shows of it.
@@ -51,6 +56,114 @@ fn set(handle: WindowHandle<Axio>, cx: &mut AsyncApp, change: impl FnOnce(&mut A
         .unwrap();
 }
 
+fn answered() -> Answer {
+    let mut answer = Answer::default();
+    answer.prompt = "Look at the tide".into();
+    answer.status = "Complete";
+    answer.used = "local:tide".into();
+    answer
+}
+
+fn mouse(handle: WindowHandle<Axio>, cx: &mut AsyncApp, position: Point<Pixels>, down: bool) {
+    let event = if down {
+        PlatformInput::MouseDown(MouseDownEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    } else {
+        PlatformInput::MouseUp(MouseUpEvent {
+            position,
+            click_count: 1,
+            ..Default::default()
+        })
+    };
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+        .unwrap();
+    draw(handle, cx);
+}
+
+/// Settings opens while the mouse holds a button of the row, and it is let go
+/// there. Back in the chat a press beside the button ends on it. Neither of the
+/// two is a click on the button.
+pub(super) fn held_until_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: &'static str) {
+    let at = drawn(handle, cx, &id.into()).unwrap();
+    mouse(handle, cx, at.center(), true);
+    list_key(handle, cx, hint("cmd-,", "ctrl-,"));
+    let covered = drawn(handle, cx, &id.into()).is_none();
+    assert!(covered, "{id} is on screen with Settings");
+    mouse(handle, cx, at.center(), false);
+    list_key(handle, cx, "escape");
+    let at = drawn(handle, cx, &id.into()).unwrap();
+    mouse(handle, cx, point(at.left() - px(3.), at.center().y), true);
+    mouse(handle, cx, at.center(), false);
+}
+
+async fn stop(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let turn = Turn::new(handle, "review", cx);
+    draw(handle, cx);
+    let asks = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.confirming).unwrap();
+    held_until_settings(handle, cx, "stop");
+    assert!(!asks(cx), "a press from before Settings stops the turn");
+    press(handle, cx, "stop");
+    assert!(asks(cx), "Stop did nothing");
+    list_key(handle, cx, "escape");
+    let end = Instant::now() + Duration::from_secs(5);
+    while asks(cx) {
+        assert!(Instant::now() < end, "the question about Stop stayed");
+        cx.background_executor()
+            .timer(Duration::from_millis(5))
+            .await;
+    }
+    turn.leave(handle, cx);
+}
+
+/// Files takes room from the chat in small steps. As long as anything shows
+/// beside the names, they have their whole width.
+fn beside_files(handle: WindowHandle<Axio>, width: Pixels, cx: &mut AsyncApp) {
+    let before = handle
+        .update(cx, |app, w, cx| {
+            let before = (app.layout.sidebar, app.layout.dock_width);
+            app.layout.sidebar = false;
+            let agent = &mut app.project_mut().chat_mut().agent;
+            agent.choice.model = Some("coast:tide".into());
+            agent.history.push(answered());
+            app.act(Command::Files(files::Command::Toggle), w, cx);
+            before
+        })
+        .unwrap();
+    let mut whole = None;
+    let mut alone = 0;
+    // The narrowest panel, up to the narrowest chat.
+    let mut files = px(386.);
+    while files <= width - px(16. + 416.) {
+        set(handle, cx, |app| app.layout.dock_width = Some(files));
+        let now = row(handle, cx);
+        if now.last.is_some() || now.hint.is_some() {
+            let whole = *whole.get_or_insert(now.names);
+            assert_eq!(
+                now.names, whole,
+                "a name got shorter. Files {files}, {now:?}"
+            );
+        } else {
+            alone += 1;
+        }
+        files += px(4.);
+    }
+    assert!(whole.is_some() && alone > 0, "{whole:?}, {alone}");
+    handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Files(files::Command::Toggle), w, cx);
+            (app.layout.sidebar, app.layout.dock_width) = before;
+            let agent = &mut app.project_mut().chat_mut().agent;
+            agent.choice.model = None;
+            agent.history.clear();
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
 /// The names are as wide as with nothing beside them, whatever else there is.
 pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) {
     super::history::wait_loaded(handle, cx).await;
@@ -82,11 +195,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
                     if runs {
                         return;
                     }
-                    let mut answer = Answer::default();
-                    answer.prompt = "Look at the tide".into();
-                    answer.status = "Complete";
-                    answer.used = "local:tide".into();
-                    app.project_mut().chat_mut().agent.history.push(answer);
+                    let agent = &mut app.project_mut().chat_mut().agent;
+                    agent.history.push(answered());
                 });
                 let now = row(handle, cx);
                 let case = format!("{model:?}, {scale}%, {width} wide, runs: {runs}");
@@ -116,5 +226,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
         agent.history.clear();
     });
     draw(handle, cx);
+    beside_files(handle, target.width, cx);
+    stop(handle, cx).await;
     eprintln!("Message box passed.");
 }
