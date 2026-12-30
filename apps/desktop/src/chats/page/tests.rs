@@ -72,6 +72,7 @@ fn came_back(own: bool, events: &[serde_json::Value]) -> Chat {
         chat.agent.catch_up(end);
         assert!(Instant::now() < end, "it did not end");
     }
+    assert!(!dir.exists(), "it was read to its end");
     let run = dir.file_name().unwrap().to_str().unwrap();
     chat.put_page(page(
         (1, 1),
@@ -106,6 +107,52 @@ fn a_reply_that_the_record_lacks_is_read_in_the_saved_chat() {
         assert_eq!(above(&chat).len(), 4);
         let shown = shown(&chat);
         assert_eq!(shown.matches("Low.").count(), 1, "{shown}");
+    }
+}
+
+#[test]
+fn a_turn_that_miscounts_itself_stands_twice_and_nothing_else_changes() {
+    use serde_json::{Value, json};
+    let whole = whole_turn("bay", "Low.");
+    let wrong = [
+        Value::Null,
+        json!(-1),
+        json!(1.5),
+        json!("1"),
+        json!(true),
+        json!([1]),
+        json!(1e30),
+        json!(u64::MAX),
+        json!(u64::MAX - 1),
+        // One item and no message to the agent are there.
+        json!(2),
+    ];
+    for own in [true, false] {
+        let right = came_back(own, &whole);
+        for name in ["items", "steers"] {
+            // A turn of Axio's own has nothing to count there.
+            if own && name == "steers" {
+                continue;
+            }
+            let few = (name == "items").then(|| json!(0));
+            let mut all: Vec<_> = wrong.iter().cloned().chain(few).map(Some).collect();
+            all.push(None);
+            for number in all {
+                let mut events = whole.clone();
+                let result = events.last_mut().unwrap().as_object_mut().unwrap();
+                match &number {
+                    Some(number) => result.insert(name.into(), number.clone()),
+                    None => result.remove(name),
+                };
+                let chat = came_back(own, &events);
+                let turn = chat.agent.history.last().unwrap();
+                assert_eq!(turn.status, "Complete", "{own} {name} {number:?}");
+                assert_eq!(turn.cause, right.agent.history[0].cause);
+                assert_eq!(turn.text, "Low.");
+                assert_eq!(above(&chat).len(), 4, "{own} {name} {number:?}");
+                assert_eq!(shown(&chat).matches("Low.").count(), 2);
+            }
+        }
     }
 }
 

@@ -2731,8 +2731,11 @@ fn a_word_to_the_agent_that_the_record_lacks_is_read_in_the_saved_chat() {
             assert!(shown.contains(text), "{lost:?} {text}\n{shown}");
         }
     }
-    // Where the end does not say how many there were, nobody knows.
-    assert!(!after(&[], json!({"steers":null})).answer().whole());
+    // Where the end says something else than what is here, nobody knows.
+    for steers in [json!(null), json!(0), json!(1), json!(3)] {
+        let turn = after(&[], json!({"steers":steers}));
+        assert!(!turn.answer().whole() && turn.answer().complete());
+    }
 }
 
 #[test]

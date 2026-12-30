@@ -14,15 +14,18 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       Step through matches across pages of this chat, including earlier
       replies. Preserve the current page on no match or cancellation.
       Leave out of each page only what a turn below it shows whole, matched
-      by the turn's name. A part without a name stays.
+      by the turn's name. A part without a name stays. Alpha.3 reads the
+      new records and writes none of the names. A record without a name, or
+      with an empty one, counts as unnamed, so a turn that came back may
+      show twice.
 - **Verification for 21.** The [page tests](../../../apps/desktop/src/chats/page/tests.rs)
   cover turns of Axio and of another agent: the same question from two
   windows, a stopped turn, a message across pages, pictures, a turn that
   never left, one sent again, a page without names, a name that two turns
   have and a search. Tests of [each](../../../apps/desktop/src/agent/tests.rs)
   [kind](../../../apps/desktop/src/agent/other/tests.rs) of turn cover what
-  counts as whole, and a search that finds a message sent while the agent
-  worked. One with the [bundled engine](../../../apps/desktop/src/saved/tests.rs)
+  counts as whole, records that lack a line or miscount themselves, and a
+  search that finds a message sent while the agent worked. One with the [bundled engine](../../../apps/desktop/src/saved/tests.rs)
   mixes turns from Desktop with one from a terminal.
 
 - **23.** Remember the pins, archive choices and names that the user gives

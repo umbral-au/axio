@@ -34,7 +34,10 @@ A part is left out only if its turn stands whole below, which
 [`Answer::whole`](../../../apps/desktop/src/agent/report.rs) decides. The record
 was read up to its result, the question is there, and no step, text or
 word is missing. The items of a record count from 1 and each has a start
-and an end, so one that lacks such a line is not whole. A turn of more
+and an end. The result says how many items there were and how many
+messages another agent got meanwhile, as the turn's process counted. So a
+record that lacks a line of any of them is not whole, and neither is one
+whose result does not say it. A turn of more
 than 128 steps, one that was cut off before its result and a name that
 two turns have stay on the page. In doubt a turn stands twice, as a
 message that nobody sees is worse. So a part without a name always stays.
