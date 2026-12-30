@@ -18,7 +18,7 @@ use std::{
 };
 
 use axio_protocol::answer::OBSERVATION_LIMIT as ANSWER_LIMIT;
-use axio_protocol::folder::{ABOUT_LIMIT, FORMAT, START};
+use axio_protocol::folder::{self, ABOUT_LIMIT, ANSWER_PREFIX, FORMAT, PICTURE_PREFIX, START};
 const SHOWN: u64 = 16384;
 // How long a folder stays that this version cannot read.
 const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -48,9 +48,9 @@ impl About {
         json!({
             "format": FORMAT,
             "mode": match self.mode {
-                Mode::ReadOnly => "read",
-                Mode::Review => "review",
-                Mode::Alone => "alone",
+                Mode::ReadOnly => folder::READ,
+                Mode::Review => folder::REVIEW,
+                Mode::Alone => folder::ALONE,
             },
             "prompt": self.prompt,
             "pictures": pictures.iter().map(|p| json!({
@@ -73,9 +73,9 @@ impl About {
         let known = v["format"] == FORMAT;
         Ok(Self {
             mode: match v["mode"].as_str() {
-                Some("read") => Mode::ReadOnly,
-                Some("review") => Mode::Review,
-                Some("alone") => Mode::Alone,
+                Some(folder::READ) => Mode::ReadOnly,
+                Some(folder::REVIEW) => Mode::Review,
+                Some(folder::ALONE) => Mode::Alone,
                 _ if known => return Err(damaged()),
                 _ => Mode::Review,
             },
@@ -104,7 +104,7 @@ impl About {
 
 fn about(dir: &Path) -> io::Result<About> {
     let mut bytes = Vec::new();
-    disk::read(&dir.join("about"))?
+    disk::read(&dir.join(folder::ABOUT))?
         .take(ABOUT_LIMIT)
         .read_to_end(&mut bytes)?;
     About::read(&bytes)
@@ -146,7 +146,7 @@ fn folder(path: &Path, mask: u32) -> io::Result<()> {
 fn runs(data: &Path) -> io::Result<PathBuf> {
     let data = data.canonicalize()?;
     folder(&data, 0o022)?;
-    Ok(data.join("runs"))
+    Ok(data.join(folder::RUNS))
 }
 
 fn make(path: &Path) -> io::Result<()> {
@@ -237,15 +237,16 @@ impl Run {
         };
         let fill = |run: &mut Self| {
             for (picture, number) in pictures.iter().zip(1..) {
-                disk::create(&run.file(&format!("picture-{number}")))?.write_all(&picture.bytes)?;
+                disk::create(&run.file(&format!("{PICTURE_PREFIX}{number}")))?
+                    .write_all(&picture.bytes)?;
             }
             let written = about.write(pictures);
-            write!(disk::create(&run.file("about"))?, "{written}")?;
-            let present = disk::create(&run.file("desktop"))?;
+            write!(disk::create(&run.file(folder::ABOUT))?, "{written}")?;
+            let present = disk::create(&run.file(folder::PRESENCE))?;
             present.lock_shared()?;
             run.present = Some(present);
             Ok((
-                disk::create(&run.file("record"))?,
+                disk::create(&run.file(folder::RECORD))?,
                 disk::create(&run.file("errors"))?,
             ))
         };
@@ -273,7 +274,7 @@ impl Run {
             // Its other files may mean something else.
             return Ok((run, about, Some(0)));
         }
-        let path = run.file("desktop");
+        let path = run.file(folder::PRESENCE);
         let lock = |file: File| file.lock_shared().map(|()| file);
         let present = disk::read(&path)
             .and_then(lock)
@@ -290,7 +291,7 @@ impl Run {
 
     /// How many bytes the engine has written to the record.
     pub fn recorded(&self) -> io::Result<u64> {
-        Ok(fs::metadata(self.file("record"))?.len())
+        Ok(fs::metadata(self.file(folder::RECORD))?.len())
     }
 
     pub fn dir(&self) -> &Path {
@@ -320,7 +321,7 @@ impl Run {
     /// Whether question `request` was answered, and if so whether the action
     /// may run. An answer that cannot be read may have been a yes.
     pub fn answered(&self, request: u64) -> Option<bool> {
-        let file = match disk::read(&self.file(&format!("answer-{request}"))) {
+        let file = match disk::read(&self.file(&format!("{ANSWER_PREFIX}{request}"))) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
             Err(_) => return Some(true),
             Ok(file) => file,
@@ -340,7 +341,7 @@ impl Run {
 
     /// Whether anybody asked for that.
     pub fn stopping(&self) -> bool {
-        self.file("stop").exists()
+        self.file(folder::STOP).exists()
     }
 
     /// Records that the user lets the turn work on without an app. It may
@@ -354,7 +355,7 @@ impl Run {
         let draft = self.file(&format!("keep.{}", new_id()));
         let kept = disk::create(&draft)
             .and_then(|mut file| write!(file, "{}", choice(seen)))
-            .and_then(|()| fs::rename(&draft, self.file("keep")));
+            .and_then(|()| fs::rename(&draft, self.file(folder::KEEP)));
         if kept.is_err() {
             let _ = fs::remove_file(&draft);
         }
@@ -366,13 +367,13 @@ impl Run {
         if self.present.is_none() {
             return Ok(());
         }
-        clear(&self.file("keep"))
+        clear(&self.file(folder::KEEP))
     }
 
     // The engine reads the file just as strictly.
     fn kept(&self) -> Option<u64> {
         let mut text = String::new();
-        let file = disk::read(&self.file("keep")).ok()?;
+        let file = disk::read(&self.file(folder::KEEP)).ok()?;
         file.take(ANSWER_LIMIT).read_to_string(&mut text).ok()?;
         let seen = text.strip_prefix("{\"seen\":")?.strip_suffix("}\n")?;
         let seen = seen.parse().ok()?;
@@ -397,7 +398,7 @@ impl Run {
     /// The chat that the turn began, once its engine has named it.
     pub fn session(&self) -> Option<String> {
         let mut line = Vec::new();
-        BufReader::new(disk::read(&self.file("record")).ok()?.take(SHOWN))
+        BufReader::new(disk::read(&self.file(folder::RECORD)).ok()?.take(SHOWN))
             .read_until(b'\n', &mut line)
             .ok()?;
         let first: Value = serde_json::from_slice(&line).ok()?;
@@ -408,7 +409,7 @@ impl Run {
 
     /// How long the turn took, if it has ended.
     pub fn lasted(&self, started: SystemTime) -> Option<Duration> {
-        let written = self.file("record").metadata().ok()?.modified().ok()?;
+        let written = self.file(folder::RECORD).metadata().ok()?.modified().ok()?;
         written.duration_since(started).ok()
     }
 
@@ -445,7 +446,7 @@ fn free(present: &File) -> bool {
 
 /// The folders of the turns that no window follows, oldest first.
 pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
-    if !data.join("runs").try_exists()? {
+    if !data.join(folder::RUNS).try_exists()? {
         return Ok(Vec::new());
     }
     let runs = runs(data)?;
@@ -465,7 +466,7 @@ pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
     }
     dirs.sort();
     dirs.retain(|dir| {
-        let followed = disk::read(&dir.join("desktop")).is_ok_and(|file| !free(&file));
+        let followed = disk::read(&dir.join(folder::PRESENCE)).is_ok_and(|file| !free(&file));
         !followed && !discard(dir)
     });
     Ok(dirs)
@@ -475,7 +476,7 @@ pub fn left(data: &Path) -> io::Result<Vec<PathBuf>> {
 // sent, and a week later also one that this version cannot read.
 fn discard(dir: &Path) -> bool {
     let about = about(dir).ok();
-    let record = dir.join("record").try_exists().unwrap_or(true);
+    let record = dir.join(folder::RECORD).try_exists().unwrap_or(true);
     let sent = record || about.as_ref().is_some_and(|a| !a.known);
     if sent && about.is_some_and(|a| a.known) {
         return false;
@@ -522,7 +523,7 @@ pub struct Lock {
 impl Lock {
     pub fn of(dir: &Path, sent: Option<SystemTime>) -> Self {
         Self {
-            path: dir.join("lock"),
+            path: dir.join(folder::LOCK),
             file: None,
             sent,
         }
@@ -572,7 +573,7 @@ pub enum Output {
 /// Sends each line of the record, from its start until the engine has ended
 /// or `over` says that it has.
 pub fn follow(mut lock: Lock, dir: &Path, over: Arc<AtomicBool>, tx: &SyncSender<Output>) {
-    let Ok(record) = disk::read(&dir.join("record")) else {
+    let Ok(record) = disk::read(&dir.join(folder::RECORD)) else {
         let _ = tx.send(Output::Problem(super::INVALID));
         return;
     };

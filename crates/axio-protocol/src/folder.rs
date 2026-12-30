@@ -13,3 +13,17 @@ pub const LOCAL_SHARE: &str = ".local/share";
 pub const XDG_DATA_HOME: &str = "XDG_DATA_HOME";
 pub const LOCAL_APP_DATA: &str = "LOCALAPPDATA";
 pub const SESSIONS: &str = "sessions";
+
+pub const RUNS: &str = "runs";
+pub const ABOUT: &str = "about";
+pub const LOCK: &str = "lock";
+pub const PRESENCE: &str = "desktop";
+pub const KEEP: &str = "keep";
+pub const RECORD: &str = "record";
+pub const STOP: &str = "stop";
+pub const ANSWER_PREFIX: &str = "answer-";
+pub const PICTURE_PREFIX: &str = "picture-";
+
+pub const READ: &str = "read";
+pub const REVIEW: &str = "review";
+pub const ALONE: &str = "alone";

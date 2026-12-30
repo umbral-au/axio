@@ -485,3 +485,15 @@ fn a_lock_that_cannot_be_tried_says_nothing_about_its_turn() {
     };
     assert_eq!(turn.held(&odd), State::Unknown);
 }
+
+#[test]
+fn answer_and_stop_use_the_shared_file_names() {
+    use axio_protocol::folder::{ANSWER_PREFIX, STOP};
+    let data = Data::new();
+    let dir = data.turn("one", &about(example()));
+    let (run, _) = Run::open_for_agent(&data.0, "one").unwrap();
+    put(&dir.join(format!("{ANSWER_PREFIX}7")), "reply");
+    assert_eq!(run.answer(7, 64).unwrap().unwrap(), b"reply");
+    all(&data.0).unwrap()[0].stop().unwrap();
+    assert!(dir.join(STOP).is_file());
+}

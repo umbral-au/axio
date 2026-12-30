@@ -108,3 +108,14 @@ fn the_data_locations_are_stable() {
     );
     assert_eq!(SESSIONS, "sessions");
 }
+
+#[test]
+fn the_turn_file_names_and_modes_are_stable() {
+    use super::folder::*;
+    assert_eq!(
+        [RUNS, ABOUT, LOCK, PRESENCE, KEEP, RECORD, STOP],
+        ["runs", "about", "lock", "desktop", "keep", "record", "stop"]
+    );
+    assert_eq!([ANSWER_PREFIX, PICTURE_PREFIX], ["answer-", "picture-"]);
+    assert_eq!([READ, REVIEW, ALONE], ["read", "review", "alone"]);
+}
