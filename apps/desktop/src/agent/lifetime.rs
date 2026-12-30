@@ -209,10 +209,12 @@ impl Agent {
             f.stop();
             f.stopped = Some(Instant::now());
             let answer = self.history.last_mut().unwrap();
+            answer.see_refusal(&f.run);
             answer.unask();
             answer.notice.clear();
             answer.status = "Stopping";
             answer.stopped = true;
+            self.take_back();
         }
     }
 

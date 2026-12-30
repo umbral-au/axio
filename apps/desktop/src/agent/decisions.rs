@@ -89,6 +89,17 @@ impl Answer {
         }
     }
 
+    // Another window's no still ends a chat permission. A yes cannot count
+    // here, even if this window could not write the stop file.
+    pub(super) fn see_refusal(&mut self, run: &run::Run) {
+        if let Some(review) = &self.review
+            && review.other.is_some()
+            && let Ok(Some(false)) = run.answered(review.request, self.longest())
+        {
+            self.given(false, false);
+        }
+    }
+
     // How long an answer can be for the process of this turn.
     fn longest(&self) -> usize {
         if self.other.is_some() {

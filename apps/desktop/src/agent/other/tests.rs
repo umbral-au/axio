@@ -2502,21 +2502,32 @@ fn a_no_takes_back_that_the_command_is_allowed_in_the_chat() {
     assert!(!turn.chat.agent.approve_unasked(|_| false));
     assert_eq!(replied(&turn, 3), None);
 
-    // And so does one that another window gave.
-    let mut turn = Turn::new(Mode::Review);
-    let root = folder(&turn);
-    let ask = |n, tried: bool| asks(n, json!({"folder":root,"repeat":true,"tried":tried}));
-    turn.says(ask(1, false));
-    assert!(allow(&mut turn, true));
-    turn.says(ask(2, true));
-    std::fs::write(
-        turn.dir.join("answer-2"),
-        "{\"request\":2,\"allow\":false}\n",
-    )
-    .unwrap();
-    turn.chat.agent.pump();
-    assert!(turn.chat.agent.pending_review().is_none());
-    assert_eq!(turn.chat.agent.allowed(), None);
+    // The other window's no counts even if this one stops before its next read.
+    for stop in [false, true] {
+        let mut turn = Turn::new(Mode::Review);
+        let root = folder(&turn);
+        let ask = |n, tried: bool| asks(n, json!({"folder":root,"repeat":true,"tried":tried}));
+        turn.says(ask(1, false));
+        assert!(allow(&mut turn, true));
+        turn.says(ask(2, true));
+        std::fs::write(
+            turn.dir.join("answer-2"),
+            "{\"request\":2,\"allow\":false}\n",
+        )
+        .unwrap();
+        if stop {
+            let run = turn.chat.agent.target().unwrap();
+            assert!(turn.chat.agent.stop_target(run));
+            assert_eq!(turn.chat.agent.allowed(), None);
+        }
+        turn.chat.agent.pump();
+        assert!(turn.chat.agent.pending_review().is_none());
+        assert_eq!(
+            turn.chat.agent.allowed(),
+            None,
+            "stopped before reading: {stop}"
+        );
+    }
 }
 
 // Such a request never runs by itself, but a no means the command and not how
