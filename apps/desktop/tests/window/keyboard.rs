@@ -1,0 +1,545 @@
+// Where the keyboard is once a question of an agent is answered or gone. The
+// turn is made up, see `other_agents`.
+use super::agents::ready;
+use super::interaction::{draw, hold, press_approve};
+use super::other_agents::{Turn, act, until};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::press;
+use crate::turns;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+fn command(number: u64) -> Value {
+    json!({"type":"desktop.review","request":number,"tool":"agent","kind":"run",
+        "title":"Run a command","action":"make low","outside":false,"repeat":false,"note":true})
+}
+
+fn question(number: u64) -> Value {
+    json!({"type":"desktop.question","request":number,"questions":[
+        {"text":"Which?","options":[{"label":"High"},{"label":"Low"}]}]})
+}
+
+fn withdrawn(number: u64) -> Value {
+    json!({"type":"request.withdrawn","request":number})
+}
+
+fn asked(number: Option<u64>) -> impl Fn(&Axio) -> bool {
+    move |app| app.project().chat().agent.asks().map(|(_, it)| it) == number
+}
+
+// Selects the link in the reply, as Shift+Tab does.
+fn select(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, w, cx| {
+            w.focus(&gpui::Focusable::focus_handle(&app.transcript.view, cx), cx);
+            app.transcript.enter(false);
+            #[cfg(axio_appkit)]
+            assert!(app.transcript.step(false));
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+// Walks into the row of buttons with Tab, and to the one `after` the first.
+fn walk(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: usize) {
+    handle
+        .update(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    for _ in 0..20 {
+        list_key(handle, cx, "tab");
+        let there = handle.update(cx, |app, w, cx| app.card.buttons.contains_focused(w, cx));
+        if there.unwrap() {
+            for _ in 0..after {
+                list_key(handle, cx, "tab");
+            }
+            return;
+        }
+    }
+    panic!("Tab did not reach the buttons");
+}
+
+/// What nobody meant to change: the draft and, if they are open, the file and
+/// the terminal.
+#[derive(Debug, PartialEq)]
+struct Kept {
+    draft: String,
+    file: Option<String>,
+    shell: Option<String>,
+}
+
+impl Kept {
+    fn now(app: &Axio) -> Self {
+        let shell = app.work().shell();
+        Self {
+            draft: app.editor.text(),
+            file: app.project().editing().then(|| app.document.text()),
+            shell: shell.map(|shell| shell.parser.screen().contents()),
+        }
+    }
+
+    // Return does nothing where the keyboard went.
+    async fn harmless(&self, handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
+        for pressed in [false, true] {
+            if pressed {
+                list_key(handle, cx, "enter");
+                // A link opens with the next turn of the event loop.
+                let turn = Duration::from_millis(30);
+                cx.background_executor().timer(turn).await;
+                draw(handle, cx);
+            }
+            handle
+                .update(cx, |app, w, cx| {
+                    let place = [
+                        ("draft", app.editor.focused(w, cx)),
+                        ("file", app.document.focused(w, cx)),
+                        ("terminal", app.terminal_focus.is_focused(w)),
+                        ("conversation", app.transcript.focused(w, cx)),
+                    ];
+                    let place = place.iter().find(|(_, here)| *here).map(|(name, _)| *name);
+                    assert_eq!(place, Some("conversation"), "{after}, {pressed}");
+                    assert_eq!(&Self::now(app), self, "{after}");
+                    assert!(!app.confirming, "{after}");
+                })
+                .unwrap();
+        }
+    }
+
+    // Whoever clicks goes on writing.
+    fn writes_on(&self, handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(!app.document.focused(w, cx), "{after}: in the file");
+                assert!(app.editor.focused(w, cx), "{after}");
+                assert_eq!(&Self::now(app), self, "{after}");
+            })
+            .unwrap();
+    }
+}
+
+// The buttons go with their request. The next Return must not send a draft,
+// change a file, follow a link selected before or answer the request that came
+// instead. Gives the number of the next request.
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn) -> u64 {
+    turn.says(json!({"type":"item.completed","id":1,"stop":null,
+        "item":{"type":"message","text":"See [the tide](wave.txt)."}}));
+    until(handle, cx, "the reply", |app| {
+        let last = app.project().chat().agent.history.last();
+        last.is_some_and(|answer| answer.text.contains("the tide"))
+    })
+    .await;
+    select(handle, cx);
+    list_key(handle, cx, "enter");
+    until(handle, cx, "the file of the link", |app| {
+        app.project().editing()
+    })
+    .await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.project_mut().dock = None;
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("not to be sent");
+            app.capture();
+        })
+        .unwrap();
+    let mut number = answers(handle, cx, turn, 9).await;
+    // The file beside the chat would be the next place for the keyboard.
+    let sidebar = handle
+        .update(cx, |app, _, _| std::mem::take(&mut app.layout.sidebar))
+        .unwrap();
+    act(
+        handle,
+        cx,
+        Command::Files(crate::files::Command::Open("wave.txt".into())),
+    );
+    number = answers(handle, cx, turn, number).await;
+    number = lists(handle, cx, turn, number).await;
+    number = presses(handle, cx, turn, number).await;
+    number = shell(handle, cx, turn, number).await;
+    handle
+        .update(cx, |app, w, cx| {
+            app.layout.sidebar = sidebar;
+            app.project_mut().dock = None;
+            app.editor.set("", (3, "Agent prompt"), 0, "", cx);
+            app.capture();
+            app.focus_editor(w, cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    number
+}
+
+async fn answers(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    // Taken back, or another one in its place, for both kinds of card.
+    for next in [None, Some(false), Some(true)] {
+        for asks in [false, true] {
+            let says = |asks: bool, number| {
+                if asks {
+                    question(number)
+                } else {
+                    command(number)
+                }
+            };
+            select(handle, cx);
+            turn.says(says(asks, number));
+            until(handle, cx, "the card", asked(Some(number))).await;
+            walk(handle, cx, 0);
+            turn.says(withdrawn(number));
+            let then = next.map(|asks| {
+                number += 1;
+                turn.says(says(asks, number));
+                number
+            });
+            until(handle, cx, "the change of cards", asked(then)).await;
+            kept.harmless(handle, cx, "a card went away").await;
+            if let Some(then) = then {
+                ready(handle, cx).await;
+                kept.harmless(handle, cx, "another card could be answered")
+                    .await;
+                assert_eq!(turn.answer(then), None);
+                turn.says(withdrawn(then));
+                until(handle, cx, "no card", asked(None)).await;
+            }
+            number += 1;
+        }
+    }
+    // One's own answer. Decline is the third button and Allow the fourth.
+    for (tabs, allow) in [(Some(2), false), (Some(3), true), (None, true)] {
+        select(handle, cx);
+        turn.says(command(number));
+        until(handle, cx, "the command", asked(Some(number))).await;
+        ready(handle, cx).await;
+        if let Some(tabs) = tabs {
+            walk(handle, cx, tabs);
+            hold(handle, cx, "enter", 0);
+        } else {
+            press_approve(handle, cx, true, 1);
+            press_approve(handle, cx, false, 1);
+        }
+        until(handle, cx, "the answer", asked(None)).await;
+        assert_eq!(
+            turn.answer(number),
+            Some(json!({"request":number,"allow":allow}))
+        );
+        if tabs.is_some() {
+            kept.harmless(handle, cx, "answered with a key").await;
+        } else {
+            kept.writes_on(handle, cx, "answered with a click");
+        }
+        number += 1;
+    }
+    // The same for a question. Don’t answer is the second button, and with one
+    // page Send answers is the third.
+    for (name, tabs, reply) in [
+        ("no-answer", 1, json!({"allow":false})),
+        ("send-answers", 2, json!({"answers":[{"options":[1]}]})),
+    ] {
+        for key in [true, false] {
+            select(handle, cx);
+            turn.says(question(number));
+            until(handle, cx, "the question", asked(Some(number))).await;
+            let run = handle
+                .update(cx, |app, w, cx| {
+                    w.focus(&app.card.choices, cx);
+                    app.project().chat().agent.questions().unwrap().0
+                })
+                .unwrap();
+            list_key(handle, cx, "2");
+            ready(handle, cx).await;
+            if key {
+                walk(handle, cx, tabs);
+                hold(handle, cx, "enter", 0);
+            } else {
+                let id = format!("{name}-{run}-{number}-0");
+                press(handle, cx, gpui::ElementId::Name(id.into()));
+            }
+            until(handle, cx, "the reply to the question", asked(None)).await;
+            let mut reply = reply.clone();
+            reply["request"] = number.into();
+            assert_eq!(turn.answer(number), Some(reply), "{name}");
+            if key {
+                kept.harmless(handle, cx, name).await;
+            } else {
+                kept.writes_on(handle, cx, name);
+            }
+            number += 1;
+        }
+    }
+    number
+}
+
+// A list or a page in front of the card keeps the keyboard. Closing it gives
+// it back to a button, which can be gone by then or belong to another request.
+async fn lists(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    for (page, choices, replaced) in [
+        (false, false, false),
+        (false, false, true),
+        (false, true, false),
+        (true, false, false),
+        (true, false, true),
+    ] {
+        select(handle, cx);
+        turn.says(if choices {
+            question(number)
+        } else {
+            command(number)
+        });
+        until(handle, cx, "the card", asked(Some(number))).await;
+        if choices {
+            handle
+                .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
+                .unwrap();
+            draw(handle, cx);
+        } else {
+            walk(handle, cx, 2);
+        }
+        act(
+            handle,
+            cx,
+            if page {
+                Command::Activity(crate::activity::Command::List)
+            } else {
+                Command::Commands
+            },
+        );
+        turn.says(withdrawn(number));
+        let then = replaced.then(|| {
+            number += 1;
+            turn.says(command(number));
+            number
+        });
+        until(handle, cx, "the change behind the list", asked(then)).await;
+        handle
+            .update(cx, |app, w, cx| {
+                let list = match &app.page {
+                    Some(page) => page.list.focus.is_focused(w),
+                    None => app.field.focused(w, cx),
+                };
+                assert!(app.covered() && list, "the list lost the keyboard");
+            })
+            .unwrap();
+        list_key(handle, cx, "escape");
+        draw(handle, cx);
+        assert!(!handle.read_with(cx, |app, _| app.covered()).unwrap());
+        kept.harmless(handle, cx, "a list was in front").await;
+        if let Some(then) = then {
+            ready(handle, cx).await;
+            kept.harmless(handle, cx, "another card behind a list")
+                .await;
+            assert_eq!(turn.answer(then), None);
+            turn.says(withdrawn(then));
+            until(handle, cx, "no card", asked(None)).await;
+        }
+        number += 1;
+    }
+    number
+}
+
+// A press that comes to nothing, and buttons that take the place of others.
+async fn presses(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    select(handle, cx);
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    ready(handle, cx).await;
+    press_approve(handle, cx, true, 1);
+    turn.says(withdrawn(number));
+    until(handle, cx, "no command", asked(None)).await;
+    press_approve(handle, cx, false, 1);
+    kept.harmless(handle, cx, "gone under the pointer").await;
+    assert_eq!(turn.answer(number), None);
+    number += 1;
+    // Too long to allow at once, so the first button only opens it.
+    let mut long = command(number);
+    long["action"] = "make low\n".repeat(30).trim_end().into();
+    turn.says(long);
+    until(handle, cx, "the long command", asked(Some(number))).await;
+    let open = |app: &Axio| {
+        let review = app.project().chat().agent.pending_review();
+        review.is_some_and(|(_, review)| review.open)
+    };
+    walk(handle, cx, 3);
+    hold(handle, cx, "enter", 0);
+    until(handle, cx, "the whole command", open).await;
+    kept.harmless(handle, cx, "opened with a key").await;
+    press(handle, cx, "back-chat");
+    until(handle, cx, "the chat", |app| !open(app)).await;
+    kept.writes_on(handle, cx, "back with a click");
+    press(handle, cx, "review-action");
+    until(handle, cx, "the whole command", open).await;
+    kept.writes_on(handle, cx, "opened with a click");
+    assert_eq!(turn.answer(number), None);
+    turn.says(withdrawn(number));
+    until(handle, cx, "no long command", asked(None)).await;
+    number + 1
+}
+
+// Waits until the shell writes nothing more, and gives what is there.
+async fn settled(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Kept {
+    let end = Instant::now() + Duration::from_secs(10);
+    let (mut last, mut since) = (None, Instant::now());
+    loop {
+        draw(handle, cx);
+        let now = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+        if last.as_ref() != Some(&now) {
+            (last, since) = (Some(now), Instant::now());
+        } else if since.elapsed() > Duration::from_millis(250) {
+            return now;
+        }
+        assert!(Instant::now() < end, "the shell went on writing");
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+    }
+}
+
+// Return in the terminal runs what is typed there. A question that goes must
+// not give it the keyboard, whether it was used last, is all that is open or
+// fills the window. Only who is writing there stays.
+async fn shell(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    mut number: u64,
+) -> u64 {
+    let terminal = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, _| app.terminal_focus.is_focused(w))
+            .unwrap()
+    };
+    let run = handle
+        .update(cx, |app, w, cx| {
+            app.show_terminal(w, cx);
+            app.send_keys(b"echo high-tide", w, cx);
+            app.project().chat().agent.target().unwrap()
+        })
+        .unwrap();
+    until(handle, cx, "the typed command", |app| {
+        let shell = Kept::now(app).shell;
+        shell.is_some_and(|text| text.contains("high-tide"))
+    })
+    .await;
+    for file in [true, false] {
+        if !file {
+            handle
+                .update(cx, |app, _, _| app.project_mut().dock = None)
+                .unwrap();
+        }
+        let kept = settled(handle, cx).await;
+        assert_eq!(kept.file.is_some(), file);
+        for how in ["taken back", "behind a list", "a key", "a click"] {
+            handle
+                .update(cx, |app, w, cx| w.focus(&app.terminal_focus, cx))
+                .unwrap();
+            turn.says(command(number));
+            until(handle, cx, "the command", asked(Some(number))).await;
+            assert!(terminal(cx), "a question took the keyboard");
+            if how == "a click" {
+                let id = format!("decline-{run}-{number}");
+                press(handle, cx, gpui::ElementId::Name(id.into()));
+            } else {
+                walk(handle, cx, 2);
+            }
+            match how {
+                "a key" => hold(handle, cx, "enter", 0),
+                "a click" => {}
+                _ => {
+                    if how == "behind a list" {
+                        act(handle, cx, Command::Commands);
+                    }
+                    turn.says(withdrawn(number));
+                }
+            }
+            until(handle, cx, "no command", asked(None)).await;
+            if how == "behind a list" {
+                list_key(handle, cx, "escape");
+                draw(handle, cx);
+            }
+            let after = format!("{how} beside a terminal");
+            if how == "a click" {
+                kept.writes_on(handle, cx, &after);
+            } else {
+                kept.harmless(handle, cx, &after).await;
+            }
+            assert_eq!(settled(handle, cx).await, kept, "{after}");
+            number += 1;
+        }
+    }
+    act(
+        handle,
+        cx,
+        Command::Terminal(crate::terminal::Command::Expand),
+    );
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    turn.says(withdrawn(number));
+    until(handle, cx, "no command", asked(None)).await;
+    assert!(terminal(cx), "who writes in the terminal lost the keyboard");
+    number += 1;
+    // The list of commands offers this one also over a large terminal.
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    let kept = settled(handle, cx).await;
+    act(
+        handle,
+        cx,
+        Command::Turns(turns::Command::DeclineNote(run, number)),
+    );
+    handle
+        .update(cx, |app, w, cx| {
+            app.field
+                .set("Wait for the ebb", (25, "Note for the agent"), 0, "", cx);
+            app.choose(w, cx);
+            assert!(app.confirming);
+        })
+        .unwrap();
+    draw(handle, cx);
+    super::access::answer(handle, cx, 1).await;
+    until(handle, cx, "the note", asked(None)).await;
+    assert_eq!(
+        turn.answer(number),
+        Some(json!({"request":number,"allow":false,"note":"Wait for the ebb"}))
+    );
+    assert!(!terminal(cx), "a sent note gave the terminal the keyboard");
+    list_key(handle, cx, "enter");
+    assert_eq!(settled(handle, cx).await, kept, "after a sent note");
+    act(
+        handle,
+        cx,
+        Command::Terminal(crate::terminal::Command::Expand),
+    );
+    let id = handle
+        .read_with(cx, |app, _| app.work().terminals.current().unwrap())
+        .unwrap();
+    act(
+        handle,
+        cx,
+        Command::Terminal(crate::terminal::Command::Close(id)),
+    );
+    if handle.read_with(cx, |app, _| app.confirming).unwrap() {
+        super::access::answer(handle, cx, 1).await;
+    }
+    handle
+        .update(cx, |app, _, _| {
+            assert_eq!(app.work().terminals.list().count(), 0);
+            app.work_mut().panel = false;
+        })
+        .unwrap();
+    number + 1
+}

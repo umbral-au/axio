@@ -5,6 +5,7 @@ pub mod deletion;
 pub mod editor;
 pub mod history;
 pub mod interaction;
+mod keyboard;
 pub mod launch;
 pub mod notify;
 pub mod other_agents;
