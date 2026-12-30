@@ -2,6 +2,7 @@
 //! open it.
 use crate::places::{data_dir, reject};
 use axio_files::digest::fingerprint;
+use axio_files::secrets::{credentials, known_secret, opaque, readable, tokens};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -13,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(crate) mod dictionary;
 pub(crate) mod last_choice;
 pub(crate) mod notifications;
+pub(crate) mod setup;
 pub(crate) mod speech;
 mod store;
 #[cfg(windows)]

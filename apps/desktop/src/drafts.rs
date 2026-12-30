@@ -6,9 +6,8 @@ use crate::project::{self, Buffer, Conflict, Project};
 #[cfg(all(test, windows))]
 use crate::storage::windows;
 use crate::storage::{Location, Store, TTL, Version, apart, last_choice, session_key};
-pub(crate) use crate::storage::{dictionary, notifications, now, private, speech};
+pub(crate) use crate::storage::{dictionary, notifications, now, private, setup, speech};
 pub(crate) use axio_files::digest::fingerprint;
-use axio_files::secrets::{credentials, known_secret, opaque, tokens};
 pub(crate) use axio_files::secrets::{readable, sensitive, sensitive_name, sensitive_path};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -30,7 +29,6 @@ pub use place::{Keep, Left, Place, Row};
 mod queues;
 pub use queues::Queues;
 pub mod recent;
-pub mod setup;
 pub mod unfinished;
 pub(crate) use layout::Layout;
 pub use layout::Panes;
