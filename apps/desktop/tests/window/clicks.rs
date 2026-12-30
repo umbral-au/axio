@@ -1,5 +1,6 @@
 //! Click a control that goes away, then use the keyboard. Both text renderers.
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, output::click, settle};
+use crate::find;
 use crate::{changes::Scope, keys::hint, runner::prepare_viewport};
 use gpui::{AnyWindowHandle, App, Bounds, ElementId, Pixels, Size, Window, px, size};
 use std::{
@@ -456,14 +457,22 @@ pub async fn run(
     press(handle, cx, "dismiss");
     trial.saves(cx, "Dismiss");
     for (open, id, name) in [
-        (Command::ShowFind, "find-close", "Done in Find"),
-        (Command::ShowFind, "show-replace", "Replace in Find"),
+        (
+            Command::Find(find::Command::Show),
+            "find-close",
+            "Done in Find",
+        ),
+        (
+            Command::Find(find::Command::Show),
+            "show-replace",
+            "Replace in Find",
+        ),
     ] {
         trial.edit(cx);
         act(handle, cx, open);
         press(handle, cx, id);
         trial.saves(cx, name);
-        act(handle, cx, Command::CloseFind);
+        act(handle, cx, Command::Find(find::Command::Close));
     }
 
     // The sidebar and the header.

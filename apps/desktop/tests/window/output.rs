@@ -1,6 +1,6 @@
 //! Both text renderers, with a disposable shell and synthetic terminal rows.
 use super::list_key;
-use crate::{Axio, Command, keys, terminal::Terminal};
+use crate::{Axio, Command, find, keys, terminal::Terminal};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput,
     WindowHandle,
@@ -175,7 +175,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             shell
                 .parser
                 .process("other\r\npassword=example\r\ncompiler 🪸\r\n".as_bytes());
-            app.act(Command::FindOutput, w, cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
             app.find.field.set("example", 6, 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "1 of 1");
@@ -191,7 +191,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.update_find(0);
             assert_eq!(app.find.count, "1 of 1");
             let stale = app.output_target(cx);
-            app.act(Command::FindOutput, w, cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
             app.update_find(0);
             app.act(Command::AddOutput(stale), w, cx);
             assert_eq!(
@@ -398,12 +398,12 @@ async fn locations(handle: WindowHandle<Axio>, cx: &mut AsyncApp, draw: impl Fn(
     handle
         .update(cx, |app, w, cx| {
             select(app, "other.txt:1:8");
-            app.act(Command::FindOutput, w, cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
             app.find.field.set("other.txt:1:8", 6, 0, "", cx);
             app.update_find(0);
             assert_eq!(app.find.count, "1 of 1");
             let old = app.output_target(cx);
-            app.act(Command::FindOutput, w, cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
             app.update_find(0);
             app.act(Command::OpenOutput(old), w, cx);
             assert!(app.find.output.is_some());
@@ -1038,7 +1038,7 @@ async fn exercise_pair(
             app.field.set("Focus other terminal pane", 8, 0, "", cx);
             app.choose(w, cx);
             assert_eq!(app.work().terminals.current(), Some(second));
-            app.act(Command::FindOutput, w, cx);
+            app.act(Command::Find(find::Command::Output), w, cx);
             assert!(app.find.output.is_some());
         })
         .unwrap();
@@ -1047,7 +1047,7 @@ async fn exercise_pair(
     assert!(PANES.take().is_empty(), "snapshot must replace both panes");
     let new = handle
         .update(cx, |app, w, cx| {
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             app.work().terminals.partner().unwrap()
         })
         .unwrap();

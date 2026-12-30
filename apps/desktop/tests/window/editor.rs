@@ -2,7 +2,7 @@
 #[cfg(target_os = "macos")]
 use super::accessible;
 use super::list_key;
-use crate::{Axio, Command};
+use crate::{Axio, Command, find};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, MouseDownEvent, MouseUpEvent, PlatformInput, WindowHandle,
     px,
@@ -311,7 +311,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             assert!(app.open(&folder, w, cx));
             app.display(w, cx);
             app.act(Command::File("island.txt".into()), w, cx);
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             app.find.field.set("sea", 6, 3, "", cx);
             app.find
                 .replacement
@@ -319,7 +319,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
                 .unwrap()
                 .set("bay", 11, 3, "", cx);
             app.document.raw.borrow_mut().select(7, 7);
-            app.act(Command::ReplaceOne, w, cx);
+            app.act(Command::Find(find::Command::ReplaceOne), w, cx);
             assert_eq!(app.document.text(), text);
             assert_eq!(app.document.selection(), Some(0..3));
             w.focus(
@@ -344,7 +344,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
                     .is_some_and(|f| f.focused(w, cx) && f.text() == "bay"),
                 "saving lost Replace focus"
             );
-            app.act(Command::ReplaceAll, w, cx);
+            app.act(Command::Find(find::Command::ReplaceAll), w, cx);
             assert_eq!(app.document.text(), "bay one\nbay two\nbay three");
             assert!(app.document.focused(w, cx), "Replace all lost Undo");
         })
@@ -353,8 +353,8 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.document.text(), "bay one\nsea two\nsea three");
-            app.act(Command::CloseFind, w, cx);
-            app.act(Command::ShowFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
         })
         .unwrap();
     for chord in [hint("cmd-alt-s", "ctrl-alt-s"), hint("cmd-b", "ctrl-b")] {
@@ -372,7 +372,7 @@ fn replace_and_close(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &std::
             app.editor.raw.borrow_mut().insert("unrelated draft");
             app.document.select_all();
             app.document.raw.borrow_mut().insert("my edit");
-            app.act(Command::ShowFind, w, cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
             assert!(app.find.field.focused(w, cx));
             app.prepare(&Command::CloseFile);
             let target = app.file_resolution(w, cx).unwrap();

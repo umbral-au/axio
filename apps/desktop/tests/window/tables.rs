@@ -513,20 +513,20 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         Command::ToggleDictationStyle;
         Command::NextSpelling;
         Command::DictationWords;
-        Command::FindOutput;
-        Command::SelectOutput;
-        Command::ShowReplace, ShowReplace;
-        Command::ReplaceOne, ReplaceOne;
-        Command::ReplaceAll;
-        Command::ShowFind, ShowFind;
-        Command::MatchCase, MatchCase;
-        Command::WholeWord, WholeWord;
-        Command::FindSelection, FindSelection;
+        Command::Find(find::Command::Output);
+        Command::Find(find::Command::SelectOutput);
+        Command::Find(find::Command::ShowReplace), ShowReplace;
+        Command::Find(find::Command::ReplaceOne), ReplaceOne;
+        Command::Find(find::Command::ReplaceAll);
+        Command::Find(find::Command::Show), ShowFind;
+        Command::Find(find::Command::MatchCase), MatchCase;
+        Command::Find(find::Command::WholeWord), WholeWord;
+        Command::Find(find::Command::Selection), FindSelection;
         Command::EditLines(project::lines::Action::Down, lines()), MoveLinesDown;
         Command::EditLines(project::lines::Action::Duplicate, lines()), DuplicateLines;
-        Command::FindNext, FindNext;
-        Command::FindPrevious, FindPrevious;
-        Command::CloseFind, CloseFind;
+        Command::Find(find::Command::Next), FindNext;
+        Command::Find(find::Command::Previous), FindPrevious;
+        Command::Find(find::Command::Close), CloseFind;
         Command::Terminal, ShowTerminal;
         Command::TallerTerminal, TallerTerminal;
         Command::ShorterTerminal, ShorterTerminal;
@@ -640,11 +640,11 @@ const STATES: &[(&str, Prepare)] = &[
         },
     ),
     ("Find is open in the file", |app, w, cx| {
-        app.act(Command::ShowFind, w, cx)
+        app.act(Command::Find(find::Command::Show), w, cx)
     }),
     ("The terminal is open to read and find", |app, w, cx| {
         app.act(Command::Terminal, w, cx);
-        app.act(Command::FindOutput, w, cx);
+        app.act(Command::Find(find::Command::Output), w, cx);
     }),
     ("The chat search has words in it", |app, w, cx| {
         app.act(Command::Search, w, cx);

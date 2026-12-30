@@ -544,12 +544,12 @@ impl Picker {
                     (
                         "Find in file or conversation",
                         keys::hint("⌘F", "Ctrl+F"),
-                        ShowFind,
+                        Find(find::Command::Show),
                     ),
                     (
                         "Find and replace in file",
                         keys::hint("⌥⌘F", "Ctrl+Alt+F"),
-                        ShowReplace,
+                        Find(find::Command::ShowReplace),
                     ),
                     (
                         "Jump to latest reply",

@@ -3,6 +3,7 @@
 //! A table never changes because a command gets another name or moves into the
 //! enum of its area. Only the two sides on the right of its label change here:
 //! what the label means now and, for a command that carries data, one of it.
+use crate::find;
 use crate::picker::{Filter, branches::Purpose, search::replace::Action as Edit, setup::Act};
 use crate::{Command, changes::Scope, notify::Kind, project::lines, turn_files};
 #[cfg(test)]
@@ -117,22 +118,22 @@ labels! {
     #[cfg(feature = "voice-local")] "ToggleReplies" [Command::ToggleReplies];
     #[cfg(feature = "voice-local")] "StartConversation" [Command::StartConversation];
     #[cfg(feature = "voice-local")] "SpeakNow" [Command::SpeakNow];
-    "FindOutput" [Command::FindOutput];
-    "SelectOutput" [Command::SelectOutput];
-    "ShowReplace" [Command::ShowReplace];
-    "ReplaceOne" [Command::ReplaceOne];
-    "ReplaceAll" [Command::ReplaceAll];
-    "ShowFind" [Command::ShowFind];
-    "MatchCase" [Command::MatchCase];
-    "WholeWord" [Command::WholeWord];
-    "FindSelection" [Command::FindSelection];
+    "FindOutput" [Command::Find(find::Command::Output)];
+    "SelectOutput" [Command::Find(find::Command::SelectOutput)];
+    "ShowReplace" [Command::Find(find::Command::ShowReplace)];
+    "ReplaceOne" [Command::Find(find::Command::ReplaceOne)];
+    "ReplaceAll" [Command::Find(find::Command::ReplaceAll)];
+    "ShowFind" [Command::Find(find::Command::Show)];
+    "MatchCase" [Command::Find(find::Command::MatchCase)];
+    "WholeWord" [Command::Find(find::Command::WholeWord)];
+    "FindSelection" [Command::Find(find::Command::Selection)];
     "EditLines.Up" [Command::EditLines(lines::Action::Up, _)] => Command::EditLines(lines::Action::Up, lines());
     "EditLines.Down" [Command::EditLines(lines::Action::Down, _)] => Command::EditLines(lines::Action::Down, lines());
     "EditLines.Duplicate" [Command::EditLines(lines::Action::Duplicate, _)] => Command::EditLines(lines::Action::Duplicate, lines());
     "EditLines.Comment" [Command::EditLines(lines::Action::Comment, _)] => Command::EditLines(lines::Action::Comment, lines());
-    "FindNext" [Command::FindNext];
-    "FindPrevious" [Command::FindPrevious];
-    "CloseFind" [Command::CloseFind];
+    "FindNext" [Command::Find(find::Command::Next)];
+    "FindPrevious" [Command::Find(find::Command::Previous)];
+    "CloseFind" [Command::Find(find::Command::Close)];
     "Pick" [Command::Pick];
     "Terminal" [Command::Terminal];
     "TallerTerminal" [Command::TallerTerminal];

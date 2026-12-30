@@ -1,5 +1,6 @@
 mod agent;
 mod api_key;
+mod areas;
 mod ask;
 mod attention;
 mod changes;
@@ -64,6 +65,10 @@ mod writing;
 
 use dictation::Ended;
 use editor::Editor;
+use find::{
+    CloseFind, FindNext, FindPrevious, FindSelection, MatchCase, ReplaceOne, ShowFind, ShowReplace,
+    WholeWord,
+};
 use gpui::{
     App, Bounds, Context, Focusable, KeyBinding, Menu, MenuItem, OsAction, PathPromptOptions,
     PromptButton, PromptLevel, QuitMode, Window, WindowBounds, WindowOptions, actions, point,
@@ -110,19 +115,10 @@ actions!(
         ShowFiles,
         ShowChanges,
         FindChat,
-        ShowFind,
-        MatchCase,
-        WholeWord,
-        FindSelection,
         MoveLinesUp,
         MoveLinesDown,
         DuplicateLines,
         ToggleLineComment,
-        ShowReplace,
-        ReplaceOne,
-        FindNext,
-        FindPrevious,
-        CloseFind,
         StartChat,
         CancelField,
         AskAgent,
@@ -263,19 +259,8 @@ enum Command {
     StartConversation,
     #[cfg(feature = "voice-local")]
     SpeakNow,
-    FindOutput,
-    SelectOutput,
-    ShowReplace,
-    ReplaceOne,
-    ReplaceAll,
-    ShowFind,
-    MatchCase,
-    WholeWord,
-    FindSelection,
+    Find(find::Command),
     EditLines(project::lines::Action, project::lines::Target),
-    FindNext,
-    FindPrevious,
-    CloseFind,
     Pick,
     Terminal,
     TallerTerminal,
@@ -1729,13 +1714,7 @@ impl Axio {
             return;
         }
         let cmd = self.pull_key(cmd, window, cx);
-        // The text of a chat is not on screen, so Find looks through the page.
-        let cmd = match cmd {
-            Command::ShowFind if self.page.is_some() && self.picker.is_none() => {
-                Command::ActivityFilter(picker::Filter::All)
-            }
-            cmd => cmd,
-        };
+        let cmd = cmd.of().and_then(|own| own.stands_for(self)).unwrap_or(cmd);
         // A different command cancels pending reads, never an approved write.
         self.git_check = None;
         self.file_offer.take();
@@ -2071,19 +2050,7 @@ impl Axio {
                     self.focus_editor(window, cx);
                 }
             }
-            Command::FindOutput
-            | Command::SelectOutput
-            | Command::ShowReplace
-            | Command::ReplaceOne
-            | Command::ReplaceAll
-            | Command::ShowFind
-            | Command::FindSelection
-            | Command::FindNext
-            | Command::FindPrevious
-            | Command::CloseFind => self.find_action(cmd, window, cx),
-            Command::MatchCase | Command::WholeWord => {
-                self.toggle_find_filter(matches!(cmd, Command::MatchCase), window, cx)
-            }
+            Command::Find(cmd) => self.run_find(cmd, window, cx),
             Command::RefreshChat => self.read_saved_page(workspace::SavedRead::Refresh, window, cx),
             Command::Latest => {
                 self.act(Command::Draft, window, cx);

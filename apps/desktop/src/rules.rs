@@ -96,6 +96,9 @@ impl Open {
 
 impl Command {
     pub fn rules(&self, open: &Open) -> Rules {
+        if let Some(own) = self.of() {
+            return own.rules(open);
+        }
         let refreshes = open.settings && keeps_settings(self);
         let words = keeps_words(self);
         Rules {
@@ -117,8 +120,6 @@ impl Command {
             stops_reply: stops_reply(self),
             before: if quiet(self) {
                 Before::Nothing
-            } else if is_find(self) {
-                Before::Dictation
             } else {
                 Before::All
             },
@@ -186,8 +187,6 @@ fn keeps_list(cmd: &Command) -> bool {
             | Command::FollowUps
             | Command::MoveDraft
             | Command::MoveDraftTo(_)
-            | Command::MatchCase
-            | Command::WholeWord
             | Command::ProjectEdit(_)
             | Command::RemoveFollowUp(_)
             | Command::SwitchWorktree
@@ -223,7 +222,7 @@ fn uncovers(cmd: &Command, open: &Open) -> OnPage {
 fn quiet(cmd: &Command) -> bool {
     cmd.changes_text_size()
         || match cmd {
-            Command::MatchCase | Command::WholeWord | Command::Voice(_) => true,
+            Command::Voice(_) => true,
             #[cfg(feature = "voice-local")]
             Command::ToggleReplies | Command::StartConversation | Command::SpeakNow => true,
             _ => false,
@@ -251,23 +250,6 @@ fn stops_reply(cmd: &Command) -> bool {
             | Command::CloseWindow
             | Command::Ask
             | Command::Stop
-    )
-}
-
-/// These belong to Find itself.
-fn is_find(cmd: &Command) -> bool {
-    matches!(
-        cmd,
-        Command::FindOutput
-            | Command::SelectOutput
-            | Command::ShowReplace
-            | Command::ReplaceOne
-            | Command::ReplaceAll
-            | Command::ShowFind
-            | Command::FindSelection
-            | Command::FindNext
-            | Command::FindPrevious
-            | Command::CloseFind
     )
 }
 

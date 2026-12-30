@@ -1,6 +1,6 @@
 // These trials dispatch only to the disposable workspace.
 use super::list_key;
-use crate::{Axio, Command, decision, terminal};
+use crate::{Axio, Command, decision, find, terminal};
 use gpui::{
     AnyWindowHandle, AsyncApp, Bounds, Pixels, PlatformInput, PromptButton, PromptLevel,
     ScrollDelta, ScrollEvent, WindowHandle, point, px,
@@ -798,7 +798,7 @@ pub async fn short_layout(handle: WindowHandle<Axio>, available: Pixels, cx: &mu
             app.editor.raw.borrow_mut().insert("a follow-up");
             app.act(Command::QueueFollowUp, w, cx);
             app.act(Command::File("wave.txt".into()), w, cx);
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert!(app.find.surface.is_some() && app.find.replacement.is_some());
             app.manage = true;
             app.fail("Long file error. ".repeat(80));

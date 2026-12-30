@@ -15,6 +15,7 @@ pub mod tables;
 pub mod worktree_removal;
 pub mod worktree_setup;
 pub mod worktree_trash;
+use crate::find;
 use crate::runner::{checked, list_key, prepare_viewport};
 // Dispatch only to the fixture window. No desktop input injection, clipboard
 // access, live provider or microphone is needed.
@@ -2185,7 +2186,7 @@ fn pages(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "down");
     interaction::draw(handle, cx);
     assert_eq!(row(cx), Some(last));
-    act(cx, Command::ShowFind);
+    act(cx, Command::Find(find::Command::Show));
     handle
         .read_with(cx, |app, _| {
             assert!(app.picker.as_ref().is_some_and(|p| p.activity.is_some()));

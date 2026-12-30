@@ -1,6 +1,6 @@
 //! Keyboard decisions made before the directory scan or field change lands.
 use super::list_key;
-use crate::{Axio, Command};
+use crate::{Axio, Command, find};
 #[cfg(not(axio_appkit))]
 use gpui::EntityInputHandler;
 use gpui::{AsyncApp, Focusable, Pixels, Size, WindowHandle};
@@ -462,7 +462,7 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::File("wave.txt".into()), w, cx);
-            app.act(Command::ShowFind, w, cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
             assert_eq!(app.find.field.text(), "ocean");
             assert_eq!(
                 app.find.field.selection(),
@@ -479,8 +479,8 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 field.replace_text_in_range(None, "lagoon", w, cx);
             });
             assert_eq!(app.find.field.text(), "lagoon");
-            app.act(Command::FindNext, w, cx);
-            app.act(Command::FindNext, w, cx);
+            app.act(Command::Find(find::Command::Next), w, cx);
+            app.act(Command::Find(find::Command::Next), w, cx);
             assert_eq!(app.find.count, "2 of 2");
         })
         .unwrap();
@@ -493,7 +493,7 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 app.find.count, "2 of 2",
                 "late typing notification undid Find Next"
             );
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert_eq!(app.find.count, "2 of 2", "Replace moved the selected match");
             app.find
                 .replacement
@@ -504,12 +504,12 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                 &app.find.replacement.as_ref().unwrap().view.focus_handle(cx),
                 cx,
             );
-            app.act(Command::ShowFind, w, cx);
+            app.act(Command::Find(find::Command::Show), w, cx);
             assert_eq!(app.find.replacement.as_ref().unwrap().text(), "bay");
-            app.act(Command::ReplaceOne, w, cx);
+            app.act(Command::Find(find::Command::ReplaceOne), w, cx);
             assert_eq!(app.document.text(), "lagoon\nx\nbay\n");
             app.focus_surface(w, cx);
-            app.act(Command::FindSelection, w, cx);
+            app.act(Command::Find(find::Command::Selection), w, cx);
             assert_eq!(app.find.replacement.as_ref().unwrap().text(), "bay");
             #[cfg(axio_appkit)]
             // SAFETY: use only the disposable document's undo manager.
@@ -520,15 +520,15 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.document.raw.borrow_mut().history(false);
             assert_eq!(app.document.text(), "lagoon\nx\nlagoon\n");
             app.act(Command::File("main.rs".into()), w, cx);
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert_eq!(
                 app.find.replacement.as_ref().unwrap().text(),
                 "bay",
                 "lost the replacement while keeping its query"
             );
-            app.act(Command::CloseFind, w, cx);
+            app.act(Command::Find(find::Command::Close), w, cx);
             app.find.field.set("three", 6, 5, "", cx);
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert!(app.find.replacement.as_ref().unwrap().text().is_empty());
             app.find
                 .replacement
@@ -540,7 +540,7 @@ async fn replace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.open(&other, w, cx));
             app.display(w, cx);
             app.act(Command::File("other.txt".into()), w, cx);
-            app.act(Command::ShowReplace, w, cx);
+            app.act(Command::Find(find::Command::ShowReplace), w, cx);
             assert!(
                 app.find.replacement.as_ref().unwrap().text().is_empty(),
                 "replacement text followed the query across projects"

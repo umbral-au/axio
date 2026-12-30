@@ -764,7 +764,7 @@ fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<
         if short { "Aa" } else { "Match case" },
         keys::hint("Match case (⇧⌘C)", "Match case (Ctrl+Shift+C)"),
         options.match_case,
-        Command::MatchCase,
+        Command::Find(find::Command::MatchCase),
         cx,
     ))
     .child(toggle(
@@ -772,7 +772,7 @@ fn search_filters(r: Div, options: find::Options, short: bool, cx: &mut Context<
         if short { "Word" } else { "Whole word" },
         keys::hint("Whole word (⇧⌘B)", "Whole word (Ctrl+Shift+B)"),
         options.whole_word,
-        Command::WholeWord,
+        Command::Find(find::Command::WholeWord),
         cx,
     ))
 }
@@ -1746,9 +1746,15 @@ impl Render for Axio {
                         document && !p.review && self.find.replacement.is_none(),
                         |s| {
                             s.child(
-                                button("show-replace", "", Icon::Pen, Command::ShowReplace, cx)
-                                    .when(tight, |b| b.px(px(3.)))
-                                    .aria_label("Find and replace in file"),
+                                button(
+                                    "show-replace",
+                                    "",
+                                    Icon::Pen,
+                                    Command::Find(find::Command::ShowReplace),
+                                    cx,
+                                )
+                                .when(tight, |b| b.px(px(3.)))
+                                .aria_label("Find and replace in file"),
                             )
                         },
                     )
@@ -1757,7 +1763,7 @@ impl Render for Axio {
                             "find-prev",
                             if short { "" } else { "Previous" },
                             Icon::Up,
-                            Command::FindPrevious,
+                            Command::Find(find::Command::Previous),
                             cx,
                         )
                         .when(tight, |b| b.px(px(3.)))
@@ -1768,7 +1774,7 @@ impl Render for Axio {
                             "find-next",
                             if short { "" } else { "Next" },
                             Icon::Down,
-                            Command::FindNext,
+                            Command::Find(find::Command::Next),
                             cx,
                         )
                         .when(tight, |b| b.px(px(3.)))
@@ -1779,7 +1785,7 @@ impl Render for Axio {
                             "find-close",
                             if short { "" } else { "Done" },
                             Icon::Close,
-                            Command::CloseFind,
+                            Command::Find(find::Command::Close),
                             cx,
                         )
                         .when(tight, |b| b.px(px(3.)))
@@ -1813,14 +1819,14 @@ impl Render for Axio {
                             "replace",
                             "Replace",
                             Icon::Pen,
-                            Command::ReplaceOne,
+                            Command::Find(find::Command::ReplaceOne),
                             cx,
                         ))
                         .child(button(
                             "replace-all",
                             "Replace all",
                             Icon::Pen,
-                            Command::ReplaceAll,
+                            Command::Find(find::Command::ReplaceAll),
                             cx,
                         )),
                 )
@@ -1848,7 +1854,7 @@ impl Render for Axio {
                 cx.listener(|app, _: &$action, window, cx| app.act(Command::$cmd, window, cx))
             };
         }
-        question::followed(row())
+        find::hear(question::followed(row()), cx)
             .size_full()
             .key_context("Axio")
             // The editor can own keyboard focus while the pointer is over the grid.
@@ -1974,15 +1980,6 @@ impl Render for Axio {
                     app.act(Command::RemoveFollowUp(item), window, cx);
                 }
             }))
-            .on_action(handle!(ShowFind, ShowFind))
-            .on_action(handle!(MatchCase, MatchCase))
-            .on_action(handle!(WholeWord, WholeWord))
-            .on_action(handle!(FindSelection, FindSelection))
-            .on_action(handle!(ShowReplace, ShowReplace))
-            .on_action(handle!(ReplaceOne, ReplaceOne))
-            .on_action(handle!(FindNext, FindNext))
-            .on_action(handle!(FindPrevious, FindPrevious))
-            .on_action(handle!(CloseFind, CloseFind))
             .on_action(handle!(StartChat, NewChat))
             .on_action(handle!(CancelField, CancelField))
             .on_action(handle!(AskAgent, Ask))
@@ -2372,14 +2369,14 @@ impl Axio {
                             "refresh-output",
                             "Refresh",
                             Icon::Reload,
-                            Command::FindOutput,
+                            Command::Find(find::Command::Output),
                             cx,
                         ))
                         .child(button(
                             "live-output",
                             "Back to shell",
                             Icon::Terminal,
-                            Command::CloseFind,
+                            Command::Find(find::Command::Close),
                             cx,
                         )),
                 )
@@ -2403,7 +2400,7 @@ impl Axio {
                     "find-output",
                     if compact { "" } else { "Find" },
                     Icon::Search,
-                    Command::FindOutput,
+                    Command::Find(find::Command::Output),
                     cx,
                 )
                 .aria_label("Find and copy terminal output"),
@@ -2636,7 +2633,7 @@ impl Axio {
                 }
             }))
             .on_action(cx.listener(|app, _: &SelectAll, window, cx| {
-                app.act(Command::SelectOutput, window, cx)
+                app.act(Command::Find(find::Command::SelectOutput), window, cx)
             }))
             .on_action(cx.listener(|app, _: &Paste, window, cx| {
                 let Some(t) = app.work().shell() else {

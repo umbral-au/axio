@@ -605,7 +605,7 @@ impl Axio {
             self.project_mut().chat_mut().reveal_prompt(&lower);
             self.sync_transcript();
             self.find.field.set(query, 6, 0, "", cx);
-            self.find_action(Command::ShowFind, window, cx);
+            self.run_find(find::Command::Show, window, cx);
             self.update_find(3);
         }
     }
@@ -627,7 +627,7 @@ impl Axio {
         }
         let ordinal = found?;
         self.find.field.set(query, 6, 0, "", cx);
-        self.find_action(Command::ShowFind, window, cx);
+        self.run_find(find::Command::Show, window, cx);
         if matches!(
             self.find.surface,
             Some(find::Surface::Conversation | find::Surface::Prompt)

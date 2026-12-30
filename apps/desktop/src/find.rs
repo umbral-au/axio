@@ -1,4 +1,5 @@
 use super::*;
+use rules::{Before, OnList, Rules};
 mod pages;
 pub use pages::History;
 #[cfg(axio_appkit)]
@@ -33,6 +34,81 @@ unsafe extern "C" {
         index: *mut usize,
     ) -> usize;
     fn axio_transcript_searching(view: *mut c_void, searching: bool);
+}
+
+actions!(
+    axio,
+    [
+        ShowFind,
+        MatchCase,
+        WholeWord,
+        FindSelection,
+        ShowReplace,
+        ReplaceOne,
+        FindNext,
+        FindPrevious,
+        CloseFind,
+    ]
+);
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Command {
+    Show,
+    /// Looks through the text of a terminal.
+    Output,
+    SelectOutput,
+    Selection,
+    Next,
+    Previous,
+    /// These two are for the search in a project as well.
+    MatchCase,
+    WholeWord,
+    ShowReplace,
+    ReplaceOne,
+    ReplaceAll,
+    Close,
+}
+
+impl areas::Act for Command {
+    fn stands_for(&self, app: &Axio) -> Option<crate::Command> {
+        // The text of a chat is not on screen, so Find looks through the page.
+        (*self == Command::Show && app.page.is_some() && app.picker.is_none())
+            .then_some(crate::Command::ActivityFilter(picker::Filter::All))
+    }
+
+    fn rules(&self, _: &rules::Open) -> Rules {
+        match self {
+            Command::MatchCase | Command::WholeWord => Rules {
+                list: OnList::Stays,
+                before: Before::Nothing,
+                ..Rules::default()
+            },
+            _ => Rules {
+                before: Before::Dictation,
+                ..Rules::default()
+            },
+        }
+    }
+}
+
+/// The keys of Find, wherever the keyboard is.
+pub fn hear(root: gpui::Div, cx: &mut Context<Axio>) -> gpui::Div {
+    macro_rules! handle {
+        ($action:ty, $cmd:ident) => {
+            cx.listener(|app, _: &$action, window, cx| {
+                app.act(crate::Command::Find(Command::$cmd), window, cx)
+            })
+        };
+    }
+    root.on_action(handle!(ShowFind, Show))
+        .on_action(handle!(MatchCase, MatchCase))
+        .on_action(handle!(WholeWord, WholeWord))
+        .on_action(handle!(FindSelection, Selection))
+        .on_action(handle!(ShowReplace, ShowReplace))
+        .on_action(handle!(ReplaceOne, ReplaceOne))
+        .on_action(handle!(FindNext, Next))
+        .on_action(handle!(FindPrevious, Previous))
+        .on_action(handle!(CloseFind, Close))
 }
 
 pub fn message_count(text: &str, query: &str) -> usize {
@@ -250,8 +326,12 @@ impl Axio {
         }
     }
 
-    pub fn find_action(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(cmd, Command::CloseFind) {
+    pub fn run_find(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(cmd, Command::MatchCase | Command::WholeWord) {
+            self.toggle_find_filter(matches!(cmd, Command::MatchCase), window, cx);
+            return;
+        }
+        if matches!(cmd, Command::Close) {
             let surface = self.find.surface;
             self.close_find();
             match surface {
@@ -272,7 +352,7 @@ impl Axio {
             return;
         }
         let replace = matches!(cmd, Command::ShowReplace);
-        let use_selection = matches!(cmd, Command::FindSelection);
+        let use_selection = matches!(cmd, Command::Selection);
         if use_selection {
             if !self.project().editing()
                 || self.work().expanded
@@ -297,10 +377,9 @@ impl Axio {
                 .field
                 .set(query, 6, query.encode_utf16().count(), "", cx);
         }
-        let opening =
-            replace || use_selection || matches!(cmd, Command::ShowFind | Command::FindOutput);
+        let opening = replace || use_selection || matches!(cmd, Command::Show | Command::Output);
         let select = matches!(cmd, Command::SelectOutput);
-        let refresh = select || matches!(cmd, Command::FindOutput);
+        let refresh = select || matches!(cmd, Command::Output);
         let grid =
             self.work().panel && (self.work().expanded || self.terminal_focus.is_focused(window));
         if replace {
@@ -382,12 +461,12 @@ impl Axio {
                 axio_transcript_searching(self.transcript.raw.as_ptr(), target != Surface::Document)
             };
         }
-        if self.find_pages().is_some() && matches!(cmd, Command::FindNext | Command::FindPrevious) {
-            self.step_pages(matches!(cmd, Command::FindNext), window, cx);
+        if self.find_pages().is_some() && matches!(cmd, Command::Next | Command::Previous) {
+            self.step_pages(matches!(cmd, Command::Next), window, cx);
         } else {
             self.update_find(match cmd {
-                Command::FindNext => 1,
-                Command::FindPrevious => -1,
+                Command::Next => 1,
+                Command::Previous => -1,
                 _ => 2,
             });
         }
