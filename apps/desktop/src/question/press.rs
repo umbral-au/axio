@@ -2,7 +2,9 @@
 use gpui::{App, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
 use std::time::{Duration, Instant};
 
+mod reader;
 mod since;
+pub use reader::*;
 pub use since::Since;
 
 /// The longest press of a key that is not a hold.
@@ -68,6 +70,8 @@ struct Press {
     tab_back: bool,
     // Whether a button got a whole click, with nothing pressed since.
     clicked: bool,
+    // Whether the click that goes on now is that of a screen reader.
+    reader: bool,
     long: Long,
 }
 
@@ -251,7 +255,7 @@ impl Press {
     // A key that is still down would go on where the click takes the keyboard.
     fn used(&mut self, click: bool, at: Instant) {
         let down = |since: &Instant| at - *since < LOST;
-        self.clicked = click && !self.held.iter().flatten().any(down);
+        self.clicked = click && !self.reader && !self.held.iter().flatten().any(down);
     }
 }
 
@@ -873,6 +877,10 @@ mod tests {
         keys.down("space", at(4000));
         keys.used(true, at(4000) + LOST);
         assert!(keys.clicked);
+        // Whoever has a screen reader goes on with the keyboard.
+        keys.reader = true;
+        keys.used(true, at(9000));
+        assert!(!keys.clicked);
     }
 
     #[test]

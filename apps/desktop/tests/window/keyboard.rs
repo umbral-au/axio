@@ -1,7 +1,7 @@
 // Where the keyboard is once a question of an agent is answered or gone. The
 // turn is made up, see `other_agents`.
 use super::agents::ready;
-use super::interaction::{choose, draw, hold, press_approve, wait_for_answer};
+use super::interaction::{answer_at, choose, draw, hold, press_approve, wait_for_answer};
 use super::other_agents::{Turn, act, room, until};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::{drawn, prepare_viewport, press};
@@ -79,6 +79,12 @@ fn mouse(
         })
     };
     sends(handle, cx, event);
+}
+
+fn by_reader(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: Point<Pixels>) {
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| crate::question::reader_click(at, w, cx))
+        .unwrap();
 }
 
 fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
@@ -535,7 +541,7 @@ async fn used(
     let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
     let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
     let run = run.unwrap().unwrap();
-    for how in ["pulled away", "right click", "key down"] {
+    for how in ["pulled away", "right click", "key down", "screen reader"] {
         select(handle, cx);
         turn.says(command(number));
         until(handle, cx, "the command", asked(Some(number))).await;
@@ -555,6 +561,7 @@ async fn used(
                 }
                 enter(handle, cx, false);
             }
+            "screen reader" => by_reader(handle, cx, at),
             _ => {
                 handle
                     .update(cx, |app, w, cx| w.focus(&app.focus, cx))
@@ -680,23 +687,35 @@ async fn asked_again(
     until(handle, cx, "no command", asked(None)).await;
     number += 1;
 
-    let mut long = command(number);
-    long["action"] = "make low\n".repeat(30).trim_end().into();
-    turn.says(long);
-    until(handle, cx, "the long command", asked(Some(number))).await;
-    press(handle, cx, "review-action");
-    ready(handle, cx).await;
-    press(handle, cx, named("approve-open", run, number));
-    choose(handle, cx, "Run once");
-    until(handle, cx, "the answer", asked(None)).await;
-    wait_for_answer(handle, cx).await;
-    draw(handle, cx);
-    kept.writes_on(handle, cx, "allowed with a second click");
-    assert_eq!(
-        turn.answer(number),
-        Some(json!({"request":number,"allow":true}))
-    );
-    number + 1
+    for reader in [false, true] {
+        let mut long = command(number);
+        long["action"] = "make low\n".repeat(30).trim_end().into();
+        turn.says(long);
+        until(handle, cx, "the long command", asked(Some(number))).await;
+        press(handle, cx, "review-action");
+        ready(handle, cx).await;
+        press(handle, cx, named("approve-open", run, number));
+        if reader {
+            let at = answer_at(handle, cx, "Run once");
+            cx.background_executor().timer(crate::question::READ).await;
+            by_reader(handle, cx, at);
+        } else {
+            choose(handle, cx, "Run once");
+        }
+        until(handle, cx, "the answer", asked(None)).await;
+        wait_for_answer(handle, cx).await;
+        draw(handle, cx);
+        if reader {
+            kept.harmless(handle, cx, "allowed with a screen reader")
+                .await;
+        } else {
+            kept.writes_on(handle, cx, "allowed with a second click");
+        }
+        let yes = json!({"request":number,"allow":true});
+        assert_eq!(turn.answer(number), Some(yes));
+        number += 1;
+    }
+    number
 }
 
 // A file beside the chat covers it once the window is narrow, and with it the

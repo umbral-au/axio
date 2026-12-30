@@ -240,15 +240,15 @@ impl Axio {
             if !ready {
                 return button.opacity(0.6);
             }
-            button.on_click(
-                cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+            question::for_readers(button.on_click(cx.listener(
+                move |app, event: &gpui::ClickEvent, window, cx| {
                     let held = event.is_keyboard() && !question::tapped(cx);
                     if event.click_count() == 1 && !held {
                         let reply = turns::Command::AnswerQuestions(run, request, at, send);
                         app.use_button(event, Command::Turns(reply), window, cx);
                     }
-                }),
-            )
+                },
+            )))
         };
         let primary = if !shown {
             button_in(

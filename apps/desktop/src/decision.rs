@@ -385,7 +385,7 @@ impl Render for Decision {
             .iter()
             .enumerate()
             .map(|(index, (label, focus))| {
-                div()
+                let button = div()
                     .id(("decision-button", index))
                     .track_focus(focus)
                     .role(Role::Button)
@@ -422,7 +422,8 @@ impl Render for Decision {
                             cx.emit(PromptResponse(index));
                         }
                         cx.stop_propagation();
-                    }))
+                    }));
+                question::for_readers(button)
             });
         let actions = div()
             .flex()

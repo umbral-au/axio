@@ -660,6 +660,16 @@ pub fn scrolling(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 /// Clicks the button that says `label` in the question on screen.
 pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
+    let place = answer_at(handle, cx, label);
+    std::thread::sleep(crate::question::READ);
+    click(handle, cx, place, 1);
+}
+
+pub fn answer_at(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    label: &str,
+) -> gpui::Point<gpui::Pixels> {
     draw(handle, cx);
     let at = handle
         .read_with(cx, |_, cx| {
@@ -667,9 +677,7 @@ pub fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
             labels.iter().position(|it| it == label)
         })
         .unwrap();
-    let place = BUTTONS.take()[at.expect("no such button")].center();
-    std::thread::sleep(crate::question::READ);
-    click(handle, cx, place, 1);
+    BUTTONS.take()[at.expect("no such button")].center()
 }
 
 pub async fn wait_for_answer(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
