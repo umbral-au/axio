@@ -477,6 +477,21 @@ async fn held(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             wait(cx, 20).await;
         }
     }
+    // Ctrl comes up for a moment while the period stays down.
+    for control in [false, true] {
+        let modifiers = gpui::Modifiers {
+            control,
+            ..Default::default()
+        };
+        let event = gpui::ModifiersChangedEvent {
+            modifiers,
+            capslock: Default::default(),
+        };
+        dispatch(handle, cx, PlatformInput::ModifiersChanged(event));
+        wait(cx, 150).await;
+    }
+    shortcut(handle, cx, Some(true));
+    still(cx, "a repeat with a mark once Ctrl came up");
     shortcut(handle, cx, None);
     wait(cx, 150).await;
     shortcut(handle, cx, Some(false));
