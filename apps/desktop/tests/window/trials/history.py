@@ -2,7 +2,7 @@ import json
 import os
 import subprocess
 import sys
-from voice_trials import app, verify
+from voice_trials import app, run_trial, verify
 
 ORDER = 17
 
@@ -28,8 +28,8 @@ def run(ctx):
                     stdout=subprocess.DEVNULL, check=True, timeout=15)
         os.utime(ctx.data / "sessions" / f"{session}.jsonl", (1700000000 + n,) * 2)
     before = {p.name:p.read_bytes() for p in (ctx.data / "sessions").glob("*.jsonl")}
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", ctx.history, "--test-history"],
-                         cwd=ctx.root, env=ctx.env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", ctx.history, "--test-history"],
+                    cwd=ctx.root, env=ctx.env, timeout=90)
     verify(run)
     if (b"History trial passed." not in run.stdout
             or before != {p.name:p.read_bytes() for p in (ctx.data / "sessions").glob("*.jsonl")}):
@@ -37,8 +37,8 @@ def run(ctx):
     settings = list((ctx.data / "desktop/chats").glob("*/chats.json"))
     if len(settings) != 1:
         sys.exit("Missing chat organization after exit.")
-    run = subprocess.run([ctx.bin_dir / app.name, "--window-trial", ctx.history, "--test-history", "--restart"],
-                         cwd=ctx.root, env=ctx.env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    run = run_trial([ctx.bin_dir / app.name, "--window-trial", ctx.history, "--test-history", "--restart"],
+                    cwd=ctx.root, env=ctx.env, timeout=90)
     verify(run)
     if (b"Conversation Find passed." not in run.stdout
             or b"Organization trial passed." not in run.stdout
@@ -63,13 +63,13 @@ def run(ctx):
             path = ctx.data / "sessions" / f"{chat}.jsonl"
             os.utime(path, (1700000000 + n,) * 2)
             before[path.name] = path.read_bytes()
-    resume = subprocess.run([ctx.bin_dir / app.name, "--window-trial", "-", "--test-resume-all"],
-                         cwd=ctx.root, env=ctx.env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    resume = run_trial([ctx.bin_dir / app.name, "--window-trial", "-", "--test-resume-all"],
+                       cwd=ctx.root, env=ctx.env, timeout=90)
     verify(resume)
     if b"Resume all passed." not in resume.stdout or before != {p.name:p.read_bytes() for p in (ctx.data / "sessions").glob("*.jsonl")}:
         sys.exit("Resuming multiple projects failed or changed a session.")
-    resume = subprocess.run([ctx.bin_dir / app.name, "--window-trial", "-", "--test-resume-chat"],
-                         cwd=ctx.root, env=ctx.env, timeout=90, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    resume = run_trial([ctx.bin_dir / app.name, "--window-trial", "-", "--test-resume-chat"],
+                       cwd=ctx.root, env=ctx.env, timeout=90)
     verify(resume)
     if b"Recent project passed." not in resume.stdout or before != {p.name:p.read_bytes() for p in (ctx.data / "sessions").glob("*.jsonl")}:
         sys.exit("Resuming a saved chat failed or changed a session.")

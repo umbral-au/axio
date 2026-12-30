@@ -63,6 +63,7 @@ async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Async
         .is_some_and(|option| option == "--test-navigation")
     {
         return checked(async {
+            navigation::step("Window viewport");
             prepare_viewport(handle.into(), target, cx).await;
             navigation::run(handle, target, cx).await;
             eprintln!("Window script completed.");
