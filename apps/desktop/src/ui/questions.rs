@@ -123,7 +123,7 @@ impl Axio {
         let list = list.on_children_prepainted(runner::watch("choices".into()));
         let list = list
             .id("choices")
-            .track_focus(&self.choices_focus)
+            .track_focus(&self.card.choices)
             .role(Role::Group)
             .aria_label(format!("{}. {count}", asked.text))
             .flex_1()
@@ -240,15 +240,15 @@ impl Axio {
             if !ready {
                 return button.opacity(0.6);
             }
-            button.on_click(
-                cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+            question::for_readers(button.on_click(cx.listener(
+                move |app, event: &gpui::ClickEvent, window, cx| {
                     let held = event.is_keyboard() && !question::tapped(cx);
                     if event.click_count() == 1 && !held {
                         let reply = turns::Command::AnswerQuestions(run, request, at, send);
-                        app.act(Command::Turns(reply), window, cx);
+                        app.use_button(event, Command::Turns(reply), window, cx);
                     }
-                }),
-            )
+                },
+            )))
         };
         let primary = if !shown {
             button_in(
@@ -323,15 +323,8 @@ impl Axio {
     }
 
     fn leave_question(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.answer.focused(window, cx) || self.choices_focus.contains_focused(window, cx) {
-            let chat = !self.covered()
-                && !self.work().expanded
-                && (self.project().dock.is_none() || !self.compact(window));
-            if chat {
-                window.focus(&self.transcript.view.focus_handle(cx), cx);
-            } else {
-                window.focus(&self.focus, cx);
-            }
+        if self.answer.focused(window, cx) || self.card.choices.contains_focused(window, cx) {
+            self.focus_conversation(window, cx);
         }
     }
 
@@ -397,7 +390,7 @@ impl Axio {
             // Whoever goes on is at the questions already.
             Ok(()) => {
                 self.asked = None;
-                window.focus(&self.choices_focus, cx);
+                window.focus(&self.card.choices, cx);
             }
             Err(problem) => self.fail(problem),
         }
@@ -433,7 +426,8 @@ impl Axio {
             Ok(()) => {
                 self.heard();
                 self.follow_reply();
-                self.focus_editor(window, cx);
+                self.answered((run, request), cx);
+                self.leave_card((run, request), window, cx);
             }
             Err(problem) => {
                 if !self.say_unheard() {

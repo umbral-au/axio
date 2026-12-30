@@ -3,6 +3,7 @@ pub(crate) mod activity;
 pub(crate) mod browse;
 pub(crate) use browse::Browser;
 mod buttons;
+mod card;
 mod changes_view;
 mod conversation;
 mod dock;
@@ -20,6 +21,7 @@ pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
 pub(crate) use buttons::{button, button_in};
 use buttons::{face, row_action};
+pub(crate) use card::Card;
 use gpui::{
     AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
     WindowControlArea, canvas, div, rgb,
@@ -158,6 +160,7 @@ impl Render for Axio {
             questions::height(it, turn::question_width(chat_width), space, scale)
         });
         self.show_words(form.is_some(), window, cx);
+        self.follow_card(window, cx);
         rows.question = rows.question.max(form.unwrap_or_default());
         let card = card.map(|(card, _)| card);
         // A question needs the room more, and so does the conversation.

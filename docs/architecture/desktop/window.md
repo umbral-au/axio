@@ -20,6 +20,31 @@ root, above the app’s own handlers. `keep_keyboard` in
 It focuses the picker’s field, or else the surface in use, and falls back
 to the window’s own container.
 
+An approval or a question can go away while the keyboard is on one of its
+controls, and the surface in use can be a draft or an open file, where the next
+Return would send or write something. So
+[card.rs](../../../apps/desktop/src/ui/card.rs) remembers the control that has
+the keyboard together with the request that it was for. It keeps both while a
+list, a page or a question of Axio's own is in front, which gives the keyboard
+back to that control later. `follow_card` looks at every draw whether the
+request is still the same. A whole click can come between two draws, so
+`use_button` notes the button before it runs the command. `keep_keyboard` asks
+`lost_card` first when a control is gone.
+
+The keyboard then goes to the conversation, where a link is unselected. Only
+whoever answered that very request with a whole click goes on in the message
+box, if that is on screen. `answered` keeps the request once the agent gets the
+answer, so a click on Cancel, on Stop or on a button that only opens the request
+does not count. The button itself tells whether it was a click or a key. A mouse
+that only comes up somewhere is no click, and a click while Return or Space is
+down counts as a key. So does that of a screen reader, out of which GPUI makes
+one of the mouse. `for_readers` on each button that answers sends the same
+events itself and says whose they are. `leave_card` also tells `send_key` that the message box
+has the keyboard only from now on, since the next Return can come before a frame
+does. An answer to a question goes the same way. Behind a terminal that fills
+the window or a file that covers the chat, the keyboard goes to the window's own
+container, where Return does nothing.
+
 `brings_to_front` in [ui.rs](../../../apps/desktop/src/ui.rs) says whether a press
 only brings the window to the front. The rows of a list ignore such a press,
 and so do Axio’s own questions, the buttons that send a message or a note,

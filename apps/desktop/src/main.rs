@@ -283,7 +283,7 @@ struct Axio {
     // The answer field belongs to one turn, request and question at a time.
     answer: Editor,
     answer_for: Option<(u64, u64, usize)>,
-    choices_focus: gpui::FocusHandle,
+    card: ui::Card,
     picker: Option<picker::Picker>,
     transcript: transcript::Transcript,
     // The question an agent asks, once its whole text is on screen.
@@ -667,7 +667,7 @@ impl Axio {
             dock_focus: cx.focus_handle(),
             answer,
             answer_for: None,
-            choices_focus: cx.focus_handle().tab_stop(true),
+            card: ui::Card::new(cx),
             confirming: false,
             restoring_files: false,
             creating_worktree: false,

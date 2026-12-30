@@ -26,6 +26,10 @@ pub struct Open {
 }
 
 impl Open {
+    pub fn restore(&self) -> Option<&gpui::FocusHandle> {
+        self.restore.as_ref()
+    }
+
     /// What to focus again once a list over the page has closed.
     pub fn keyboard(&self, window: &Window, cx: &App) -> Option<gpui::FocusHandle> {
         let sections = match &self.page {
