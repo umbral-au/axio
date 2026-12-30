@@ -422,8 +422,8 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         ("too_old", "This version of Harbour is too old for Axio."),
         ("not_signed_in", "Harbour isn’t signed in."),
         ("start_timeout", "Harbour didn’t start in time."),
-        ("silent", "Harbour ended in the middle of its work."),
-        ("crashed", "Harbour ended in the middle of its work."),
+        ("silent", "The tide is out."),
+        ("crashed", "The tide is out."),
         ("protocol", "Harbour sent something Axio couldn’t read"),
         (
             "limit",
@@ -457,6 +457,37 @@ fn each_cause_has_a_plain_sentence_and_a_next_step() {
         assert!(turn.links().contains(&"axio:details/0".to_owned()));
         // Axio's own setup has nothing to do with it.
         assert!(!turn.shown().contains("Check setup"));
+    }
+}
+
+#[test]
+fn an_agent_that_did_not_get_the_message_is_not_told_as_one_at_work() {
+    let warning = "Harbour ended in the middle of its work. The last step may have partly run";
+    let why = "Axio could not start Harbour.";
+    let next = "Check the path to Harbour.";
+    for cause in ["crashed", "silent"] {
+        for state in [Some("not_arrived"), Some("arrived"), Some("unknown"), None] {
+            let mut turn = Turn::new(Mode::Review);
+            if let Some(state) = state {
+                turn.says(json!({"type":"agent.delivery","message":SENT,"state":state}));
+            }
+            turn.end("failed", json!({"cause":cause,"error":why,"next":next}));
+            let words = &turn.answer().cause;
+            if state == Some("not_arrived") {
+                assert_eq!(words, &format!("{why} Nothing was sent. {next}"));
+            } else {
+                assert!(words.starts_with(warning), "{state:?}: {words}");
+                assert!(words.ends_with(next) && !words.contains("Nothing was sent"));
+            }
+        }
+        // The turn's process gave no reason.
+        let mut turn = Turn::new(Mode::Review);
+        turn.says(json!({"type":"agent.delivery","message":SENT,"state":"not_arrived"}));
+        turn.end("failed", json!({"cause":cause}));
+        assert_eq!(
+            turn.answer().cause,
+            "Harbour ended before it got your message. Nothing was sent."
+        );
     }
 }
 
