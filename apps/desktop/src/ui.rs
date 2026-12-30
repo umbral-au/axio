@@ -128,7 +128,9 @@ impl Render for Axio {
                 }
                 fits.then_some(open)
             });
-        let whole = composer && self.picker.is_none() && in_front(window);
+        // Nobody reads it under a question of Axio's own either.
+        let whole =
+            composer && self.picker.is_none() && !window.has_active_prompt() && in_front(window);
         let asked = self.project().chat().agent.pending_review();
         let asked = asked
             .filter(|(_, r)| whole && (r.open || card.is_some()))

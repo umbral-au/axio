@@ -421,6 +421,19 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert_eq!(question(handle, cx), first, "{over} did not stop the time");
         ready(handle, cx).await;
     }
+    // So does a question of Axio's own. The second click of a double one on its
+    // Cancel can land here.
+    close(handle, cx);
+    list_key(handle, cx, "escape");
+    super::interaction::wait_for_answer(handle, cx).await;
+    draw(handle, cx);
+    click(cx, 1);
+    assert_eq!(
+        question(handle, cx),
+        first,
+        "a question did not stop the time"
+    );
+    ready(handle, cx).await;
     // Another project with the same name changes what the question calls this
     // folder.
     let twin = folder("reef").join("shore");
