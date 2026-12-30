@@ -319,6 +319,19 @@ impl Axio {
         }
     }
 
+    fn leave_question(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.answer.focused(window, cx) || self.choices_focus.contains_focused(window, cx) {
+            let chat = !self.covered()
+                && !self.work().expanded
+                && (self.project().dock.is_none() || !self.compact(window));
+            if chat {
+                window.focus(&self.transcript.view.focus_handle(cx), cx);
+            } else {
+                window.focus(&self.focus, cx);
+            }
+        }
+    }
+
     /// The field and the choices share their focus handles across requests.
     /// A replacement must not take the rest of a sentence or a held key.
     pub(super) fn show_words(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -333,16 +346,7 @@ impl Axio {
         if let Some((run, request, _)) = self.answer_for
             && now.is_none_or(|(id, n, _)| (id, n) != (run, request))
         {
-            if self.answer.focused(window, cx) || self.choices_focus.contains_focused(window, cx) {
-                let chat = !self.covered()
-                    && !self.work().expanded
-                    && (self.project().dock.is_none() || !self.compact(window));
-                if chat {
-                    window.focus(&self.transcript.view.focus_handle(cx), cx);
-                } else {
-                    window.focus(&self.focus, cx);
-                }
-            }
+            self.leave_question(window, cx);
             if !self.answer.text().is_empty()
                 && !self
                     .chats()
@@ -411,15 +415,19 @@ impl Axio {
             return;
         }
         self.keep_answer();
-        match self
-            .project_mut()
-            .chat_mut()
-            .agent
-            .reply(run, request, send)
-        {
+        let agent = &mut self.project_mut().chat_mut().agent;
+        let result = agent.reply(run, request, send);
+        // A stop can overtake an answer already written. Only a question
+        // still waiting for a correction has a draft after a reply.
+        if agent.asks() != Some((run, request)) {
+            if result.is_err() {
+                self.leave_question(window, cx);
+            }
+            self.answer_for = None;
+            self.answer.set("", (36, "Your own words"), 0, "", cx);
+        }
+        match result {
             Ok(()) => {
-                self.answer_for = None;
-                self.answer.set("", (36, "Your own words"), 0, "", cx);
                 self.follow_reply();
                 self.focus_editor(window, cx);
             }
