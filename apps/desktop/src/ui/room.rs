@@ -63,11 +63,73 @@ pub(super) struct Rows {
     pub(super) strip: gpui::Pixels,
 }
 
+// A confirmation in the header, which shows all of it or none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Heading {
+    // The most it takes, with its padding.
+    pub(super) width: gpui::Pixels,
+    // What keeps its place in front of it.
+    pub(super) title: bool,
+    pub(super) project: bool,
+}
+
+impl Heading {
+    // Above and below it: the edge of the header and a little space.
+    pub(super) const MARGIN: f32 = 5.;
+    pub(super) const LINE: f32 = 16.;
+    pub(super) const PAD: (f32, f32) = (9., 2.);
+
+    // `labels` is the width of the words and marks on the header's buttons, and
+    // `lines` counts the lines that the confirmation takes at a width.
+    pub(super) fn new(
+        (space, head): (gpui::Pixels, gpui::Pixels),
+        sidebar: bool,
+        scale: f32,
+        labels: gpui::Pixels,
+        lines: impl Fn(gpui::Pixels) -> usize,
+    ) -> Option<Self> {
+        // Padding, gaps and the four buttons without their words.
+        let mut room = space - px(28. + 16. + 36. + 3. * 44.) - labels;
+        if !sidebar {
+            // The window's own buttons and the one that shows the sidebar.
+            room -= px(111.);
+        }
+        let title = px(7.) + px(120.) * scale;
+        let project = title + px(214.) + px(6.) * scale;
+        let tall = head - px(Self::MARGIN + 2. * Self::PAD.1);
+        [
+            (project, true, true),
+            (title, true, false),
+            (px(0.), false, false),
+        ]
+        .into_iter()
+        .map(|(kept, title, project)| Self {
+            width: (room - kept).min(px(340.) * scale).floor(),
+            title,
+            project,
+        })
+        // Narrower than this cuts words in two.
+        .filter(|it| it.width >= px(110.) * scale)
+        // A pixel less than it gets, since the layout rounds.
+        .find(|it| {
+            let lines = lines(it.width - px(2. * Self::PAD.0 + 1.));
+            px(Self::LINE) * scale * lines <= tall
+        })
+    }
+}
+
 impl Rows {
     // Keep a pending question's layout intact, including when its full
     // text can only be read in the review. Offers have their own button.
-    pub(super) fn in_heading(&mut self, reading: bool, pending: bool, offer: bool) -> bool {
-        let above = self.notice && reading && !pending && !offer;
+    // So does a confirmation that the header would cut off.
+    pub(super) fn in_heading(
+        &mut self,
+        reading: bool,
+        pending: bool,
+        offer: bool,
+        whole: bool,
+    ) -> bool {
+        let above = self.notice && reading && !pending && !offer && whole;
         if above {
             self.notice = false;
         }
@@ -557,19 +619,90 @@ fn short_status_messages_take_no_space_from_a_conversation() {
                 notice: true,
                 ..rows
             };
-            assert!(with_status.in_heading(true, false, false));
+            assert!(with_status.in_heading(true, false, false, true));
             assert_eq!(layout(with_status), layout(rows));
-            for (reading, pending, offer) in [
-                (false, false, false),
-                (true, true, false),
-                (true, false, true),
+            for (reading, pending, offer, whole) in [
+                (false, false, false, true),
+                (true, true, false, true),
+                (true, false, true, true),
+                (true, false, false, false),
             ] {
                 let mut reserved = Rows {
                     notice: true,
                     ..rows
                 };
-                assert!(!reserved.in_heading(reading, pending, offer));
+                assert!(!reserved.in_heading(reading, pending, offer, whole));
                 assert!(reserved.notice);
+            }
+        }
+    }
+}
+
+// Wraps between words, with letters as wide as `note_lines` takes them.
+#[cfg(test)]
+fn lines(text: &str, scale: f32, room: gpui::Pixels) -> usize {
+    let fits = |letters: usize| px(letters as f32 * 13. * 0.56 * scale) <= room;
+    let (mut lines, mut used) = (1, 0);
+    for word in text.split(' ') {
+        let next = used + usize::from(used > 0) + word.len();
+        (lines, used) = if used == 0 || fits(next) {
+            (lines, next)
+        } else {
+            (lines + 1, word.len())
+        };
+    }
+    lines
+}
+
+#[test]
+fn a_confirmation_is_in_the_header_only_when_all_of_it_shows() {
+    let kept = "Draft kept. It changed during the model check, so send it again.";
+    let at = |text: &str, viewport: f32, sidebar: bool, scale: f32, head: f32, marks: f32| {
+        let left = if sidebar {
+            sidebar_width(px(250.), px(viewport))
+        } else {
+            px(0.)
+        };
+        let space = px(viewport - 16.) - left;
+        let labels = px(20. * 13. * 0.56 * scale + 15. * marks);
+        let place = Heading::new((space, px(head)), sidebar, scale, labels, |room| {
+            lines(text, scale, room)
+        });
+        if let Some(place) = place {
+            // The padding of the header, the buttons and the gaps before them.
+            let mut taken = px(6. + 22. + 36. + 3. * 44. + 4. * 4.) + labels;
+            if !sidebar {
+                taken += px(111.);
+            }
+            assert!(
+                place.width + taken <= space,
+                "{viewport} {scale}: {place:?} covers the buttons"
+            );
+            let rows = lines(text, scale, place.width - px(18.)) as f32;
+            assert!(
+                rows * 16. * scale + 4. <= head - 5.,
+                "{viewport} {scale}: {rows} lines are cut off at {place:?}"
+            );
+        }
+        place
+    };
+    assert_eq!(at(kept, 730., true, 1., 49., 0.), None);
+    assert_eq!(at(kept, 730., true, 1.2, 49., 0.), None);
+    assert_eq!(at(kept, 900., true, 1.2, 49., 0.), None);
+    assert!(at("Draft saved", 730., true, 1., 49., 0.).is_some());
+    let wide = at(kept, 1280., true, 1., 49., 0.).unwrap();
+    assert!(wide.title && wide.project);
+    // A short window lowers the header.
+    for head in [41., 45., 49.] {
+        for viewport in [730., 900., 1080., 1280., 1680.] {
+            for scale in [0.85, 1., 1.1, 1.2, 1.5] {
+                for sidebar in [false, true] {
+                    for text in ["Draft saved", "Window layout reset.", kept] {
+                        for marks in [0., 1., 2.] {
+                            at(text, viewport, sidebar, scale, head, marks);
+                        }
+                    }
+                }
             }
         }
     }

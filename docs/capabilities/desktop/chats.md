@@ -97,7 +97,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **Verification for 70.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
   opens a pane and lengthens the prompt with both text renderers. It
   checks the last line as a confirmation appears and clears, with and
-  without an error. [Layout tests](../../../apps/desktop/src/ui/room.rs)
+  without an error, and that the header shows all of a confirmation or
+  none of it from the smallest width up, with text at 100, 120 and 150 %.
+  [Layout tests](../../../apps/desktop/src/ui/room.rs)
   also check short windows, pending questions and offers.
   [Native](../../../apps/desktop/tests/TranscriptView.m) and
   [portable](../../../apps/desktop/src/portable/mod.rs) tests check

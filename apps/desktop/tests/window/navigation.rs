@@ -170,6 +170,7 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
     refresh(handle, cx).await;
     combine(handle, cx);
     reading::run(handle, cx);
+    reading::confirmations(handle, available, cx).await;
     output::run(handle, cx).await;
     transfer::run(handle, cx);
     precision::run(handle, cx).await;

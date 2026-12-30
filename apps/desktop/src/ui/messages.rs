@@ -8,13 +8,42 @@ pub(super) struct Said {
 
 impl Axio {
     pub(super) fn status(&self) -> Stateful<Div> {
-        div()
-            .id("notice-text")
+        let text = div();
+        #[cfg(feature = "navigation-trial")]
+        let text = text.on_children_prepainted(runner::watch("notice-text".into()));
+        text.id("notice-text")
             .role(Role::Status)
             .aria_label(self.notice.text.clone())
             .overflow_y_scroll()
             .bg(STATUS_INFO_BG)
             .child(self.notice.text.clone())
+    }
+
+    /// Where a confirmation shows whole in the header above a conversation,
+    /// beside buttons with this many marks.
+    pub(super) fn heading(
+        &self,
+        space: gpui::Pixels,
+        head: gpui::Pixels,
+        marks: usize,
+        window: &Window,
+    ) -> Option<Heading> {
+        let scale = self.text_size.factor();
+        let shape = |text: &str, room| {
+            let run = window.text_style().to_run(text.len());
+            let text = text.to_owned().into();
+            let system = window.text_system();
+            system.shape_text(text, px(13.) * scale, &[run], room, None)
+        };
+        let labels = shape("Files Changes Terminal", None).ok()?;
+        let labels: gpui::Pixels = labels.iter().map(|line| line.width()).sum();
+        let lines = |room| match shape(&self.notice.text, Some(room)) {
+            Ok(lines) => lines.iter().map(|it| it.wrap_boundaries().len() + 1).sum(),
+            Err(_) => usize::MAX,
+        };
+        // A mark is 7 wide, with the gap before it.
+        let labels = labels + px(15.) * marks;
+        Heading::new((space, head), self.layout.sidebar, scale, labels, lines)
     }
 
     /// What Axio last did and what it could not do. `near` puts them beside

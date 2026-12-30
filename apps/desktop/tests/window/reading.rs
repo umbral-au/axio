@@ -1,6 +1,7 @@
 //! A real scroll view with synthetic replies, including a moving status header.
-use crate::{Axio, Command, agent::Answer, chats, find};
-use gpui::{AsyncApp, WindowHandle};
+use super::clicks::drawn;
+use crate::{Axio, Command, agent::Answer, chats, find, runner::prepare_viewport, theme::TextSize};
+use gpui::{AsyncApp, Pixels, Size, WindowHandle, px, size};
 
 #[cfg(axio_appkit)]
 unsafe extern "C" {
@@ -316,6 +317,56 @@ New paragraph",
     eprintln!(
         "Conversation reading passed. Kept the visible row and selection through chat and status changes."
     );
+}
+
+// The header shows all of a confirmation, beside its buttons, or none of it.
+pub async fn confirmations(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
+    let long = "Draft kept. It changed during the model check, so send it again.";
+    let mut shown = Vec::new();
+    for width in [available.width, px(900.), px(730.)] {
+        prepare_viewport(handle.into(), size(width, available.height), cx).await;
+        for percent in [100, 120, 150] {
+            for text in ["Draft saved", long] {
+                handle
+                    .update(cx, |app, _, cx| {
+                        app.set_text_size(TextSize::read(percent).unwrap());
+                        app.tell(text);
+                        cx.notify();
+                    })
+                    .unwrap();
+                let said = drawn(handle, cx, &"notice-text".into()).unwrap();
+                let buttons = drawn(handle, cx, &"manage".into()).unwrap();
+                let above = said.top() < px(60.);
+                let place = format!("{text:?} at {width:?} and {percent} %: {said:?}");
+                if above {
+                    assert!(said.size.height <= px(40.), "cut off, {place}");
+                    assert!(said.right() < buttons.left(), "over a button, {place}");
+                }
+                shown.push((width, percent, text == long, above));
+            }
+        }
+    }
+    let (wide, narrow) = (available.width, px(730.));
+    for (at, above) in [
+        ((wide, 100, true), true),
+        ((wide, 120, false), true),
+        ((narrow, 100, true), false),
+        ((narrow, 120, true), false),
+    ] {
+        assert!(
+            shown.contains(&(at.0, at.1, at.2, above)),
+            "{at:?} {shown:?}"
+        );
+    }
+    handle
+        .update(cx, |app, _, cx| {
+            app.set_text_size(TextSize::default());
+            app.notice.settle();
+            cx.notify();
+        })
+        .unwrap();
+    prepare_viewport(handle.into(), available, cx).await;
+    eprintln!("Confirmations passed. Each one was whole at every width and text size.");
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
