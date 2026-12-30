@@ -95,10 +95,12 @@ impl Presses {
     async fn ask(&mut self, kind: Kind, cx: &mut AsyncApp) -> ElementId {
         self.asked += 1;
         let (handle, n) = (self.handle, self.asked);
+        let folder = |app: &Axio, _: &gpui::App| app.project().root.canonicalize().unwrap();
+        let folder = handle.read_with(cx, folder).unwrap();
         self.turn.says(match kind {
             Kind::Action => json!({"type":"desktop.review","request":n,"tool":"agent","kind":"run",
                 "title":"Run a command","action":"make low","outside":false,"repeat":true,
-                "note":true,"why":"To see the tide."}),
+                "folder":folder,"note":true,"why":"To see the tide."}),
             Kind::Question => json!({"type":"desktop.question","request":n,"questions":[
                 {"text":"Which table?","options":[{"label":"The long one"},{"label":"The short one"}]}]}),
         });
