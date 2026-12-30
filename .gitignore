@@ -1,4 +1,7 @@
 /target/
+/apps/desktop/target/
+/apps/desktop/*.app/
+# Checkouts from before the app moved to apps/ still have these.
 /desktop/target/
 /desktop/*.app/
 .DS_Store

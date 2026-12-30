@@ -677,7 +677,7 @@ are p95 over at least 30 runs.
 | Method | Meaning |
 | --- | --- |
 | Unit | Pure state machines (editor, keys, paste, width, pacing, layout) tested in process |
-| Command | The built binary run with pipes, as in [the CLI tests](../tests/cli.rs) |
+| Command | The built binary run with pipes, as in [the CLI tests](../apps/cli/tests/cli.rs) |
 | Replay | Recorded input, output bytes and resizes replayed through an in-process terminal emulator against a golden screen and scrollback |
 | PTY | The release binary scripted through a pseudo-terminal on hosted Linux, macOS and Windows runners |
 | Manual | A release checklist on real terminals and screen readers |

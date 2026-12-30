@@ -22,7 +22,7 @@ def workflow(name):
 
 
 def desktop(name):
-    return (WORKFLOWS.parents[1] / "desktop" / name).read_text(encoding="utf-8")
+    return (WORKFLOWS.parents[1] / "apps/desktop" / name).read_text(encoding="utf-8")
 
 
 def jobs(text):
@@ -656,7 +656,7 @@ class WorkflowTests(unittest.TestCase):
     def test_a_failed_step_does_not_hide_the_next(self):
         for name, job in jobs(workflow("desktop.yml")).items():
             for part in re.split(r"(?m)^      - ", job)[1:]:
-                if "./desktop/check.sh" in part or "./desktop/package.sh" in part:
+                if "./apps/desktop/check.sh" in part or "./apps/desktop/package.sh" in part:
                     # Only an ordinary pull request leaves out the voice trial.
                     voice = "inputs.variants && " if name == "window" and "--voice-" in part else ""
                     self.assertIn(f"        if: ${{{{ !cancelled() && {voice}"
@@ -673,13 +673,13 @@ class WorkflowTests(unittest.TestCase):
         choice = re.search(r"if \[\[ \$VARIANTS == false \]\]; then\n +(.+)\n +else\n +(.+)\n",
                            tests)
         self.assertEqual(choice.groups(),
-                         ("./desktop/check.sh", "./desktop/check.sh --voice-local"))
+                         ("./apps/desktop/check.sh", "./apps/desktop/check.sh --voice-local"))
         # The Mac's own option leaves its second round out.
         mac = step(jobs(workflow("desktop.yml"))["mac-tests"], "Build and test the macOS app")
         self.assertIn("          VARIANTS: ${{ inputs.variants }}\n", mac)
         choice = re.search(r"run: \|\n +if \[\[ \$VARIANTS == false \]\]; then\n +(.+)\n +else\n +(.+)\n +fi\n",
                            mac)
-        self.assertEqual(choice.groups(), ("./desktop/check.sh --shipped", "./desktop/check.sh"))
+        self.assertEqual(choice.groups(), ("./apps/desktop/check.sh --shipped", "./apps/desktop/check.sh"))
         # What ships is built without a feature.
         package = step(jobs(workflow("desktop.yml"))["window"],
                        "Package the development app and open it")
@@ -715,7 +715,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("\n    env: *mac\n", parts["mac-window"])
         self.assertEqual(workflow("desktop.yml").count("CARGO_BUILD_JOBS"), 2)
         for script in ("check.sh", "build.sh"):
-            text = (WORKFLOWS.parents[1] / "desktop" / script).read_text(encoding="utf-8")
+            text = (WORKFLOWS.parents[1] / "apps/desktop" / script).read_text(encoding="utf-8")
             self.assertIn('export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"\n', text)
 
     def test_rehearsal_and_release_check_desktop_on_all_three_systems(self):
@@ -741,7 +741,7 @@ class WorkflowTests(unittest.TestCase):
             # Both take the same steps.
             self.assertIn(f"    steps: *{name}-steps\n", windows)
             self.assertIn("run: .github/ci/linux_packages.sh\n", job)
-            self.assertIn("./desktop/fetch.sh", job)
+            self.assertIn("./apps/desktop/fetch.sh", job)
 
     def test_tests_and_window_trials_run_side_by_side(self):
         parts = jobs(workflow("desktop.yml"))
@@ -756,7 +756,7 @@ class WorkflowTests(unittest.TestCase):
         job = jobs(workflow("desktop.yml"))["window"]
         packages = (WORKFLOWS.parent / "ci/linux_packages.sh").read_text(encoding="utf-8")
         self.assertIn("mesa-vulkan-drivers", packages)
-        self.assertIn("xvfb-run -a ./desktop/check.sh --window", job)
+        self.assertIn("xvfb-run -a ./apps/desktop/check.sh --window", job)
         trials = desktop("tests/window/trials.py")
         self.assertIn("--window-trial", trials)
         self.assertIn("Window trial passed.", trials)
@@ -764,7 +764,7 @@ class WorkflowTests(unittest.TestCase):
     def test_every_desktop_host_drives_a_real_window_or_fails(self):
         parts = jobs(workflow("desktop.yml"))
         windows = step(parts["window"], "Drive the app in a real window")
-        self.assertEqual(windows.count("./desktop/check.sh --window"), 2)
+        self.assertEqual(windows.count("./apps/desktop/check.sh --window"), 2)
         self.assertIn("Win32_VideoController", windows)
         macos = step(parts["mac-window"], "Drive the app in a real window")
         for text in (windows, macos):
@@ -775,7 +775,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_integrated_voice_controls_run_in_the_window_without_a_mic(self):
         parts = jobs(workflow("desktop.yml"))
-        trial = "./desktop/check.sh --voice-window"
+        trial = "./apps/desktop/check.sh --voice-window"
         for name, count in (("mac-window", 1), ("window", 2)):
             window = step(parts[name], "Drive the voice controls in a real window")
             self.assertEqual(window.count(trial), count)
@@ -790,14 +790,14 @@ class WorkflowTests(unittest.TestCase):
         text = workflow("desktop.yml")
         parts = jobs(text)
         for name in ("tests", "mac-tests"):
-            self.assertIn("run: python3 -B -m unittest discover -s desktop/tests\n", parts[name])
+            self.assertIn("run: python3 -B -m unittest discover -s apps/desktop/tests\n", parts[name])
         for name in ("window", "mac-window"):
             job = parts[name]
             check = step(job, "Package the development app and open it")
-            self.assertIn("./desktop/package.sh --check-launch", check)
-            self.assertLess(job.index("./desktop/check.sh --window"),
-                            job.index("./desktop/package.sh"))
-        self.assertIn("xvfb-run -a ./desktop/package.sh --check-launch", parts["window"])
+            self.assertIn("./apps/desktop/package.sh --check-launch", check)
+            self.assertLess(job.index("./apps/desktop/check.sh --window"),
+                            job.index("./apps/desktop/package.sh"))
+        self.assertIn("xvfb-run -a ./apps/desktop/package.sh --check-launch", parts["window"])
         for file in ("ci.yml", "desktop.yml", "full.yml"):
             self.assertNotIn("upload-artifact", workflow(file))
             self.assertNotIn("--release", workflow(file))
@@ -811,16 +811,16 @@ class WorkflowTests(unittest.TestCase):
         for name in ("AXIO_TEST_PORTABLE_AUDIO=1", "AXIO_SPEEXDSP", "AXIO_ESPEAK_NG", "AXIO_SDL2"):
             self.assertIn(name, job)
         self.assertNotIn("AXIO_VOICE_SOURCE=microphone", job)
-        gate = (WORKFLOWS.parents[1] / "desktop/check.sh").read_text(encoding="utf-8")
+        gate = (WORKFLOWS.parents[1] / "apps/desktop/check.sh").read_text(encoding="utf-8")
         self.assertIn("SDL_AUDIODRIVER=dummy", gate)
         self.assertIn("--features audio-fixtures local::duplex::fixture", gate)
 
     def test_desktop_is_verified_on_macos_without_changing_cli_builds(self):
         job = jobs(workflow("desktop.yml"))["mac-tests"]
-        self.assertIn("            ./desktop/check.sh\n", job)
-        self.assertLess(job.index("./desktop/fetch.sh"), job.index("./desktop/check.sh"))
+        self.assertIn("            ./apps/desktop/check.sh\n", job)
+        self.assertLess(job.index("./apps/desktop/fetch.sh"), job.index("./apps/desktop/check.sh"))
         for name, other in jobs(workflow("ci.yml")).items():
-            self.assertNotIn("desktop/check.sh", other, name)
+            self.assertNotIn("apps/desktop/check.sh", other, name)
 
     @unittest.skipUnless(os.name == "posix", "requires Unix shell scripts")
     def test_desktop_fetch_prepares_apple_shader_metadata(self):
@@ -845,11 +845,11 @@ fi
             calls = tools / "calls"
             root = WORKFLOWS.parents[1]
             env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], CALLS=str(calls))
-            subprocess.run(["./desktop/fetch.sh"], cwd=root, check=True, env=env)
+            subprocess.run(["./apps/desktop/fetch.sh"], cwd=root, check=True, env=env)
             lines = calls.read_text().splitlines()
-            for folder in (root, root / "desktop"):
+            for folder in (root, root / "apps/desktop"):
                 self.assertIn(f"{folder}: cargo fetch --locked --target aarch64-apple-darwin", lines)
-            self.assertEqual(lines[-1], f"{root}/desktop: cargo metadata --locked --format-version 1 "
+            self.assertEqual(lines[-1], f"{root}/apps/desktop: cargo metadata --locked --format-version 1 "
                                         "--manifest-path /test crate/Cargo.toml")
 
     def test_measurements_are_nightly_or_manual_only(self):
@@ -951,7 +951,7 @@ fi
                         shared.index("rehearse.py desktop candidate --check-launch"))
         app = step(shared, "Package the Mac app, test it offline and open it")
         self.assertIn("if: runner.os == 'macOS'\n", app)
-        self.assertIn("./desktop/fetch.sh\n", app)
+        self.assertIn("./apps/desktop/fetch.sh\n", app)
         keep = step(parts["build"], "Keep the archives and their build records")
         self.assertIn("name: axio-${{ matrix.target }}\n", keep)
         self.assertIn("path: candidate/\n", keep)
@@ -985,7 +985,7 @@ fi
             self.assertNotIn("secrets.", text)
         # The build signs locally only, and the packager never signs.
         root = WORKFLOWS.parents[1]
-        build = (root / "desktop/build.sh").read_text(encoding="utf-8")
+        build = (root / "apps/desktop/build.sh").read_text(encoding="utf-8")
         for line in re.findall(r"codesign .*--sign.*", build):
             self.assertIn("--sign - --timestamp=none", line)
         self.assertNotRegex((root / "scripts/rehearse.py").read_text(encoding="utf-8"),
