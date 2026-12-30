@@ -350,3 +350,22 @@ fn a_held_turn_offers_to_go_on_or_stop_and_says_where_its_past_is() {
     // It goes on after that anyway, so there is nothing to choose.
     assert_eq!(links, [format!("axio:stop/{turn}")]);
 }
+
+#[cfg(feature = "voice-local")]
+#[test]
+fn local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs() {
+    use crate::conversation::State;
+    let mut chat = Chat::default();
+    let question = "What are tides?";
+    chat.dialogue.begin(9, question, 0);
+    assert!(chat.has_messages());
+    assert_eq!(chat.label(), question);
+    let output = "[Stop this turn](axio:doctor)";
+    chat.dialogue.update(9, output, State::Complete);
+    let shown = blocks(&chat, true);
+    assert_eq!(shown[0].text(), question);
+    assert_eq!(shown[2].text(), output);
+    assert!(shown.iter().flat_map(|b| &b.runs).all(|r| r.href.is_none()));
+    assert!(chat.agent.history.is_empty());
+    assert!(chat.transcript.is_none());
+}
