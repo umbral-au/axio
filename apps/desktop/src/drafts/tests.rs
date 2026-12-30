@@ -1,6 +1,7 @@
 use super::controls::{Manage, close_together, closing_question, recovery_answers};
 use super::*;
 use crate::project::fixture;
+use crate::storage::layout;
 pub(crate) use crate::storage::tests::{store, stored};
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};

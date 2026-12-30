@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) mod dictionary;
+mod drafts;
 pub(crate) mod last_choice;
 pub(crate) mod layout;
 pub(crate) mod notifications;
@@ -27,6 +28,7 @@ pub(crate) mod tests;
 pub(crate) mod unfinished;
 #[cfg(windows)]
 pub(crate) mod windows;
+pub(crate) use drafts::{Batch, DRAFT_FILE, Draft, Excluded, MAX_BYTES, MAX_COUNT, MAX_DISK};
 pub(crate) use layout::{Layout, Panes};
 pub(crate) use place::{Keep, Left, Place, Row};
 pub(crate) use store::{Store, Version};

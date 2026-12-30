@@ -27,10 +27,9 @@ SAME_ON_A_MAC = {
     "apps/desktop/src/changes/pull_request/run.rs",
     "apps/desktop/src/changes/worktrees/aside.rs", "apps/desktop/src/changes/worktrees/setup.rs",
     "apps/desktop/src/changes/worktrees/task.rs", "apps/desktop/src/changes/write.rs",
-    "apps/desktop/src/drafts.rs",
     "apps/desktop/src/project.rs", "apps/desktop/src/project/manage.rs", "apps/desktop/src/recovery.rs",
     "apps/desktop/src/saved.rs", "apps/desktop/src/speech_model.rs", "apps/desktop/src/turn_files.rs",
-    "apps/desktop/src/storage/store.rs",
+    "apps/desktop/src/storage/drafts.rs", "apps/desktop/src/storage/store.rs",
     "apps/cli/src/agent/program.rs", "apps/cli/src/sessions.rs",
 }
 
