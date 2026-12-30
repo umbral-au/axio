@@ -145,51 +145,6 @@ impl Picker {
         self.dictionary.is_some()
     }
 
-    /// Adds what a person looks for by name: open projects and their chats,
-    /// then projects to open again. Commands come first for the same words.
-    fn add_places(&mut self, projects: &[Project], recent: &[drafts::recent::Entry]) {
-        for (i, p) in projects.iter().enumerate().skip(1) {
-            if p.root.as_os_str().is_empty() {
-                continue;
-            }
-            let label = ui::project_label(projects, i);
-            let hint = match group::branch(projects, i) {
-                Some(_) => "Worktree",
-                None => "Project",
-            };
-            self.entries.push(Entry::new(
-                label.clone(),
-                hint,
-                Command::Chats(chats::Command::Project(i)),
-            ));
-            for (n, chat) in p.work.chats.iter().enumerate() {
-                // A new chat goes by its draft, which stays out of such lists.
-                let named = !chat.agent.history.is_empty()
-                    || chat.agent.session.is_some()
-                    || !chat.custom_title.is_empty();
-                if named && !chat.archived {
-                    let title = format!("{label} · {}", chat.label());
-                    self.entries.push(Entry::new(
-                        title,
-                        "Chat",
-                        Command::Chats(chats::Command::Show(i, n)),
-                    ));
-                }
-            }
-        }
-        for entry in recent {
-            if projects.iter().any(|p| p.root == entry.path) {
-                continue;
-            }
-            let name = entry.path.file_name().unwrap_or(entry.path.as_os_str());
-            self.entries.push(Entry::new(
-                format!("Open {}", name.to_string_lossy()),
-                "Recent project",
-                Command::Chats(chats::Command::Resume(entry.clone())),
-            ));
-        }
-    }
-
     fn follow_ups(chat: &project::Chat) -> Self {
         let mut picker = Self {
             queue: true,
