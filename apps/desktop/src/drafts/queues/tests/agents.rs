@@ -177,3 +177,89 @@ fn deleting_a_chat_and_expiry_both_reach_the_other_file() {
         assert!(!SECOND.path(&data, &p.root).exists() && !FILE.path(&data, &p.root).exists());
     }
 }
+
+fn put_rows(data: &Path, root: &Path, file: Location, rows: Vec<Value>) {
+    let file = Store::lock_at(data, root, file).unwrap();
+    let doc = json!({"version":1,"project":file.id(),"queues":rows});
+    file.replace(&doc, MAX_DISK).unwrap();
+}
+
+#[test]
+fn surplus_from_both_files_stays_held_in_a_separate_chat() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = project(&root);
+    let at = now();
+    for (file, start) in [(FILE, 0), (SECOND, 5)] {
+        let items: Vec<_> = (start..start + 5)
+            .map(|i| {
+                let mut item = json!({"text":i.to_string(),"queued":at-10+i});
+                if i >= 5 {
+                    item["agent"] = json!("claude");
+                }
+                item
+            })
+            .collect();
+        put_rows(
+            &data,
+            &p.root,
+            file,
+            vec![json!({"chat":fingerprint(b"chat"),"items":items})],
+        );
+    }
+    p.check_queues(&data, at);
+    assert_eq!(p.enable_queues(&data, true, at).unwrap(), (10, 0));
+    assert_eq!(texts(p.chat()), ["0", "1", "2", "3", "4", "5", "6", "7"]);
+    let extra = p.work.chats.last().unwrap();
+    assert_eq!(texts(extra), ["8", "9"]);
+    assert!(
+        extra
+            .follow_ups
+            .iter()
+            .all(|i| i.agent.as_deref() == Some("claude"))
+    );
+    assert!(p.chat().queue_paused() && extra.queue_paused());
+    p.take_queued(p.selected, 0).unwrap();
+    assert_eq!(p.close_queues(at).unwrap(), 0);
+    drop(p);
+    let mut p = project(&root);
+    assert_eq!(p.enable_queues(&data, true, at).unwrap(), (9, 0));
+    assert_eq!(texts(p.work.chats.last().unwrap()), ["8", "9"]);
+}
+
+#[test]
+fn two_full_files_keep_their_copies_until_they_fit_together() {
+    for (count, text) in [
+        (MAX_COUNT, "small".to_owned()),
+        (MAX_BYTES / 65536, "n ".repeat(32768)),
+    ] {
+        let (root, data) = (fixture(), fixture());
+        let mut p = project(&root);
+        let at = now();
+        let first = json!({"text":text,"queued":at});
+        let rows = (0..count / MAX_FOLLOW_UPS)
+            .map(|_| json!({"chat":null,"items":vec![&first;MAX_FOLLOW_UPS]}))
+            .collect();
+        put_rows(&data, &p.root, FILE, rows);
+        let last = json!({"text":"other","queued":at,"agent":"claude"});
+        put_rows(
+            &data,
+            &p.root,
+            SECOND,
+            vec![json!({"chat":fingerprint(b"chat"),"items":[last,last]})],
+        );
+        assert_eq!(p.enable_queues(&data, true, at).unwrap(), (count + 2, 0));
+        assert!(p.work.chats.iter().all(Chat::queue_paused));
+        queue(&mut p, "more");
+        assert_eq!(p.save_queues(at).unwrap(), 1);
+        p.take_queued(p.selected, 0).unwrap();
+        drop(p);
+        let mut p = project(&root);
+        assert_eq!(p.enable_queues(&data, true, at).unwrap(), (count + 1, 0));
+        assert_eq!(texts(p.chat()), ["other"]);
+        p.take_queued(p.selected, 0).unwrap();
+        drop(p);
+        let mut p = project(&root);
+        assert_eq!(p.enable_queues(&data, true, at).unwrap(), (count, 0));
+        assert!(!SECOND.path(&data, &p.root).exists());
+    }
+}

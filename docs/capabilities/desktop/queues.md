@@ -52,6 +52,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   The queue tests also cover switching agents during a check, going
   back and keeping the first message after a failed start.
   [Recovery across versions](../../../apps/desktop/src/drafts/queues/tests/agents.rs)
-  covers a missing agent ID, two recovery files and a restart.
+  covers a missing agent ID, two recovery files, a chat with more than
+  eight recovered messages and a restart with both files at capacity.
   [Delivery tests](../../../apps/desktop/src/agent/start/tests.rs)
   keep the queue paused when delivery is uncertain.

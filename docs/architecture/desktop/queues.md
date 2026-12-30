@@ -44,4 +44,8 @@ queue containing other agents’ messages in `agent-queues.json` under
 the same lease as `queues.json`. It writes the new copy before removing
 the previous one. If both exist, recovery joins only rows with the
 same saved chat ID, counting each matching message once across the two
-copies by its text, time and agent. Unreadable copies stay untouched.
+copies by its text, time and agent. If more than eight messages belong
+to one saved chat, the rest open in a separate paused chat. While the
+copies together exceed a file’s count or size limit, each file keeps
+its own messages. New copies wait for room. Unreadable copies stay
+untouched.

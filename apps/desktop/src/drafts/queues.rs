@@ -43,7 +43,12 @@ fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row
         });
     }
     // Out of space, copies the user already has stay ahead of new ones.
-    let fresh = |item: &FollowUp| !saved.iter().flat_map(|r| &r.items).any(|old| old == item);
+    let fresh = |item: &FollowUp| {
+        !saved
+            .iter()
+            .flat_map(|r| &r.items)
+            .any(|old| Arc::ptr_eq(&old.text, &item.text))
+    };
     let mut order: Vec<_> = rows
         .iter()
         .enumerate()
@@ -58,12 +63,11 @@ fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row
     order.sort_unstable();
     let (mut count, mut bytes) = (0, 0);
     let mut skipped = std::collections::BTreeSet::new();
-    for (_, _, r, i) in order {
+    for (fresh, _, r, i) in order {
         let item = &rows[r].items[i];
         if item.private
             || expired(item, now)
-            || count == MAX_COUNT
-            || bytes + item.text.len() > MAX_BYTES
+            || fresh && (count >= MAX_COUNT || bytes + item.text.len() > MAX_BYTES)
         {
             skipped.insert((r, i));
         } else {

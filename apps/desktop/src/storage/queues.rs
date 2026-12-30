@@ -2,6 +2,7 @@
 //! file and lease.
 use super::*;
 use crate::project::{FollowUp, MAX_FOLLOW_UPS};
+use std::sync::{Arc, Weak};
 
 pub(crate) const FILE: Location = Location("desktop/queues", "queues.json");
 // A previous window can remove queues.json without reading its version.
@@ -74,6 +75,9 @@ fn read(doc: &Value, now: u64) -> io::Result<Vec<Row>> {
 pub(crate) struct Copies {
     file: Store,
     other: Option<Version>,
+    // When the two files together exceed one file's limits, keep each
+    // message where it was. Its immutable text survives a clock correction.
+    original: Vec<Weak<str>>,
     pub(crate) unreadable: bool,
 }
 
@@ -82,6 +86,7 @@ impl Copies {
         Ok(Self {
             file: Store::lock_at(data, root, FILE)?,
             other: None,
+            original: Vec::new(),
             unreadable: false,
         })
     }
@@ -141,6 +146,37 @@ impl Copies {
 
 pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
     copies.unchanged()?;
+    if too_many(rows) {
+        // Only previously saved items can be over the limit. Never move one
+        // between files while they are both needed.
+        let mut own = Vec::new();
+        let mut other = Vec::new();
+        for row in rows {
+            let (a, b): (Vec<_>, Vec<_>) = row.items.iter().cloned().partition(|item| {
+                let text = Arc::downgrade(&item.text);
+                copies.original.iter().any(|old| old.ptr_eq(&text))
+            });
+            for (part, items) in [(&mut own, a), (&mut other, b)] {
+                if !items.is_empty() {
+                    part.push(Row {
+                        chat: row.chat.clone(),
+                        items,
+                    });
+                }
+            }
+        }
+        if copies.unreadable || too_many(&own) || too_many(&other) {
+            return Err(reject());
+        }
+        if copies.file.path.ends_with(FILE.1) {
+            copies.flip();
+        }
+        put(&mut copies.file, &other)?;
+        copies.flip();
+        let saved = put(&mut copies.file, &own);
+        copies.flip();
+        return saved;
+    }
     let needs_other = rows
         .iter()
         .flat_map(|r| &r.items)
@@ -152,7 +188,23 @@ pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
             return Err(reject());
         }
     }
-    let store = &mut copies.file;
+    put(&mut copies.file, rows)?;
+    if !copies.unreadable && copies.other.is_some() {
+        copies.flip();
+        let saved = put(&mut copies.file, &[]);
+        copies.flip();
+        saved?;
+    }
+    copies.original.clear();
+    Ok(())
+}
+
+fn too_many(rows: &[Row]) -> bool {
+    let items = rows.iter().flat_map(|r| &r.items);
+    items.clone().count() > MAX_COUNT || items.map(|i| i.text.len()).sum::<usize>() > MAX_BYTES
+}
+
+fn put(store: &mut Store, rows: &[Row]) -> io::Result<()> {
     if !rows.is_empty() {
         let rows: Vec<_> = rows
             .iter()
@@ -176,6 +228,7 @@ pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
         read(&doc, u64::MAX)?;
         store.version = store.replace(&doc, MAX_DISK)?;
     } else if store.version.is_some() {
+        store.unchanged()?;
         store.remove(
             store
                 .path
@@ -184,15 +237,6 @@ pub(crate) fn write(copies: &mut Copies, rows: &[Row]) -> io::Result<()> {
                 .ok_or_else(reject)?,
         )?;
         store.version = None;
-    }
-    if !copies.unreadable && copies.other.is_some() {
-        copies.flip();
-        copies.file.unchanged()?;
-        copies
-            .file
-            .remove(if needs_other { FILE.1 } else { OTHER.1 })?;
-        copies.file.version = None;
-        copies.flip();
     }
     Ok(())
 }
@@ -228,7 +272,14 @@ pub(crate) fn open(data: &Path, root: &Path, now: u64) -> io::Result<(Copies, Ve
     let current = copies.rows(now);
     let both = matches!((&old, &current), (Ok(Some(_)), Ok(Some(_))));
     let all = match (old, current) {
-        (Ok(Some(a)), Ok(Some(b))) => merge(a, b),
+        (Ok(Some(a)), Ok(Some(b))) => {
+            copies.original = a
+                .iter()
+                .flat_map(|r| &r.items)
+                .map(|i| Arc::downgrade(&i.text))
+                .collect();
+            merge(a, b)
+        }
         (Ok(None), Ok(Some(rows))) => rows,
         (Ok(rows), Ok(None)) => {
             copies.flip();
@@ -250,7 +301,18 @@ pub(crate) fn open(data: &Path, root: &Path, now: u64) -> io::Result<(Copies, Ve
         row.items.retain(|i| !i.private && !expired(i, now));
     }
     rows.retain(|row| !row.items.is_empty());
-    if both || rows != all || rows.is_empty() && copies.file.version.is_some() {
+    // Two individually valid queues for a chat can fill two chats.
+    let mut extra = Vec::new();
+    for row in &mut rows {
+        if row.items.len() > MAX_FOLLOW_UPS {
+            extra.push(Row {
+                chat: None,
+                items: row.items.split_off(MAX_FOLLOW_UPS),
+            });
+        }
+    }
+    rows.extend(extra);
+    if both && !too_many(&rows) || rows != all || rows.is_empty() && copies.file.version.is_some() {
         write(&mut copies, &rows)?;
     }
     Ok((copies, rows))
