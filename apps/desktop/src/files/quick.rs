@@ -67,3 +67,47 @@ pub(crate) fn files(root: &Path, cancelled: impl Fn() -> bool) -> (Vec<String>, 
     names.sort_unstable();
     (names, partial)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn go_to_line_only_accepts_positive_positions_in_the_current_file() {
+        assert_eq!(line_column("42"), Some((42, 1)));
+        assert_eq!(line_column("42:8"), Some((42, 8)));
+        assert_eq!(line_column(" :42:8 "), Some((42, 8)));
+        for invalid in [
+            "",
+            "0",
+            "12:0",
+            "0:3",
+            "-1",
+            "file:42",
+            "1:2:3",
+            ":1x",
+            "1\n",
+            "1\u{200b}2",
+            "18446744073709551616",
+        ] {
+            assert_eq!(line_column(invalid), None, "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn quick_open_indexes_names_only_and_skips_links_hidden_and_build_trees() {
+        let root = project::fixture();
+        let root = root.canonicalize().unwrap();
+        for dir in ["target", ".hidden", "node_modules"] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join("other"), "data").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("src"), root.join("alias")).unwrap();
+        std::fs::write(root.join(".env"), "fixture").unwrap();
+        let (names, partial) = files(&root, || false);
+        assert_eq!(names, ["README.md", "src/clock.rs"]);
+        assert!(!partial);
+        assert!(files(&root, || true).0.is_empty());
+    }
+}

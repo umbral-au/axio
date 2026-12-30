@@ -234,7 +234,8 @@ fn type_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, key: &'static str) {
 }
 
 async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
-    use crate::picker::{Filter, branches::Purpose};
+    use crate::activity::Filter;
+    use crate::worktrees::branches::Purpose;
     use Then::{Act, Key, Type};
     macro_rules! act {
         ($($command:expr),+) => { &[$(Act(|app, w, cx| app.act($command, w, cx))),+] };
@@ -522,7 +523,8 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
         (key $($key:ident)::+) => { Some(Box::new(crate::$($key)::+)) };
         (key) => { None };
     }
-    use crate::picker::{Filter, branches::Purpose, setup::Act};
+    use crate::activity::Filter;
+    use crate::worktrees::{branches::Purpose, setup::Act};
     let lines = || {
         app.line_target().unwrap_or(project::lines::Target {
             project: 0,

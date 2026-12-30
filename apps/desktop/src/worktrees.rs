@@ -24,9 +24,9 @@ pub enum Command {
     ChangeSetUp(setup::Change),
     ShowSetUp,
     SetUpAct(setup::Act),
-    Branches(picker::branches::Purpose),
-    PickBase(std::sync::Arc<picker::branches::Choice>),
-    ReviewTask(std::sync::Arc<picker::branches::Choice>, String),
+    Branches(branches::Purpose),
+    PickBase(std::sync::Arc<branches::Choice>),
+    ReviewTask(std::sync::Arc<branches::Choice>, String),
     Send,
 }
 

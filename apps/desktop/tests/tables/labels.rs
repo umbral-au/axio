@@ -3,8 +3,9 @@
 //! A table never changes because a command gets another name or moves into the
 //! enum of its area. Only the two sides on the right of its label change here:
 //! what the label means now and, for a command that carries data, one of it.
-use crate::picker::{Filter, branches::Purpose, setup::Act};
+use crate::activity::Filter;
 use crate::search::replace::Action as Edit;
+use crate::worktrees::{branches::Purpose, setup::Act};
 use crate::{
     Command, activity, changes, changes::Scope, chats, files, models, notify::Kind, project::lines,
     prompt, settings, terminal, turn_files, turns, voice, worktrees,
@@ -296,12 +297,13 @@ mod sample {
     pub(super) use crate::changes::{CommentTarget, PageTarget, PatchTarget, pull_request};
     pub(super) use crate::chats::DraftTarget;
     pub(super) use crate::drafts::recent;
-    pub(super) use crate::picker::branches::Choice;
-    pub(super) use crate::picker::worktrees::Destination;
-    pub(super) use crate::picker::{SymbolJump, setup};
+    pub(super) use crate::files::SymbolJump;
     pub(super) use crate::search::Location;
     pub(super) use crate::search::replace::Batch;
     pub(super) use crate::terminal::OutputTarget;
+    pub(super) use crate::worktrees::branches::Choice;
+    pub(super) use crate::worktrees::setup;
+    pub(super) use crate::worktrees::switch::Destination;
     pub(super) use crate::{choice, dictate, project, saved};
     pub(super) use std::sync::Arc;
 

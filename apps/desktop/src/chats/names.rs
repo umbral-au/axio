@@ -1,7 +1,7 @@
 //! What a project is called, and the rows that find it and its chats by name.
 use super::*;
 use crate::Command;
-use picker::{Entry, Picker};
+use picker::{Entry, Rows};
 
 // Show enough of a checkout path to distinguish same-named projects. A
 // worktree listed under its project has that project's name and its branch.
@@ -22,7 +22,7 @@ pub(crate) fn project_label(projects: &[Project], index: usize) -> String {
     root.display().to_string()
 }
 
-impl Picker {
+impl Rows {
     /// Adds what a person looks for by name: open projects and their chats,
     /// then projects to open again. Commands come first for the same words.
     pub(crate) fn add_places(&mut self, projects: &[Project], recent: &[drafts::recent::Entry]) {
@@ -117,4 +117,60 @@ fn a_worktree_is_named_by_its_project_and_branch_while_that_is_open() {
         labels(&projects),
         ["trees/clock", "", "beta/clock", "loose"]
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use picker::{Commands, Picker};
+
+    #[test]
+    fn a_chat_in_a_worktree_goes_by_its_project_and_branch() {
+        let chat = |title: &str| {
+            let mut chat = project::Chat {
+                custom_title: title.into(),
+                ..Default::default()
+            };
+            chat.agent.history.push(agent::Answer::default());
+            chat
+        };
+        let linked = |name| Some(group::tests::linked("/work/reef", name));
+        let mut projects = vec![Project::default()];
+        for (root, linked) in [("/work/reef", None), ("/trees/one", linked("fix-tide"))] {
+            projects.push(Project {
+                root: root.into(),
+                linked,
+                ..Default::default()
+            });
+        }
+        projects[1].work.chats.push(chat("Count the waves"));
+        projects[2].work.chats.push(chat("Mend the lamp"));
+        let mut menu = Picker::with(Commands, Rows::default());
+        menu.add_places(&projects, &[]);
+        let labels = |picker: &Picker| {
+            let entries = picker.entries.iter();
+            entries.map(|e| e.label.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            labels(&menu),
+            [
+                "reef",
+                "reef · Count the waves",
+                "reef · fix-tide",
+                "reef · fix-tide · Mend the lamp"
+            ]
+        );
+        assert_eq!(menu.entries[2].hint, "Worktree");
+        menu.search("mend");
+        assert!(matches!(
+            menu.choice(),
+            Some(Command::Chats(chats::Command::Show(2, 1)))
+        ));
+        let activity = labels(&Picker::activity(&projects, &[]));
+        assert!(activity.contains(&"reef · fix-tide · Mend the lamp".into()));
+        projects[1] = Project::default();
+        let mut menu = Picker::with(Commands, Rows::default());
+        menu.add_places(&projects, &[]);
+        assert_eq!(labels(&menu), ["one", "one · Mend the lamp"]);
+    }
 }

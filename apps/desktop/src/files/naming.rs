@@ -164,3 +164,24 @@ impl Axio {
         self.show_list(naming, &initial, back, window, cx);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Command;
+
+    #[test]
+    fn a_path_field_never_falls_back_to_a_file_or_command() {
+        let root = project::fixture();
+        let target = Project::open(&root).unwrap().target("README.md").unwrap();
+        let mut picker = Picker::with(files::Naming::Move(1, target), Rows::default());
+        picker.fill_naming("README.md");
+        assert!(picker.choice().is_none());
+        picker.fill_naming("docs.md");
+        assert!(
+            matches!(picker.choice(), Some(Command::Files(files::Command::MoveTo(1, _, to))) if to == "docs.md")
+        );
+        picker.fill_naming("src/");
+        assert!(picker.choice().is_none() && picker.total == 0);
+    }
+}

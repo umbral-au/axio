@@ -152,21 +152,28 @@ impl Picker {
     /// A list that comes with its rows.
     pub fn with(list: impl List, rows: Rows) -> Self {
         Self {
-            list: Some(Box::new(list)),
+            list: Box::new(list),
             rows,
-            ..Self::default()
+            row: None,
+            preview: None,
+            restore: None,
         }
     }
 
     /// Goes on as another list, with the same rows, field and way back.
     pub fn replace_list(&mut self, list: impl List) {
-        self.list = Some(Box::new(list));
+        self.list = Box::new(list);
+    }
+
+    /// What kind of list it is, also while replacing shows its preview.
+    pub fn kind(&self) -> &dyn List {
+        &*self.list
     }
 
     /// The list that is open, if it answers for itself. It waits below while
     /// replacing shows its preview.
     pub fn list(&self) -> Option<&dyn List> {
-        self.list.as_deref().filter(|_| self.preview.is_none())
+        self.preview.is_none().then(|| self.kind())
     }
 
     /// The list and its rows, if it is of this kind.
@@ -177,7 +184,7 @@ impl Picker {
 
     pub fn shown_mut<T: List>(&mut self) -> Option<(&mut T, &mut Rows)> {
         self.list()?;
-        let list: &mut dyn Any = self.list.as_deref_mut()?;
+        let list: &mut dyn Any = &mut *self.list;
         Some((list.downcast_mut()?, &mut self.rows))
     }
 }
