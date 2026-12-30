@@ -313,7 +313,9 @@ mod tests {
     fn git_reads_a_persons_settings_only_when_they_are_handed_in() {
         let (work, home) = (Repo::new(), Repo::new());
         home.write(".gitconfig", "[tide]\n\tmark = high\n");
-        let mut tools = Tools::new("", &home.0);
+        // Git finds no settings below a folder in Windows' long form.
+        let folder = home.0.to_str().unwrap();
+        let mut tools = Tools::new("", folder.strip_prefix(r"\\?\").unwrap_or(folder));
         let mark = |tools: &Tools| {
             let mut cmd = tools.git(&work.0);
             cmd.args(["config", "--get", "tide.mark"]);
