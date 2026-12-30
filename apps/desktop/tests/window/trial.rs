@@ -38,7 +38,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-interaction" => quit::interact(handle, target, cx).await,
             #[cfg(feature = "voice-local")]
             "--test-voice-settings" => voice_settings(handle, cx).await,
-            "--test-quit" | "--test-after-quit" => quit::run(handle, option, cx),
+            "--test-quit" | "--test-after-quit" => quit::run(handle, option, cx).await,
             "--test-tables" => tables::run(handle, cx).await,
             "--test-resume-all" => history::resume_all(handle, cx).await,
             "--test-resume" | "--test-resume-chat" => resume::run(handle, option, cx).await,
