@@ -52,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test the packaging and check scripts
-        run: python3 -B -m unittest discover -s desktop/tests
+        run: python3 -B -m unittest discover -s apps/desktop/tests
       - name: Install Linux packages
         id: packages
         if: ${{ !cancelled() && runner.os == 'Linux' }}
@@ -62,7 +62,7 @@ jobs:
         if: ${{ !cancelled() && steps.packages.outcome != 'failure' }}
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
-          ./desktop/fetch.sh
+          ./apps/desktop/fetch.sh
       # Pull requests start from the outside packages that a run on main built,
       # if need be from an older set with other lockfiles or manifests.
       # That run, the daily one, the rehearsal and the release start from
@@ -129,9 +129,9 @@ jobs:
             export AXIO_SPEEXDSP AXIO_SDL2
           fi
           if [[ $VARIANTS == false ]]; then
-            ./desktop/check.sh
+            ./apps/desktop/check.sh
           else
-            ./desktop/check.sh --voice-local
+            ./apps/desktop/check.sh --voice-local
           fi
       - &strip
         name: Keep only the dependencies
@@ -172,7 +172,7 @@ jobs:
         id: fetch
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
-          ./desktop/fetch.sh
+          ./apps/desktop/fetch.sh
       - *key
       - *look
       - *restore
@@ -182,28 +182,28 @@ jobs:
         timeout-minutes: 25
         run: |
           if [[ $RUNNER_OS == Linux ]]; then
-            xvfb-run -a ./desktop/check.sh --window
+            xvfb-run -a ./apps/desktop/check.sh --window
           else
             powershell.exe -NoProfile -Command "Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, VideoModeDescription" || echo "No display report"
-            ./desktop/check.sh --window
+            ./apps/desktop/check.sh --window
           fi
       - name: Drive the voice controls in a real window
         if: ${{ !cancelled() && inputs.variants && steps.fetch.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           if [[ $RUNNER_OS == Linux ]]; then
-            xvfb-run -a ./desktop/check.sh --voice-window
+            xvfb-run -a ./apps/desktop/check.sh --voice-window
           else
-            ./desktop/check.sh --voice-window
+            ./apps/desktop/check.sh --voice-window
           fi
       - name: Package the development app and open it
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           if [[ $RUNNER_OS == Linux ]]; then
-            xvfb-run -a ./desktop/package.sh --check-launch
+            xvfb-run -a ./apps/desktop/package.sh --check-launch
           else
-            ./desktop/package.sh --check-launch
+            ./apps/desktop/package.sh --check-launch
           fi
       - *strip
       - *save
@@ -240,22 +240,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Test the packaging and check scripts
-        run: python3 -B -m unittest discover -s desktop/tests
+        run: python3 -B -m unittest discover -s apps/desktop/tests
       - name: Fetch the dependencies
         id: fetch
         if: ${{ !cancelled() }}
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
-          ./desktop/fetch.sh
+          ./apps/desktop/fetch.sh
       - name: Build and test the macOS app
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         env:
           VARIANTS: ${{ inputs.variants }}
         run: |
           if [[ $VARIANTS == false ]]; then
-            ./desktop/check.sh --shipped
+            ./apps/desktop/check.sh --shipped
           else
-            ./desktop/check.sh
+            ./apps/desktop/check.sh
           fi
 
   # Hosted Macs are virtual machines with a paravirtual Metal device and a
@@ -275,21 +275,21 @@ jobs:
         id: fetch
         run: |
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/axio-desktop" >> "$GITHUB_ENV"
-          ./desktop/fetch.sh
+          ./apps/desktop/fetch.sh
       - name: Drive the app in a real window
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         timeout-minutes: 25
         run: |
           system_profiler SPDisplaysDataType || echo "No display report"
-          ./desktop/check.sh --window
+          ./apps/desktop/check.sh --window
       - name: Drive the voice controls in a real window
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         timeout-minutes: 15
-        run: ./desktop/check.sh --voice-window
+        run: ./apps/desktop/check.sh --voice-window
       - name: Package the development app and open it
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
         timeout-minutes: 15
-        run: ./desktop/package.sh --check-launch
+        run: ./apps/desktop/package.sh --check-launch
 
   # A caller sees one result for this whole file and would miss a job that was
   # skipped inside it, so this job fails unless every requested one passed.
