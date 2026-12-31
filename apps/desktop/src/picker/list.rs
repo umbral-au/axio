@@ -183,9 +183,12 @@ impl Picker {
     }
 
     /// Whether a Return that goes down now was meant for this list, with this
-    /// text in the field.
+    /// text in the field. What runs can end while somebody waits, so a row that
+    /// stops it only has to be theirs.
     pub fn takes_return(&self, text: u64) -> bool {
+        let stops = || self.choice().is_some_and(|command| command.stops());
         self.early.over(text, self.moved, Instant::now())
+            || self.early.used(text, self.moved) && stops()
     }
 
     /// As if somebody had read it, for trials of something else.
@@ -321,6 +324,7 @@ impl Axio {
         self.picker = Some(picker);
         self.field
             .set(text, field, text.encode_utf16().count(), "", cx);
+        self.wait_until_seen(Lifts::Nothing);
         window.focus(&self.field.view.focus_handle(cx), cx);
         // The native field attaches on the next frame.
         let this = cx.weak_entity();

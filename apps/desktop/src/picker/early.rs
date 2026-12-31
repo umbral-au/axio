@@ -43,12 +43,17 @@ impl Early {
         self.seen.set(Instant::now().checked_sub(question::READ));
     }
 
+    /// Whether somebody typed or `moved` to a row since the list opened.
+    pub fn used(&self, text: u64, moved: bool) -> bool {
+        moved || text != self.text
+    }
+
     /// Whether Return counts now, for the text in the field and after a person
     /// `moved` to a row or not.
     pub fn over(&self, text: u64, moved: bool, at: Instant) -> bool {
         let lifted = match self.lifts {
             Lifts::Shortcut => true,
-            Lifts::Use => moved || text != self.text,
+            Lifts::Use => self.used(text, moved),
             Lifts::Nothing => false,
         };
         lifted

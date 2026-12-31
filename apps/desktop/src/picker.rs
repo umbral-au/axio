@@ -230,11 +230,12 @@ impl Axio {
     }
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // First, so that the row it looks at is the one that runs.
+        self.update_picker(0, window, cx);
         let text = self.field.revision();
         if self.picker.as_ref().is_some_and(|p| !p.takes_return(text)) {
             return;
         }
-        self.update_picker(0, window, cx);
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
             && picker.list().waits(&picker.rows)
