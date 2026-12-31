@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 // A modifier pressed alone can't clash with a system shortcut. Linux doesn't
 // report which of the two was pressed, and the left one is used too often.
-const ALONE: bool = cfg!(any(axio_apple_voice, windows));
+pub(crate) const ALONE: bool = cfg!(any(axio_apple_voice, windows));
 
 #[cfg(axio_apple_voice)]
 unsafe extern "C" {

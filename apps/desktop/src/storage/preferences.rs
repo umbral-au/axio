@@ -3,6 +3,7 @@
 //! stored.
 use super::notifications::Unsaved;
 use super::*;
+use crate::saved::delete::list;
 use crate::writing::{SPELLINGS, Spelling, Style, spelling_name};
 use std::collections::BTreeSet;
 
@@ -203,22 +204,30 @@ pub(crate) struct Choices {
     pub dragged: Option<&'static str>,
 }
 
-/// What holds for a setting whose value this version doesn't know, unless this
-/// build lacks the setting.
-fn holds_meanwhile(name: &str) -> Option<String> {
-    let spoken = cfg!(feature = "voice-local");
-    Some(match name {
+/// Whether this build has the setting. The file always has all of them.
+fn is_here(name: &str) -> bool {
+    match name {
+        "muted" | "short" | "wait" => cfg!(feature = "voice-local"),
+        "bare_shell" => cfg!(unix),
+        "space_key" => crate::voice::dictation_key::ALONE,
+        _ => true,
+    }
+}
+
+/// What holds for a setting whose value this version doesn't know.
+fn holds_meanwhile(name: &str) -> String {
+    match name {
         "visible" => "the sidebar is open".into(),
         "text_percent" => "text is 100%".into(),
         "sidebar" => "the sidebar has its usual width".into(),
         "dock" => "the side pane has its usual width".into(),
         "terminal" => "the terminal has its usual height".into(),
         "quiet" => "background signals are off".into(),
-        "bare_shell" if cfg!(unix) => "new terminals skip your startup files".into(),
+        "bare_shell" => "new terminals skip your startup files".into(),
         "unwrapped" => "line wrapping is on".into(),
-        "muted" if spoken => "spoken replies are muted".into(),
-        "short" if spoken => "spoken replies have their standard length".into(),
-        "wait" if spoken => "speaking doesn’t interrupt a reply".into(),
+        "muted" => "spoken replies are muted".into(),
+        "short" => "spoken replies have their standard length".into(),
+        "wait" => "speaking doesn’t interrupt a reply".into(),
         "space_key" => format!(
             "you dictate with {}",
             crate::keys::hint("right Option", "right Ctrl")
@@ -226,23 +235,21 @@ fn holds_meanwhile(name: &str) -> Option<String> {
         "symbols" => "dictation writes sentences".into(),
         "return_new_line" => crate::prompt::send_key::makes_a_new_line(),
         "spelling" => "dictation uses Australian spelling".into(),
-        _ => return None,
-    })
+        _ => unreachable!("{name} is no setting"),
+    }
 }
 
 fn unknown_values(names: &[&str]) -> Option<String> {
-    let mut all: Vec<_> = names
-        .iter()
-        .filter_map(|name| holds_meanwhile(name))
-        .collect();
-    let last = all.pop()?;
-    let (which, now) = if all.is_empty() {
-        ("a setting", last)
-    } else {
-        ("some settings", format!("{} and {last}", all.join(", ")))
+    let here = names.iter().filter(|name| is_here(name));
+    let all: Vec<_> = here.map(|name| holds_meanwhile(name)).collect();
+    let which = match all.len() {
+        0 => return None,
+        1 => "a setting",
+        _ => "some settings",
     };
     Some(format!(
-        "Axio doesn’t know what is saved for {which}, so {now} until you choose again in Settings."
+        "Axio doesn’t know what is saved for {which}, so {} until you choose again in Settings.",
+        list(&all)
     ))
 }
 
@@ -354,10 +361,12 @@ impl crate::Axio {
         }
     }
 
-    /// Whether the file has the defaults too.
+    /// Leaves alone what the file has for a setting that this build lacks.
+    /// Returns whether the file has the defaults too.
     pub(crate) fn reset_preferences(&mut self) -> bool {
         self.apply_preferences(Preferences::default());
-        self.keep(&NAMES);
+        let here: Vec<_> = NAMES.into_iter().filter(|name| is_here(name)).collect();
+        self.keep(&here);
         self.choices.waiting.is_empty()
     }
 }
@@ -691,9 +700,13 @@ mod tests {
     #[test]
     fn the_start_names_what_holds_for_each_unknown_value_in_one_message() {
         for name in NAMES {
-            let spoken = ["muted", "short", "wait"].contains(&name);
-            let here =
-                (!spoken || cfg!(feature = "voice-local")) && (name != "bare_shell" || cfg!(unix));
+            let here = match name {
+                "muted" | "short" | "wait" => cfg!(feature = "voice-local"),
+                "bare_shell" => cfg!(unix),
+                // Every other build always dictates with Ctrl+Space.
+                "space_key" => cfg!(any(axio_apple_voice, windows)),
+                _ => true,
+            };
             assert_eq!(unknown_values(&[name]).is_some(), here, "{name}");
         }
         assert_eq!(unknown_values(&[]), None);

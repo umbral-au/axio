@@ -1,5 +1,6 @@
 //! Going back to how Axio was at first.
 use super::*;
+use crate::voice::dictation_key::ALONE;
 
 /// What goes back and what stays, for the question.
 fn goes_back_and_stays() -> String {
@@ -15,10 +16,11 @@ fn goes_back_and_stays() -> String {
     }
     back.push("what Return does");
     if cfg!(feature = "voice-local") {
-        back.push("spoken replies");
+        back.extend(["spoken replies", "speaking to interrupt them"]);
     }
+    let key = if ALONE { "key, " } else { "" };
     format!(
-        "This resets {} and the key, style and spelling for dictation, here and in new windows. Axio also forgets the last model you chose and when to notify you.\n\nChats, drafts, keys, sign-ins, dictation words, names and pins stay.",
+        "This resets {} and the {key}style and spelling for dictation, here and in new windows. Axio also forgets the last model you chose and when to notify you.\n\nChats, drafts, keys, sign-ins, dictation words, names and pins stay.",
         back.join(", ")
     )
 }
@@ -65,5 +67,24 @@ impl Axio {
         }
         self.capture_layout();
         window.refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_question_names_only_what_this_build_resets() {
+        let question = goes_back_and_stays();
+        for name in ["spoken replies", "speaking to interrupt them"] {
+            assert_eq!(
+                question.contains(name),
+                cfg!(feature = "voice-local"),
+                "{name}"
+            );
+        }
+        assert_eq!(question.contains("startup files"), cfg!(unix));
+        assert_eq!(question.contains("the key, style"), ALONE);
     }
 }
