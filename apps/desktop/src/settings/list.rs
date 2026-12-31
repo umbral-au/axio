@@ -50,8 +50,9 @@ impl Form {
         match command {
             Command::Sidebar
             | Command::Files(files::Command::ToggleWrap)
-            | Command::Activity(Tell::ToggleAttention | Tell::Notify(_))
-            | Command::Terminal(Shell::ToggleStartup) => Self::Switch,
+            | Command::Activity(Tell::ToggleAttention | Tell::Notify(_)) => Self::Switch,
+            #[cfg(unix)]
+            Command::Terminal(Shell::ToggleStartup) => Self::Switch,
             Command::Voice(command) => voice_form(command),
             Command::LargerText
             | Command::SmallerText

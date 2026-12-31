@@ -247,10 +247,6 @@ fn the_command_of_a_row_decides_whether_it_is_a_switch_a_value_or_a_door() {
             Command::Activity(activity::Command::ToggleAttention),
             Form::Switch,
         ),
-        (
-            Command::Terminal(terminal::Command::ToggleStartup),
-            Form::Switch,
-        ),
         (Command::LargerText, Form::Value),
         (Command::SmallerText, Form::Value),
         (Command::DefaultText, Form::Value),
@@ -294,6 +290,11 @@ fn the_command_of_a_row_decides_whether_it_is_a_switch_a_value_or_a_door() {
         (Command::Settings(settings::Command::Reset), Form::Door),
         (Command::Settings(settings::Command::KeepPlace), Form::Door),
     ];
+    #[cfg(unix)]
+    rows.push((
+        Command::Terminal(terminal::Command::ToggleStartup),
+        Form::Switch,
+    ));
     let keys = api_key::PROVIDERS.into_iter();
     rows.extend(keys.map(|it| {
         let key = Command::Settings(settings::Command::ApiKey(it));
