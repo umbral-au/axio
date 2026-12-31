@@ -343,11 +343,15 @@ fn value_row(
         let shown = value(&now).min_w(type_size(62.)).text_center();
         let steps = row().gap(px(5.)).children(less).child(shown).children(more);
         let controls = row().gap(px(9.)).flex_shrink_0();
-        let controls = if stacked {
-            controls.child(steps).children(back)
-        } else {
-            controls.children(back).child(steps)
-        };
+        // Below in a narrow window. The two others stay at the end of the line.
+        let (back, below) = if stacked { (None, back) } else { (back, None) };
+        let first = line(
+            title,
+            note,
+            true,
+            false,
+            controls.children(back).child(steps),
+        );
         column()
             .id(title)
             .role(Role::Group)
@@ -356,7 +360,14 @@ fn value_row(
             .w_full()
             // As wide as the edge of the other rows.
             .p(px(2.))
-            .child(line(title, note, true, stacked, controls))
+            .border_color(BORDER_SUBTLE)
+            .map(|s| match below {
+                Some(back) => s
+                    .border_b_1()
+                    .child(first.border_b_0().pb(px(2.)))
+                    .child(row().justify_end().px(px(8.)).pb(px(9.)).child(back)),
+                None => s.child(first),
+            })
             .into_any_element()
     });
 }
@@ -466,6 +477,7 @@ impl Axio {
             div().flex().justify_center()
         };
         body.flex_1()
+            .capture_any_mouse_down(cx.listener(Self::clicked_settings))
             .min_h_0()
             .min_w_0()
             .gap(px(if narrow { 8. } else { 18. }))

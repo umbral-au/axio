@@ -211,6 +211,9 @@ fn recent(handle: WindowHandle<Axio>, cx: &AsyncApp) -> usize {
 }
 
 /// Remembers every open project through its row.
+/// Words that only the rows have which forget a project.
+const SHORTCUT: &str = "remove this shortcut";
+
 async fn remember(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let projects = handle.read_with(cx, |app, _| app.projects.len()).unwrap();
     for project in 1..projects {
@@ -383,7 +386,7 @@ async fn moved(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
     };
-    look_for(handle, cx, "forget");
+    look_for(handle, cx, SHORTCUT);
     pause(cx, READ).await;
     let before = place(cx);
     let down = gpui::MouseDownEvent {
@@ -445,7 +448,7 @@ async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             draw(handle, cx);
         };
         if search {
-            look_for(handle, cx, "forget");
+            look_for(handle, cx, SHORTCUT);
             list_key(handle, cx, "down");
             pause(cx, READ).await;
         }

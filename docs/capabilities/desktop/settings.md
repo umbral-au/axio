@@ -43,7 +43,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   resetting asks first. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands, checks its spoken label and that
   its form fits its command. It also presses the buttons of a value fast and
-  by key.
+  by key, in small windows too, and goes on from a search that has nothing to do.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
   focus, settings values, quick second presses, keys held since Commands, a
   question or another page, a click from another window, returning to the

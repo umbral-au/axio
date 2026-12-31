@@ -34,7 +34,11 @@ the next one. **Text size**, **Sidebar width** and **Terminal height** have
 minus and plus beside their value. The way back, such as **Back to 100%**,
 is there only while there is something to go back to. Tab goes from one of
 these buttons to the next, and ↑ and ↓ go to another row. In Commands each
-step is a row of its own, such as **Larger text**.
+step is a row of its own, such as **Larger text**. Quick clicks on minus or
+plus go on with the same step, even if larger text moves the button.
+
+Return in the search goes to what you searched for. If that has nothing to
+do now, such as **Actual size** at 100%, you stay in the search.
 
 Return changes nothing in the first 700 milliseconds after it took you to
 a row, so pressing it twice is safe. The same goes for Return and Space

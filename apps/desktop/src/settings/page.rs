@@ -30,6 +30,9 @@ pub(crate) struct SettingsPage {
     moved: question::Since,
     /// The same after a step of the text size, which moves most rows a little.
     shifted: question::Since,
+    /// The step that the last click took. Quick clicks after it go on with it,
+    /// for larger text can move its button away from under the pointer.
+    pub(super) stepping: Option<crate::Command>,
     outside: Outside,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
@@ -108,6 +111,7 @@ impl SettingsPage {
             came: Default::default(),
             moved: Default::default(),
             shifted: Default::default(),
+            stepping: None,
             outside: app.read_outside(),
             _changes: watch,
             _read: read,
@@ -222,6 +226,33 @@ impl Axio {
             .is_some_and(|state| state.moved.takes() && state.shifted.takes())
     }
 
+    /// A click on the page, before any of its buttons gets it.
+    pub(super) fn clicked_settings(
+        &mut self,
+        event: &gpui::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.settings_page_mut() else {
+            return;
+        };
+        if event.click_count < 2 || event.button != gpui::MouseButton::Left {
+            state.stepping = None;
+        } else if let Some(cmd) = state.stepping.clone() {
+            cx.stop_propagation();
+            window.prevent_default();
+            let goes_on = match cmd {
+                crate::Command::LargerText => self.text_size.step(true) != self.text_size,
+                crate::Command::SmallerText => self.text_size.step(false) != self.text_size,
+                _ => self.layout.can(&cmd, window.viewport_size()),
+            };
+            if goes_on && !self.decision_pending(window) {
+                self.press_setting(cmd.clone(), window, cx);
+                self.stepped(&cmd, window, cx);
+            }
+        }
+    }
+
     /// A button of a row changed its value. The one that leads back to the first
     /// value is gone after that, and gives the keyboard to the one beside it.
     /// After a search that is the search, unless somebody searched for both.
@@ -247,6 +278,7 @@ impl Axio {
             }
         }
         if let Some(state) = self.settings_page_mut() {
+            state.stepping = beside.is_none().then(|| cmd.clone());
             if beside.is_some() {
                 state.came = question::Since::now();
             }
@@ -382,6 +414,7 @@ impl Axio {
             return;
         }
         let sections = self.setting_sections();
+        let scratch = self.index == 0;
         let Some(Open {
             page: Page::Settings(state),
             list,
@@ -414,7 +447,6 @@ mod tests {
     #[test]
     fn only_counts_and_the_presence_of_a_command_are_shown() {
         let mut setup = drafts::setup::Setup::default();
-        let scratch = self.index == 0;
         assert_eq!(setup_value(&setup), "None");
         setup.command = "echo tide".into();
         assert_eq!(setup_value(&setup), "Command");
