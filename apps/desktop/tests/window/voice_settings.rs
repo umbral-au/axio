@@ -1,7 +1,7 @@
 #[cfg(feature = "voice-local")]
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, interaction, list_key};
 #[cfg(feature = "voice-local")]
-use crate::{settings, voice};
+use crate::voice;
 
 #[cfg(feature = "voice-local")]
 pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
