@@ -3,5 +3,6 @@
   hide the sidebar. The keyboard used to move into an open file or a large
   shell, where the next Return changed the file or ran the line you had not
   sent. After a click on **Hide sidebar**, **Dismiss** and similar buttons you
-  go on typing where you were, also in an open list. The shortcut for Stop no
-  longer closes a commit message, a note or a chat's name that you are typing.
+  go on typing where you were, and **Dismiss** leaves an open list open. The
+  shortcut for Stop no longer closes a commit message, a note or a chat's name
+  that you are typing.
