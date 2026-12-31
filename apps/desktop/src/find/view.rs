@@ -31,8 +31,11 @@ impl Axio {
         }
         // Past either end it goes on at the other one.
         window.focus(&first, cx);
+        if forward {
+            return true;
+        }
         let mut last = first.clone();
-        while !forward {
+        loop {
             window.focus_next(cx);
             match window.focused(cx) {
                 Some(next) if inside(window) && next != first => last = next,

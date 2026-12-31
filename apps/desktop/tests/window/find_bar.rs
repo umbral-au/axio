@@ -4,8 +4,8 @@
 use super::{AsyncApp, Axio, Command, Context, Focusable, Typing, Window, act, hint};
 use crate::{chats, files, find};
 
-/// What the key does at a place, for the text of `one.txt` with 2 of 3 matches
-/// of "e" selected.
+/// What the key does at a place, with the second of the file's three "e"
+/// selected.
 struct Place {
     name: &'static str,
     key: &'static str,
@@ -47,12 +47,12 @@ const PLACES: [Place; 9] = [
     Place {
         name: "Replace",
         key: "enter",
-        does: |app| app.document.text() == "ref one\n",
+        does: |app| app.document.text().matches('e').count() == 2,
     },
     Place {
         name: "Replace all",
         key: "space",
-        does: |app| app.document.text() == "rf on\n",
+        does: |app| !app.document.text().contains('e'),
     },
     Place {
         name: "Find",
@@ -79,6 +79,10 @@ impl Typing {
         self.focus(cx, |app, w, cx| {
             app.find.options = find::Options::default();
             app.find.field.set("e", (6, "Find"), 1, "", cx);
+            // It comes back with the text it had for the same word.
+            if let Some(field) = &app.find.replacement {
+                field.set("", (11, "Replace with"), 0, "", cx);
+            }
             app.update_find(0);
             for _ in 0..3 {
                 if app.find.count != "2 of 3" {
@@ -90,15 +94,15 @@ impl Typing {
     }
 
     /// The file as it was, for the next place.
-    async fn undo(&self, cx: &mut AsyncApp) {
-        if self.now(cx).file == "reef one\n" {
+    async fn undo(&self, file: &str, cx: &mut AsyncApp) {
+        if self.now(cx).file == file {
             return;
         }
         self.focus(cx, |app, w, cx| app.focus_surface(w, cx));
         self.key(hint("cmd-z", "ctrl-z"), cx);
         // On a Mac the app hears of it a moment later.
         self.wait(30, cx).await;
-        assert_eq!(self.now(cx).file, "reef one\n");
+        assert_eq!(self.now(cx).file, file);
     }
 
     fn steps(&self, times: usize, back: bool, cx: &mut AsyncApp) {
@@ -108,7 +112,8 @@ impl Typing {
     }
 
     pub(super) async fn goes_round_in_replace(&mut self, cx: &mut AsyncApp) {
-        self.beside(cx);
+        // Earlier steps left letters in it.
+        let file = self.beside(cx).file;
         for back in [false, true] {
             for (at, place) in PLACES.iter().enumerate() {
                 let steps = if back { PLACES.len() - 1 - at } else { at + 1 };
@@ -119,14 +124,14 @@ impl Typing {
                     // On a button a letter does nothing.
                     self.key("x", cx);
                     let now = self.now(cx);
-                    let kept = now.file == "reef one\n" && now.find == "e";
+                    let kept = now.file == file && now.find == "e";
                     self.expect(cx, &format!("{way}, a letter on {}", place.name), kept);
                 }
                 self.key(place.key, cx);
                 let does = |app: &Axio| (place.does)(app);
                 let does = self.handle.read_with(cx, |app, _| does(app)).unwrap();
                 self.expect(cx, &format!("{way} reaches {}", place.name), does);
-                self.undo(cx).await;
+                self.undo(&file, cx).await;
 
                 self.find_an_e(true, cx);
                 self.steps(steps, back, cx);
@@ -175,8 +180,11 @@ impl Typing {
         type Put = fn(&mut Axio, &mut Window, &mut Context<Axio>);
         let file: Put = |app, w, cx| app.focus_surface(w, cx);
         let review: Put = |app, w, cx| {
-            app.act(Command::Files(files::Command::Review), w, cx);
+            if !app.project().review {
+                app.act(Command::Files(files::Command::Review), w, cx);
+            }
             assert!(app.project().review);
+            app.focus_surface(w, cx);
         };
         let conversation: Put = |app, w, cx| w.focus(&app.transcript.view.focus_handle(cx), cx);
         let bars = [
@@ -210,6 +218,13 @@ impl Typing {
                 self.expect(cx, &format!("{key} on Done in Find of {name}"), shut);
             }
             assert_eq!(self.now(cx).draft, before.draft);
+            if self
+                .handle
+                .read_with(cx, |app, _| app.project().review)
+                .unwrap()
+            {
+                act(self.handle, cx, Command::Files(files::Command::Review));
+            }
         }
     }
 }
