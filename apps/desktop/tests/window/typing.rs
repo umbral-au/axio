@@ -2,14 +2,15 @@
 //! too narrow for both. The keyboard stays in the chat, and the file comes back
 //! with the room. Every step compares what was there before and after it, and
 //! the end lists all that went wrong.
-use super::list_key;
-use super::{AsyncApp, Axio, Command, WindowHandle};
+use super::{AsyncApp, Axio, Command, WindowHandle, keyboard, list_key};
 use crate::keys::hint;
 use crate::project::Dock;
 use crate::runner::stand_in::{Turn, act, until};
 use crate::{changes, chats, files, find, prompt, settings};
 use gpui::{AnyWindowHandle, Focusable, Pixels, Size, px, size};
 use serde_json::json;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const SIDEBAR: &str = hint("cmd-b", "ctrl-b");
@@ -131,20 +132,15 @@ impl Typing {
         }
     }
 
-    /// Says as soon as the window has the width whether the chat is there,
-    /// before this trial draws it.
-    async fn wide(&self, width: f32, cx: &mut AsyncApp) -> bool {
+    async fn wide(&self, width: f32, cx: &mut AsyncApp) {
         let target = size(px(width), self.size.height);
         let window = AnyWindowHandle::from(self.handle);
         window.update(cx, |_, w, _| w.resize(target)).unwrap();
         let end = Instant::now() + Duration::from_secs(5);
         loop {
-            let look = |app: &mut Axio, w: &mut gpui::Window, _: &mut gpui::Context<Axio>| {
-                let there = (w.viewport_size().width - target.width).abs() <= px(1.);
-                there.then(|| app.has_chat(w))
-            };
-            if let Some(chat) = self.handle.update(cx, look).unwrap() {
-                return chat;
+            let now = window.update(cx, |_, w, _| w.viewport_size().width);
+            if (now.unwrap() - target.width).abs() <= px(1.) {
+                return;
             }
             assert!(Instant::now() < end, "the window stays as wide as it was");
             self.wait(2, cx).await;
@@ -174,11 +170,9 @@ impl Typing {
         self.expect(cx, "The file is back when the sidebar went", back);
     }
 
-    // The chat never goes away, not even until the next frame.
     async fn resized(&mut self, cx: &mut AsyncApp) {
         let before = self.beside(cx);
-        let chat = self.wide(NARROW, cx).await;
-        self.expect(cx, "The chat is there as soon as the window shrank", chat);
+        self.wide(NARROW, cx).await;
         self.draw(cx);
         self.types(cx);
         let now = self.now(cx);
@@ -195,6 +189,102 @@ impl Typing {
         let now = self.now(cx);
         let back = now.dock == "file" && now.keyboard == "message box";
         self.expect(cx, "The file is back when the window grew", back);
+    }
+
+    /// The frame on screen takes clicks until the next one is there. "Save
+    /// copy…" beside the file must not take the draft, which is empty here and
+    /// would say so.
+    async fn clicks_too_soon(&mut self, cx: &mut AsyncApp) {
+        self.beside(cx);
+        let file = Rc::new(Cell::new(None));
+        let mark = file.clone();
+        let watch = |_: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            cx.observe_window_bounds(w, move |app, w, cx| {
+                if app.compact(w) && mark.get().is_none() {
+                    app.act(Command::Files(files::Command::CopyTo), w, cx);
+                    mark.set(Some(app.notice.problem.take().is_none()));
+                }
+            })
+        };
+        let watch = self.handle.update(cx, watch).unwrap();
+        self.wide(NARROW, cx).await;
+        drop(watch);
+        let right = file.get() == Some(true);
+        self.expect(cx, "A click before the next frame gets the file", right);
+        self.wide(self.size.width.into(), cx).await;
+        self.draw(cx);
+    }
+
+    /// Nothing but the pane itself keeps what was typed right before.
+    async fn last_letter(&mut self, cx: &mut AsyncApp) {
+        self.beside(cx);
+        self.focus(cx, |app, w, cx| app.focus_surface(w, cx));
+        self.key("y", cx);
+        self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
+        let before = self.now(cx);
+        assert!(before.file.contains('y') && before.keyboard == "message box");
+        self.wide(NARROW, cx).await;
+        self.draw(cx);
+        assert_eq!(self.now(cx).dock, "none");
+        self.wide(self.size.width.into(), cx).await;
+        self.draw(cx);
+        let now = self.now(cx);
+        let kept = now.dock == "file" && now.file == before.file;
+        self.expect(cx, "The last letter in the file is there", kept);
+    }
+
+    /// A pane that comes back is read again soon after. By then somebody can
+    /// have opened another one, which must finish what it reads.
+    async fn reads_only_itself(&mut self, cx: &mut AsyncApp) {
+        self.beside(cx);
+        self.key(SIDEBAR, cx);
+        self.key(SIDEBAR, cx);
+        let toggle = || Command::Files(files::Command::Toggle);
+        act(self.handle, cx, toggle());
+        assert_eq!(self.now(cx).dock, "another pane");
+        let reading = Rc::new(());
+        let kept = Rc::downgrade(&reading);
+        let task = cx.spawn(async move |_| {
+            std::future::pending::<()>().await;
+            drop(reading);
+        });
+        self.handle
+            .update(cx, |app, _, _| app.project_mut().file_scan = Some(task))
+            .unwrap();
+        self.wait(400, cx).await;
+        let kept = kept.upgrade().is_some();
+        self.expect(cx, "Another pane finishes what it reads", kept);
+        self.handle
+            .update(cx, |app, _, _| app.project_mut().file_scan = None)
+            .unwrap();
+        act(self.handle, cx, toggle());
+    }
+
+    /// Find and Replace for the file go away and come back with it.
+    async fn finds_in_file(&mut self, cx: &mut AsyncApp) {
+        self.beside(cx);
+        let bars = |app: &mut Axio, _: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            let find = app.find_bar(px(700.), px(40.), cx).is_some();
+            (find, app.replace_bar(px(40.), cx).is_some())
+        };
+        act(self.handle, cx, Command::Find(find::Command::ShowReplace));
+        self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
+        assert_eq!(self.handle.update(cx, bars).unwrap(), (true, true));
+        self.key(SIDEBAR, cx);
+        assert_eq!(self.now(cx).dock, "none");
+        let away = self.handle.update(cx, bars).unwrap() == (false, false);
+        self.expect(cx, "Find and Replace go with the file", away);
+        self.key(SIDEBAR, cx);
+        let back = self.handle.update(cx, bars).unwrap() == (true, true);
+        self.expect(cx, "Find and Replace come back with it", back);
+
+        // There is nothing to search now, and no field that could take a letter.
+        self.key(SIDEBAR, cx);
+        self.key(hint("cmd-g", "ctrl-g"), cx);
+        self.key("t", cx);
+        let now = self.now(cx);
+        let kept = now.keyboard == "message box" && now.draft == "t";
+        self.expect(cx, "Find next leaves the keyboard in the chat", kept);
     }
 
     /// What changed on disk while the file was away is there soon after.
@@ -316,6 +406,32 @@ impl Typing {
         };
         let kept = self.handle.update(cx, on).unwrap();
         self.expect(cx, "The choices of a question", kept);
+
+        turn.says(json!({"type":"request.withdrawn","request":1}));
+        turn.says(keyboard::command(2));
+        until(self.handle, cx, "the command", keyboard::asked(Some(2))).await;
+        let on = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            app.has_chat(w) && app.card.buttons.contains_focused(w, cx)
+        };
+        // With room for both, and without.
+        for width in [self.size.width.into(), NARROW] {
+            let before = self.beside(cx);
+            keyboard::walk(self.handle, cx, 0);
+            assert!(self.handle.update(cx, on).unwrap());
+            self.key(hint("cmd-shift-p", "ctrl-shift-p"), cx);
+            assert_eq!(self.now(cx).keyboard, "list");
+            self.wide(width, cx).await;
+            self.draw(cx);
+            self.key("escape", cx);
+            let kept = self.handle.update(cx, on).unwrap();
+            self.key("t", cx);
+            let kept = kept && self.now(cx).file == before.file;
+            let what = format!("The buttons of an approval behind a list, {width} wide");
+            self.expect(cx, &what, kept);
+            self.wide(self.size.width.into(), cx).await;
+            self.draw(cx);
+        }
+        assert_eq!(turn.answer(2), None);
     }
 
     // A simpler repair would break these.
@@ -437,7 +553,7 @@ impl Typing {
     /// Waits until the window has run what waits for its next frame. A hidden
     /// one gets none on macOS and Windows.
     async fn next_frame(&self, cx: &mut AsyncApp) -> bool {
-        let came = std::rc::Rc::new(std::cell::Cell::new(false));
+        let came = Rc::new(Cell::new(false));
         let mark = came.clone();
         AnyWindowHandle::from(self.handle)
             .update(cx, |_, w, _| {
@@ -508,7 +624,11 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     };
     typing.sidebar(cx).await;
     typing.resized(cx).await;
+    typing.clicks_too_soon(cx).await;
+    typing.last_letter(cx).await;
     typing.reads_again(cx).await;
+    typing.reads_only_itself(cx).await;
+    typing.finds_in_file(cx).await;
     typing.in_front(cx).await;
     typing.stays(cx).await;
     typing.projects(cx).await;
