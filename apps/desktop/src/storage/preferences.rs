@@ -621,11 +621,9 @@ mod tests {
     #[test]
     fn the_start_names_what_holds_for_each_unknown_value_in_one_message() {
         for name in NAMES {
-            let here = match name {
-                "muted" | "short" | "wait" => cfg!(feature = "voice-local"),
-                "bare_shell" => cfg!(unix),
-                _ => true,
-            };
+            let spoken = ["muted", "short", "wait"].contains(&name);
+            let here =
+                (!spoken || cfg!(feature = "voice-local")) && (name != "bare_shell" || cfg!(unix));
             assert_eq!(unknown_values(&[name]).is_some(), here, "{name}");
         }
         assert_eq!(unknown_values(&[]), None);

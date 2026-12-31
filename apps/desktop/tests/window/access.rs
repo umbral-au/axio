@@ -4,10 +4,10 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::agent::Mode;
 use crate::choice::Catalogue;
-use crate::work::queue::Flow;
-use crate::{chats, prompt, turns};
 #[cfg(unix)]
-use crate::{settings, terminal};
+use crate::terminal;
+use crate::work::queue::Flow;
+use crate::{chats, prompt, settings, turns};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

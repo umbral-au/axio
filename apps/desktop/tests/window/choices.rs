@@ -112,11 +112,8 @@ async fn first(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
 async fn again(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     opened(handle, cx, 3).await;
-    // This project's copy still has the old sizes.
+    // This project's copy came with the old sizes.
     sizes(handle, cx, (110, 266., false));
-    let copied = |app: &Axio| app.project().panes.unwrap().text_size.percent();
-    let old = handle.read_with(cx, |app, _| copied(app)).unwrap();
-    assert_eq!(u64::from(old), COPIED);
     act(handle, cx, Command::LargerText);
     act(handle, cx, Command::LargerText);
     // Nor do they come back when somebody takes up a project's own copy later.
@@ -126,7 +123,8 @@ async fn again(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.place.is_none() && app.open(&project("reef"), w, cx));
             app.begin_recovery(&data_dir().unwrap(), true, true, w, cx);
-            assert_eq!((copied(app), app.text_size.percent()), (110, 130));
+            let copied = app.project().panes.unwrap().text_size;
+            assert_eq!((copied.percent(), app.text_size.percent()), (110, 130));
         })
         .unwrap();
     drags(handle, cx);
@@ -153,11 +151,13 @@ fn drags(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
     };
     let before = on_disk()["sidebar"].as_f64().unwrap() as f32;
+    // Once the sidebar is drawn, its last six pixels are the edge.
+    sizes(handle, cx, (130, before, true));
     let at = |x: f32| point(px(x), px(300.));
     mouse(
         cx,
         PlatformInput::MouseDown(gpui::MouseDownEvent {
-            position: at(before + 3.),
+            position: at(before - 3.),
             click_count: 1,
             ..Default::default()
         }),
