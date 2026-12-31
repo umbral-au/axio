@@ -249,7 +249,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   next** and **Search saved**, and lets go beside them. **Pause** and
   **Cancel sign-in** have no step of their own. It clicks **Dismiss** over
   Commands, a chat's name and Find, and chooses **Jump to changed line**
-  without such a line, also in front of Settings. The [trial of
+  without such a line, also in front of Settings. It lets go of Return on
+  **Run once** after a press on **Copy ID**, **Dismiss** and **Hide
+  sidebar**, which approves nothing. The [trial of
   Stop](../../../apps/desktop/tests/window/stopping.rs) presses the shortcut
   over a commit message, over a list in front of Settings, over a chat's
   name, over Commands and a search in front of a page, and while **Quick

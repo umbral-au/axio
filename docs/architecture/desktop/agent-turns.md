@@ -154,11 +154,14 @@ mouse or a key counts from when it went down, and only if the time had
 passed by then and has not started again since. A press of the mouse
 belongs to the control it went down on, and answers only once. A key that
 goes down or comes up ends it, and a key that is down together with such a
-press is no answer either. A press that is no answer when it goes down gives
-the keyboard to the conversation. The next key is often meant for the answer.
-On the button it could give it later, and where the keyboard was it could
-send a draft or run a command. The buttons are dimmed until the time has
-passed, but the time decides, not how they were drawn last. `Press` in
+press is no answer either. Any press of the mouse, wherever it goes down, ends a
+key that was down before it, because some buttons leave the keyboard on an
+answer. The same key then chooses no row in Commands. A press on a control that
+answers, but is no answer when it goes down, gives the keyboard to the
+conversation. The next key is often meant for the answer. On the button it could
+give it later, and where the keyboard was it could send a draft or run a
+command. The buttons are dimmed until the time has passed, but the time decides,
+not how they were drawn last. `Press` in
 [press.rs](../../../apps/desktop/src/question/press.rs) is the one place
 that knows when and where it went down, also for questions with choices
 and for Axio's own. The first Space or Return after coming back answers
