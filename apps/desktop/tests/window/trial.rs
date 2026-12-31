@@ -15,6 +15,7 @@ mod lists;
 mod lost;
 mod message_box;
 mod names;
+mod narrow;
 pub mod notify;
 pub mod other_agents;
 pub mod pictures;

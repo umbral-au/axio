@@ -205,7 +205,7 @@ impl Page {
     }
 }
 
-fn text_size(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
+pub(super) fn text_size(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
     handle
         .update(cx, |app, _, _| {
             app.set_text_size(TextSize::read(percent).unwrap())

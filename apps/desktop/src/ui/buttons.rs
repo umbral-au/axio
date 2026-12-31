@@ -53,14 +53,21 @@ pub(crate) fn button(
 
 /// How wide a button with a picture gets for these words, which have the size
 /// `points`.
-pub(super) fn button_width(words: &str, points: f32, window: &Window) -> gpui::Pixels {
-    let run = window.text_style().to_run(words.len());
+pub(crate) fn button_width(words: &str, points: f32, window: &Window) -> gpui::Pixels {
+    // The edge, the space at both ends, the picture and the gap after it. The
+    // rest is for bold words.
+    px(2. * (2. + 7.) + 18. + 8. + 4.) + words_width(words, points, false, window)
+}
+
+pub(crate) fn words_width(words: &str, points: f32, bold: bool, window: &Window) -> gpui::Pixels {
+    let mut run = window.text_style().to_run(words.len());
+    if bold {
+        run.font.weight = FontWeight::SEMIBOLD;
+    }
     let size = type_size(points).to_pixels(window.rem_size());
     let system = window.text_system();
     let words = system.shape_line(words.to_owned().into(), size, &[run], None);
-    // The edge, the space at both ends, the picture and the gap after it. The
-    // rest is for bold words.
-    px(2. * (2. + 7.) + 18. + 8. + 4.) + words.width()
+    words.width()
 }
 
 /// A button with a tip, if it shows only a picture or has keys that its text does not name. `name` says
