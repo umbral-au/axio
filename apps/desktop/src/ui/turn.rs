@@ -509,7 +509,7 @@ impl Axio {
             .h(px(35.))
             .px(px(5.))
             .gap(px(4.))
-            .child(stop_button(None, "stop", "", cx).aria_label("Stop turn"))
+            .child(stop_button(None, "stop", "Stop", cx).aria_label("Stop turn"))
             .when(r.open, |s| {
                 s.child(
                     button(
