@@ -170,6 +170,20 @@ static Ink inkOf(NSView *pane) {
     return ink;
 }
 
+// What the text of a field shows, in points from the top of the field. AppKit
+// lays a cover over a field under the window's title bar, which hides every
+// word on macOS 26, so the picture is of the text view below it.
+static Ink inkOfText(void *view) {
+    NSView *pane = (__bridge NSView *)view;
+    AxioTextView *text = textView(view);
+    Ink ink = inkOf(text);
+    if (ink.rows.x < 0) return ink;
+    CGFloat top = [pane convertPoint:NSZeroPoint fromView:text].y;
+    ink.rows.x += top;
+    ink.rows.y += top;
+    return ink;
+}
+
 // The words alone, in the font and colour of a field and at its place: drawn
 // like the hint, or by a layout manager like typed words.
 @interface Words : NSView
@@ -284,7 +298,7 @@ static void checkFields(const char *pass) {
                 place(view, box, fields[i].top, NSMakeSize(241, height));
                 expectMiddle(view, name, filled ? "filled, first frame" : "empty, first frame");
                 expect(textView(view).frame.size.height <= height, "a wheel can move the line of a short field");
-                ink[filled] = inkOf((__bridge NSView *)view);
+                ink[filled] = inkOfText(view);
                 origin[filled] = textView(view).textContainerOrigin.y;
                 if (filled && !sameRows(ink[0].rows, ink[1].rows, pixel)) {
                     if (!off) fprintf(stderr, "TextViewUndo: macOS %s, %s\n",
