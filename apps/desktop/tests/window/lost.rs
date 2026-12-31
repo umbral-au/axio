@@ -490,6 +490,8 @@ impl Lost {
                 app.card.buttons.contains_focused(w, cx)
             };
             for tries in 1.. {
+                walk(self.handle, cx, 3);
+                // After Tab, which closes the row with "Copy ID".
                 self.update(cx, |app, _, cx| {
                     app.layout.sidebar = true;
                     app.manage = button == "copy-id";
@@ -498,7 +500,6 @@ impl Lost {
                     }
                     cx.notify();
                 });
-                walk(self.handle, cx, 3);
                 ready(self.handle, cx).await;
                 let at = drawn(self.handle, cx, &button.into()).expect(button);
                 as_a_person("enter");
