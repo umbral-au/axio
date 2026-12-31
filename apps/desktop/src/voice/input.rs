@@ -32,7 +32,7 @@ impl Axio {
         }
     }
 
-    pub(crate) fn voice_allowed(&self, window: &Window) -> bool {
+    pub(crate) fn voice_allowed(&self, window: &Window, cx: &App) -> bool {
         #[cfg(feature = "voice-local")]
         if !self.voice.by_key()
             && (!self.voice_controls
@@ -41,12 +41,12 @@ impl Axio {
         {
             return false;
         }
-        self.can_dictate(window)
+        self.can_dictate(window, cx)
     }
 
     // The key edits a draft just as typing does, also in the scratchpad and
     // while an agent waits for an answer. It can't give that answer.
-    pub(crate) fn can_dictate(&self, window: &Window) -> bool {
+    pub(crate) fn can_dictate(&self, window: &Window, _: &App) -> bool {
         // The trial's window stays hidden, so it is never the active one.
         (window.is_window_active() || cfg!(feature = "navigation-trial"))
             && !self.decision_pending(window)
@@ -73,7 +73,7 @@ impl Axio {
                     self.interrupt_reply();
                     self.voice_message("Conversation ended. Mic off.".into());
                 }
-                Control::SpeakNow if self.voice_allowed(window) => self.speak_now(window, cx),
+                Control::SpeakNow if self.voice_allowed(window, cx) => self.speak_now(window, cx),
                 // An announcement could reach the open microphone.
                 Control::Unsupported(reason) if self.voice.active.is_some() => {
                     self.notice.confirm(reason.into());
@@ -83,8 +83,8 @@ impl Axio {
             }
             return;
         }
-        let allowed = self.voice_allowed(window)
-            || matches!(input, Input::KeyDown) && self.can_dictate(window);
+        let allowed = self.voice_allowed(window, cx)
+            || matches!(input, Input::KeyDown) && self.can_dictate(window, cx);
         if !allowed {
             self.drop_voice();
             return;
