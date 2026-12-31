@@ -12,7 +12,7 @@ def run(ctx):
             (app, "--test-question-moves"),
             # The questions also stand beside the Mac's own text.
             (ctx.root / "appkit-trial", "--test-question-moves"),
-            (app, "--test-question-presses"),
+            (app, "--test-question-presses"), (app, "--test-question-keys"),
             (app, "--test-quit"), (app, "--test-after-quit")]
     for program, mode in runs:
         if program != app and sys.platform != "darwin":
@@ -29,5 +29,7 @@ def run(ctx):
             sys.exit("The trial of questions whose buttons move did not finish.")
         if mode == "--test-question-presses" and b"Presses on questions passed." not in run.stdout:
             sys.exit("The trial of which press answers a question did not finish.")
+        if mode == "--test-question-keys" and b"Keys after early presses passed." not in run.stdout:
+            sys.exit("The trial of the keys after a press that came too early did not finish.")
     if (ctx.other / "wave.txt").read_bytes() != original:
         sys.exit("An application quit wrote an edit to the project.")

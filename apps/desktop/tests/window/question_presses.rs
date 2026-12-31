@@ -1,6 +1,6 @@
 //! Which press answers a question: one that began once the question could be
 //! answered, if it stayed so since. The same for an agent's action, for its
-//! question with choices and for a question of Axio's own. Two trials, since
+//! question with choices and for a question of Axio's own. Three trials, since
 //! each question waits until it can be answered.
 use super::navigation::clicks::draw;
 use super::navigation::rights::{down, up};
@@ -17,7 +17,7 @@ use gpui::{
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-mod keyboard;
+pub mod keyboard;
 
 #[derive(Clone, Copy, Debug)]
 enum Kind {
@@ -76,7 +76,6 @@ pub async fn presses(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut 
     presses.before_stop(cx).await;
     presses.at_once(cx).await;
     presses.early(cx).await;
-    presses.next_key(cx).await;
     presses.undrawn(cx).await;
     presses.repeats(cx).await;
     presses.allows(cx).await;

@@ -106,6 +106,16 @@ async fn script(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Async
         })
         .await;
     }
+    if std::env::args_os()
+        .nth(3)
+        .is_some_and(|option| option == "--test-question-keys")
+    {
+        return checked(async {
+            question_presses::keyboard::run(handle, target, cx).await;
+            eprintln!("Window script completed.");
+        })
+        .await;
+    }
     #[cfg(feature = "window-trial")]
     return crate::window_trial::run(handle, target, cx).await;
     #[cfg(not(feature = "window-trial"))]

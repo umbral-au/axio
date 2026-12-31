@@ -86,8 +86,19 @@ impl Kept {
     }
 }
 
+pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut AsyncApp) {
+    let mut presses = Presses::new(handle, target, cx).await;
+    presses.next_key(cx).await;
+    presses.note(cx).await;
+    presses.set_draft("", cx);
+    presses.turn.leave(handle, cx);
+    let wrong = presses.wrong;
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    eprintln!("Keys after early presses passed.");
+}
+
 impl Presses {
-    pub(super) async fn next_key(&mut self, cx: &mut AsyncApp) {
+    async fn next_key(&mut self, cx: &mut AsyncApp) {
         for (from, name, how) in CASES {
             let what = format!("{name} from {from:?}, {how:?}");
             eprintln!("The next key after {what}");
@@ -125,9 +136,11 @@ impl Presses {
             }
             // On X11 the first one of each can be held since before the window
             // came back.
-            for key in ["space", "enter", "space", "enter", "a"] {
+            let twice = how == How::EarlyThenTheWindowGoesAway;
+            for key in ["space", "enter"].repeat(if twice { 2 } else { 1 }) {
                 list_key(self.handle, cx, key);
             }
+            list_key(self.handle, cx, "a");
             wait(cx, Duration::from_millis(100)).await;
             let after = state(self, cx);
             if before != after {
@@ -145,8 +158,6 @@ impl Presses {
             self.leaves(from, cx);
             self.finish(&what, &answers, cx).await;
         }
-        self.note(cx).await;
-        self.set_draft("", cx);
     }
 
     // Return comes while the button is down, and again once it is up.
