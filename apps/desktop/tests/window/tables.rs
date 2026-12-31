@@ -453,7 +453,10 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             settle(handle, cx, name).await;
             match step {
                 Act(act) => handle.update(cx, act).unwrap(),
-                Key(key) => list_key(handle, cx, key),
+                Key(key) => {
+                    crate::runner::read_list(handle, cx);
+                    list_key(handle, cx, key);
+                }
                 Type(key) => type_key(handle, cx, key),
             }
         }
@@ -758,6 +761,10 @@ async fn commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                     afresh(app, w, cx);
                     with_files(app, w, cx);
                     prepare(app, w, cx);
+                    // The keys go to a list that somebody has read.
+                    if let Some(list) = &app.picker {
+                        list.read();
+                    }
                     app.manage = true;
                     app.notice.confirm(EARLIER.into());
                     app.voice_message = Some(VoiceMessage::Text(EARLIER.into()));
