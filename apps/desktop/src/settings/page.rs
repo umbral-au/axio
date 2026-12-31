@@ -1,10 +1,15 @@
 //! A search field of its own survives a picker opened over the page.
-use super::*;
+use super::{
+    list::{Row, first_hit},
+    *,
+};
 use crate::page::{Open, Page};
 use std::sync::Arc;
 use voice::dictate::Outside;
 
 pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
+/// The button of a section that is empty without a project.
+pub(crate) const OPEN_PROJECT: &str = "open-from-settings";
 
 pub(crate) struct SettingsPage {
     pub section: &'static str,
@@ -219,14 +224,27 @@ impl Axio {
 
     /// A button of a row changed its value. The one that leads back to the first
     /// value is gone after that, and gives the keyboard to the one beside it.
-    pub(super) fn stepped(&mut self, cmd: &crate::Command) {
+    /// After a search that is the search, unless somebody searched for both.
+    pub(super) fn stepped(
+        &mut self,
+        cmd: &crate::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let beside = match cmd {
             crate::Command::DefaultText => Some("Smaller text"),
             crate::Command::Terminal(terminal::Command::Reset) => Some("Decrease terminal height"),
             _ => None,
         };
-        if let (Some(name), Some(open)) = (beside, &self.page) {
-            open.list.focus_row(format!("setting-{name}"));
+        if let (Some(name), Some(state), Some(open)) = (beside, self.settings_page(), &self.page) {
+            let query = state.search.text();
+            let sections = self.setting_sections();
+            let mut hits = sections.iter().flat_map(|it| it.results("", &query));
+            if query.trim().is_empty() || hits.any(|row| row.label == name) {
+                open.list.focus_row(format!("setting-{name}"));
+            } else {
+                self.focus_settings_search(window, cx);
+            }
         }
         if let Some(state) = self.settings_page_mut() {
             if beside.is_some() {
@@ -373,10 +391,10 @@ impl Axio {
             return;
         };
         let query = state.search.text();
-        if let Some(id) = sections
-            .iter()
-            .find_map(|s| s.results(state.section, &query).first().map(|row| row.id()))
-        {
+        let hit = first_hit(&sections, state.section, &query).map(Row::id);
+        // Return in an empty search opens nothing.
+        let empty = !by_return && scratch && query.trim().is_empty();
+        if let Some(id) = hit.or_else(|| empty.then(|| OPEN_PROJECT.into())) {
             state.came = if by_return {
                 question::Since::now()
             } else {
@@ -396,6 +414,7 @@ mod tests {
     #[test]
     fn only_counts_and_the_presence_of_a_command_are_shown() {
         let mut setup = drafts::setup::Setup::default();
+        let scratch = self.index == 0;
         assert_eq!(setup_value(&setup), "None");
         setup.command = "echo tide".into();
         assert_eq!(setup_value(&setup), "Command");

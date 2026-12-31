@@ -335,6 +335,7 @@ impl Section {
             &size,
             Command::DefaultText,
         );
+        self.rows.last_mut().unwrap().enabled = percent != 100;
     }
 
     fn reset(&mut self) {
@@ -368,6 +369,17 @@ impl Section {
             );
         }
     }
+}
+
+/// Where the keyboard goes from the search. A hit that has nothing to do now has
+/// no button, and none of the buttons beside it was searched for.
+pub(super) fn first_hit<'a>(
+    sections: &'a [Section],
+    selected: &str,
+    query: &str,
+) -> Option<&'a Row> {
+    let hits = sections.iter().flat_map(|it| it.results(selected, query));
+    hits.into_iter().find(|row| row.shown())
 }
 
 impl Axio {

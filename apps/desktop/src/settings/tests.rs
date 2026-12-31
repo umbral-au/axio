@@ -337,6 +337,21 @@ fn a_row_for_notifications_looks_like_what_a_press_does_now() {
 }
 
 #[test]
+fn a_search_never_leads_to_the_button_beside_a_hit_that_has_none() {
+    for (size, hit) in [(100, None), (110, Some("Actual size (100%)"))] {
+        let mut look = Section::new("Look");
+        look.text_size(size);
+        let look = [look];
+        let label = |query| first_hit(&look, "", query).map(|row| row.label.as_str());
+        assert_eq!(label("actual size"), hit, "at {size}%");
+        assert_eq!(label("smaller"), Some("Smaller text"));
+        assert_eq!(label("tide"), None);
+        // The page still shows the value.
+        assert!(!look[0].results("", "actual size").is_empty());
+    }
+}
+
+#[test]
 fn a_switch_says_in_words_only_what_it_does_not_show() {
     let mut section = Section::new("Any");
     for more in [None, Some("On"), Some("On until Axio closes")] {

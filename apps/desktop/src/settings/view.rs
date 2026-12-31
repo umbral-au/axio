@@ -2,7 +2,7 @@
 use super::{
     Command, SettingsPage,
     list::{Form, Row, Section, Step},
-    page::SEARCH,
+    page::{OPEN_PROJECT, SEARCH},
 };
 use crate::{
     theme::*,
@@ -252,7 +252,7 @@ fn pressed(entry: Stateful<Div>, setting: &Row, cx: &mut Context<Axio>) -> State
                 }
                 app.press_setting(cmd.clone(), window, cx);
                 if step.is_some() {
-                    app.stepped(&cmd);
+                    app.stepped(&cmd, window, cx);
                 }
             }),
         )
@@ -365,9 +365,7 @@ impl Axio {
     /// What changes this value now. One that is at its limit is greyed.
     fn value_buttons(&self, section: &Section, title: &str, window: &Window) -> Vec<Row> {
         let here = |it: &&Row| it.step().is_some_and(|(own, _)| own == title);
-        let usual = self.text_size == TextSize::default();
-        let gone = |it: &Row| usual && matches!(it.command, crate::Command::DefaultText);
-        let rows = section.rows.iter().filter(here).filter(|it| !gone(it));
+        let rows = section.rows.iter().filter(here).filter(|it| it.shown());
         let viewport = window.viewport_size();
         rows.map(|it| Row {
             enabled: it.enabled && self.layout.can(&it.command, viewport),
@@ -405,9 +403,12 @@ impl Axio {
                 items.info(note(message));
                 if self.index == 0 {
                     let open = crate::Command::Chats(chats::Command::Pick);
-                    let button =
-                        button("open-from-settings", "Open project", Icon::Folder, open, cx);
-                    items.info(row().px(px(2.)).py(px(4.)).child(button.bg(SURFACE_RAISED)));
+                    let button = button(OPEN_PROJECT, "Open project", Icon::Folder, open, cx);
+                    items.group(vec![button.bg(SURFACE_RAISED)], |button| {
+                        let row = row().flex_shrink_0().px(px(2.)).py(px(4.));
+                        row.children(button).into_any_element()
+                    });
+                    count += 1;
                 }
             }
             let mut recent = false;
