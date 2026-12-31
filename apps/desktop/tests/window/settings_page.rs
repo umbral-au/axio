@@ -393,12 +393,17 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         list_key(handle, cx, "enter");
         handle
-            .read_with(cx, |app, _| {
+            .update(cx, |app, w, cx| {
                 assert!(!app.covered(), "it led to its setting");
                 assert_eq!(app.unwrapped, unwrapped);
+                assert!(app.document.focused(w, cx));
             })
             .unwrap();
     }
+    list_key(handle, cx, crate::keys::hint("cmd-l", "ctrl-l"));
+    handle
+        .update(cx, |app, w, cx| assert!(app.editor.focused(w, cx)))
+        .unwrap();
 }
 
 // The second of two quick presses was meant for what the first one left: the
