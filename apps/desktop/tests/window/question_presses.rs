@@ -269,13 +269,7 @@ impl Presses {
         for front in [false, true] {
             FRONT.set(front);
             self.handle
-                .update(cx, |app, w, cx| {
-                    app.switched_window(w, cx);
-                    // The trial's own window is never the active one.
-                    if front {
-                        app.back_from_another_app(w, cx);
-                    }
-                })
+                .update(cx, |app, w, cx| app.switched_window(w, cx))
                 .unwrap();
         }
         draw(self.handle, cx);

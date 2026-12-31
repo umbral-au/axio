@@ -120,15 +120,15 @@ impl Axio {
                                 )
                             })
                             .child(
-                                button(
+                                named_button(
                                     "latest-reply",
                                     "Latest",
+                                    "Jump to latest reply",
                                     Icon::Down,
                                     Command::Chats(chats::Command::Latest),
                                     cx,
                                 )
                                 .bg(SURFACE_RAISED)
-                                .aria_label("Jump to latest reply")
                                 .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
                                     w.prevent_default()
                                 }),
@@ -239,19 +239,14 @@ impl Axio {
                 } else {
                     div().flex_1()
                 })
-                .child(
-                    button(
-                        "agent-send",
-                        "Send to agent…",
-                        Icon::Up,
-                        Command::Turns(turns::Command::Ask),
-                        cx,
-                    )
-                    .aria_label(keys::hint(
-                        "Send draft to agent for confirmation, Command Return",
-                        "Send draft to agent for confirmation, Control Enter",
-                    )),
-                )
+                .child(named_button(
+                    "agent-send",
+                    "Send to agent…",
+                    "Send draft to agent for confirmation",
+                    Icon::Up,
+                    Command::Turns(turns::Command::Ask),
+                    cx,
+                ))
         } else {
             context
         };
@@ -320,16 +315,14 @@ impl Axio {
                         .when(
                             count > 0 && !p.chat().queue_paused() && !p.chat().agent.running(),
                             |s| {
-                                s.child(
-                                    button(
-                                        "pause-queue",
-                                        "Pause",
-                                        Icon::Stop,
-                                        Command::Turns(turns::Command::Stop),
-                                        cx,
-                                    )
-                                    .aria_label("Keep the next follow-up from sending"),
-                                )
+                                s.child(named_button(
+                                    "pause-queue",
+                                    "Pause",
+                                    "Keep the next follow-up from sending",
+                                    Icon::Stop,
+                                    Command::Turns(turns::Command::Stop),
+                                    cx,
+                                ))
                             },
                         )
                         .child(if empty {

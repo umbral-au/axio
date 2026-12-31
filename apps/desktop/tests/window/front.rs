@@ -1,4 +1,5 @@
-//! What a trial plays for its window, which is hidden and never in front. Both
+//! What a trial plays for its window, which is hidden. Windows can call it the
+//! active one all the same, since a new size brings it to the front there. Both
 //! trial programs have this, also the one with the Mac's own text.
 use gpui::{App, Context, Window};
 use std::cell::{Cell, RefCell};

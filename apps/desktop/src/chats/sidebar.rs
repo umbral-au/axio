@@ -3,7 +3,8 @@ use crate::Command;
 use crate::state::{self, State};
 use crate::theme::*;
 use crate::ui::{
-    Icon, browse, button, button_in, column, dot, drag, icon, mark, muted, project_label, row,
+    Icon, browse, button, button_in, column, dot, drag, icon, mark, muted, named_button,
+    project_label, row, tip,
 };
 use gpui::{AnyElement, Div, FontWeight, Role, Toggled, div, linear_color_stop, linear_gradient};
 use ui::parts;
@@ -72,15 +73,18 @@ impl Axio {
         )
         .text_size(type_size(12.))
         .text_color(TEXT_SECONDARY)
-        .bg(SURFACE_TINT)
-        .aria_label(keys::hint(
-            "Commands · Command Shift P",
-            "Commands · Control Shift P",
-        ));
+        .bg(SURFACE_TINT);
+        let commands = tip(commands, "Commands", &Command::Commands, cx);
         let mut top = column().gap(px(2.)).flex_shrink_0();
         let mut bar = row().h(px(48.)).flex_shrink_0().child(drag());
-        let hide =
-            button("hide", "", Icon::Sidebar, Command::Sidebar, cx).aria_label("Hide sidebar");
+        let hide = named_button(
+            "hide",
+            "",
+            "Hide sidebar",
+            Icon::Sidebar,
+            Command::Sidebar,
+            cx,
+        );
         if short {
             bar = bar.child(commands).child(hide);
             top = top.child(bar);
@@ -154,8 +158,9 @@ impl Axio {
                     .child(
                         row()
                             .justify_end()
-                            .child(button(
+                            .child(named_button(
                                 "cancel",
+                                "Cancel",
                                 "Cancel",
                                 Icon::Close,
                                 Command::CancelField,
@@ -252,8 +257,9 @@ impl Axio {
         let open = self.projects.iter().any(|p| !p.root.as_os_str().is_empty());
         if self.input.is_none() && (open || !self.returned.is_empty()) {
             top = top.child(
-                button(
+                named_button(
                     "activity",
+                    "Activity",
                     "Activity",
                     Icon::History,
                     Command::Activity(crate::activity::Command::List),
@@ -356,15 +362,15 @@ impl Axio {
             if here && !self.archived && query.is_empty() && (p.recoverable || p.drafts.is_some()) {
                 let label = own(p.drafts.as_ref().map_or("Recover workspace…", |r| r.label));
                 items.push(
-                    button(
+                    named_button(
                         "project-recovery",
                         label.clone(),
+                        format!("Draft recovery · {label} · Manage"),
                         Icon::History,
                         Command::Prompt(prompt::Command::DraftRecovery),
                         cx,
                     )
-                    .ml(px(12.))
-                    .aria_label(format!("Draft recovery · {label} · Manage")),
+                    .ml(px(12.)),
                     false,
                 );
             }
@@ -644,11 +650,7 @@ impl Axio {
             .h_full()
             .px(px(12.))
             .flex_shrink_0()
-            .bg(linear_gradient(
-                166.,
-                linear_color_stop(SURFACE_SIDEBAR_START, 0.),
-                linear_color_stop(SURFACE_SIDEBAR_END, 0.72),
-            ))
+            .bg(fill())
             .child(top)
             .child(
                 row()
@@ -705,32 +707,31 @@ impl Axio {
                                 .when(self.projects[0].dirty(), |s| s.child(dot(STATUS_INFO_FG))),
                             )
                             .child(div().flex_1())
-                            .child(
-                                button(
-                                    "settings",
-                                    "",
-                                    Icon::Settings,
-                                    Command::Settings(settings::Command::Open),
-                                    cx,
-                                )
-                                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
-                                    w.prevent_default()
-                                })
-                                .aria_toggled(if self.settings_open() {
-                                    Toggled::True
-                                } else {
-                                    Toggled::False
-                                })
-                                .when(self.settings_open(), |s| s.bg(SURFACE_SELECTED))
-                                .aria_label(keys::hint(
-                                    "Settings · Command comma",
-                                    "Settings · Control comma",
-                                )),
-                            ),
+                            .child({
+                                let open = Command::Settings(settings::Command::Open);
+                                named_button("settings", "", "Settings", Icon::Settings, open, cx)
+                                    .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
+                                        w.prevent_default()
+                                    })
+                                    .aria_toggled(if self.settings_open() {
+                                        Toggled::True
+                                    } else {
+                                        Toggled::False
+                                    })
+                                    .when(self.settings_open(), |s| s.bg(SURFACE_SELECTED))
+                            }),
                     ),
             )
             .into_any_element()
     }
+}
+
+pub(crate) fn fill() -> gpui::Background {
+    linear_gradient(
+        166.,
+        linear_color_stop(SURFACE_SIDEBAR_START, 0.),
+        linear_color_stop(SURFACE_SIDEBAR_END, 0.72),
+    )
 }
 
 // A row with a second line grows with the text.

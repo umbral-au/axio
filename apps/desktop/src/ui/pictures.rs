@@ -59,15 +59,15 @@ pub(super) fn row(
                     .when(picture.smaller && roomy, |s| s.child(muted("Made smaller"))),
             )
             .child(
-                button(
+                named_button(
                     ("remove-picture", at),
                     "",
+                    format!("Remove {name}"),
                     Icon::Close,
                     Command::Prompt(prompt::Command::RemovePicture(picture.digest.clone())),
                     cx,
                 )
-                .track_focus(&shelf.remove[at])
-                .aria_label(format!("Remove {name}")),
+                .track_focus(&shelf.remove[at]),
             )
     });
     super::row()

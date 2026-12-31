@@ -3,7 +3,7 @@
 use super::*;
 use crate::Command;
 use crate::theme::*;
-use crate::ui::{Icon, button, muted, row};
+use crate::ui::{Icon, button, muted, named_button, row, tip};
 use gpui::{Div, div};
 
 impl Found {
@@ -62,6 +62,8 @@ impl Axio {
                 && p.active.as_deref() == Some(r.path())
                 && self.find.field.text() == r.query
         })?;
+        let title = format!("Project results · {}", results.label());
+        let next = Command::ProjectSearch(super::Command::Next);
         Some(
             row()
                 .px(px(7.))
@@ -70,9 +72,10 @@ impl Axio {
                 .flex_shrink_0()
                 .bg(SURFACE_RAISED)
                 .child(
-                    button(
+                    named_button(
                         "show-results",
-                        format!("Project results · {}", results.label()),
+                        title.clone(),
+                        title,
                         Icon::Search,
                         Command::ProjectSearch(super::Command::Open),
                         cx,
@@ -81,25 +84,22 @@ impl Axio {
                     .flex_shrink(1.),
                 )
                 .child(div().flex_1())
+                .child(named_button(
+                    "previous-result",
+                    "",
+                    "Previous project result",
+                    Icon::Up,
+                    Command::ProjectSearch(super::Command::Previous),
+                    cx,
+                ))
                 .child(
-                    button(
-                        "previous-result",
-                        "",
-                        Icon::Up,
-                        Command::ProjectSearch(super::Command::Previous),
+                    // Its text is a key, which does not say what it does.
+                    tip(
+                        button("next-result", "F4", Icon::Down, next.clone(), cx),
+                        "Next project result",
+                        &next,
                         cx,
-                    )
-                    .aria_label("Previous project result, Shift F4"),
-                )
-                .child(
-                    button(
-                        "next-result",
-                        "F4",
-                        Icon::Down,
-                        Command::ProjectSearch(super::Command::Next),
-                        cx,
-                    )
-                    .aria_label("Next project result, F4"),
+                    ),
                 ),
         )
     }

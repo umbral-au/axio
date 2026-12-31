@@ -93,19 +93,14 @@ impl Axio {
             {
                 controls = controls.on_children_prepainted(runner::prompt_controls);
             }
-            controls = controls.child(
-                button(
-                    "insert-path",
-                    "@",
-                    None,
-                    Command::Prompt(prompt::Command::InsertPath),
-                    cx,
-                )
-                .aria_label(keys::hint(
-                    "Insert file path, Command Shift M",
-                    "Insert file path, Control Shift M",
-                )),
-            );
+            controls = controls.child(named_button(
+                "insert-path",
+                "@",
+                "Insert file path",
+                None,
+                Command::Prompt(prompt::Command::InsertPath),
+                cx,
+            ));
             let (label, name) = match p.chat().pictures.len() {
                 0 => ("+".to_owned(), "Add picture".to_owned()),
                 n => (format!("+ {n}"), format!("Add picture, {n} added")),
@@ -156,29 +151,25 @@ impl Axio {
                     } else {
                         ""
                     };
-                    s.child(
-                        button(
-                            "send-worktree",
-                            label,
-                            Icon::Branch,
-                            Command::Worktrees(worktrees::Command::Send),
-                            cx,
-                        )
-                        .aria_label("Send in a new worktree"),
-                    )
+                    s.child(named_button(
+                        "send-worktree",
+                        label,
+                        "Send in a new worktree",
+                        Icon::Branch,
+                        Command::Worktrees(worktrees::Command::Send),
+                        cx,
+                    ))
                 },
             )
             .child(if a.running() {
-                stop_button(DANGER, "stop", "Stop", cx)
+                let stop = Command::Turns(turns::Command::Stop);
+                keys_tip(stop_button(DANGER, "stop", "Stop", cx), "Stop", &stop, cx)
             } else if work.active_count() > 1 {
-                button_in(
-                    RUNNING,
-                    "running",
-                    "Activity",
-                    Icon::History,
-                    Command::Activity(crate::activity::Command::List),
-                    cx,
-                )
+                let list = Command::Activity(crate::activity::Command::List);
+                let label = "Activity";
+                let glyph = Icon::History;
+                let control = button_in(RUNNING, "running", label, glyph, list.clone(), cx);
+                keys_tip(control, label, &list, cx)
             } else if let Some(i) = work.chats.iter().position(|chat| chat.agent.running())
                 && (!can_send || p.chat().note.trim().is_empty())
             {
@@ -191,9 +182,11 @@ impl Axio {
                     cx,
                 )
             } else if p.chat().note.trim().is_empty() {
-                row()
+                let label = row();
+                #[cfg(feature = "navigation-trial")]
+                let label = label.on_children_prepainted(runner::watch("send-empty".into()));
+                let label = label
                     .id("send-empty")
-                    .role(Role::Label)
                     .aria_label("Send · type a prompt first")
                     .h(px(32.))
                     .px(px(10.))
@@ -202,7 +195,8 @@ impl Axio {
                     .bg(SURFACE_DISABLED)
                     .text_color(TEXT_MUTED)
                     .child(icon(Icon::Up))
-                    .child("Send")
+                    .child("Send");
+                label_tip(label, self.send_tip(), cx)
             } else {
                 button_in(
                     PRIMARY,
@@ -224,6 +218,8 @@ impl Axio {
                     },
                     self.send_said()
                 ))
+                // Only read aloud. A tip would cover the end of the draft just before it goes.
+                .aria_description(self.send_tip())
             });
         controls
     }

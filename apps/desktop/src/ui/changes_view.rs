@@ -24,8 +24,9 @@ impl Axio {
                 row()
                     .justify_between()
                     .child(muted("Unsaved edits").font_weight(FontWeight::SEMIBOLD))
-                    .child(button(
+                    .child(named_button(
                         "save-all",
+                        "Save all",
                         "Save all",
                         Icon::Save,
                         Command::Files(files::Command::SaveAll),
@@ -169,20 +170,19 @@ impl Axio {
                             .justify_center()
                             .items_center()
                             .gap(px(12.))
-                            .child(
-                                button(
-                                    "switch-worktree",
-                                    "",
-                                    Icon::Branch,
-                                    Command::Worktrees(worktrees::Command::Switch),
-                                    cx,
-                                )
-                                .aria_label("Switch Git worktree"),
-                            )
+                            .child(named_button(
+                                "switch-worktree",
+                                "",
+                                "Switch Git worktree",
+                                Icon::Branch,
+                                Command::Worktrees(worktrees::Command::Switch),
+                                cx,
+                            ))
                             .child(muted(*e))
                             .child(
-                                button(
+                                named_button(
                                     "browse-local",
+                                    "Browse files",
                                     "Browse files",
                                     Icon::Folder,
                                     Command::Files(files::Command::Toggle),
@@ -476,14 +476,14 @@ impl Axio {
                     let owner = self.index;
                     let comment = p.comment_target(owner, n, &diff).map(|target| {
                         let label = target.label();
-                        button(
+                        named_button(
                             ("comment-line", n),
                             "",
+                            label,
                             Icon::Chat,
                             Command::Changes(changes::Command::CommentLine(target)),
                             cx,
                         )
-                        .aria_label(label)
                         .justify_center()
                         .w(px(28.))
                         .h(type_size(19.))

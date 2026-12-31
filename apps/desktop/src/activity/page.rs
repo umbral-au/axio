@@ -207,8 +207,9 @@ impl Axio {
                     .child(muted(
                         "No agents have worked in this window yet. Start one from any chat.",
                     ))
-                    .child(button(
+                    .child(named_button(
                         "page-new",
+                        "New chat",
                         "New chat",
                         Icon::Note,
                         Command::Chats(chats::Command::New),

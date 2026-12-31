@@ -223,10 +223,14 @@ impl Axio {
                                         .child(muted(shortcut)),
                                 )
                             })
-                            .child(
-                                button("dismiss-picker", "", Icon::Close, Command::CancelField, cx)
-                                    .aria_label("Close picker"),
-                            ),
+                            .child(named_button(
+                                "dismiss-picker",
+                                "",
+                                "Close picker",
+                                Icon::Close,
+                                Command::CancelField,
+                                cx,
+                            )),
                     )
                     .child(
                         row()

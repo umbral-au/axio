@@ -11,6 +11,7 @@ mod keyboard;
 pub mod launch;
 mod lists;
 mod message_box;
+mod names;
 pub mod notify;
 pub mod other_agents;
 pub mod pictures;
@@ -23,6 +24,7 @@ mod reopen;
 mod restarts;
 mod resume;
 mod settings_page;
+mod shell_keys;
 pub mod sign_in;
 pub mod stay;
 mod stopping;
@@ -77,8 +79,10 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-launch" => launch::run(handle, cx).await,
             "--test-lists" => lists::run(handle, cx).await,
             "--test-typing" => typing::run(handle, target, cx).await,
+            "--test-names" => names::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,
+            "--test-shell-keys" => shell_keys::run(handle, target, cx).await,
             "--test-stopping" => stopping::run(handle, target, cx).await,
             "--test-sign-in" => sign_in::run(handle, cx).await,
             "--test-pull-requests" => pull_requests::run(handle, cx).await,

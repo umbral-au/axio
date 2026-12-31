@@ -53,9 +53,15 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **50.** Keep up to four terminal tabs per project. Drain hidden shells,
       count all running shells when closing and confirm before stopping
       a running tab. Reject actions for a replaced or inactive shell.
+      Holding Return to choose a terminal in Commands does not run a line
+      that was pasted there.
 - **Verification for 50.** The [terminal trial](../../../apps/desktop/tests/window/output.rs)
   exercises selection, background exit, restart, stale controls, marked
-  input, closing and the four-tab limit.
+  input, closing and the four-tab limit. The [trial of held keys](../../../apps/desktop/tests/window/shell_keys.rs)
+  holds Return after a paste, composed text, **Interrupt**, the choice of
+  a terminal in Commands and a visit to another project. It simulates the
+  paste, the input method and a visit to another app, that one only with
+  marked repeats.
 
 - **57.** Name terminal tabs and show two shells side by side. Scroll either
       shell and send input to the selected shell only. Keep both tabs

@@ -436,6 +436,7 @@ impl Axio {
             }
         })
         .detach();
+        ui::motion::follow_system(window, cx);
         cx.observe_window_activation(window, Self::switched_window)
             .detach();
         Self::end_with_other_keys(&editor, window, cx);
@@ -643,7 +644,7 @@ impl Axio {
             tabs_scroll: gpui::ScrollHandle::default(),
             strip_scroll: gpui::ScrollHandle::default(),
             shelf: pictures::Shelf::new(cx),
-            layout: layout::Sizes::default(),
+            layout: Default::default(),
             choices: Default::default(),
             unwrapped: false,
             quiet: false,
@@ -731,7 +732,7 @@ impl Axio {
         self.start_reading_again(window, cx);
         self.settings_start_again();
         self.keep_dragged();
-        if window.is_window_active() {
+        if ui::in_front(window) {
             self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);
             for i in 1..self.projects.len() {
@@ -739,8 +740,7 @@ impl Axio {
             }
         } else {
             self.left_for_another_app();
-            self.grid_link = false;
-            self.grid_press = None;
+            self.end_composition();
             cx.notify();
         }
     }
