@@ -8,7 +8,7 @@ use gpui::{Div, FontWeight, Pixels, Role, Toggled, div};
 impl Axio {
     /// `area` is the width of the page and `height` that of a bar.
     pub fn find_bar(&self, area: Pixels, height: Pixels, cx: &mut Context<Self>) -> Option<Div> {
-        let surface = self.find.surface?;
+        let surface = self.finds_in()?;
         let p = self.project();
         let scale = self.text_size.factor();
         let name = match surface {
@@ -113,6 +113,7 @@ impl Axio {
     }
 
     pub fn replace_bar(&self, height: Pixels, cx: &mut Context<Self>) -> Option<Div> {
+        self.finds_in()?;
         let field = self.find.replacement.as_ref()?;
         Some(
             row()

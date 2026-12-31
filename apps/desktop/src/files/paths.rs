@@ -22,7 +22,10 @@ impl Axio {
             self.focus_editor(window, cx);
             return;
         };
-        back.restore = Some(self.editor.view.focus_handle(cx));
+        // Escape leads back to the file, if somebody was there.
+        if back.restore != Some(self.document.view.focus_handle(cx)) {
+            back.restore = Some(self.editor.view.focus_handle(cx));
+        }
         self.show_files(Some(destination), back, window, cx);
     }
 

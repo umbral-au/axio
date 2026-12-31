@@ -1107,6 +1107,9 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, _| {
             app.projects[1].collapsed = true;
             app.projects[1].work.chats[0].unread = true;
+            // This window is not in front. If the app saw the turn end before this step did, the chat on
+            // screen is unread as well.
+            app.project_mut().chat_mut().unread = false;
         })
         .unwrap();
     let next_unread = crate::keys::hint("cmd-alt-u", "ctrl-alt-u");

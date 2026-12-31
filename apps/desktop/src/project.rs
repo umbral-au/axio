@@ -75,6 +75,8 @@ pub struct Project {
     pub selected: usize,
     pub collapsed: bool,
     pub dock: Option<Dock>,
+    /// The pane that made room for the chat, until somebody opens another.
+    pub aside: Option<Dock>,
     pub review: bool,
     pub history: crate::chats::History,
     pub changes: crate::changes::Comparison,

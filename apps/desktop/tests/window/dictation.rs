@@ -4,10 +4,12 @@ use super::list_key;
 use super::navigation::clicks::drawn;
 use crate::speech_model::Status;
 use crate::voice::{Effect, Mode};
-use crate::{Axio, Command, VoiceMessage, chats, prompt, turns, voice};
+use crate::{Axio, Command, VoiceMessage, chats, files, prompt, turns, voice};
 use dictation::Ended;
-use gpui::{AnyWindowHandle, AsyncApp, Keystroke, WindowHandle, px};
-use std::time::Duration;
+use gpui::{AnyWindowHandle, AsyncApp, Context, Keystroke, Window, WindowHandle, px};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 async fn until(
     handle: WindowHandle<Axio>,
@@ -282,6 +284,237 @@ async fn say(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "words", |app| app.voice.active.is_none()).await;
 }
 
+/// Makes the window narrow, and does this in the same event. The frame on screen
+/// still shows the file beside the chat then, and takes clicks.
+async fn before_a_frame<T: 'static>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    does: impl FnOnce(&mut Axio, &mut Window, &mut Context<Axio>) -> T + 'static,
+) -> T {
+    let mut does = Some(does);
+    let done = Rc::new(Cell::new(None));
+    let mark = done.clone();
+    let (watch, size) = handle
+        .update(cx, |_, w, cx| {
+            let watch = cx.observe_window_bounds(w, move |app, w, cx| {
+                if app.compact(w)
+                    && let Some(does) = does.take()
+                {
+                    mark.set(Some(does(app, w, cx)));
+                }
+            });
+            (watch, gpui::size(px(800.), w.viewport_size().height))
+        })
+        .unwrap();
+    super::prepare_viewport(handle.into(), size, cx).await;
+    drop(watch);
+    done.take().expect("the window did not tell its new size")
+}
+
+// The dictation looks on a timer of its own, which can come before the next
+// frame. It must not change what a click there gets. Words that arrive so early
+// belong in the draft they were spoken for, and never in the file. Somebody who
+// left that draft meanwhile can copy them.
+async fn before_the_chat_is_drawn(
+    handle: WindowHandle<Axio>,
+    then: &'static str,
+    cx: &mut AsyncApp,
+) -> bool {
+    // Without a draft "Save copy…" says so, unless it takes the file.
+    let (index, chat) = handle
+        .update(cx, |app, w, cx| {
+            app.editor.set("", (3, "Agent prompt"), 0, "hold", cx);
+            app.layout.sidebar = false;
+            let open = files::Command::Open("tide.txt".into());
+            app.act(Command::Files(open), w, cx);
+            app.focus_editor(w, cx);
+            (app.index, app.project().selected)
+        })
+        .unwrap();
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .update(cx, |app, w, cx| {
+            let id = app.voice.active.unwrap().id;
+            app.start_dictation(id, w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "recording", |app| app.recording).await;
+    cx.background_executor()
+        .timer(Duration::from_millis(250))
+        .await;
+    let file = before_a_frame(handle, cx, move |app, w, cx| {
+        let id = app.voice.active.unwrap().id;
+        app.dictation_step(id, w, cx);
+        let up = voice::Command::Input(voice::Input::KeyUp);
+        app.act(Command::Voice(up), w, cx);
+        match then {
+            "another chat" => app.act(Command::Chats(chats::Command::New), w, cx),
+            "another project" => app.act(Command::Chats(chats::Command::Project(0)), w, cx),
+            _ => {}
+        }
+        let end = Instant::now() + Duration::from_secs(5);
+        while app.dictation_step(id, w, cx) && then != "a click" && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if then == "a click" {
+            app.act(Command::Files(files::Command::CopyTo), w, cx);
+        } else {
+            assert!(app.voice.active.is_none(), "the words did not come");
+        }
+        app.project().editing() && app.notice.problem.take().is_none()
+    })
+    .await;
+    let left = then.starts_with("another");
+    key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "words", |app| app.voice.active.is_none()).await;
+    until(handle, cx, "release", |app| !app.space.down()).await;
+    handle
+        .update(cx, |app, w, cx| {
+            // They start a sentence here.
+            let words = app.editor.text().to_lowercase();
+            let kept = app.kept_words.take().unwrap_or_default().to_lowercase();
+            if left {
+                assert!(app.index != index || app.project().selected != chat);
+                assert!(kept.contains("tide tables") && !words.contains("tide"));
+                let show = chats::Command::Show(index, chat);
+                app.act(Command::Chats(show), w, cx);
+                assert!(app.editor.text().is_empty(), "{then}");
+            } else {
+                assert_eq!(words.matches("tide tables").count(), 1, "{words:?}");
+                assert!(kept.is_empty() && app.has_chat(w));
+                assert!(app.project().dock.is_none(), "{then}");
+            }
+            assert_eq!(app.project().buffers["tide.txt"].text, "low\n", "{then}");
+            app.voice_message = None;
+        })
+        .unwrap();
+    file || left
+}
+
+// Before the next frame too, the voice may go on only if the chat stays.
+async fn allowed_before_a_frame(
+    handle: WindowHandle<Axio>,
+    in_chat: bool,
+    cx: &mut AsyncApp,
+) -> bool {
+    handle
+        .update(cx, |app, w, cx| {
+            let open = files::Command::Open("tide.txt".into());
+            app.act(Command::Files(open), w, cx);
+            if in_chat {
+                app.focus_editor(w, cx);
+            } else {
+                app.focus_surface(w, cx);
+            }
+        })
+        .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    handle
+        .update(cx, |app, w, _| {
+            assert!(app.project().editing() && app.has_chat(w))
+        })
+        .unwrap();
+    let allowed = before_a_frame(handle, cx, |app, w, cx| {
+        let by_key = app.can_dictate(w, cx);
+        // A button asks for more. Nothing listens here.
+        #[cfg(feature = "voice-local")]
+        {
+            app.voice_controls = true;
+            let now = app.target();
+            if now.stamp != 0 {
+                app.voice.begin(Mode::Dictate, now, false).unwrap();
+            }
+            assert_eq!(app.voice_allowed(w, cx), by_key, "with a button");
+            app.voice.cancel();
+            app.voice_controls = false;
+        }
+        by_key
+    })
+    .await;
+    allowed == in_chat
+}
+
+// The window gets too narrow for the chat and the file beside it. The chat stays
+// in front, so what is being said goes on into the message box.
+async fn window_shrinks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let window = AnyWindowHandle::from(handle);
+    let before = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
+    // On Windows the first new size makes even a hidden window the active one,
+    // and GPUI then tells that no Control is down. That would end the hold.
+    for width in [px(800.), before.width] {
+        super::prepare_viewport(window, gpui::size(width, before.height), cx).await;
+    }
+    let root = handle
+        .update(cx, |app, w, cx| {
+            let root = app.project().root.clone();
+            std::fs::write(root.join("tide.txt"), "low\n").unwrap();
+            app.layout.sidebar = false;
+            let open = files::Command::Open("tide.txt".into());
+            app.act(Command::Files(open), w, cx);
+            app.focus_editor(w, cx);
+            assert!(app.project().editing() && app.has_chat(w));
+            root
+        })
+        .unwrap();
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .update(cx, |app, w, cx| {
+            let id = app.voice.active.unwrap().id;
+            app.start_dictation(id, w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "recording", |app| app.recording).await;
+    super::prepare_viewport(window, gpui::size(px(800.), before.height), cx).await;
+    // It looks every few milliseconds whether it may go on.
+    cx.background_executor()
+        .timer(Duration::from_millis(250))
+        .await;
+    handle
+        .update(cx, |app, w, _| {
+            assert!(app.recording, "the narrow window ended the dictation");
+            assert!(app.has_chat(w), "the file covers the chat");
+        })
+        .unwrap();
+    key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "words", |app| app.voice.active.is_none()).await;
+    super::prepare_viewport(window, before, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let text = app.editor.text();
+            assert!(text.starts_with("a draft") && text.contains("tide tables"));
+            assert_eq!(app.document.text(), "low\n");
+            assert!(app.project().editing() && app.editor.focused(w, cx));
+        })
+        .unwrap();
+    let mut wrong = Vec::new();
+    for then in ["a click", "words", "another chat", "another project"] {
+        let kept = before_the_chat_is_drawn(handle, then, cx).await;
+        eprintln!("The frame on screen keeps its file, {then}: {kept}");
+        wrong.extend((!kept).then_some(then));
+        super::prepare_viewport(window, before, cx).await;
+    }
+    for in_chat in [true, false] {
+        let right = allowed_before_a_frame(handle, in_chat, cx).await;
+        eprintln!("The voice before the next frame, in the chat {in_chat}: {right}");
+        wrong.extend((!right).then_some("the voice"));
+        super::prepare_viewport(window, before, cx).await;
+    }
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_editor(w, cx);
+            app.project_mut().dock = None;
+            app.layout.sidebar = true;
+            app.editor
+                .set("a draft", (3, "Agent prompt"), 7, "hold", cx);
+            app.voice_message = None;
+        })
+        .unwrap();
+    assert!(wrong.is_empty(), "wrong before the next frame: {wrong:?}");
+    std::fs::remove_file(root.join("tide.txt")).unwrap();
+}
+
 // X11 can report a repeat as a release and then a press. It can also lose
 // the release of Space when Control comes up with it.
 async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -553,6 +786,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     first_time(handle, cx).await;
     speak(handle, cx).await;
+    window_shrinks(handle, cx).await;
     for name in ["enter", crate::keys::hint("cmd-enter", "ctrl-enter")] {
         send_while_speaking(handle, name, cx).await;
     }

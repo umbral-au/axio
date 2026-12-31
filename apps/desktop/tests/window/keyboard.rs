@@ -260,6 +260,9 @@ pub async fn run(
         number = at_once(handle, cx, &mut turn, number).await;
         number = asked_again(handle, cx, &mut turn, number).await;
         number = narrow(handle, target, cx, &mut turn, number).await;
+        for clicks in [true, false] {
+            number = narrows(handle, target, cx, &mut turn, number, clicks).await;
+        }
         shell(handle, cx, &mut turn, number).await;
     }
     turn.leave(handle, cx);
@@ -782,8 +785,8 @@ async fn asked_again(
     number
 }
 
-// A file beside the chat covers it once the window is narrow, and with it the
-// message box. A note that is sent then cannot leave the keyboard there.
+// A file that opens in a narrow window covers the chat, and with it the message
+// box. A note that is sent then cannot leave the keyboard there.
 async fn narrow(
     handle: WindowHandle<Axio>,
     target: gpui::Size<Pixels>,
@@ -791,14 +794,22 @@ async fn narrow(
     turn: &mut Turn,
     number: u64,
 ) -> u64 {
+    // No window gets narrower than this.
+    let small = gpui::size(px(730.), target.height);
+    prepare_viewport(handle.into(), small, cx).await;
+    let open = crate::files::Command::Open("wave.txt".into());
+    act(handle, cx, Command::Files(open));
+    // Behind a list such as the note the chat never counts as on screen.
+    let covers = |cx: &mut AsyncApp| {
+        let chat = handle.update(cx, |app, w, _| app.picker.is_some() || app.has_chat(w));
+        assert!(!chat.unwrap(), "the file does not cover the chat");
+    };
+    covers(cx);
     let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
     select(handle, cx);
     turn.says(command(number));
     until(handle, cx, "the command", asked(Some(number))).await;
     write_note(handle, cx, number);
-    // No window gets narrower than this.
-    let small = gpui::size(px(730.), target.height);
-    prepare_viewport(handle.into(), small, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(app.project().editing() && app.compact(w));
@@ -810,9 +821,92 @@ async fn narrow(
     until(handle, cx, "the note", asked(None)).await;
     wait_for_answer(handle, cx).await;
     draw(handle, cx);
+    covers(cx);
     kept.harmless(handle, cx, "a note from behind a file").await;
     prepare_viewport(handle.into(), target, cx).await;
     draw(handle, cx);
+    number + 1
+}
+
+// With room for both at first, the file makes way for the note, which belongs
+// to the chat. It comes back with the room, and without the keyboard. Whoever
+// clicks on the answer goes on in the message box, as with every answer.
+async fn narrows(
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<Pixels>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    number: u64,
+    clicks: bool,
+) -> u64 {
+    let beside = |app: &Axio, w: &gpui::Window| app.project().editing() && app.has_chat(w);
+    let both = handle.update(cx, |app, w, _| beside(app, w)).unwrap();
+    assert!(both, "the file is not beside the chat");
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    select(handle, cx);
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    write_note(handle, cx, number);
+    let small = gpui::size(px(730.), target.height);
+    prepare_viewport(handle.into(), small, cx).await;
+    let writes = |cx: &mut AsyncApp, when: &str| {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.project().dock.is_none(), "the file stays, {when}");
+                assert!(app.picker.is_some(), "{when}");
+                assert_eq!(app.field.text(), "Wait for the ebb", "{when}");
+                assert!(app.field.focused(w, cx), "{when}");
+            })
+            .unwrap();
+        handle.read_with(cx, |app, _| Kept::now(app)).unwrap()
+    };
+    let away = writes(cx, "in a narrow window");
+    for (n, answer) in ["Cancel", "Decline and send"].into_iter().enumerate() {
+        handle
+            .update(cx, |app, w, cx| {
+                app.choose(w, cx);
+                assert!(app.confirming);
+            })
+            .unwrap();
+        if clicks {
+            choose(handle, cx, answer);
+        } else {
+            draw(handle, cx);
+            super::access::choose(handle, cx, n);
+        }
+        wait_for_answer(handle, cx).await;
+        draw(handle, cx);
+        if answer == "Cancel" {
+            assert_eq!(writes(cx, "after Cancel"), away);
+            let waits = handle.read_with(cx, |app, _| asked(Some(number))(app));
+            assert!(waits.unwrap() && turn.answer(number).is_none());
+        }
+    }
+    until(handle, cx, "the note", asked(None)).await;
+    let sent = json!({"request":number,"allow":false,"note":"Wait for the ebb"});
+    assert_eq!(turn.answer(number), Some(sent));
+    let chat = handle.update(cx, |app, w, _| app.has_chat(w)).unwrap();
+    assert!(chat, "the chat is not on screen after the note");
+    let after = format!("a note after a file made way, a click: {clicks}");
+    if clicks {
+        away.writes_on(handle, cx, &after).await;
+    } else {
+        away.harmless(handle, cx, &after).await;
+    }
+    prepare_viewport(handle.into(), target, cx).await;
+    draw(handle, cx);
+    let both = handle.update(cx, |app, w, _| beside(app, w)).unwrap();
+    assert!(both, "the file did not come back");
+    list_key(handle, cx, "t");
+    let after = format!("a letter once the file is back, a click: {clicks}");
+    if clicks {
+        let now = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+        assert!(now.file == kept.file && now.draft != kept.draft, "{after}");
+        list_key(handle, cx, "backspace");
+        kept.writes_on(handle, cx, &after).await;
+    } else {
+        kept.harmless(handle, cx, &after).await;
+    }
     number + 1
 }
 

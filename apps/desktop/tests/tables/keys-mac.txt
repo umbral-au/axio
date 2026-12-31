@@ -160,6 +160,7 @@ alt-cmd-f            ShowReplace
 cmd-/                ToggleLineComment
 cmd-d                DuplicateLines
 cmd-e                FindSelection
+cmd-shift-m          InsertPath
 ctrl-cmd-down        MoveLinesDown
 ctrl-cmd-up          MoveLinesUp
 shift-tab            -
@@ -172,6 +173,7 @@ cmd-d                DuplicateLines
 cmd-e                FindSelection
 cmd-shift-b          WholeWord
 cmd-shift-c          MatchCase
+cmd-shift-m          InsertPath
 ctrl-cmd-down        MoveLinesDown
 ctrl-cmd-up          MoveLinesUp
 escape               CloseFind

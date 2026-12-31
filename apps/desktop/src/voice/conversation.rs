@@ -243,7 +243,7 @@ impl Axio {
     }
 
     pub fn read_aloud(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.replies.muted || !self.voice_allowed(window) || self.voice.active.is_some() {
+        if self.replies.muted || !self.voice_allowed(window, cx) || self.voice.active.is_some() {
             return;
         }
         let text = self.replies.render(text);
@@ -264,7 +264,7 @@ impl Axio {
         let Some(words) = self.replies.queued.take() else {
             return;
         };
-        if self.replies.muted || !self.voice_allowed(window) {
+        if self.replies.muted || !self.voice_allowed(window, cx) {
             return;
         }
 
@@ -284,7 +284,7 @@ impl Axio {
                     if !app.replies.speaking || app.replies.serial != serial {
                         return false;
                     }
-                    if !app.voice_allowed(window) || !backend::speaking() {
+                    if !app.voice_allowed(window, cx) || !backend::speaking() {
                         app.replies.quiet();
                         cx.notify();
                         return false;
@@ -306,7 +306,7 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.voice_allowed(window) || self.voice.active.is_some() {
+        if !self.voice_allowed(window, cx) || self.voice.active.is_some() {
             return;
         }
         let Ok(prompt) = CString::new(question) else {
@@ -346,7 +346,7 @@ impl Axio {
                         return false;
                     }
                     if (app.index, app.project().selected) != (request.project, request.chat)
-                        || !app.voice_allowed(window)
+                        || !app.voice_allowed(window, cx)
                     {
                         app.interrupt_reply();
                         cx.notify();

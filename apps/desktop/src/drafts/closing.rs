@@ -266,6 +266,7 @@ impl Axio {
             .unwrap_or(0);
         self.archived = false;
         self.display(window, cx);
+        self.look_again(window, cx);
         for (i, chats, files) in kept {
             for n in 0..chats {
                 self.editor.forget(&format!("chat {i} {n}"));

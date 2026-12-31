@@ -108,12 +108,15 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       selected text or in place of an explicit `@prefix`. Accept an
       optional line and column. Leave the prompt editable without
       attaching file contents, opening an editor or sending a turn.
+      The shortcut also works in the editor, and Escape leads back there.
       Cancel stale picks and make each insertion one undoable edit.
 - **Verification for 42.** [Path tests](../../../apps/desktop/src/files/paths.rs)
   cover token boundaries, Unicode, visible names and the 64 KiB limit.
   The [window trial](../../../apps/desktop/tests/window/paths.rs) checks the
   shortcut and pointer, Escape, focus, Undo and Redo, and an edit made
-  while a file scan is pending in both text renderers.
+  while a file scan is pending in both text renderers. The [trial of
+  typing](../../../apps/desktop/tests/window/typing.rs) presses the
+  shortcut in a file, in a wide and in a narrow window.
 
 - **43.** Move an unsent project prompt to another open, idle chat with
       an empty prompt. Preserve the cursor and undo history. Keep each
@@ -199,6 +202,33 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   on macOS, and [writing tests](../../../apps/desktop/src/voice/writing.rs)
   what dictation makes of a line break. How AppKit hands Return to the
   text on macOS has no automatic check.
+
+- Keep letters meant for the chat out of a file. When the window gets too
+  narrow for the chat and the pane beside it, the one with the keyboard
+  stays in front. In the chat that is the message box, the conversation, a
+  question of the agent or Find for the conversation, also while a list or
+  a page is in front of them. The pane comes back with the room, and Find
+  for the file goes and comes with it. Soon after, a file without edits is
+  loaded again if it changed on disk. Edits stay, and a file that is gone
+  from the disk keeps its last text with a warning. The pane stays away if
+  somebody opened another one meanwhile, or deleted its last file in Axio.
+  A dictation goes on while somebody resizes the window. A command such as
+  opening the sidebar ends the recording.
+- **Verification for a window that gets narrow.** [Unit
+  tests](../../../apps/desktop/src/project/open_files.rs) check that a pane
+  makes way and comes back once. The [trial of
+  typing](../../../apps/desktop/tests/window/typing.rs) opens the sidebar
+  with the keyboard in the message box, the conversation, Find, an answer
+  and the choices of a question, and with Settings in front. It resizes the
+  window with the keyboard in the message box and with a list in front of
+  that or of an approval. It checks the file, the letters and what is on
+  screen, runs the Save copy command before the next frame, and compares
+  the text of two projects after a switch. A notification click that waits
+  for Find must leave the chat alone, and a folder must unfold whose
+  listing is still read when its pane comes back. The [dictation
+  trial](../../../apps/desktop/tests/window/dictation.rs) makes the window
+  narrow during a recording with made-up speech, and runs that command and
+  lets the words arrive before the next frame.
 
 - Take no Return for a list before somebody could see it for 0.7 seconds,
   counted from the first frame that shows it. The shortcut of the list

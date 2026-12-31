@@ -17,6 +17,22 @@ impl Project {
         true
     }
 
+    /// Without room for both, the pane makes way if the keyboard is in the chat.
+    /// With room again it comes back. Says whether it just did.
+    pub fn share(&mut self, fits: bool, makes_way: bool) -> bool {
+        if makes_way {
+            self.aside = self.dock.take();
+        } else if self.dock.is_some() {
+            self.aside = None;
+        } else if fits {
+            // Somebody can delete the last file while its pane is away.
+            let file = self.active.is_some();
+            self.dock = self.aside.take().filter(|it| file || *it != Dock::Editor);
+            return self.dock.is_some();
+        }
+        false
+    }
+
     pub fn editing(&self) -> bool {
         self.dock == Some(Dock::Editor) && self.active.is_some()
     }
@@ -562,6 +578,64 @@ mod tests {
             fs::read_to_string(root.join("README.md")).unwrap(),
             "external"
         );
+    }
+
+    #[test]
+    fn a_pane_makes_way_once_and_comes_back_once() {
+        let mut p = Project {
+            dock: Some(Dock::Editor),
+            ..Default::default()
+        };
+        p.active = Some("tide.txt".into());
+        let (narrow, wide) = (false, true);
+        assert!(!p.share(wide, false));
+        assert!(p.dock == Some(Dock::Editor));
+        assert!(!p.share(narrow, true));
+        // Each frame looks again.
+        for _ in 0..3 {
+            assert!(!p.share(narrow, false));
+            assert!(p.dock.is_none() && p.aside == Some(Dock::Editor));
+        }
+        assert!(p.share(wide, false), "the pane is not back");
+        for _ in 0..3 {
+            assert!(!p.share(wide, false), "it came back again");
+            assert!(p.dock == Some(Dock::Editor) && p.aside.is_none());
+        }
+        // Without the keyboard in the chat it covers that, as before.
+        assert!(!p.share(narrow, false));
+        assert!(p.dock == Some(Dock::Editor) && p.aside.is_none());
+    }
+
+    #[test]
+    fn a_pane_that_made_way_is_forgotten_when_another_opens() {
+        let mut p = Project {
+            dock: Some(Dock::Editor),
+            ..Default::default()
+        };
+        p.share(false, true);
+        p.dock = Some(Dock::Files);
+        assert!(!p.share(false, false));
+        p.dock = None;
+        assert!(!p.share(true, false));
+        assert!(p.dock.is_none());
+    }
+
+    #[test]
+    fn a_file_deleted_while_its_pane_made_way_brings_no_empty_editor_back() {
+        let root = fixture();
+        let mut p = Project::open(&root).unwrap();
+        for (path, left) in [("README.md", true), ("src/clock.rs", false)] {
+            p.select("src/clock.rs").unwrap();
+            p.select(path).unwrap();
+            p.dock = Some(Dock::Editor);
+            p.share(false, true);
+            let target = p.target(path).unwrap();
+            p.delete_file(&target).unwrap();
+            assert_eq!(p.active.is_some(), left);
+            assert_eq!(p.share(true, false), left);
+            assert_eq!(p.editing(), left);
+            assert_eq!(p.dock.is_some(), left, "an editor without a file");
+        }
     }
 
     #[test]

@@ -184,7 +184,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Toggle line comment | ⌘/ |
 | Next or previous match | ⌘G or ⇧⌘G |
 | Stop this chat’s turn | ⌘., then ⌘. again |
-| Insert a file path in a project prompt | ⇧⌘M or Ctrl+Shift+M |
+| Insert a file path in a project prompt, also from the editor | ⇧⌘M or Ctrl+Shift+M |
 | Show or hide the terminal | ⌘J |
 | Add selected terminal output to the draft | ⇧⌘J or Ctrl+Shift+J |
 | Open selected terminal location in the editor | ⇧⌘K or Ctrl+Shift+K |

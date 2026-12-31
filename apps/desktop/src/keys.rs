@@ -117,7 +117,11 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("d"), DuplicateLines, Some("FileEditor")),
         bind(shortcut!("/"), ToggleLineComment, Some("FileEditor")),
         bind(shortcut!("p"), QuickOpen, None),
-        bind(shortcut!("shift-m"), InsertPath, Some("AgentComposer")),
+        bind(
+            shortcut!("shift-m"),
+            InsertPath,
+            Some("AgentComposer || FileEditor"),
+        ),
         bind(shortcut!("shift-o"), GoToLine, Some("!Terminal && !Picker")),
         bind(
             shortcut!("shift-x"),
@@ -533,18 +537,14 @@ mod tests {
     #[test]
     fn insert_path_is_scoped_to_the_project_composer() {
         let picking = &["Axio", "Picker DraftPicker"];
-        assert_eq!(bound("enter", picking), action("PickSelected"));
+        let picked = action("PickSelected");
+        assert_eq!(bound("enter", picking), picked);
         assert_eq!(bound("cmd-enter", picking), None);
-        assert_eq!(
-            bound("cmd-enter", &["Axio", "Picker"]),
-            action("PickSelected")
-        );
-        assert_eq!(
-            bound("cmd-shift-m", &["Axio", "AgentComposer"]),
-            action("InsertPath")
-        );
+        assert_eq!(bound("cmd-enter", &["Axio", "Picker"]), picked);
+        for area in ["AgentComposer", "FileEditor"] {
+            assert_eq!(bound("cmd-shift-m", &["Axio", area]), action("InsertPath"));
+        }
         for area in [
-            "FileEditor",
             "Terminal TerminalGrid",
             "Picker",
             "ChatField",

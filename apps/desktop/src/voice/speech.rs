@@ -139,7 +139,7 @@ fn expired(total: Duration, listening: Duration, finishing: Option<Duration>, ba
 
 impl Axio {
     pub fn start_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.voice_allowed(window)
+        if !self.voice_allowed(window, cx)
             || self.voice.active.is_some()
             || self.voice.hands_free.is_some()
             || (!microphone() && !conversation_sample())
@@ -180,7 +180,7 @@ impl Axio {
                         return false;
                     };
                     let target = app.target();
-                    if !app.voice_allowed(window) || !session.matches(target) {
+                    if !app.voice_allowed(window, cx) || !session.matches(target) {
                         app.drop_voice();
                         app.interrupt_reply();
                         cx.notify();
@@ -261,7 +261,7 @@ impl Axio {
                     return;
                 };
                 // Nothing was recorded yet, so a finished hold has no words to keep.
-                if !app.voice_allowed(window)
+                if !app.voice_allowed(window, cx)
                     || !app.voice.valid(app.target())
                     || (matches!(source, 5 | 8) && hold.released)
                 {
@@ -323,7 +323,7 @@ impl Axio {
                     };
                     let now = app.target();
                     if !app.voice.transcribing()
-                        && (!app.voice_allowed(window) || !app.voice.valid(now))
+                        && (!app.voice_allowed(window, cx) || !app.voice.valid(now))
                     {
                         app.drop_voice();
                         app.interrupt_reply();

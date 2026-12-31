@@ -313,6 +313,14 @@ impl Find {
 }
 
 impl Axio {
+    /// Where Find looks. In a file only while that is on screen.
+    pub fn finds_in(&self) -> Option<Surface> {
+        let file = self.project().editing();
+        self.find
+            .surface
+            .filter(|it| file || *it != Surface::Document)
+    }
+
     pub fn close_find(&mut self) {
         self.find.output = None;
         self.find.output_matches = None;
@@ -334,7 +342,7 @@ impl Axio {
     }
 
     pub fn update_find(&mut self, step: i32) {
-        let Some(surface) = self.find.surface else {
+        let Some(surface) = self.finds_in() else {
             return;
         };
         if step != 2 {
@@ -476,7 +484,7 @@ impl Axio {
     fn switch(&mut self, case: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker.is_some() {
             self.switch_search(case, window, cx);
-        } else if self.find.surface == Some(Surface::Document) {
+        } else if self.finds_in() == Some(Surface::Document) {
             self.find.options.switch(case);
             self.update_find(4);
             cx.notify();
@@ -593,7 +601,7 @@ impl Axio {
             reader.set(&text, (9, "Terminal output"), usize::MAX, "", cx);
             self.find.output = Some(reader);
             self.find.surface = Some(Surface::Terminal);
-        } else if self.find.surface.is_none()
+        } else if self.finds_in().is_none()
             || (opening
                 && !self.find.field.focused(window, cx)
                 && !self.find.replacement.as_ref().is_some_and(|field| {

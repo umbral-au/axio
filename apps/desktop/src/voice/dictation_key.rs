@@ -411,7 +411,7 @@ impl Axio {
             .on_action(cx.listener(|app, _: &HoldDictate, window, cx| {
                 if loses_releases(cx) && !app.space.control_seen {
                     // A repeat can still arrive after the window went back.
-                    if app.can_dictate(window) {
+                    if app.can_dictate(window, cx) {
                         app.space.refuse(Instant::now());
                         app.tell("Let go and press Ctrl+Space again.");
                         cx.notify();

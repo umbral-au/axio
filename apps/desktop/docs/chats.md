@@ -386,6 +386,8 @@ In a project prompt, click **@**, press **⇧⌘M** on macOS or
 **Ctrl+Shift+M** on Windows and Linux, or choose **Insert file path
 into prompt** in Commands. Search by name and press Return or click a
 result. Escape cancels. Undo restores the previous text in one step.
+The shortcut also works while you edit a file. The path still goes into
+the prompt, and Escape takes you back to the file.
 
 You can also type a prefix such as `@mai:2` before using the shortcut.
 Choosing `src/main.rs` replaces that prefix with `src/main.rs:2` in

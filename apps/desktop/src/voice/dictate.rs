@@ -281,7 +281,7 @@ impl Axio {
                 if app.voice.active.is_none_or(|h| h.id != id) {
                     return;
                 }
-                let here = app.voice_allowed(window) && app.voice.valid(app.target());
+                let here = app.voice_allowed(window, cx) && app.voice.valid(app.target());
                 app.cancel_voice();
                 if here {
                     app.offer(message);
@@ -322,7 +322,7 @@ impl Axio {
         {
             return;
         }
-        if !self.voice_allowed(window) || !self.voice.valid(self.target()) {
+        if !self.voice_allowed(window, cx) || !self.voice.valid(self.target()) {
             self.stop_voice();
         } else if hold.released {
             self.cancel_voice();
@@ -350,7 +350,12 @@ impl Axio {
         .detach();
     }
 
-    fn dictation_step(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn dictation_step(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.voice.recording(id) && self.voice.by_key() && !self.key_held() {
             // Another app got the event for the key coming up.
             self.act(
@@ -364,7 +369,8 @@ impl Axio {
             return false;
         }
         let now = self.target();
-        if !self.voice.transcribing() && (!self.voice_allowed(window) || !self.voice.valid(now)) {
+        if !self.voice.transcribing() && (!self.voice_allowed(window, cx) || !self.voice.valid(now))
+        {
             self.drop_voice();
             cx.notify();
             return false;

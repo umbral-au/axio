@@ -57,7 +57,7 @@ impl Axio {
     pub fn results_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let p = self.project();
         let results = p.search.results.as_ref().filter(|r| {
-            self.find.surface == Some(find::Surface::Document)
+            self.finds_in() == Some(find::Surface::Document)
                 && !p.review
                 && p.active.as_deref() == Some(r.path())
                 && self.find.field.text() == r.query

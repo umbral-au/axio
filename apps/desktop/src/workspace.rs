@@ -326,6 +326,75 @@ impl Axio {
             - px(16.);
         ui::dock_width(self.layout.dock_width, available).is_none()
     }
+
+    /// Whether the next frame takes the pane away, because there is no room for
+    /// it beside the chat that somebody works in.
+    pub(crate) fn makes_way(&self, window: &Window, cx: &App) -> bool {
+        let pane = self.project().dock.map(|dock| (self.index, dock));
+        // One that opened since the last look stays in front.
+        let beside = pane.is_some() && pane == self.layout.beside;
+        beside && self.compact(window) && self.in_chat(window, cx)
+    }
+
+    /// Keeps the chat on screen while somebody works in it. Only `render` calls
+    /// it, because clicks go to what is on screen until the next frame.
+    pub(crate) fn keep_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fits = !self.compact(window);
+        let makes_way = self.makes_way(window, cx);
+        if makes_way {
+            // What was typed in the file goes into its tab first.
+            self.capture();
+            self.layout.refresh = None;
+        }
+        let back = self.project_mut().share(fits, makes_way);
+        let pane = self.project().dock.map(|dock| (self.index, dock));
+        self.layout.beside = pane.filter(|_| fits);
+        if back {
+            // Before anything else. With the editor as the pane, `capture` writes
+            // what that shows into this project's tab, and after a switch it can
+            // still show another project's file.
+            self.show_file(cx);
+            self.find_in_edited_file();
+            // Waits, so that dragging the edge to and fro reads it once.
+            let pause = std::time::Duration::from_millis(200);
+            let pause = cx.background_executor().timer(pause);
+            let shown = |app: &Self| {
+                let p = app.project();
+                (p.root.clone(), p.dock, p.active.clone())
+            };
+            let back = shown(self);
+            self.layout.refresh = Some(cx.spawn_in(window, async move |this, cx| {
+                pause.await;
+                let _ = this.update_in(cx, |app, window, cx| {
+                    // Whatever is there instead was read when it opened.
+                    if shown(app) == back {
+                        app.look_again(window, cx);
+                    }
+                });
+            }));
+        }
+    }
+
+    /// Whether the keyboard is in the chat, or goes back there once the page or
+    /// the list in front of it closes.
+    fn in_chat(&self, window: &Window, cx: &App) -> bool {
+        let front = match &self.page {
+            Some(page) => page.restore(),
+            None => self.picker.as_ref().and_then(|list| list.restore()),
+        };
+        let Some(at) = front.cloned().or_else(|| window.focused(cx)) else {
+            return false;
+        };
+        let searched = self.find.surface;
+        at == self.editor.view.focus_handle(cx)
+            || at == self.transcript.view.focus_handle(cx)
+            || self.of_card(&at, window, cx)
+            || matches!(
+                searched,
+                Some(find::Surface::Conversation | find::Surface::Prompt)
+            ) && at == self.find.field.view.focus_handle(cx)
+    }
+
     pub fn show_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         if self.input == Some(field) {
             self.cancel_field(window, cx);

@@ -647,7 +647,7 @@ impl Axio {
 
     // Whether another chat can open without ending anything the user does,
     // and all from the last window is there.
-    fn free(&self, window: &Window) -> bool {
+    pub(crate) fn free(&self, window: &Window) -> bool {
         let text = self.field.text();
         let types = self.picker.as_ref().is_some_and(|p| p.holds(&text))
             || (self.input.is_some() && !text.is_empty())
@@ -656,7 +656,7 @@ impl Axio {
                 .is_some_and(|s| !s.search.text().is_empty());
         !types
             && !self.speaks()
-            && self.find.surface.is_none()
+            && self.finds_in().is_none()
             && !self.decision_pending(window)
             && !self.opening()
             && self.arrivals.is_none()
@@ -664,7 +664,10 @@ impl Axio {
 
     /// Follows a click that had to wait, once nothing is in its way.
     pub fn await_click(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tell_me.clicked.is_some() && self.free(window) {
+        // It goes on waiting for Find in a file that made way for the chat,
+        // because somebody can be typing there.
+        let finds = self.find.surface.is_some();
+        if self.tell_me.clicked.is_some() && !finds && self.free(window) {
             cx.defer_in(window, |app, window, cx| app.follow_click(window, cx));
         }
     }
