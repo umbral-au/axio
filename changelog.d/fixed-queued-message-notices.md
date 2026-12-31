@@ -1,4 +1,4 @@
-- Desktop tells you when a queued message starts. If deleting a chat
-  fails and Axio can’t save its follow-ups again, it warns you to
-  recover them before closing the window. Normal builds still offer
-  only Axio’s own agent.
+- When the open chat starts its next queued message, Desktop says so.
+  If a chat can't be deleted and its follow-ups can't be saved again
+  either, Axio tells you how to keep them before you close the window.
+  Desktop still offers only Axio's own agent.
