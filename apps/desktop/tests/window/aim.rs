@@ -135,6 +135,28 @@ impl Aim {
         self.click(wide, cx);
         let sent = self.sent(cx);
         self.expect("Send after 0.4 seconds", sent);
+        for (button, early, key) in [
+            (MouseButton::Left, true, "space"),
+            (MouseButton::Left, true, "enter"),
+            (MouseButton::Right, true, "space"),
+            (MouseButton::Right, false, "enter"),
+        ] {
+            cover(self, cx);
+            list_key(self.handle, cx, CLOSE);
+            if !early {
+                look();
+            }
+            for down in [true, false] {
+                self.mouse(button, wide, down, cx);
+            }
+            self.draw(cx);
+            list_key(self.handle, cx, key);
+            let draft = self.update(cx, |app, _, _| app.editor.text());
+            // The conversation passes a space on to the message box.
+            let kept = !self.sent(cx) && draft.trim() == "Low tide words";
+            let what = format!("{button:?} on Send, early: {early}, then {key}");
+            self.expect(&what, kept);
+        }
         self.update(cx, |app, _, _| app.layout.sidebar = false);
         self.draw(cx);
     }
@@ -270,6 +292,12 @@ impl Aim {
         self.expect("Decline that only now came", kept);
         ready(self.handle, cx).await;
         let at = self.at(decline, cx).center();
+        for down in [true, false] {
+            self.mouse(Right, at, down, cx);
+        }
+        list_key(self.handle, cx, "enter");
+        let kept = turn.answer(1).is_none();
+        self.expect("The right button on Decline, then Return", kept);
         for (button, down) in [(Left, true), (Right, true), (Right, false), (Left, false)] {
             self.mouse(button, at, down, cx);
         }
