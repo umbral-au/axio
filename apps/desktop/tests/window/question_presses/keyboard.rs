@@ -111,6 +111,11 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
     eprintln!("Keys after early presses passed.");
 }
 
+fn screen(app: &Axio) -> String {
+    let shell = app.work().shell();
+    shell.map_or_else(String::new, |shell| shell.parser.screen().contents())
+}
+
 impl Presses {
     async fn next_key(&mut self, cx: &mut AsyncApp) {
         for (from, name, how) in CASES {
@@ -361,10 +366,6 @@ impl Presses {
                 .update(cx, |app, w, cx| app.send_keys(keys.as_bytes(), w, cx))
                 .unwrap()
         };
-        let screen = |app: &Axio| {
-            let shell = app.work().shell();
-            shell.map_or_else(String::new, |shell| shell.parser.screen().contents())
-        };
         handle
             .update(cx, |app, w, cx| app.show_terminal(w, cx))
             .unwrap();
@@ -373,11 +374,28 @@ impl Presses {
             screen(app).lines().any(|line| line.trim() == "low-tide")
         })
         .await;
+        self.shell_settles(cx).await;
         send(cx, "echo high-tide");
         until(handle, cx, "the typed command", |app| {
             screen(app).trim_end().ends_with("echo high-tide")
         })
         .await;
+        self.shell_settles(cx).await;
+    }
+
+    // Until it writes nothing more. A prompt can come late.
+    async fn shell_settles(&self, cx: &mut AsyncApp) {
+        let end = Instant::now() + Duration::from_secs(8);
+        let (mut last, mut since) = (String::new(), Instant::now());
+        while since.elapsed() < Duration::from_millis(250) {
+            assert!(Instant::now() < end, "the shell went on writing");
+            wait(cx, Duration::from_millis(20)).await;
+            draw(self.handle, cx);
+            let now = self.handle.read_with(cx, |app, _| screen(app)).unwrap();
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+        }
     }
 
     // The note stands in front of the question, so a press where the answer was
