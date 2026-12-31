@@ -77,10 +77,16 @@ impl Aim {
         canvas(note, |_, _, _, _| {}).absolute().inset(px(-2.))
     }
 
-    pub fn pressed(&self, event: &MouseDownEvent, cx: &mut App) {
-        if let Some(shown) = self.0.get().filter(|_| event.button == MouseButton::Left) {
+    /// Notes a press of the left button, and says whether a click can come of this one.
+    pub fn pressed(&self, event: &MouseDownEvent, cx: &mut App) -> bool {
+        let Some(shown) = self.0.get() else {
+            return true;
+        };
+        let left = event.button == MouseButton::Left;
+        if left {
             shown.update(cx, |shown, _| shown.pressed(event.position, now()));
         }
+        left && shown.read(cx).aimed
     }
 
     /// Whether the click counts. The right button can come up while the left one is down.
