@@ -1,9 +1,9 @@
 //! The row below the draft: the model, the reasoning and what stands beside
 //! Send. Nothing is sent and no program starts.
 use super::interaction::draw;
-use super::other_agents::Turn;
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::agent::Answer;
+use crate::runner::stand_in::Turn;
 use crate::runner::{drawn, drawn_controls, drawn_each, list_key, prepare_viewport, press};
 use crate::theme::TextSize;
 use crate::{files, keys::hint};

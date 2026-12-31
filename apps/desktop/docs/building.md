@@ -210,6 +210,12 @@ confirmation view on each platform. It checks keyboard and pointer
 input, focus restoration, scrolling and cancellation. It deletes a file
 during project and workspace decisions and checks that a second
 confirmation can proceed once the warning covers the missing file.
+A made-up agent asks to run a command and asks a question with choices.
+The trial presses the buttons too early, right after they moved, with
+a press from before the window was away, with one that began beside them
+and with a key and the mouse at once, and expects no answer. The keys after
+a press that was no answer when it began must not answer, send, save or run
+anything either. On macOS it also moves the buttons beside AppKit text views.
 It also checks terminal selection during small trackpad movements and measures the
 controls in a 470-pixel-high window at three text sizes.
 The native macOS Quit test uses a disposable

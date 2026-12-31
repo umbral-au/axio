@@ -1,9 +1,11 @@
-//! Which press of Space, Return or Tab is a new one.
-use gpui::{App, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent};
+//! When a press of a key or the mouse began, and whether it is a new one.
+use gpui::{App, ClickEvent, Global, InteractiveElement, KeyDownEvent, KeyUpEvent, MouseButton};
 use std::time::{Duration, Instant};
 
+mod mouse;
 mod reader;
 mod since;
+pub use mouse::{began, mouse_went_down};
 pub use reader::*;
 pub use since::Since;
 
@@ -27,9 +29,10 @@ pub enum Down {
     Unsure,
 }
 
-/// Follows Space and Return through the app, for the questions and for all that
-/// sends. A key is new again only when that key itself came up. Most other keys,
-/// or a change of the field with the keyboard, say nothing about it.
+/// Follows Space, Return and the mouse through the app, for the questions and
+/// for all that sends. A key is new again only when that key itself came up.
+/// Most other keys, or a change of the field with the keyboard, say nothing
+/// about it.
 ///
 /// A key that is held down arrives as repeated presses. X11 does not mark them,
 /// and quick releases can come in between. GPUI loses the release of a key
@@ -60,6 +63,7 @@ struct Press {
     pressed: bool,
     // When the key went down that was tapped last.
     tap: Option<Instant>,
+    mouse: mouse::Mouse,
     // When Tab last went down, until it comes up, and whether it only repeats.
     tab: Option<Instant>,
     tab_repeats: bool,
@@ -158,6 +162,7 @@ impl Press {
     }
 
     fn down(&mut self, name: &str, at: Instant) {
+        let mouse = self.mouse.meets_key();
         let just_now = |last: Option<Instant>| last.is_some_and(|last| at - last < TAP / 4);
         if name == "tab" {
             let before = self.tab.replace(at);
@@ -206,7 +211,7 @@ impl Press {
         self.began = Some(Began {
             key,
             at,
-            answers: !again && !waits && !close,
+            answers: !again && !waits && !close && !mouse,
             sends: down == Down::New,
         });
     }
@@ -224,6 +229,7 @@ impl Press {
             self.tab_back = false;
         }
         let Some(key) = Self::key(name) else { return };
+        self.mouse.meets_key();
         if key == Self::RETURN {
             self.long.up(at);
         }
@@ -244,6 +250,7 @@ impl Press {
         self.back = [Some(at); 2];
         self.ended = [false; 2];
         self.began = None;
+        self.mouse = Default::default();
         self.tab_back = self.x11;
         // Another app can get the release, so nothing is known to be down.
         self.long = Long {
@@ -279,18 +286,29 @@ pub fn follow_keys(cx: &mut App) {
 }
 
 /// Goes on everything that fills the window, for what `follow_keys` cannot
-/// see: releases, and which presses are marked as repeats.
+/// see: the mouse, releases, and which presses are marked as repeats.
 pub fn followed<E: InteractiveElement>(view: E) -> E {
     view.capture_key_down(|event: &KeyDownEvent, _, cx| {
+        let press = cx.default_global::<Press>();
+        // `follow_keys` does not see the shortcuts with Command.
+        press.mouse.meets_key();
         if event.is_held {
-            cx.default_global::<Press>().repeated();
+            press.repeated();
         }
     })
     .capture_key_up(|event: &KeyUpEvent, _, cx| {
         cx.default_global::<Press>()
             .up(&event.keystroke.key, Instant::now());
     })
-    .capture_any_mouse_down(|_, _, cx| cx.default_global::<Press>().clicked = false)
+    .capture_any_mouse_down(|event, window, cx| {
+        let to_front = crate::ui::brings_to_front(event, window);
+        let press = cx.default_global::<Press>();
+        press.clicked = false;
+        press.mouse.down(event, to_front, Instant::now());
+    })
+    .capture_any_mouse_up(mouse::came_up)
+    // After a key, GPUI says that the pointer is over nothing.
+    .on_mouse_up_out(MouseButton::Left, mouse::came_up)
     .on_modifiers_changed(|event, _, cx| {
         // So this has to do for the Return that was down with it.
         if cfg!(target_os = "macos") && !event.modifiers.platform {
@@ -336,13 +354,14 @@ pub fn tab_repeats(cx: &App) -> bool {
         .is_some_and(|press| press.tab_repeats)
 }
 
-/// Whether the Space or Return that came up last was tapped, not held.
+/// Whether the Space or Return that came up last was tapped, not held. What
+/// answers a question asks `began`.
 pub fn tapped(cx: &App) -> bool {
     tapped_at(cx).is_some()
 }
 
-/// When it went down, if it was tapped.
-pub fn tapped_at(cx: &App) -> Option<Instant> {
+// When it went down, if it was tapped.
+fn tapped_at(cx: &App) -> Option<Instant> {
     cx.try_global::<Press>()?.tap
 }
 
