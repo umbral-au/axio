@@ -138,14 +138,9 @@ impl Axio {
                     )
                 })
                 .child(
-                    leaves_keyboard(button(
-                        "dismiss",
-                        "Dismiss",
-                        Icon::Close,
-                        Command::Dismiss,
-                        cx,
-                    ))
-                    .aria_label("Dismiss error"),
+                    button("dismiss", "Dismiss", Icon::Close, Command::Dismiss, cx)
+                        .map(leaves_keyboard)
+                        .aria_label("Dismiss error"),
                 )
         });
         let notice = (show_notice && !fit.beside).then(|| {

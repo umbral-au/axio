@@ -26,12 +26,11 @@ impl Axio {
     /// `focus_lost_restore_target` names no project, and for a control that no
     /// frame ever had it goes by the control before.
     pub(crate) fn note_pane(&mut self, window: &Window, cx: &App) {
-        // GPUI has no path to look at before the first frame, and no pane is
-        // noted then.
+        // GPUI panics here before the first frame. No pane is noted then.
         self.layout.typed_in = self.layout.drawn.filter(|_| {
             // The bar of Find belongs to the file below it.
-            let mut contexts = window.context_stack().into_iter();
-            contexts.any(|it| it.contains("DocumentFind"))
+            let contexts = window.context_stack();
+            contexts.iter().any(|it| it.contains("DocumentFind"))
                 || self.dock_focus.contains_focused(window, cx)
         });
         self.layout.drawn = self.project().dock.map(|dock| (self.index, dock));
