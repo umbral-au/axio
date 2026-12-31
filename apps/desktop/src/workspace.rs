@@ -352,9 +352,19 @@ impl Axio {
             // Waits, so that dragging the edge to and fro reads it once.
             let pause = std::time::Duration::from_millis(200);
             let pause = cx.background_executor().timer(pause);
+            let shown = |app: &Self| {
+                let p = app.project();
+                (p.root.clone(), p.dock, p.active.clone())
+            };
+            let back = shown(self);
             self.layout.refresh = Some(cx.spawn_in(window, async move |this, cx| {
                 pause.await;
-                let _ = this.update_in(cx, Self::refresh_visible);
+                let _ = this.update_in(cx, |app, window, cx| {
+                    // Whatever is there instead was read when it opened.
+                    if shown(app) == back {
+                        app.refresh_visible(window, cx);
+                    }
+                });
             }));
         }
     }
