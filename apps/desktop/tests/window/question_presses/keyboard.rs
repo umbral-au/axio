@@ -219,9 +219,10 @@ impl Presses {
                 act(handle, cx, Command::Files(open));
                 handle
                     .update(cx, |app, _, _| {
-                        app.document.raw.borrow_mut().insert("not to be saved");
-                        app.capture();
-                        app.project_mut().dock = Some(Dock::Changes);
+                        let project = app.project_mut();
+                        project.dock = Some(Dock::Changes);
+                        let file = project.buffers.get_mut("wave.txt").unwrap();
+                        file.text.push_str("not to be saved");
                     })
                     .unwrap();
                 draw(handle, cx);
