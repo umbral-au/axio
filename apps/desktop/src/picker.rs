@@ -10,7 +10,7 @@ mod shortcuts;
 pub use commands::Commands;
 use early::Early;
 pub(crate) use early::{Lifts, asked_for};
-pub use list::{Back, List, Look, Place};
+pub use list::{Back, Beside, List, Look, Place};
 pub use outline::folded;
 use shortcuts::Shortcuts;
 

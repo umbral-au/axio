@@ -291,19 +291,31 @@ pub fn follow_keys(cx: &mut App) {
 /// Goes on everything that fills the window, for what `follow_keys` cannot
 /// see: the mouse, releases, and which presses are marked as repeats.
 pub fn followed<E: InteractiveElement>(view: E) -> E {
-    view.capture_key_down(|event: &KeyDownEvent, _, cx| {
-        let press = cx.default_global::<Press>();
-        // `follow_keys` does not see the shortcuts with Command.
-        press.mouse.meets_key();
-        if event.is_held {
-            press.repeated();
-        }
-    })
-    .capture_key_up(|event: &KeyUpEvent, _, cx| {
-        cx.default_global::<Press>()
-            .up(&event.keystroke.key, Instant::now());
-    })
-    .capture_any_mouse_down(|event, window, cx| {
+    followed_mouse(view)
+        .capture_key_down(|event: &KeyDownEvent, _, cx| {
+            let press = cx.default_global::<Press>();
+            // `follow_keys` does not see the shortcuts with Command.
+            press.mouse.meets_key();
+            if event.is_held {
+                press.repeated();
+            }
+        })
+        .capture_key_up(|event: &KeyUpEvent, _, cx| {
+            cx.default_global::<Press>()
+                .up(&event.keystroke.key, Instant::now());
+        })
+        .on_modifiers_changed(|event, _, cx| {
+            // So this has to do for the Return that was down with it.
+            if cfg!(target_os = "macos") && !event.modifiers.platform {
+                cx.default_global::<Press>().long.up(Instant::now());
+            }
+        })
+}
+
+/// The part for the mouse. A layer that keeps the pointer from what is below it
+/// also keeps it from the window's own, so such a layer needs this too.
+pub fn followed_mouse<E: InteractiveElement>(view: E) -> E {
+    view.capture_any_mouse_down(|event, window, cx| {
         let to_front = crate::ui::brings_to_front(event, window);
         let had = window.focused(cx);
         let press = cx.default_global::<Press>();
@@ -316,12 +328,6 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
     .capture_any_mouse_up(mouse::came_up)
     // After a key, GPUI says that the pointer is over nothing.
     .on_mouse_up_out(MouseButton::Left, mouse::came_up)
-    .on_modifiers_changed(|event, _, cx| {
-        // So this has to do for the Return that was down with it.
-        if cfg!(target_os = "macos") && !event.modifiers.platform {
-            cx.default_global::<Press>().long.up(Instant::now());
-        }
-    })
 }
 
 /// Remembers how a button was used, right before it does anything. A mouse that

@@ -425,6 +425,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     settings_page::from_commands(handle, cx);
+    settings_page::values(handle, cx).await;
     settings_page::second_presses(handle, cx).await;
     settings_page::held_from_elsewhere(handle, cx).await;
     settings_page::from_another_app(handle, cx).await;

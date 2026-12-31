@@ -118,10 +118,11 @@ impl Axio {
                 button(
                     "compare-branch",
                     "Compare…",
-                    Icon::Branch,
+                    None,
                     Command::Worktrees(worktrees::Command::Branches(Purpose::Compare)),
                     cx,
                 )
+                .bg(SURFACE_TINT)
                 .aria_label("Compare with branch"),
             )
             .child(
@@ -132,6 +133,7 @@ impl Axio {
                     Command::Commits(commits::Command::Open),
                     cx,
                 )
+                .bg(SURFACE_TINT)
                 .aria_label("Review a recent commit"),
             )
             .child(
@@ -142,6 +144,7 @@ impl Axio {
                     Command::Worktrees(worktrees::Command::Branches(Purpose::NewTask)),
                     cx,
                 )
+                .bg(SURFACE_TINT)
                 .aria_label("New task worktree"),
             );
         #[cfg(feature = "window-trial")]

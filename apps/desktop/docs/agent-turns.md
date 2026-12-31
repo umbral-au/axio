@@ -231,7 +231,8 @@ these differences:
   view, everything but a change to files asks a second time.
 - If not all of it can be shown, you can only decline it. That includes the
   folder and every place outside it that the agent names.
-- **Note…** is there only if the agent takes a note with a no.
+- **Decline with note…** is there only if the agent takes a note with a no.
+  Where there is little room it is a pen.
 - **Allow in chat…** is there only for a command that names nothing outside
   the folder and says where it runs. It then runs without a question only if
   the text, the folder, the agent and the helper are the same.

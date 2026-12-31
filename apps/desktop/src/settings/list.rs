@@ -20,15 +20,126 @@ pub(super) const SECTIONS: &[(&str, Fill)] = &[
     ("General", Axio::general_settings),
 ];
 
+/// What a press on a row does, which its look says before.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Form {
+    /// Goes on or off.
+    Switch,
+    /// Goes to the next value, or does something at once.
+    Value,
+    /// Opens a list, a question or a page, or leads to a project.
+    Door,
+}
+
+fn voice_form(command: &voice::Command) -> Form {
+    use voice::Command as Voice;
+    match command {
+        #[cfg(feature = "voice-local")]
+        Voice::Toggle | Voice::ToggleReplies | Voice::ToggleInterruption => Form::Switch,
+        #[cfg(feature = "voice-local")]
+        Voice::ToggleShortReplies => Form::Value,
+        Voice::ToggleKey | Voice::ToggleStyle | Voice::NextSpelling => Form::Value,
+        _ => Form::Door,
+    }
+}
+
+impl Form {
+    /// What the command does as a rule. Only a row for notifications can differ.
+    fn of(command: &Command) -> Self {
+        use {activity::Command as Tell, terminal::Command as Shell};
+        match command {
+            Command::Sidebar
+            | Command::Files(files::Command::ToggleWrap)
+            | Command::Activity(Tell::ToggleAttention | Tell::Notify(_)) => Self::Switch,
+            #[cfg(unix)]
+            Command::Terminal(Shell::ToggleStartup) => Self::Switch,
+            Command::Voice(command) => voice_form(command),
+            Command::LargerText
+            | Command::SmallerText
+            | Command::DefaultText
+            | Command::Wider
+            | Command::Narrower
+            | Command::ResetLayout
+            | Command::Terminal(Shell::Taller | Shell::Shorter | Shell::Reset)
+            | Command::Settings(settings::Command::ReturnKey)
+            | Command::Chats(chats::Command::ForgetRecent(_)) => Self::Value,
+            _ => Self::Door,
+        }
+    }
+
+    pub fn role(self) -> gpui::Role {
+        match self {
+            Self::Switch => gpui::Role::Switch,
+            Self::Value | Self::Door => gpui::Role::Button,
+        }
+    }
+}
+
+/// Which way a button changes a value that has several.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Step {
+    Less,
+    More,
+    /// To what it was at first.
+    Back,
+}
+
+#[derive(Clone)]
 pub(crate) struct Row {
     pub label: String,
     pub value: String,
     pub note: &'static str,
     pub command: Command,
     pub enabled: bool,
+    /// How a switch stands. Other rows have none.
+    pub on: Option<bool>,
+    pub(super) form: Form,
 }
 
 impl Row {
+    pub fn form(&self) -> Form {
+        self.form
+    }
+
+    /// Whether the page shows it. What leads back to a value is gone while the
+    /// value is there.
+    pub(super) fn shown(&self) -> bool {
+        self.enabled || !matches!(self.step(), Some((_, Step::Back)))
+    }
+
+    /// What the page calls it. In Commands a row says what it does now.
+    pub fn title(&self) -> &str {
+        match self.command {
+            Command::Sidebar => "Sidebar",
+            _ => &self.label,
+        }
+    }
+
+    /// The one row that the page has for this value, and what this does to it.
+    pub(super) fn step(&self) -> Option<(&'static str, Step)> {
+        use terminal::Command as Shell;
+        const TEXT: &str = "Text size";
+        const SIDEBAR: &str = "Sidebar width";
+        const TERMINAL: &str = "Terminal height";
+        Some(match self.command {
+            Command::SmallerText => (TEXT, Step::Less),
+            Command::LargerText => (TEXT, Step::More),
+            Command::DefaultText => (TEXT, Step::Back),
+            Command::Narrower => (SIDEBAR, Step::Less),
+            Command::Wider => (SIDEBAR, Step::More),
+            Command::Terminal(Shell::Shorter) => (TERMINAL, Step::Less),
+            Command::Terminal(Shell::Taller) => (TERMINAL, Step::More),
+            Command::Terminal(Shell::Reset) => (TERMINAL, Step::Back),
+            _ => return None,
+        })
+    }
+
+    /// Its value, unless a switch shows as much.
+    pub fn words(&self) -> Option<&str> {
+        let shown = self.on.is_some_and(|it| on(it) == self.value);
+        (!shown).then_some(&*self.value)
+    }
+
     // A row can change its name without moving the keyboard.
     pub fn id(&self) -> String {
         let name = match self.command {
@@ -44,6 +155,8 @@ impl Row {
     fn names(&self) -> &'static str {
         match self.command {
             Command::Sidebar => "Hide sidebar Show sidebar",
+            Command::Prompt(prompt::Command::DraftRecovery) => "Project recovery",
+            Command::LargerText | Command::SmallerText | Command::DefaultText => "zoom",
             Command::Chats(chats::Command::RememberProject(_)) => {
                 "Remember this project Update recent project"
             }
@@ -52,7 +165,7 @@ impl Row {
     }
 
     pub fn spoken(&self) -> String {
-        format!("{}. {} {}", self.label, self.note, self.value)
+        format!("{}. {} {}", self.title(), self.note, self.value)
     }
 }
 
@@ -82,9 +195,44 @@ impl Section {
             label: label.into(),
             note,
             value: value.into(),
+            form: Form::of(&command),
             command,
             enabled: true,
+            on: None,
         });
+    }
+
+    /// Its value is On or Off, unless there is more to say.
+    fn switch(
+        &mut self,
+        label: &str,
+        note: &'static str,
+        is_on: bool,
+        more: Option<&str>,
+        command: Command,
+    ) {
+        self.add(label, note, more.unwrap_or(on(is_on)), command);
+        self.rows.last_mut().unwrap().on = Some(is_on);
+    }
+
+    /// The row looks like what a press on it does now.
+    pub fn tells(&mut self, kind: notify::Kind, (stands, words): (notify::Stands, &str)) {
+        use notify::{Kind, Stands};
+        let note = match kind {
+            Kind::Needs => "Get a system notification when a question needs an answer.",
+            Kind::Failed => "Get a system notification when a turn fails.",
+            Kind::Done => "Get a system notification when a turn finishes.",
+        };
+        let command = Command::Activity(activity::Command::Notify(kind));
+        let is_on = stands == Stands::Switch(true);
+        self.switch(kind.row(), note, is_on, Some(words), command);
+        let row = self.rows.last_mut().unwrap();
+        match stands {
+            Stands::Switch(_) => {}
+            Stands::Open => (row.form, row.on) = (Form::Value, None),
+            Stands::Elsewhere => (row.form, row.on) = (Form::Door, None),
+            Stands::Never => (row.enabled, row.note) = (false, notify::Heard::Unavailable.says()),
+        }
     }
 
     pub fn results(&self, selected: &str, query: &str) -> Vec<&Row> {
@@ -99,7 +247,8 @@ impl Section {
         self.rows
             .iter()
             .filter(|r| {
-                let words = [self.title, &r.label, r.note, r.names()].join(" ");
+                let value = r.step().map_or("", |(value, _)| value);
+                let words = [self.title, &r.label, r.note, r.names(), value].join(" ");
                 let words = words.to_lowercase();
                 query.split_whitespace().all(|word| words.contains(word))
             })
@@ -174,8 +323,10 @@ impl Section {
                     "Text size is already at this limit."
                 },
                 value: size.clone(),
+                form: Form::Value,
                 command,
                 enabled,
+                on: None,
             });
         }
         self.add(
@@ -184,6 +335,7 @@ impl Section {
             &size,
             Command::DefaultText,
         );
+        self.rows.last_mut().unwrap().enabled = percent != 100;
     }
 
     fn reset(&mut self) {
@@ -219,6 +371,17 @@ impl Section {
     }
 }
 
+/// Where the keyboard goes from the search. A hit that has nothing to do now has
+/// no button, and none of the buttons beside it was searched for.
+pub(super) fn first_hit<'a>(
+    sections: &'a [Section],
+    selected: &str,
+    query: &str,
+) -> Option<&'a Row> {
+    let hits = sections.iter().flat_map(|it| it.results(selected, query));
+    hits.into_iter().find(|row| row.shown())
+}
+
 impl Axio {
     pub(crate) fn setting_sections(&self) -> Vec<Section> {
         SECTIONS
@@ -229,6 +392,16 @@ impl Axio {
                 (!section.rows.is_empty() || section.message.is_some()).then_some(section)
             })
             .collect()
+    }
+
+    /// The first one with something to choose. Chat is empty without a project.
+    pub(super) fn first_section(&self) -> &'static str {
+        let filled = |&&(title, fill): &&(&'static str, Fill)| {
+            let mut section = Section::new(title);
+            fill(self, &mut section);
+            !section.rows.is_empty()
+        };
+        SECTIONS.iter().find(filled).unwrap_or(&SECTIONS[0]).0
     }
 
     fn chat_settings(&self, section: &mut Section) {
@@ -243,21 +416,24 @@ impl Axio {
 
     fn look_settings(&self, section: &mut Section) {
         let panes = self.current_panes();
-        section.add(
+        // First, so that nothing above it grows and moves its buttons away.
+        section.text_size(panes.text_size.percent());
+        section.switch(
             "Wrap editor lines",
             "Fit long lines to the width of the editor.",
-            on(!self.unwrapped),
+            !self.unwrapped,
+            None,
             Command::Files(files::Command::ToggleWrap),
         );
-        section.text_size(panes.text_size.percent());
-        section.add(
+        section.switch(
             if panes.visible {
                 "Hide sidebar"
             } else {
                 "Show sidebar"
             },
             "Show or hide the list of projects and chats.",
-            if panes.visible { "Visible" } else { "Hidden" },
+            panes.visible,
+            None,
             Command::Sidebar,
         );
         let width = format!("{} px", panes.sidebar);
@@ -283,34 +459,26 @@ impl Axio {
     }
 
     fn notification_settings(&self, section: &mut Section) {
-        section.add(
+        section.switch(
             "Signal background reviews and replies",
             "Draw attention to chats that need you or have unread replies.",
-            on(!self.quiet),
+            !self.quiet,
+            None,
             Command::Activity(activity::Command::ToggleAttention),
         );
         for kind in notify::KINDS {
-            let note = match kind {
-                notify::Kind::Needs => "Get a system notification when a question needs an answer.",
-                notify::Kind::Failed => "Get a system notification when a turn fails.",
-                notify::Kind::Done => "Get a system notification when a turn finishes.",
-            };
-            section.add(
-                kind.row(),
-                note,
-                self.tell_me.hint(kind),
-                Command::Activity(activity::Command::Notify(kind)),
-            );
+            section.tells(kind, self.tell_me.row(kind));
         }
     }
 
     fn voice_settings(&self, section: &mut Section) {
         #[cfg(feature = "voice-local")]
         if cfg!(feature = "voice-integrated") {
-            section.add(
+            section.switch(
                 "Local voice controls",
                 "Show controls for a local conversation in the prompt.",
-                on(self.voice_controls),
+                self.voice_controls,
+                None,
                 Command::Voice(voice::Command::Toggle),
             );
         }
@@ -363,10 +531,11 @@ impl Axio {
                 },
                 Command::Voice(voice::Command::Setup),
             );
-            section.add(
+            section.switch(
                 "Spoken replies",
                 "Read replies aloud in local conversations.",
-                if self.replies.muted { "Muted" } else { "On" },
+                !self.replies.muted,
+                None,
                 Command::Voice(voice::Command::ToggleReplies),
             );
             section.add(
@@ -380,10 +549,11 @@ impl Axio {
                 Command::Voice(voice::Command::ToggleShortReplies),
             );
             if outside.can_interrupt {
-                section.add(
+                section.switch(
                     "Speak to interrupt replies",
                     "Start speaking to interrupt a reply that is playing.",
-                    on(!self.voice.wait_for_playback),
+                    !self.voice.wait_for_playback,
+                    None,
                     Command::Voice(voice::Command::ToggleInterruption),
                 );
             }
@@ -409,7 +579,7 @@ impl Axio {
                 "Off"
             };
             section.add(
-                "Project recovery…",
+                "Draft recovery…",
                 "Choose whether to keep draft copies and the window layout.",
                 state,
                 Command::Prompt(prompt::Command::DraftRecovery),
@@ -432,8 +602,8 @@ impl Axio {
                 n => format!("{n} chats"),
             };
             section.add(
-                "Names and pins…",
-                "Manage saved chat names, pins and archive choices.",
+                "Delete names and pins…",
+                "Forget the names, pins and archive choices of this project’s chats.",
                 &kept,
                 Command::Chats(chats::Command::ChatOrganization),
             );
@@ -477,10 +647,11 @@ impl Axio {
 
     fn terminal_settings(&self, section: &mut Section) {
         #[cfg(unix)]
-        section.add(
+        section.switch(
             "Load shell startup files in the terminal",
             "Let new terminals use your shell’s startup files.",
-            on(!self.bare_shell),
+            !self.bare_shell,
+            None,
             Command::Terminal(terminal::Command::ToggleStartup),
         );
         if self.work().panel {
@@ -500,6 +671,14 @@ impl Axio {
                 &height,
                 Command::Terminal(terminal::Command::Shorter),
             );
+            if self.layout.terminal_height.is_some() {
+                section.add(
+                    "Automatic terminal height",
+                    "Let the size of the window decide.",
+                    &height,
+                    Command::Terminal(terminal::Command::Reset),
+                );
+            }
         }
     }
 

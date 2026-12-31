@@ -115,6 +115,12 @@ impl Browser {
         self.requested.set(Some(key.into()));
     }
 
+    /// The button that has the keyboard, or had it before a list came.
+    #[cfg(feature = "navigation-trial")]
+    pub fn button(&self) -> Option<gpui::ElementId> {
+        self.row.borrow().clone()
+    }
+
     /// The keyboard need not go back to the row that had it.
     pub fn forget_row(&self) {
         self.row.take();
@@ -129,23 +135,61 @@ fn same_row<T: Eq>(old: &[(usize, T)], new: &[(usize, T)], top: usize) -> Option
 
 #[derive(Default)]
 pub(crate) struct Rows {
+    // Whether a list lies over them. They keep their place and which one had the
+    // keyboard, for when it closes.
+    covered: bool,
     items: Vec<Row>,
     selected: usize,
+    stops: usize,
     count: usize,
 }
 
+type Place = Box<dyn FnOnce(Vec<Stateful<Div>>) -> AnyElement>;
+
 enum Row {
     Button(Box<Stateful<Div>>),
+    /// Several buttons beside each other, and how they stand there.
+    Group(Vec<Stateful<Div>>, Place),
     Info(AnyElement),
 }
 
+impl Row {
+    fn buttons(&self) -> &[Stateful<Div>] {
+        match self {
+            Self::Button(button) => std::slice::from_ref(button),
+            Self::Group(buttons, _) => buttons,
+            Self::Info(_) => &[],
+        }
+    }
+}
+
 impl Rows {
+    pub fn new(covered: bool) -> Self {
+        Self {
+            covered,
+            ..Self::default()
+        }
+    }
+
     pub fn push(&mut self, button: Stateful<Div>, selected: bool) {
         if selected {
-            self.selected = self.count;
+            self.selected = self.stops;
         }
+        self.stops += 1;
         self.count += 1;
         self.items.push(Row::Button(Box::new(button)));
+    }
+
+    /// One row with several buttons. The arrows go to the first of them and then
+    /// on to the next row, and Tab goes to each.
+    pub fn group(
+        &mut self,
+        buttons: Vec<Stateful<Div>>,
+        place: impl FnOnce(Vec<Stateful<Div>>) -> AnyElement + 'static,
+    ) {
+        self.stops += buttons.len();
+        self.count += 1;
+        self.items.push(Row::Group(buttons, Box::new(place)));
     }
 
     pub fn info(&mut self, label: impl IntoElement) {
@@ -159,12 +203,12 @@ impl Rows {
         window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div> {
-        let mut stops = Vec::with_capacity(self.count);
-        let mut keys = Vec::with_capacity(self.count);
-        let requested = browser.requested.take();
+        let mut stops = Vec::with_capacity(self.stops);
+        let mut keys = Vec::with_capacity(self.stops);
+        let requested = (!self.covered).then(|| browser.requested.take()).flatten();
         for (index, item) in self.items.iter().enumerate() {
-            if let Row::Button(button) = item {
-                let key = gpui::Element::id(&**button).expect("browser row id");
+            for button in item.buttons() {
+                let key = gpui::Element::id(button).expect("browser row id");
                 let target = requested.as_ref() == Some(&key);
                 let focus = window.use_keyed_state(key.clone(), cx, |_, cx| cx.focus_handle());
                 keys.push(key);
@@ -202,14 +246,15 @@ impl Rows {
             window.focus(target.unwrap_or(&browser.focus), cx);
         }
         let current = stops.iter().position(|(_, h)| h.is_focused(window));
-        // A question only borrows the keyboard.
-        if current.is_some() || !window.has_active_prompt() {
+        // A question or a list only borrows the keyboard.
+        if current.is_some() || !(self.covered || window.has_active_prompt()) {
             browser.row.replace(current.map(|at| keys[at].clone()));
         }
         // Tab can return to the selection after someone browsed to the
         // other end. Reveal focus once, then allow manual scrolling.
         let row = current.map(|at| stops[at].0);
-        if browser.revealed.replace(row) != row
+        if !self.covered
+            && browser.revealed.replace(row) != row
             && let Some(index) = row
         {
             // Above the first row only its heading can be.
@@ -220,19 +265,30 @@ impl Rows {
             }
         }
         let mut pos = 0;
+        let mut stop = |button: Stateful<Div>| {
+            let (own, focus) = &stops[pos];
+            let tab = match row {
+                Some(row) => row == *own,
+                None => pos == self.selected,
+            };
+            pos += 1;
+            button.track_focus(&focus.clone().tab_stop(tab))
+        };
+        let mut place = 0;
         for item in self.items {
             list = match item {
                 Row::Info(label) => list.child(label),
                 Row::Button(button) => {
-                    let tab = pos == current.unwrap_or(self.selected);
-                    let focus = stops[pos].1.clone().tab_stop(tab);
-                    pos += 1;
+                    place += 1;
                     list.child(
-                        button
-                            .track_focus(&focus)
-                            .aria_position_in_set(pos)
+                        stop(*button)
+                            .aria_position_in_set(place)
                             .aria_size_of_set(self.count),
                     )
+                }
+                Row::Group(buttons, put) => {
+                    place += 1;
+                    list.child(put(buttons.into_iter().map(&mut stop).collect()))
                 }
             };
         }
@@ -246,18 +302,48 @@ impl Rows {
                 let Some(at) = stops.iter().position(|(_, h)| h.is_focused(window)) else {
                     return;
                 };
-                let next = match key.key.as_str() {
-                    "up" => at.saturating_sub(1),
-                    "down" => (at + 1).min(stops.len() - 1),
-                    "home" => 0,
-                    "end" => stops.len() - 1,
-                    _ => return,
+                let rows: Vec<_> = stops.iter().map(|(row, _)| *row).collect();
+                let Some(next) = goes(&rows, at, &key.key) else {
+                    return;
                 };
                 window.focus(&stops[next].1, cx);
                 window.refresh();
                 cx.stop_propagation();
             })
     }
+}
+
+// Where a key leads from the button `at`, if `rows` says in which row each is.
+fn goes(rows: &[usize], at: usize, key: &str) -> Option<usize> {
+    let first = |row: usize| rows.iter().position(|it| *it == row);
+    let row = rows[at];
+    match key {
+        "up" => match rows.iter().rfind(|it| **it < row) {
+            Some(before) => first(*before),
+            None => first(row),
+        },
+        "down" => Some(rows.iter().position(|it| *it > row).unwrap_or(at)),
+        "home" => Some(0),
+        "end" => first(*rows.last()?),
+        _ => None,
+    }
+}
+
+#[test]
+fn arrows_go_from_row_to_row_also_past_one_with_several_buttons() {
+    // Headings are rows without a button.
+    let rows = [1, 2, 2, 2, 4, 5];
+    let from = |key: &str| {
+        (0..rows.len())
+            .map(|at| goes(&rows, at, key).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(from("down"), [1, 4, 4, 4, 5, 5]);
+    assert_eq!(from("up"), [0, 0, 0, 0, 1, 4]);
+    assert_eq!(from("home"), [0; 6]);
+    assert_eq!(from("end"), [5; 6]);
+    assert_eq!(goes(&rows, 0, "tab"), None);
+    assert_eq!(goes(&[1, 1], 1, "end"), Some(0));
 }
 
 #[test]

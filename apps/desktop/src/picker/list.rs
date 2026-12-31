@@ -17,6 +17,14 @@ pub enum Place {
     Foot,
 }
 
+/// What stands beside the title.
+pub enum Beside {
+    /// Which of how many rows. It goes before the title is cut.
+    Number(String),
+    /// What the list says. It is cut before the title, but some of it stays.
+    Words(String),
+}
+
 /// What a row shows beside the icon of its command.
 pub struct Look<'a> {
     pub folder: &'a str,

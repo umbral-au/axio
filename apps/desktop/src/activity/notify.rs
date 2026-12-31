@@ -77,6 +77,19 @@ impl Choice {
     }
 }
 
+/// How a row in Settings stands, which is what a press on it does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stands {
+    /// A press switches it, and this is how it is now.
+    Switch(bool),
+    /// The system has not answered. A press takes it back or asks again.
+    Open,
+    /// A press leads to the system's settings.
+    Elsewhere,
+    /// Nothing can be shown here, so a press does nothing.
+    Never,
+}
+
 /// What pressing a row does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pressed {
@@ -99,7 +112,7 @@ pub enum Heard {
 }
 
 impl Heard {
-    fn says(self) -> &'static str {
+    pub fn says(self) -> &'static str {
         match self {
             Self::Asks => "Answer the question from macOS.",
             // Nobody says there whether anything shows them.
@@ -307,19 +320,28 @@ impl<S: System> TellMe<S> {
         Some(if *polls > POLLS { LATE } else { POLL })
     }
 
-    /// How a row in Settings stands.
-    pub fn hint(&self, kind: Kind) -> &'static str {
+    /// How a row in Settings stands, and its words.
+    pub fn row(&self, kind: Kind) -> (Stands, &'static str) {
         let (on, wanted) = (self.choice.on[kind as usize], self.wanted[kind as usize]);
         match self.now {
-            Permission::Unavailable => "Not available",
-            Permission::Denied if on || wanted => "Blocked: open System Settings",
-            Permission::Unasked if wanted && self.asks => "Waiting for macOS",
-            Permission::Unasked if wanted && self.pressed.is_none() => "Choose again to be asked",
-            Permission::Unread if on => "Checking with macOS",
-            _ if on && !self.kept => "On until Axio closes",
-            _ if on => "On",
-            _ => "Off",
+            Permission::Unavailable => (Stands::Never, "Not available"),
+            Permission::Denied if on || wanted => {
+                (Stands::Elsewhere, "Blocked: open System Settings")
+            }
+            Permission::Unasked if wanted && self.asks => (Stands::Open, "Waiting for macOS"),
+            Permission::Unasked if wanted && self.pressed.is_none() => {
+                (Stands::Open, "Choose again to be asked")
+            }
+            Permission::Unread if on => (Stands::Open, "Checking with macOS"),
+            _ if on && !self.kept => (Stands::Switch(true), "On until Axio closes"),
+            _ if on => (Stands::Switch(true), "On"),
+            _ => (Stands::Switch(false), "Off"),
         }
+    }
+
+    #[cfg(any(test, feature = "window-trial"))]
+    pub fn hint(&self, kind: Kind) -> &'static str {
+        self.row(kind).1
     }
 
     /// Whether Settings has to be drawn again.

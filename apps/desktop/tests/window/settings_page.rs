@@ -1,5 +1,6 @@
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::settings::Form;
 use crate::{activity, chats, prompt, settings, tables::labels::label, voice, worktrees};
 
 pub(super) fn check_links(app: &Axio) {
@@ -44,10 +45,11 @@ pub(super) fn check_links(app: &Axio) {
                             || matches!(&e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label)
                     }
                     Command::Shortcuts |
-                    Command::Prompt(prompt::Command::DraftRecovery) |
                     Command::Worktrees(worktrees::Command::SetUp) |
                     Command::Chats(chats::Command::ChatOrganization) |
-                    Command::Prompt(prompt::Command::FollowUpRecovery) =>
+                    Command::Prompt(
+                        prompt::Command::DraftRecovery | prompt::Command::FollowUpRecovery
+                    ) =>
                         label(&e.command) == label(&row.command),
                     _ => matches!(
                         &e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label
@@ -75,9 +77,18 @@ pub(super) fn check_links(app: &Axio) {
                 .filter(|r| r.label == row.label);
             assert_eq!(found.count(), 1, "search for {}", row.label);
             assert!(!row.value.is_empty() && !row.note.is_empty());
-            for part in [row.label.as_str(), &row.value, row.note] {
+            for part in [row.title(), &row.value, row.note] {
                 assert!(row.spoken().contains(part));
             }
+            // A row looks like what its press does, and its name says it too.
+            assert_eq!(
+                row.on.is_some(),
+                row.form() == Form::Switch,
+                "{}",
+                row.label
+            );
+            let leads = row.label.ends_with('…') || row.label.starts_with("Resume ");
+            assert_eq!(leads, row.form() == Form::Door, "{}", row.label);
         }
     }
 }
@@ -93,7 +104,16 @@ pub(super) fn rows(app: &Axio) -> Vec<String> {
                 | Command::Worktrees(worktrees::Command::SetUp) => "…",
                 _ => &row.value,
             };
-            out.push(format!("{} ({value}) = {}", row.label, label(&row.command)));
+            let form = match row.form() {
+                Form::Switch => ", switch",
+                Form::Value => "",
+                Form::Door => ", opens",
+            };
+            out.push(format!(
+                "{} ({value}) = {}{form}",
+                row.label,
+                label(&row.command)
+            ));
         }
     }
     out
@@ -364,12 +384,13 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.settings_page().unwrap().section, "Notifications");
-            // The heading of the section is above the first row.
-            assert_eq!(
-                app.page.as_ref().unwrap().list.focused_index(w, cx),
-                Some(1)
-            );
             assert_eq!(app.quiet, before, "the same Return changed notifications");
+            let list = &app.page.as_ref().unwrap().list;
+            assert!(list.focused_index(w, cx).is_some());
+            assert_eq!(
+                list.button(),
+                Some("setting-Signal background reviews and replies".into())
+            );
         })
         .unwrap();
     list_key(handle, cx, "escape");
@@ -789,6 +810,367 @@ pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             (app.layout.sidebar, app.layout.sidebar_width) = initial;
         })
         .unwrap();
+}
+
+/// One row for a value, with a button for each step and one for the way back.
+pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::click;
+    use crate::runner::{drawn, press};
+    let [less, more, back, wrap] = [
+        "setting-Smaller text",
+        "setting-Larger text",
+        "setting-Actual size (100%)",
+        "setting-Wrap editor lines",
+    ];
+    let size = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.text_size.percent())
+            .unwrap()
+    };
+    let wraps = |cx: &AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let on = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                let list = &app.page.as_ref().unwrap().list;
+                list.focused_index(w, cx)?;
+                Some(list.button()?.to_string())
+            })
+            .unwrap()
+    };
+    let pause = async |cx: &mut AsyncApp| {
+        let read = crate::question::READ;
+        cx.background_executor().timer(read).await;
+    };
+    let (before, text) = (wraps(cx), size(cx));
+    super::covered::text_size(handle, cx, 100);
+    super::pictures::act(handle, cx, Command::Settings(settings::Command::Open));
+    let look = settings::Command::Section("Look");
+    super::pictures::act(handle, cx, Command::Settings(look));
+    draw(handle, cx);
+    assert_eq!(size(cx), 100);
+    let there = |cx: &mut AsyncApp, id: &'static str| drawn(handle, cx, &id.into());
+    assert!(there(cx, back).is_none(), "a way back to where it is");
+
+    // Several quick clicks, all in the same place, go on to the limit. None gets
+    // to a row beside it, not even once the text has grown.
+    let place = there(cx, more).unwrap().center();
+    for count in 1..=7 {
+        click(handle, cx, place, count);
+    }
+    assert_eq!((size(cx), wraps(cx)), (150, before), "quick clicks on plus");
+    assert_eq!(on(cx).as_deref(), Some(more), "the limit took the keyboard");
+    pause(cx).await;
+
+    // The way back comes and goes without moving the two others.
+    press(handle, cx, back);
+    assert_eq!(size(cx), 100);
+    assert_eq!(on(cx).as_deref(), Some(less), "after the way back");
+    pause(cx).await;
+    let sides = |cx: &mut AsyncApp| [less, more].map(|id| there(cx, id).unwrap());
+    let at = sides(cx);
+    handle
+        .update(cx, |app, _, _| {
+            app.set_text_size(crate::theme::TextSize::read(110).unwrap())
+        })
+        .unwrap();
+    let way = there(cx, back).unwrap();
+    assert!(way.right() < sides(cx)[0].left());
+    let (old, new) = (ends(at[1], 100).1, ends(sides(cx)[1], 110).1);
+    assert!((old - new).abs() < gpui::px(1.), "{old:?} and {new:?}");
+    click(handle, cx, way.center(), 1);
+    click(handle, cx, way.center(), 2);
+    assert_eq!(
+        (size(cx), sides(cx)),
+        (100, at),
+        "a double click on the way back"
+    );
+    pause(cx).await;
+
+    // Tab gets to each button, and the arrows go on to the next row.
+    list_key(handle, cx, "tab");
+    assert_eq!(on(cx).as_deref(), Some(more));
+    list_key(handle, cx, "enter");
+    assert_eq!(size(cx), 110);
+    draw(handle, cx);
+    // The way back stands before the two others.
+    for id in [less, back] {
+        list_key(handle, cx, "shift-tab");
+        assert_eq!(on(cx).as_deref(), Some(id));
+    }
+    pause(cx).await;
+    list_key(handle, cx, "enter");
+    assert_eq!((size(cx), on(cx).as_deref()), (100, Some(less)));
+    list_key(handle, cx, "enter");
+    assert_eq!(size(cx), 100, "the second of two quick presses");
+    list_key(handle, cx, "down");
+    assert_eq!(on(cx).as_deref(), Some(wrap));
+    list_key(handle, cx, "up");
+    assert_eq!(on(cx).as_deref(), Some(less));
+
+    let mut wrong = quick_clicks(handle, cx).await;
+    wrong.extend(left_behind(handle, cx).await);
+    wrong.extend(way_back(handle, cx).await);
+    wrong.extend(searched(handle, cx).await);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    super::covered::text_size(handle, cx, u64::from(text));
+    super::pictures::act(handle, cx, Command::Close);
+    eprintln!("Values in Settings passed.");
+}
+
+/// Both ends of minus or plus. Its sign is in the middle, with 9 px on each
+/// side, and the button is at least 32 px wide at 100 %.
+fn ends(sign: gpui::Bounds<gpui::Pixels>, percent: u64) -> (gpui::Pixels, gpui::Pixels) {
+    let least = gpui::px(0.32 * percent as f32);
+    let half = (sign.size.width + gpui::px(18.)).max(least) / 2.;
+    (sign.center().x - half, sign.center().x + half)
+}
+
+/// Larger text can move a button away from under the pointer. Quick clicks at
+/// one place still go on with the button that the first of them was for.
+async fn quick_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
+    use super::interaction::click;
+    use gpui::{px, size};
+    let window = gpui::AnyWindowHandle::from(handle);
+    let (before, sidebar, wraps) = handle
+        .update(cx, |app, w, _| {
+            (w.viewport_size(), app.layout.sidebar, app.unwrapped)
+        })
+        .unwrap();
+    let mut wrong = Vec::new();
+    for (width, height) in [(730., 470.), (1024., 720.)] {
+        crate::runner::prepare_viewport(window, size(px(width), px(height)), cx).await;
+        for beside in [true, false] {
+            let steps = [("Larger", 85, 150), ("Smaller", 150, 85)];
+            for (name, from, to) in steps {
+                handle
+                    .update(cx, |app, _, _| app.layout.sidebar = beside)
+                    .unwrap();
+                super::covered::text_size(handle, cx, from);
+                let id = gpui::ElementId::from(format!("setting-{name} text"));
+                let first = crate::runner::drawn(handle, cx, &id).unwrap();
+                assert!(first.bottom() < px(height), "{first:?} is not on screen");
+                let read = crate::question::READ;
+                cx.background_executor().timer(read).await;
+                for count in 1..=7 {
+                    click(handle, cx, first.center(), count);
+                }
+                let last = crate::runner::drawn(handle, cx, &id).unwrap();
+                let (now, kept) = handle
+                    .read_with(cx, |app, _| {
+                        let section = app.settings_page().unwrap().section;
+                        let kept = app.unwrapped == wraps && section == "Look";
+                        (u64::from(app.text_size.percent()), kept)
+                    })
+                    .unwrap();
+                let what = format!("{name} text at {width}, sidebar {beside}");
+                eprintln!("{what}: {now} %, {first:?}, {last:?}");
+                if now != to || !kept {
+                    wrong.push(format!("{what} stopped at {now} %"));
+                }
+                // The end of the line, whatever the size.
+                let moved = ends(first, from).1 - ends(last, now).1;
+                if name == "Larger" && moved.abs() > px(1.) {
+                    wrong.push(format!("{what} left the end of its line"));
+                }
+            }
+        }
+    }
+    handle
+        .update(cx, |app, _, _| app.layout.sidebar = sidebar)
+        .unwrap();
+    super::covered::text_size(handle, cx, 100);
+    crate::runner::prepare_viewport(window, before, cx).await;
+    wrong
+}
+
+/// Quick clicks go on with a step only while the page is still the same. Minus
+/// has left the pointer by then, so it can't take the next one itself.
+async fn left_behind(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
+    use super::interaction::click;
+    let now = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| (app.text_size.percent(), app.unwrapped))
+            .unwrap()
+    };
+    let mut wrong = Vec::new();
+    for (name, from, clicks, way) in [
+        ("Larger", 100, 1, "another search"),
+        ("Smaller", 150, 3, "another search"),
+        ("Smaller", 150, 3, "another section"),
+        ("Smaller", 150, 3, "a list"),
+    ] {
+        let id = gpui::ElementId::from(format!("setting-{name} text"));
+        let look = settings::Command::Section("Look");
+        super::pictures::act(handle, cx, Command::Settings(look));
+        super::covered::text_size(handle, cx, from);
+        let place = crate::runner::drawn(handle, cx, &id).unwrap().center();
+        let read = crate::question::READ;
+        cx.background_executor().timer(read).await;
+        for count in 1..=clicks {
+            click(handle, cx, place, count);
+        }
+        let before = now(cx);
+        if name == "Smaller" {
+            let at = crate::runner::drawn(handle, cx, &id).unwrap();
+            let (left, _) = ends(at, u64::from(before.0));
+            assert!(left > place.x, "{at:?} is still under {place:?}");
+        }
+        match way {
+            "another search" => {
+                handle
+                    .update(cx, |app, w, cx| {
+                        app.focus_settings_search(w, cx);
+                        let search = &app.settings_page().unwrap().search;
+                        search.set("wrap", settings::SEARCH, 4, "", cx);
+                    })
+                    .unwrap();
+                draw(handle, cx);
+            }
+            "another section" => {
+                handle
+                    .update(cx, |app, w, cx| {
+                        w.focus(&app.settings_page().unwrap().sections.focus, cx)
+                    })
+                    .unwrap();
+                draw(handle, cx);
+                list_key(handle, cx, "down");
+                list_key(handle, cx, "enter");
+            }
+            _ => {
+                super::pictures::act(handle, cx, Command::Commands);
+                list_key(handle, cx, "escape");
+            }
+        }
+        draw(handle, cx);
+        let section = handle
+            .read_with(cx, |app, _| app.settings_page().unwrap().section)
+            .unwrap();
+        assert_eq!(section != "Look", way == "another section", "{way}");
+        click(handle, cx, place, clicks + 1);
+        eprintln!("{name}, then {way}: {before:?}, {:?}", now(cx));
+        if u64::from(before.0) == from || now(cx) != before {
+            wrong.push(format!("{name} went on after {way}"));
+        }
+    }
+    let look = settings::Command::Section("Look");
+    super::pictures::act(handle, cx, Command::Settings(look));
+    super::covered::text_size(handle, cx, 100);
+    wrong
+}
+
+/// The first of three quick clicks on the way back takes that button away, and
+/// minus comes under the pointer. The two others were not meant for it.
+async fn way_back(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
+    use super::interaction::click;
+    use crate::runner::{buttons, drawn};
+    use gpui::{point, px};
+    let id = |name: &str| gpui::ElementId::from(format!("setting-{name}"));
+    let look = settings::Command::Section("Look");
+    super::pictures::act(handle, cx, Command::Settings(look));
+    let show = |cx: &mut AsyncApp, sidebar| {
+        handle
+            .update(cx, |app, _, _| {
+                std::mem::replace(&mut app.layout.sidebar, sidebar)
+            })
+            .unwrap()
+    };
+    let sidebar = show(cx, false);
+    super::covered::text_size(handle, cx, 85);
+    let more = drawn(handle, cx, &id("Larger text")).unwrap();
+    // Near the middle of its height, where minus is going to be.
+    let place = point(ends(more, 85).1 - px(134.), more.center().y);
+    let [back] = buttons(handle, cx, [id("Actual size (100%)")]);
+    assert!(back.unwrap().contains(&place), "{back:?} and {place:?}");
+    let read = crate::question::READ;
+    cx.background_executor().timer(read).await;
+    let state = |cx: &AsyncApp| {
+        let read = |app: &Axio, _: &_| {
+            let page = app.settings_page().unwrap();
+            (page.section, page.search.text(), app.unwrapped)
+        };
+        handle.read_with(cx, read).unwrap()
+    };
+    let before = state(cx);
+    let mut sizes = Vec::new();
+    for count in 1..=3 {
+        click(handle, cx, place, count);
+        let size = |app: &Axio, _: &_| app.text_size.percent();
+        sizes.push(handle.read_with(cx, size).unwrap());
+        if count == 1 {
+            let less = drawn(handle, cx, &id("Smaller text")).unwrap().center();
+            let under = (less.x - place.x).abs() < px(16.) && (less.y - place.y).abs() < px(15.);
+            assert!(under, "minus at {less:?} did not come to {place:?}");
+        }
+    }
+    eprintln!("Three clicks on the way back: {sizes:?}");
+    let mut wrong = Vec::new();
+    if sizes != [100; 3] || state(cx) != before {
+        wrong.push(format!("three clicks on the way back: {sizes:?} %"));
+    }
+    show(cx, sidebar);
+    super::covered::text_size(handle, cx, 100);
+    wrong
+}
+
+/// A search leads to what was searched for and never to a button beside it.
+async fn searched(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
+    let query = "Actual size";
+    handle
+        .update(cx, |app, w, cx| {
+            app.focus_settings_search(w, cx);
+            let search = &app.settings_page().unwrap().search;
+            search.set(query, settings::SEARCH, query.len(), "", cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+    let pause = async |cx: &mut AsyncApp| {
+        let read = crate::question::READ;
+        cx.background_executor().timer(read).await;
+    };
+    let now = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                let search = &app.settings_page().unwrap().search;
+                (app.text_size.percent(), search.focused(w, cx))
+            })
+            .unwrap()
+    };
+    let mut wrong = Vec::new();
+    let mut expect = |what: &str, now: (u8, bool), wanted| {
+        eprintln!("{what}: {now:?}");
+        if now != wanted {
+            wrong.push(format!("{what}: {now:?}"));
+        }
+    };
+    let larger = crate::runner::drawn(handle, cx, &"setting-Larger text".into());
+    assert!(larger.is_some(), "the row of the value is not there");
+    for key in ["down", "enter"] {
+        list_key(handle, cx, key);
+        draw(handle, cx);
+        expect(&format!("{key} with nothing to do"), now(cx), (100, true));
+        pause(cx).await;
+        list_key(handle, cx, "enter");
+        draw(handle, cx);
+        expect("Return after it", now(cx), (100, true));
+        super::covered::text_size(handle, cx, 100);
+        handle
+            .update(cx, |app, w, cx| app.focus_settings_search(w, cx))
+            .unwrap();
+        draw(handle, cx);
+    }
+    super::covered::text_size(handle, cx, 110);
+    list_key(handle, cx, "down");
+    draw(handle, cx);
+    expect("The way back that is there", now(cx), (110, false));
+    pause(cx).await;
+    list_key(handle, cx, "enter");
+    draw(handle, cx);
+    expect("Return on it", now(cx), (100, true));
+    pause(cx).await;
+    list_key(handle, cx, "enter");
+    draw(handle, cx);
+    expect("Return once it is gone", now(cx), (100, true));
+    wrong
 }
 
 // With local voice the shortcut belongs to the composer. The menu can

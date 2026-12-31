@@ -88,22 +88,13 @@ impl Axio {
             Command::Activity(activity::Command::NextUnread) => {
                 self.chats().any(|c| c.waiting().unread)
             }
-            Command::LargerText => self.text_size.step(true) != self.text_size,
-            Command::SmallerText => self.text_size.step(false) != self.text_size,
-            Command::DefaultText => self.text_size != theme::TextSize::default(),
+            Command::LargerText | Command::SmallerText | Command::DefaultText => {
+                self.can_size(cmd, window)
+            }
             Command::ResetLayout => {
                 self.current_panes() != drafts::Panes::default() || self.work().expanded
             }
-            Command::Wider | Command::Narrower if self.layout.sidebar => {
-                let viewport = window.viewport_size().width;
-                let width = ui::sidebar_width(self.layout.sidebar_width, viewport);
-                let delta = if matches!(cmd, Command::Wider) {
-                    24.
-                } else {
-                    -24.
-                };
-                ui::sidebar_width(width + px(delta), viewport) != width
-            }
+            Command::Wider | Command::Narrower => self.can_size(cmd, window),
             Command::Prompt(Prompt::Draft) => {
                 self.page.is_none() && !self.editor.focused(window, cx)
             }

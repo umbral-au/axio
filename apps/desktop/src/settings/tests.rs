@@ -200,10 +200,6 @@ fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
             Command::Prompt(prompt::Command::DraftRecovery),
         ),
         (
-            "Names and pins…",
-            Command::Chats(chats::Command::ChatOrganization),
-        ),
-        (
             "Delete names and pins…",
             Command::Chats(chats::Command::ChatOrganization),
         ),
@@ -309,4 +305,165 @@ fn wrapping_visits_look_only_when_the_editor_is_unavailable() {
             }
         }
     }
+}
+
+/// Every command that a row of Settings can have, and what its press does.
+#[test]
+fn the_command_of_a_row_decides_whether_it_is_a_switch_a_value_or_a_door() {
+    let entry = drafts::recent::Entry::sample();
+    let mut rows = vec![
+        (Command::Sidebar, Form::Switch),
+        (Command::Files(files::Command::ToggleWrap), Form::Switch),
+        (
+            Command::Activity(activity::Command::ToggleAttention),
+            Form::Switch,
+        ),
+        (Command::LargerText, Form::Value),
+        (Command::SmallerText, Form::Value),
+        (Command::DefaultText, Form::Value),
+        (Command::Wider, Form::Value),
+        (Command::Narrower, Form::Value),
+        (Command::ResetLayout, Form::Value),
+        (Command::Terminal(terminal::Command::Taller), Form::Value),
+        (Command::Terminal(terminal::Command::Shorter), Form::Value),
+        (Command::Terminal(terminal::Command::Reset), Form::Value),
+        (Command::Voice(voice::Command::ToggleKey), Form::Value),
+        (Command::Voice(voice::Command::ToggleStyle), Form::Value),
+        (Command::Voice(voice::Command::NextSpelling), Form::Value),
+        (Command::Settings(settings::Command::ReturnKey), Form::Value),
+        (
+            Command::Chats(chats::Command::ForgetRecent(entry.clone())),
+            Form::Value,
+        ),
+        (Command::Chats(chats::Command::Resume(entry)), Form::Door),
+        (Command::Models(models::Command::Open), Form::Door),
+        (
+            Command::Models(models::Command::Choose(choice::Pick::Levels)),
+            Form::Door,
+        ),
+        (Command::Turns(turns::Command::Access), Form::Door),
+        (Command::Turns(turns::Command::WebSearch), Form::Door),
+        (Command::Voice(voice::Command::Words), Form::Door),
+        (Command::Voice(voice::Command::Model), Form::Door),
+        (Command::Prompt(prompt::Command::DraftRecovery), Form::Door),
+        (
+            Command::Chats(chats::Command::RememberProject(1)),
+            Form::Door,
+        ),
+        (Command::Chats(chats::Command::ChatOrganization), Form::Door),
+        (
+            Command::Prompt(prompt::Command::FollowUpRecovery),
+            Form::Door,
+        ),
+        (Command::Worktrees(worktrees::Command::SetUp), Form::Door),
+        (Command::Settings(settings::Command::SignIn), Form::Door),
+        (Command::Shortcuts, Form::Door),
+        (Command::Settings(settings::Command::Reset), Form::Door),
+        (Command::Settings(settings::Command::KeepPlace), Form::Door),
+    ];
+    #[cfg(unix)]
+    rows.push((
+        Command::Terminal(terminal::Command::ToggleStartup),
+        Form::Switch,
+    ));
+    let keys = api_key::PROVIDERS.into_iter();
+    rows.extend(keys.map(|it| {
+        let key = Command::Settings(settings::Command::ApiKey(it));
+        (key, Form::Door)
+    }));
+    rows.extend(notify::KINDS.into_iter().map(|kind| {
+        let tell = Command::Activity(activity::Command::Notify(kind));
+        (tell, Form::Switch)
+    }));
+    for (command, form) in rows {
+        let name = tables::labels::label(&command);
+        assert_eq!(Form::of(&command), form, "{name}");
+        let switch = form.role() == gpui::Role::Switch;
+        assert_eq!(switch, form == Form::Switch, "{name}");
+    }
+}
+
+#[test]
+fn a_row_for_notifications_looks_like_what_a_press_does_now() {
+    use notify::{KINDS, Kind, Stands};
+    for (stands, form, on, enabled) in [
+        (Stands::Switch(true), Form::Switch, Some(true), true),
+        (Stands::Switch(false), Form::Switch, Some(false), true),
+        (Stands::Open, Form::Value, None, true),
+        (Stands::Elsewhere, Form::Door, None, true),
+        (Stands::Never, Form::Switch, Some(false), false),
+    ] {
+        let mut section = Section::new("Notifications");
+        for kind in KINDS {
+            section.tells(kind, (stands, "Its words"));
+        }
+        assert_eq!(section.rows.len(), KINDS.len());
+        for (row, kind) in section.rows.iter().zip(KINDS) {
+            let looks = (row.form(), row.on, row.enabled);
+            assert_eq!(looks, (form, on, enabled), "{stands:?}");
+            assert_eq!(row.words(), Some("Its words"));
+            assert_eq!(row.label, Kind::row(kind));
+            // Nobody can press it to hear why.
+            let why = notify::Heard::Unavailable.says();
+            assert_eq!(row.note == why, stands == Stands::Never);
+        }
+    }
+}
+
+#[test]
+fn a_search_never_leads_to_the_button_beside_a_hit_that_has_none() {
+    for (size, hit) in [(100, None), (110, Some("Actual size (100%)"))] {
+        let mut look = Section::new("Look");
+        look.text_size(size);
+        let look = [look];
+        let label = |query| first_hit(&look, "", query).map(|row| row.label.as_str());
+        assert_eq!(label("actual size"), hit, "at {size}%");
+        assert_eq!(label("smaller"), Some("Smaller text"));
+        assert_eq!(label("tide"), None);
+        // The page still shows the value.
+        assert!(!look[0].results("", "actual size").is_empty());
+    }
+}
+
+#[test]
+fn a_switch_says_in_words_only_what_it_does_not_show() {
+    let mut section = Section::new("Any");
+    for more in [None, Some("On"), Some("On until Axio closes")] {
+        section.switch("Tide", "A note.", true, more, Command::Sidebar);
+    }
+    section.switch("Tide", "A note.", false, None, Command::Sidebar);
+    let words: Vec<_> = section.rows.iter().map(Row::words).collect();
+    assert_eq!(words, [None, None, Some("On until Axio closes"), None]);
+    // Whoever hears the row gets the word too.
+    let last = section.rows.last().unwrap();
+    assert_eq!(
+        (last.on, &*last.spoken()),
+        (Some(false), "Sidebar. A note. Off")
+    );
+}
+
+/// The page has one row for each of these values, but the actions keep the names
+/// that they have in Commands.
+#[test]
+fn a_search_finds_a_value_by_its_name_and_by_what_changes_it() {
+    let mut look = Section::new("Look");
+    look.text_size(110);
+    look.add("Widen sidebar", "", "", Command::Wider);
+    look.add("Narrow sidebar", "", "", Command::Narrower);
+    let value = |query: &str| {
+        let rows = look.results("", query);
+        let mut found: Vec<_> = rows.iter().map(|row| row.step().unwrap().0).collect();
+        found.dedup();
+        found
+    };
+    for query in ["larger", "smaller", "zoom", "actual size", "text size"] {
+        assert_eq!(value(query), ["Text size"], "{query}");
+    }
+    for query in ["narrow", "widen", "sidebar width"] {
+        assert_eq!(value(query), ["Sidebar width"], "{query}");
+    }
+    let ways: Vec<_> = look.rows.iter().map(|row| row.step().unwrap().1).collect();
+    let text = [Step::More, Step::Less, Step::Back];
+    assert_eq!(ways[..3], text);
+    assert_eq!(ways[3..], [Step::More, Step::Less]);
 }

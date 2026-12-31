@@ -39,6 +39,11 @@ impl Fullness {
         format!("Context {}%{warning}", self.percent)
     }
 
+    /// For a place without room for more. The colour says that it is high.
+    pub fn short(self) -> String {
+        format!("{}%", self.percent)
+    }
+
     pub fn description(self) -> String {
         let warning = if self.high() { ", high" } else { "" };
         format!(

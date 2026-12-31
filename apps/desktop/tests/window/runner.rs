@@ -8,7 +8,7 @@ use crate::Axio;
 use gpui::{AnyWindowHandle, AsyncApp, Keystroke, Pixels, PlatformInput, Size, WindowHandle, px};
 #[cfg(feature = "window-trial")]
 pub use navigation::clicks::{answers, drawn_each, press};
-pub use navigation::clicks::{drawn, watch, watch_each};
+pub use navigation::clicks::{below, buttons, drawn, drawn_below, watch, watch_each};
 pub use navigation::output::{grid_controls, snapshot_controls, terminal_panes, terminal_tabs};
 #[cfg(feature = "window-trial")]
 pub use navigation::paths::drawn_controls;

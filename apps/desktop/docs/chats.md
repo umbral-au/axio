@@ -61,7 +61,8 @@ about a third of the space the model can work with at once. At 80% the
 label adds **High**. A screen reader gives both counts, for example
 “68,400 of 200,000 tokens”.
 
-The label makes way for the controls in a narrow chat. It keeps the last
+The label makes way for the controls in a narrow chat. From 80% on, the
+number alone stays there, such as **82%**. The label keeps the last
 number until the next turn reports its own. A new chat or a different
 model starts without one, and so does a chat you reopen. With **Default
 model**, Axio looks up which model that is when you send or open the
@@ -348,9 +349,9 @@ With **Review actions**:
   identifies a refusal by Axio. A deny rule in your settings also stops a
   command that you allowed in this chat, and an allow rule in your settings
   cannot skip review. **Stop** ends the turn, and the action does not run.
-- To suggest an alternative, choose **Note…** (the pen in a narrow
-  pane) or **Decline with note…**
-  in the command palette. Write one line, choose **Review note…** and
+- To suggest an alternative, choose **Decline with note…** (the pen
+  where there is little room), also in the command palette. Write one
+  line, choose **Review note…** and
   confirm **Decline and send**. Cancel keeps the request pending. The
   action cannot run on that decision. Your provider receives the note
   as part of the tool result and the session keeps it. Avoid secrets.
@@ -673,8 +674,9 @@ and says so, but cannot detect all of them.
 They don't expire. Once a folder has 1,024, the next one replaces the
 oldest choice for a chat that Axio can no longer find, or else for one that
 is only archived. Names and pins of the other chats are never replaced. To
-delete all of them for a project, choose **Delete names and pins…** in Commands and
-**Delete**. Open chats keep theirs until you close the window.
+delete all of them for a project, choose **Delete names and pins…** in Commands or
+under **Settings → Projects**, then **Delete**. Open chats keep theirs until you
+close the window.
 
 When you open a project, the sidebar shows its open chats, pins, chats
 you left open and chats with recovered follow-ups waiting, then the five

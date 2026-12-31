@@ -35,11 +35,7 @@ impl Axio {
         {
             return;
         }
-        if forward {
-            window.focus_next(cx);
-        } else {
-            window.focus_prev(cx);
-        }
+        self.ends.step(forward, window, cx);
         if self.transcript.focused(window, cx) {
             self.transcript.enter(forward);
         }

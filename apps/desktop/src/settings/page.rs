@@ -1,10 +1,15 @@
 //! A search field of its own survives a picker opened over the page.
-use super::*;
+use super::{
+    list::{Row, first_hit},
+    *,
+};
 use crate::page::{Open, Page};
 use std::sync::Arc;
 use voice::dictate::Outside;
 
 pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
+/// The button of a section that is empty without a project.
+pub(crate) const OPEN_PROJECT: &str = "open-from-settings";
 
 pub(crate) struct SettingsPage {
     pub section: &'static str,
@@ -23,6 +28,12 @@ pub(crate) struct SettingsPage {
     /// Since when each row is where it is. One that is gone leaves its place,
     /// and the pointer there, to the next.
     moved: question::Since,
+    /// The same after a step of the text size, which moves most rows a little.
+    shifted: question::Since,
+    /// The step that the last click took, with the section and the search it was
+    /// in. Quick clicks after it go on with it there, for larger text can move
+    /// its button away from under the pointer.
+    stepping: Option<(crate::Command, &'static str, String)>,
     outside: Outside,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
@@ -91,7 +102,7 @@ impl SettingsPage {
             })
         });
         Self {
-            section: list::SECTIONS[0].0,
+            section: app.first_section(),
             sections: ui::Browser::new(cx),
             file_row: app.focused_row(window, cx),
             search,
@@ -100,6 +111,8 @@ impl SettingsPage {
             pressed: false,
             came: Default::default(),
             moved: Default::default(),
+            shifted: Default::default(),
+            stepping: None,
             outside: app.read_outside(),
             _changes: watch,
             _read: read,
@@ -211,7 +224,71 @@ impl Axio {
     /// Whether a click that begins now is meant for the row under it.
     pub(super) fn settings_settled(&self) -> bool {
         self.settings_page()
-            .is_some_and(|state| state.moved.takes())
+            .is_some_and(|state| state.moved.takes() && state.shifted.takes())
+    }
+
+    /// A click on the page, before any of its buttons gets it.
+    pub(super) fn clicked_settings(
+        &mut self,
+        event: &gpui::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.settings_page_mut() else {
+            return;
+        };
+        let quick = event.click_count > 1 && event.button == gpui::MouseButton::Left;
+        state.stepping.take_if(|(_, section, search)| {
+            !quick || *section != state.section || *search != state.search.text()
+        });
+        let Some((cmd, ..)) = state.stepping.clone() else {
+            return;
+        };
+        // The press itself steps. The button that is under it now gets neither
+        // the press nor its release.
+        cx.stop_propagation();
+        window.prevent_default();
+        if self.can_size(&cmd, window) && !self.decision_pending(window) {
+            self.press_setting(cmd.clone(), window, cx);
+            self.stepped(&cmd, true, window, cx);
+        }
+    }
+
+    /// A button of a row changed its value. The one that leads back to the first
+    /// value is gone after that, and gives the keyboard to the one beside it.
+    /// After a search that is the search, unless somebody searched for both.
+    pub(super) fn stepped(
+        &mut self,
+        cmd: &crate::Command,
+        clicked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let beside = match cmd {
+            crate::Command::DefaultText => Some("Smaller text"),
+            crate::Command::Terminal(terminal::Command::Reset) => Some("Decrease terminal height"),
+            _ => None,
+        };
+        if let (Some(name), Some(state), Some(open)) = (beside, self.settings_page(), &self.page) {
+            let query = state.search.text();
+            let sections = self.setting_sections();
+            let mut hits = sections.iter().flat_map(|it| it.results("", &query));
+            if query.trim().is_empty() || hits.any(|row| row.label == name) {
+                open.list.focus_row(format!("setting-{name}"));
+            } else {
+                self.focus_settings_search(window, cx);
+            }
+        }
+        if let Some(state) = self.settings_page_mut() {
+            state.stepping = (clicked && beside.is_none())
+                .then(|| (cmd.clone(), state.section, state.search.text()));
+            if beside.is_some() {
+                state.came = question::Since::now();
+            }
+            if cmd.changes_text_size() {
+                state.shifted = question::Since::now();
+            }
+        }
     }
 
     /// New worktrees of the project whose folder is `main` get something else.
@@ -234,6 +311,9 @@ impl Axio {
         }) = &mut self.page
         {
             state.came.covered(under);
+            if under {
+                state.stepping = None;
+            }
         }
     }
 
@@ -340,6 +420,7 @@ impl Axio {
             return;
         }
         let sections = self.setting_sections();
+        let scratch = self.index == 0;
         let Some(Open {
             page: Page::Settings(state),
             list,
@@ -349,10 +430,10 @@ impl Axio {
             return;
         };
         let query = state.search.text();
-        if let Some(id) = sections
-            .iter()
-            .find_map(|s| s.results(state.section, &query).first().map(|row| row.id()))
-        {
+        let hit = first_hit(&sections, state.section, &query).map(Row::id);
+        // Return in an empty search opens nothing.
+        let empty = !by_return && scratch && query.trim().is_empty();
+        if let Some(id) = hit.or_else(|| empty.then(|| OPEN_PROJECT.into())) {
             state.came = if by_return {
                 question::Since::now()
             } else {

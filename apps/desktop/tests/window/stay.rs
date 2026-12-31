@@ -27,21 +27,14 @@ pub fn row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> (String, String) {
         .update(cx, |app, w, cx| {
             assert!(app.settings_open(), "Settings are no longer there");
             let page = app.page.as_ref().unwrap();
-            let at = page.list.focused_index(w, cx).expect("no row has it");
+            page.list.focused_index(w, cx).expect("no row has it");
+            let button = page.list.button().expect("no button has it");
             let title = app.settings_page().unwrap().section;
             let sections = app.setting_sections();
             let section = sections.iter().find(|s| s.title == title).unwrap();
-            let mut shown = vec![None];
-            shown.extend(section.message.map(|_| None));
-            let mut recent = false;
-            for row in &section.rows {
-                if !recent && row.label.starts_with("Resume ") {
-                    shown.push(None);
-                    recent = true;
-                }
-                shown.push(Some((row.label.clone(), row.value.clone())));
-            }
-            shown[at].clone().expect("a heading has it")
+            let own = |row: &&settings::Row| gpui::ElementId::from(row.id()) == button;
+            let row = section.rows.iter().find(own).expect("no such row");
+            (row.label.clone(), row.value.clone())
         })
         .unwrap()
 }
@@ -217,6 +210,9 @@ fn recent(handle: WindowHandle<Axio>, cx: &AsyncApp) -> usize {
     handle.read_with(cx, |app, _| app.recent.len()).unwrap()
 }
 
+/// Words that only the rows have which forget a project.
+const SHORTCUT: &str = "remove this shortcut";
+
 /// Remembers every open project through its row.
 async fn remember(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let projects = handle.read_with(cx, |app, _| app.projects.len()).unwrap();
@@ -292,7 +288,7 @@ pub async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, _| app.work_mut().panel = false)
         .unwrap();
 
-    for name in ["Project recovery…", "Follow-up recovery…"] {
+    for name in ["Draft recovery…", "Follow-up recovery…"] {
         let before = go(handle, cx, name).await;
         list_key(handle, cx, "enter");
         until(handle, cx, name, |app| app.confirming).await;
@@ -390,7 +386,7 @@ async fn moved(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             })
             .unwrap();
     };
-    look_for(handle, cx, "forget");
+    look_for(handle, cx, SHORTCUT);
     pause(cx, READ).await;
     let before = place(cx);
     let down = gpui::MouseDownEvent {
@@ -452,12 +448,12 @@ async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             draw(handle, cx);
         };
         if search {
-            look_for(handle, cx, "forget");
+            look_for(handle, cx, SHORTCUT);
             list_key(handle, cx, "down");
             pause(cx, READ).await;
         }
         press(cx);
-        assert_eq!(recent(handle, cx), 1);
+        assert_eq!(recent(handle, cx), 1, "{way} forgot nothing");
         if search {
             // The way over the search makes the next row no better known.
             list_key(handle, cx, crate::keys::hint("cmd-f", "ctrl-f"));

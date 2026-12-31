@@ -88,17 +88,9 @@ impl Axio {
             Command::Toggle => self.toggle_terminal(window, cx),
             Command::Taller | Command::Shorter if self.work().panel => {
                 let height = window.viewport_size().height;
-                let current = self
-                    .layout
-                    .terminal_height
-                    .unwrap_or_else(|| ui::terminal_height(height, false));
                 self.work_mut().expanded = false;
-                let step = if matches!(cmd, Command::Taller) {
-                    px(54.)
-                } else {
-                    px(-54.)
-                };
-                self.layout.terminal_height = Some(ui::clamp_height(height, current + step));
+                let taller = matches!(cmd, Command::Taller);
+                self.layout.terminal_height = Some(self.layout.next_terminal(taller, height));
                 self.keep(&["terminal"]);
             }
             Command::Reset => {

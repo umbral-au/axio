@@ -111,47 +111,47 @@ Wrap editor lines (Look) = VisitSetting, only in the scratchpad
 
 [Settings in a project, with the terminal open]
 [Chat]
-Chat model… (Default) = Model
-Chat reasoning… (Default) = Choose
-What this chat may do… (Asks when you send) = Access
-Search the web in this chat… (Off) = WebSearch
+Chat model… (Default) = Model, opens
+Chat reasoning… (Default) = Choose, opens
+What this chat may do… (Asks when you send) = Access, opens
+Search the web in this chat… (Off) = WebSearch, opens
 [Look]
-Wrap editor lines (On) = ToggleWrap
 Larger text (100%) = LargerText
 Smaller text (100%) = SmallerText
 Actual size (100%) (100%) = DefaultText
-Hide sidebar (Visible) = Sidebar
+Wrap editor lines (On) = ToggleWrap, switch
+Hide sidebar (On) = Sidebar, switch
 Widen sidebar (242 px) = Wider
 Narrow sidebar (242 px) = Narrower
 Reset window layout (Default) = ResetLayout
 [Notifications]
-Signal background reviews and replies (On) = ToggleAttention
-Tell me when an agent needs me (…) = Notify.Needs
-Tell me when an agent fails (…) = Notify.Failed
-Tell me when an agent is done (…) = Notify.Done
+Signal background reviews and replies (On) = ToggleAttention, switch
+Tell me when an agent needs me (…) = Notify.Needs, switch
+Tell me when an agent fails (…) = Notify.Failed, switch
+Tell me when an agent is done (…) = Notify.Done, switch
 [Voice]
 Dictation key (Right Ctrl) = ToggleDictationKey  @windows
 Dictation style (Sentences) = ToggleDictationStyle
 Dictation spelling (Australian) = NextSpelling
-Dictation words… (None) = DictationWords
-Speech model… (…) = SpeechModel
+Dictation words… (None) = DictationWords, opens
+Speech model… (…) = SpeechModel, opens
 [Projects]
-Project recovery… (Off) = DraftRecovery
-Remember this project… (Off) = RememberProject
-Names and pins… (None saved) = ChatOrganization
-Follow-up recovery… (Off) = FollowUpRecovery
-Set up new worktrees… (…) = SetUpWorktrees
+Draft recovery… (Off) = DraftRecovery, opens
+Remember this project… (Off) = RememberProject, opens
+Delete names and pins… (None saved) = ChatOrganization, opens
+Follow-up recovery… (Off) = FollowUpRecovery, opens
+Set up new worktrees… (…) = SetUpWorktrees, opens
 [Terminal]
-Load shell startup files in the terminal (On) = ToggleStartup  @unix
+Load shell startup files in the terminal (On) = ToggleStartup, switch  @unix
 Increase terminal height (Automatic) = TallerTerminal
 Decrease terminal height (Automatic) = ShorterTerminal
 [Sign-in and keys]
-ChatGPT sign-in… (Check…) = SignIn
-OpenAI key… (Check…) = ApiKey
-Anthropic key… (Check…) = ApiKey
-OpenCode Go key… (Check…) = ApiKey
+ChatGPT sign-in… (Check…) = SignIn, opens
+OpenAI key… (Check…) = ApiKey, opens
+Anthropic key… (Check…) = ApiKey, opens
+OpenCode Go key… (Check…) = ApiKey, opens
 [General]
-Keyboard shortcuts… (View) = Shortcuts
+Keyboard shortcuts… (View) = Shortcuts, opens
 {Return|Enter} key (Sends) = ReturnKey
-Reset settings… (Asks first) = ResetSettings
-Open where I left off… (Off) = KeepPlace
+Reset settings… (Asks first) = ResetSettings, opens
+Open where I left off… (Off) = KeepPlace, opens

@@ -3,6 +3,7 @@
 //! is open after each command. A made-up project stands in for a real one.
 use super::interaction::{draw, wait_for_answer};
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, list_key, px};
+use crate::picker::Beside;
 use crate::project::{self, Dock};
 use crate::tables::{compare::compare, labels::label};
 use crate::{
@@ -588,7 +589,7 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             } else {
                 String::new()
             };
-            let mut count = app.picker_count(list);
+            let (Beside::Number(mut count) | Beside::Words(mut count)) = app.picker_count(list);
             if count.is_empty() {
                 count = "nothing".into();
             }

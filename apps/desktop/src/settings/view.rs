@@ -1,15 +1,15 @@
 //! Narrow windows put sections above the results and values below their labels.
 use super::{
     Command, SettingsPage,
-    list::{Row, Section},
-    page::SEARCH,
+    list::{Form, Row, Section, Step},
+    page::{OPEN_PROJECT, SEARCH},
 };
 use crate::{
     theme::*,
-    ui::{Icon, browse, column, icon, muted, only_to_front, parts, row},
+    ui::{Icon, browse, button, column, icon, muted, only_to_front, parts, row},
     *,
 };
-use gpui::{AnyElement, Div, FontWeight, Pixels, Role, Stateful, div};
+use gpui::{AnyElement, Div, FontWeight, Pixels, Role, Stateful, Toggled, div};
 
 impl SettingsPage {
     pub(crate) fn search_box(&self, window: &Window, cx: &App) -> Div {
@@ -61,10 +61,11 @@ impl SettingsPage {
         sections: &[Section],
         selected: &str,
         narrow: bool,
+        covered: bool,
         window: &mut Window,
         cx: &mut Context<Axio>,
     ) -> AnyElement {
-        let mut items = browse::Rows::default();
+        let mut items = browse::Rows::new(covered);
         for section in sections {
             let title = section.title;
             let active = title == selected;
@@ -117,7 +118,7 @@ fn heading(id: String, title: String) -> Stateful<Div> {
         .child(title)
 }
 
-fn note_card(text: &'static str) -> Stateful<Div> {
+fn note(text: &'static str) -> Stateful<Div> {
     let note = muted(text);
     #[cfg(feature = "navigation-trial")]
     let note = note.on_children_prepainted(runner::watch(text.into()));
@@ -125,34 +126,63 @@ fn note_card(text: &'static str) -> Stateful<Div> {
         .role(Role::Status)
         .aria_label(text)
         .flex_shrink_0()
-        .p(px(12.))
-        .rounded(px(9.))
-        .bg(STATUS_INFO_BG)
-        .border_1()
-        .border_color(STATUS_INFO_FG)
-        .text_color(TEXT_PRIMARY)
+        .px(px(9.))
+        .py(px(4.))
 }
 
-fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful<Div> {
-    let cmd = setting.command.clone();
-    let enabled = setting.enabled;
-    let value = row()
-        .gap(px(6.))
+/// How much is left of a control that does nothing now.
+const GREYED: f32 = 0.45;
+
+/// Its place and its fill both say whether it is on.
+fn switch(on: bool) -> Div {
+    let (track, edge, knob) = if on {
+        (ACTION_PRIMARY, ACTION_PRIMARY, ACTION_PRIMARY_TEXT)
+    } else {
+        (SURFACE_RAISED, BORDER_STRONG, TEXT_MUTED)
+    };
+    row()
         .flex_shrink_0()
-        .when(!stacked, |s| s.max_w(gpui::relative(0.44)))
-        .when(stacked, |s| s.max_w_full())
-        .rounded(px(7.))
-        .bg(SURFACE_RAISED)
-        .px(px(9.))
-        .py(px(5.))
-        .child(
-            div()
-                .min_w_0()
-                .text_size(type_size(12.))
-                .line_height(type_size(17.))
-                .child(setting.value.clone()),
-        )
-        .when(enabled, |s| s.child(icon(Icon::Right)));
+        .w(type_size(34.))
+        .h(type_size(20.))
+        .p(type_size(3.))
+        .border_1()
+        .border_color(edge)
+        .rounded_full()
+        .bg(track)
+        .when(on, |s| s.justify_end())
+        .child(div().h_full().w(type_size(12.)).rounded_full().bg(knob))
+}
+
+/// The value of a row, or a word beside a switch.
+fn value(text: &str) -> Div {
+    div()
+        .min_w_0()
+        .text_size(type_size(12.))
+        .line_height(type_size(17.))
+        .child(text.to_owned())
+}
+
+/// What shows that a press changes the value here, or that it leads elsewhere.
+fn control(setting: &Row) -> Div {
+    let control = row().gap(px(6.)).flex_shrink_0();
+    let control = match (setting.form(), setting.on) {
+        (Form::Switch, Some(on)) => control
+            .gap(px(9.))
+            .children(setting.words().map(value))
+            .child(switch(on)),
+        (form, _) => control
+            .rounded(px(7.))
+            .bg(SURFACE_RAISED)
+            .px(px(9.))
+            .py(px(5.))
+            .child(value(&setting.value))
+            .when(form == Form::Door, |s| s.child(icon(Icon::Right))),
+    };
+    control.when(!setting.enabled, |s| s.opacity(GREYED))
+}
+
+/// What the row is about, and its control at the end or, if `stacked`, below.
+fn line(title: &str, note: &'static str, enabled: bool, stacked: bool, control: Div) -> Div {
     let words = column()
         .gap(px(3.))
         .when(!stacked, |s| s.flex_1())
@@ -161,45 +191,43 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(type_size(13.))
                 .line_height(type_size(18.))
-                .child(setting.label.clone()),
+                .when(!enabled, |s| s.text_color(TEXT_MUTED))
+                .child(title.to_owned()),
         )
-        .child(muted(setting.note).line_height(type_size(17.)));
+        .child(muted(note).line_height(type_size(17.)));
     let body = if stacked {
         column().items_start().gap(px(7.))
     } else {
         row().gap(px(14.))
     };
-    let control = column();
-    #[cfg(feature = "navigation-trial")]
-    let control = control.on_children_prepainted(runner::watch(setting.id().into()));
-    control
-        .id(setting.id())
-        .role(Role::Button)
-        .aria_label(setting.spoken())
+    body.w_full()
+        .px(px(8.))
+        .py(px(11.))
+        .border_b_1()
+        .border_color(BORDER_SUBTLE)
+        .child(words)
+        .child(control)
+}
+
+/// Runs the command of a row, or of a button in one.
+fn pressed(entry: Stateful<Div>, setting: &Row, cx: &mut Context<Axio>) -> Stateful<Div> {
+    let (cmd, enabled) = (setting.command.clone(), setting.enabled);
+    let step = setting.step().map(|(_, step)| step);
+    // Whoever goes step by step presses the same button again at once, also
+    // while larger text moves it a little.
+    let again = matches!(step, Some(Step::Less | Step::More));
+    entry
         .focusable()
         .tab_stop(true)
         .flex_shrink_0()
-        .w_full()
-        .min_h(px(44.))
         .border_2()
         .border_color(CLEAR)
         .rounded(px(7.))
         .focus_visible(|s| s.border_color(FOCUS_RING))
-        .when(enabled, |s| {
-            s.cursor_pointer().hover(|s| s.bg(SURFACE_HOVER))
-        })
-        .child(
-            body.w_full()
-                .px(px(8.))
-                .py(px(11.))
-                .border_b_1()
-                .border_color(BORDER_SUBTLE)
-                .child(words)
-                .child(value),
-        )
+        .when(enabled, |s| s.cursor_pointer())
         .capture_any_mouse_down(only_to_front)
-        .capture_any_mouse_down(cx.listener(|app, _, _, cx| {
-            if !app.settings_settled() {
+        .capture_any_mouse_down(cx.listener(move |app, _, _, cx| {
+            if !again && !app.settings_settled() {
                 cx.stop_propagation();
             }
         }))
@@ -217,18 +245,146 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                     || app.decision_pending(window)
                     || (event.is_keyboard() && !app.chose_a_setting(cx))
                     // The rows can have moved since the button went down.
-                    || (!event.is_keyboard() && !app.settings_settled())
-                    || (event.click_count() > 1
-                        && !matches!(cmd, crate::Command::Wider | crate::Command::Narrower))
+                    || (!event.is_keyboard() && !again && !app.settings_settled())
+                    // Quick clicks go on with minus or plus before they get here.
+                    || event.click_count() > 1
                 {
                     return;
                 }
                 app.press_setting(cmd.clone(), window, cx);
+                if step.is_some() {
+                    app.stepped(&cmd, !event.is_keyboard(), window, cx);
+                }
             }),
         )
 }
 
+fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful<Div> {
+    let control = control(setting)
+        .when(!stacked, |s| s.max_w(gpui::relative(0.44)))
+        .when(stacked, |s| s.max_w_full());
+    let entry = column();
+    #[cfg(feature = "navigation-trial")]
+    let entry = entry.on_children_prepainted(runner::watch(setting.id().into()));
+    let entry = entry
+        .id(setting.id())
+        .role(setting.form().role())
+        .aria_label(setting.spoken())
+        .when_some(setting.on, |s, on| {
+            s.aria_toggled(if on { Toggled::True } else { Toggled::False })
+        })
+        .w_full()
+        .min_h(px(44.))
+        .when(setting.enabled, |s| s.hover(|s| s.bg(SURFACE_HOVER)));
+    let (title, enabled) = (setting.title(), setting.enabled);
+    pressed(entry, setting, cx).child(line(title, setting.note, enabled, stacked, control))
+}
+
+fn step_button(setting: &Row, step: Step, cx: &mut Context<Axio>) -> Stateful<Div> {
+    let sign = match step {
+        Step::Less => "−",
+        Step::More => "+",
+        Step::Back if matches!(setting.command, crate::Command::DefaultText) => "Back to 100%",
+        Step::Back => "Automatic",
+    };
+    let heard = if setting.enabled {
+        setting.spoken()
+    } else {
+        format!("{} · at its limit", setting.spoken())
+    };
+    let button = row();
+    #[cfg(feature = "navigation-trial")]
+    let button = button.on_children_prepainted(runner::watch(setting.id().into()));
+    let button = button
+        .id(setting.id())
+        .role(Role::Button)
+        .aria_label(heard)
+        .justify_center()
+        .h(type_size(30.))
+        .min_w(type_size(32.))
+        .bg(SURFACE_RAISED)
+        .map(|s| match step {
+            Step::Back => s.px(px(7.)).text_size(type_size(12.)),
+            Step::Less | Step::More => s.text_size(type_size(16.)),
+        })
+        .when(setting.enabled, |s| s.hover(|s| s.bg(SURFACE_ACTIVE)))
+        .child(
+            div()
+                .when(!setting.enabled, |s| s.opacity(GREYED))
+                .child(sign),
+        );
+    pressed(button, setting, cx)
+}
+
+/// One row for a value that several commands change. The button that leads back
+/// to the first value comes and goes, and never moves the two others by that.
+fn value_row(
+    items: &mut browse::Rows,
+    title: &'static str,
+    settings: &[Row],
+    stacked: bool,
+    cx: &mut Context<Axio>,
+) {
+    let note = match title {
+        "Text size" => "Make the text in this window larger or smaller.",
+        "Sidebar width" => "Give the list of projects and chats more room, or the chat.",
+        _ => "Give the terminal more room, or the chat.",
+    };
+    let mut buttons = Vec::new();
+    for step in [Step::Less, Step::More, Step::Back] {
+        let own = |it: &&Row| it.step() == Some((title, step));
+        if let Some(setting) = settings.iter().find(own) {
+            buttons.push(step_button(setting, step, cx));
+        }
+    }
+    let now = settings.first().map_or("", |it| &it.value).to_owned();
+    items.group(buttons, move |buttons| {
+        let mut buttons = buttons.into_iter();
+        let (less, more, back) = (buttons.next(), buttons.next(), buttons.next());
+        let shown = value(&now).min_w(type_size(62.)).text_center();
+        let steps = row().gap(px(5.)).children(less).child(shown).children(more);
+        let controls = row().gap(px(9.)).flex_shrink_0();
+        // Below in a narrow window. The two others stay at the end of the line.
+        let (back, below) = if stacked { (None, back) } else { (back, None) };
+        let first = line(
+            title,
+            note,
+            true,
+            false,
+            controls.children(back).child(steps),
+        );
+        column()
+            .id(title)
+            .role(Role::Group)
+            .aria_label(format!("{title}. {note} {now}"))
+            .flex_shrink_0()
+            .w_full()
+            // As wide as the edge of the other rows.
+            .p(px(2.))
+            .border_color(BORDER_SUBTLE)
+            .map(|s| match below {
+                Some(back) => s
+                    .border_b_1()
+                    .child(first.border_b_0().pb(px(2.)))
+                    .child(row().justify_end().px(px(8.)).pb(px(9.)).child(back)),
+                None => s.child(first),
+            })
+            .into_any_element()
+    });
+}
+
 impl Axio {
+    /// What changes this value now. One that is at its limit is greyed.
+    fn value_buttons(&self, section: &Section, title: &str, window: &Window) -> Vec<Row> {
+        let here = |it: &&Row| it.step().is_some_and(|(own, _)| own == title);
+        let rows = section.rows.iter().filter(here).filter(|it| it.shown());
+        rows.map(|it| Row {
+            enabled: it.enabled && self.can_size(&it.command, window),
+            ..it.clone()
+        })
+        .collect()
+    }
+
     pub(crate) fn settings_view(
         &self,
         open: &page::Open,
@@ -244,7 +400,8 @@ impl Axio {
         let narrow = space < px(700.);
         let width = space - px(if narrow { 36. } else { 234. });
         let stacked = width < px(420.) * self.text_size.factor();
-        let mut items = browse::Rows::default();
+        let covered = self.picker.is_some();
+        let mut items = browse::Rows::new(covered);
         let mut count = 0;
         for section in &sections {
             let rows = section.results(selected, &query);
@@ -254,10 +411,28 @@ impl Axio {
             let title = section.scope.as_deref().unwrap_or(section.title);
             items.info(heading(format!("settings-{}", section.title), title.into()));
             if !searching && let Some(message) = section.message {
-                items.info(note_card(message));
+                items.info(note(message));
+                if self.index == 0 {
+                    let open = crate::Command::Chats(chats::Command::Pick);
+                    let button = button(OPEN_PROJECT, "Open project", Icon::Folder, open, cx);
+                    items.group(vec![button.bg(SURFACE_RAISED)], |button| {
+                        let row = row().flex_shrink_0().px(px(2.)).py(px(4.));
+                        row.children(button).into_any_element()
+                    });
+                    count += 1;
+                }
             }
             let mut recent = false;
+            let mut last = None;
             for setting in rows {
+                if let Some((title, _)) = setting.step() {
+                    if last.replace(title) != Some(title) {
+                        let own = self.value_buttons(section, title, window);
+                        value_row(&mut items, title, &own, stacked, cx);
+                        count += 1;
+                    }
+                    continue;
+                }
                 if !recent
                     && matches!(
                         setting.command,
@@ -274,7 +449,7 @@ impl Axio {
             }
         }
         if searching && count == 0 {
-            items.info(note_card(
+            items.info(note(
                 "No settings found. Try a shorter search or clear the field.",
             ));
         }
@@ -302,11 +477,12 @@ impl Axio {
             div().flex().justify_center()
         };
         body.flex_1()
+            .capture_any_mouse_down(cx.listener(Self::clicked_settings))
             .min_h_0()
             .min_w_0()
             .gap(px(if narrow { 8. } else { 18. }))
             .p(px(18.))
-            .child(state.navigation(&sections, selected, narrow, window, cx))
+            .child(state.navigation(&sections, selected, narrow, covered, window, cx))
             .child(rows)
             .into_any_element()
     }

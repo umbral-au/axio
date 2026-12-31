@@ -1221,7 +1221,14 @@ pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, reque
                 container.size.width <= px(380.),
                 "expected narrow split {container:?}"
             );
-            assert_eq!(actions.len(), 5 + usize::from(open));
+            let repeats = handle
+                .read_with(cx, |app, _| {
+                    let (_, review) = app.project().chat().agent.pending_review().unwrap();
+                    review.repeats()
+                })
+                .unwrap();
+            assert_eq!(actions.len(), 5 + usize::from(open) + usize::from(repeats));
+            eprintln!("Buttons at {percent}% open={open} repeats={repeats}: {actions:?}");
             let whole = QUESTION.take();
             assert_eq!(whole.len(), if open { 0 } else { 3 });
             for item in actions.into_iter().chain(whole) {

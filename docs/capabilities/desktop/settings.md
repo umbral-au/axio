@@ -35,8 +35,13 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       closed a list or question over the page, a key from before the
       window came back and a click that only brings it to the front change
       nothing.
+      Let a row look like what a press on it does: a switch, a value with its
+      steps or a way to a list, a page or a question. Give a value one row,
+      whose buttons stay in place while they are pressed.
       Escape restores the chat, draft, scroll position and keyboard.
-      Open a row's list or question above the page. Choosing, answering and
+      Open a row's list or question above the page. Under a list the page stays
+      in sight and in place, dimmed. No press, wheel, drag, key or screen reader
+      gets to it, and it goes on as before once the list closes. Choosing, answering and
       cancelling lead back to that row with its new value, or to the search
       field if the row is gone. Only resuming a project leaves the page. Open
       the list of models only over the same opening of the page and the same
@@ -59,7 +64,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   word “names” or “pins” let the usual order decide. When no match can
   be selected safely, Return waits for a selection. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
   checks a held Return, the question and cancelling it. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
-  matches each row to search and Commands and checks its spoken label.
+  matches each row to search and Commands, checks its spoken label and that
+  its form fits its command. It also presses the buttons of a value fast and
+  by key, in small windows too, and goes on from a search that has nothing to do.
   It checks that Files and Changes reappear behind a full-height terminal,
   including under Settings, and close when already visible. The
   [worktree tests](../../../apps/desktop/src/worktrees/switch.rs) check that
@@ -75,6 +82,14 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   checks that typing doesn't look for the speech model again. [Notification](../../../apps/desktop/tests/window/notify.rs)
   and [voice](../../../apps/desktop/tests/window/voice_settings.rs) trials
   use made-up inputs.
+- **Verification for lists over a page in 27.** The [trial of a covered
+  page](../../../apps/desktop/tests/window/covered.rs) opens Commands over
+  Settings, a search there and Activity. It compares places, scroll position,
+  row, section and search before, under and after the list, clicks and turns
+  the wheel beside it and goes on with Tab. The [trial of small
+  windows](../../../apps/desktop/tests/window/narrow.rs) checks that the cross
+  of a list and every button of the sidebar and of a request stay whole. What
+  a screen reader finds under a list is only checked on macOS.
 - **Verification for choices in 27.** The [table of rules](../../../apps/desktop/tests/tables/commands.txt)
   names the one row that leaves the page and the choices in a list that lead
   back to it. The [sign-in trial](../../../apps/desktop/tests/window/stay.rs)
