@@ -429,7 +429,11 @@ async fn movement(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     interaction::click(handle, cx, covered, 1);
     assert!(open(cx), "the sidebar stayed in the way");
+    // Its button comes in with it. A fast computer draws again before that is inside the window.
+    wait(cx, slid).await;
+    draw(handle, cx);
     press(handle, cx, "hide");
+    assert!(!open(cx), "Hide left the sidebar open");
     cx.update(|cx| cx.set_reduce_motion(true));
     draw(handle, cx);
     eprintln!("Movement passed.");
