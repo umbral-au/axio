@@ -207,7 +207,9 @@ async fn clean(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Option<Turn>
 async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp, mut turn: Turn) {
     turn.says(json!({"type":"turn.ended","outcome":"completed"}));
     turn.engine.unlock().unwrap();
-    let folder = turn.dir;
+    let folder = turn.dir.clone();
+    // Its process has no file open any more. Windows can keep a folder for one.
+    drop(turn);
     let over = |app: &Axio| !runs(app) && !folder.exists();
     until(handle, cx, "the end of the turn", over).await;
     // The next frame shows where the keyboard went.
@@ -334,8 +336,11 @@ async fn harmless(handle: WindowHandle<Axio>, cx: &mut AsyncApp, place: &str) {
             }
             LOOKED.set(true);
             wait_for_answer(handle, cx).await;
-            // What a key opens or sends can come a moment later.
+            // What a key opens or sends can come a moment later. Only a frame
+            // tells the app where the keyboard went, and on macOS and Windows a
+            // hidden window gets none by itself.
             wait(cx, 30).await;
+            draw(handle, cx);
             assert_eq!(all(handle, cx).await, before, "{case}");
             if !late {
                 break;

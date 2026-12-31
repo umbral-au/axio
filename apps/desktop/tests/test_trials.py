@@ -77,6 +77,60 @@ class TrialsTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, "catch-a-wave\n")
 
+    def drive(self, *endings):
+        """Runs made-up trials that end in these ways. Gives the run and the names that started."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copy2(SCRIPT, root)
+            trials = root / "trials"
+            trials.mkdir()
+            (trials / "__init__.py").write_text("class Scratch:\n    def __init__(self, root): self.root = root\n")
+            for order, (name, ending) in enumerate(zip("abcdef", endings)):
+                (trials / f"{name}.py").write_text(
+                    f"import os, signal, subprocess, sys\nORDER = {order}\ndef run(ctx):\n"
+                    f"    with (ctx.root / 'started').open('a') as file: file.write('{name}')\n    {ending}\n")
+            run = self.run_script(str(root), script=root / SCRIPT.name)
+            return run, (root / "started").read_text()
+
+    def test_the_other_trials_run_after_a_failure_and_the_whole_run_fails(self):
+        for how, ending in {"exit": "sys.exit('no wave')", "exit without a reason": "sys.exit()",
+                            "exit as if all was well": "sys.exit(0)", "exception": "raise ValueError('no wave')",
+                            "time": "subprocess.run([sys.executable, '-c', 'import time; time.sleep(30)'], timeout=0.1)",
+                            }.items():
+            for place in range(3):
+                with self.subTest(how=how, place=place):
+                    run, started = self.drive(*(ending if n == place else "pass" for n in range(3)))
+                    self.assertEqual((run.returncode, started), (1, "abc"), run.stderr)
+                    self.assertIn(f"Failed: {'abc'[place]}.", run.stderr.splitlines()[-1])
+                    self.assertEqual("no wave" in run.stderr, "no wave" in ending)
+
+    def test_a_run_without_a_failure_passes(self):
+        run, started = self.drive("pass", "pass")
+        self.assertEqual((run.returncode, started, run.stderr), (0, "ab", ""))
+
+    def test_the_end_names_the_first_failure_first_and_says_what_it_can_mean(self):
+        run, started = self.drive("pass", "sys.exit('no wave')", "pass", "raise ValueError")
+        self.assertEqual((run.returncode, started), (1, "abcd"))
+        self.assertEqual(run.stderr.splitlines()[-1],
+                         "Failed: b, d. The trials share folders, so what failed after b can be a result of that.")
+
+    def test_a_run_ends_after_three_failures(self):
+        run, started = self.drive("sys.exit('1')", "pass", "sys.exit('2')", "sys.exit('3')", "pass", "pass")
+        self.assertEqual((run.returncode, started), (1, "abcd"))
+        self.assertIn("Failed: a, c, d.", run.stderr.splitlines()[-1])
+        self.assertIn("Not started after 3 failures: e, f.", run.stderr.splitlines()[-1])
+        # Nothing is left out if the third is the last one.
+        run, started = self.drive("sys.exit('1')", "sys.exit('2')", "sys.exit('3')")
+        self.assertEqual((run.returncode, started), (1, "abc"))
+        self.assertNotIn("Not started", run.stderr)
+
+    def test_an_interruption_ends_the_run_at_once(self):
+        for how in ("raise KeyboardInterrupt", "os.kill(os.getpid(), signal.SIGTERM); __import__('time').sleep(30)"):
+            with self.subTest(how=how):
+                run, started = self.drive("pass", how, "pass")
+                self.assertNotEqual(run.returncode, 0)
+                self.assertEqual(started, "ab")
+
     def test_the_platform_trials_are_selected_on_the_right_systems(self):
         names = self.names()
         for name in ("sign-in", "worktree-setup", "pull-requests"):

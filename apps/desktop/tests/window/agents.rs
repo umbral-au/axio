@@ -1411,7 +1411,8 @@ async fn place(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     // The click that brings the window back is enough for Stop, once that has
-    // been there for a while.
+    // been there for a while. It is there from this frame on.
+    draw(handle, cx);
     cx.background_executor()
         .timer(Duration::from_millis(750))
         .await;
