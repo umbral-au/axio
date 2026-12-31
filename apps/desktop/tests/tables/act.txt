@@ -210,7 +210,7 @@ ResetTerminal: list=none, keyboard=FileEditor
 Expand: list=none, keyboard=elsewhere
 SelectTerminal: list=none, terminal=open, keyboard=Terminal TerminalGrid
 RenameTerminal: list=1 from “Restore terminal number”
-Ask: list=none, message=“All files are up to date”, keyboard=FileEditor
+Ask: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 AddSelection: list=none, message=“Select the text to include in your draft first.”, keyboard=FileEditor
 AddOutput: keeps=menu message dictation
 OpenOutput: keeps=menu message dictation
