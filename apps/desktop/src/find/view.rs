@@ -5,7 +5,8 @@ use crate::theme::*;
 use crate::ui::{Icon, button, muted, named_button, row, tip};
 use gpui::{Div, FocusHandle, FontWeight, Pixels, Role, Toggled, div};
 
-// Both bars are one group for Tab. Their buttons have the index 0.
+// Both bars are one group for Tab. Their buttons have the index 0, and so has
+// the group: another one with that index would come in between.
 const FIND_FIRST: isize = -2;
 const REPLACE_NEXT: isize = -1;
 
