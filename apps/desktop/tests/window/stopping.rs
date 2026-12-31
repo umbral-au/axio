@@ -291,8 +291,7 @@ pub(super) async fn shut(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 type Front = (Option<String>, bool, bool);
 
 fn front(app: &Axio) -> Front {
-    let field = app.picker.is_some() || app.input.is_some();
-    let text = field.then(|| app.field.text());
+    let text = front_is_open(app).then(|| app.field.text());
     (text, app.input.is_some(), app.page.is_some())
 }
 
@@ -478,6 +477,48 @@ async fn in_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         clean(handle, cx, Some(turn)).await;
     }
     assert!(lost.is_empty(), "the shortcut closed {lost:?}");
+    over_a_page(handle, cx).await;
+}
+
+// Stop closes a page, and then nothing may stay in front without the keyboard.
+// The next Return would be for the message box behind it.
+async fn over_a_page(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let settings = || Command::Settings(crate::settings::Command::Open);
+    let activity = || Command::Activity(crate::activity::Command::List);
+    for (page, front) in [
+        (settings(), Command::Commands),
+        (activity(), Command::Commands),
+        (settings(), Command::Chats(chats::Command::Search)),
+    ] {
+        write(handle, cx, DRAFT).await;
+        let turn = begins(handle, cx).await;
+        to_box(handle, cx);
+        let mut before = all(handle, cx).await;
+        for stops in [false, true] {
+            act(handle, cx, page.clone());
+            act(handle, cx, front.clone());
+            assert!(is(handle, cx, |app| app.page.is_some()));
+            assert!(is(handle, cx, front_is_open));
+            LOOKED.set(true);
+            tap(handle, cx).await;
+            assert!(asks(handle, cx, ASKS), "it did not ask");
+            if stops {
+                tap(handle, cx).await;
+                until(handle, cx, "the second press to stop it", |app| !works(app)).await;
+                before.2 = None;
+            } else {
+                list_key(handle, cx, "escape");
+            }
+            wait_for_answer(handle, cx).await;
+            draw(handle, cx);
+            assert_eq!(all(handle, cx).await, before, "stops: {stops}");
+        }
+        clean(handle, cx, Some(turn)).await;
+    }
+}
+
+fn front_is_open(app: &Axio) -> bool {
+    app.picker.is_some() || app.input.is_some()
 }
 
 async fn writes_in(handle: WindowHandle<Axio>, cx: &mut AsyncApp, place: &str) {
@@ -495,10 +536,11 @@ async fn writes_in(handle: WindowHandle<Axio>, cx: &mut AsyncApp, place: &str) {
         "a list over Settings" => {
             let settings = crate::settings::Command::Open;
             act(handle, cx, Command::Settings(settings));
-            act(handle, cx, Command::Commands);
+            act(handle, cx, Command::Shortcuts);
             handle
                 .update(cx, |app, w, cx| {
-                    app.field.set("n", (8, "Search commands"), 1, "", cx);
+                    app.field
+                        .set("n", (18, "Search keyboard shortcuts"), 1, "", cx);
                     app.update_picker(0, w, cx);
                 })
                 .unwrap();

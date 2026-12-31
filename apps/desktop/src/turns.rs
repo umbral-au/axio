@@ -89,6 +89,16 @@ impl areas::Act for Command {
                     return None;
                 }
             }
+            // A page closes for Stop. What is open in front of it goes too, or it
+            // would stay on screen without the keyboard.
+            Command::Stop if app.page.is_some() && !rules::Open::now(app).over => {
+                if app.picker.is_some() {
+                    app.dismiss_picker(window, cx);
+                }
+                if app.input.is_some() {
+                    app.cancel_field(window, cx);
+                }
+            }
             #[cfg(feature = "voice-local")]
             Command::Ask
                 if app.voice_controls
