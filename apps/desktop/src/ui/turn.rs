@@ -139,12 +139,13 @@ impl Axio {
         let empty = p.chat().note.trim().is_empty();
         let hint = (without < Without::Hint)
             .then(|| self.send_hint(empty, without < Without::LongHint))
-            .flatten();
+            .flatten()
+            .filter(|_| can_send || a.running());
         let told = hint.is_some() && without < Without::LongHint;
         controls = controls
             .child(self.choice_controls(without < Without::LastTurn, cx))
             .child(div().flex_1())
-            .children(hint.filter(|_| can_send || a.running()).map(|hint| {
+            .children(hint.map(|hint| {
                 let hint = muted(hint).flex_shrink_0().mr(px(4.));
                 #[cfg(feature = "navigation-trial")]
                 let hint = hint.on_children_prepainted(runner::watch("send-hint".into()));
@@ -517,7 +518,6 @@ impl Axio {
             .iter()
             .map(|it| button_width(it, 13., window) + px(4.));
         let noted = !compact && words.sum::<gpui::Pixels>() <= question_width(width);
-        let placed = placed(question::Part::Buttons, cx);
         // Then the square goes without its word, if the others need the room.
         let approves = approvable || !opened;
         let long = |label: &'static str| if compact { "" } else { label };
@@ -534,6 +534,7 @@ impl Axio {
         // Decline has no picture then, and no gap after it.
         let bare = px(if compact { 18. + 8. } else { 0. });
         let spelled = drawn.sum::<gpui::Pixels>() - bare <= buttons_width(width);
+        let placed = placed(question::Part::Buttons, cx);
         row()
             .on_children_prepainted(move |items, window, cx| {
                 placed(&items, window, cx);

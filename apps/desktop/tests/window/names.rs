@@ -165,6 +165,17 @@ async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         move_to(handle, cx, send);
         wait(cx, Duration::from_millis(700)).await;
         assert!(!is_drawn(handle, cx, "tip"), "a tip repeats the hint");
+        // While Git writes nothing can be sent, and nothing stands beside it.
+        let writes = |cx: &mut AsyncApp, now| {
+            handle
+                .update(cx, |app, _, _| app.project_mut().changes.git_writing = now)
+                .unwrap();
+            draw(handle, cx);
+        };
+        writes(cx, true);
+        assert!(drawn(handle, cx, &"send-hint".into()).is_none());
+        says(handle, cx, "send-empty", both, None).await;
+        writes(cx, false);
     }
     let small = gpui::size(px(730.), before.height);
     crate::runner::prepare_viewport(window, small, cx).await;
