@@ -269,7 +269,7 @@ Wider: page stays
 Close: list closes, and nothing else; page closes, and nothing else
 CloseWindow: page stays; reply stops
 FocusFile: after looks at the file again
-Step: page stays
+Step: page stays; find stays; field stays
 Region: page stays
 Reveal: page stays
 Refresh: as usual

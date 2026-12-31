@@ -134,7 +134,11 @@ impl areas::Area for Here {
             bind(shortcut!("shift-g"), FindPrevious, Some("!Terminal")),
             bind("enter", FindNext, Some("FindBar")),
             bind("shift-enter", FindPrevious, Some("FindBar")),
-            bind("escape", CloseFind, Some("FindBar || DocumentFind")),
+            bind(
+                "escape",
+                CloseFind,
+                Some("FindBar || FindControls || DocumentFind"),
+            ),
             bind(
                 shortcut!("shift-c"),
                 MatchCase,
@@ -153,7 +157,7 @@ impl areas::Area for Here {
             "ShowFind" => "Find",
             "ShowReplace" => "Find and replace",
             "FindBar" => "Find bar",
-            "FindBar || DocumentFind" => "Find in document",
+            "FindBar || FindControls || DocumentFind" => "Find in document",
             "DocumentFind || ProjectFind" => "Find in file, review or project",
             "ReplaceBar" => "Replace bar",
             "FileEditor || FindBar || ReplaceBar" => "Editor, find or replace",

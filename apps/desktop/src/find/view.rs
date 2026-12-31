@@ -5,7 +5,44 @@ use crate::theme::*;
 use crate::ui::{Icon, button, muted, named_button, row, tip};
 use gpui::{Div, FontWeight, Pixels, Role, Toggled, div};
 
+// Both bars are one group for Tab. Their buttons have the index 0.
+const FIND_FIRST: isize = -2;
+const REPLACE_NEXT: isize = -1;
+
 impl Axio {
+    /// Moves the keyboard to the next control of the bars and from the last one
+    /// to Find. Does nothing if it is somewhere else.
+    pub fn step_in_find(&self, forward: bool, window: &mut Window, cx: &mut App) -> bool {
+        let inside = |window: &Window| {
+            let places = window.context_stack();
+            places.iter().any(|place| place.contains("FindControls"))
+        };
+        if !inside(window) {
+            return false;
+        }
+        let first = self.find.field.view.focus_handle(cx);
+        if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
+        }
+        if inside(window) {
+            return true;
+        }
+        // Past either end it goes on at the other one.
+        window.focus(&first, cx);
+        let mut last = first.clone();
+        while !forward {
+            window.focus_next(cx);
+            match window.focused(cx) {
+                Some(next) if inside(window) && next != first => last = next,
+                _ => break,
+            }
+        }
+        window.focus(&last, cx);
+        true
+    }
+
     /// `area` is the width of the page and `height` that of a bar.
     pub fn find_bar(&self, area: Pixels, height: Pixels, cx: &mut Context<Self>) -> Option<Div> {
         let surface = self.finds_in()?;
@@ -28,7 +65,12 @@ impl Axio {
             .px(px(if tight { 6. } else { 10. }))
             .gap(px(if tight { 3. } else { 6. }))
             .bg(SURFACE_RAISED)
-            .when(document, |r| r.key_context("DocumentFind"))
+            .tab_group()
+            .key_context(if document {
+                "FindControls DocumentFind"
+            } else {
+                "FindControls"
+            })
             .when(!tight, |r| r.child(muted(name)))
             .child(
                 div()
@@ -37,6 +79,8 @@ impl Axio {
                     } else {
                         "FindBar"
                     })
+                    .tab_group()
+                    .tab_index(FIND_FIRST)
                     .flex_1()
                     .min_w_0()
                     .h(px(30.))
@@ -122,9 +166,13 @@ impl Axio {
                 .px(px(10.))
                 .gap(px(6.))
                 .bg(SURFACE_RAISED)
+                .tab_group()
+                .key_context("FindControls DocumentFind")
                 .child(
                     div()
-                        .key_context("ReplaceBar DocumentFind")
+                        .key_context("ReplaceBar")
+                        .tab_group()
+                        .tab_index(REPLACE_NEXT)
                         .flex_1()
                         .min_w_0()
                         .h(px(30.))

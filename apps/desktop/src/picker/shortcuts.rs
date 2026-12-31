@@ -140,7 +140,7 @@ fn scope(context: &str) -> &str {
         "AgentComposer || FileEditor" => "Project prompt or file editor",
         "Page" => "Page in place of the chat",
         "FollowUps" => "Follow-up picker",
-        "ChatField" => "Chat field",
+        "ChatField" | "ChatControls" => "Chat field",
         "VoicePrompt" => "Voice prompt",
         "Holding" => "While holding to speak",
         "SpaceKey" => "Prompt",

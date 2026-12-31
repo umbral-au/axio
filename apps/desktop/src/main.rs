@@ -890,19 +890,7 @@ impl Axio {
                 }
             }
             Command::Refresh => self.refresh_files(false, window, cx),
-            // Inside the conversation Tab walks its links before moving on.
-            Command::Step(forward)
-                if self.transcript.focused(window, cx) && self.transcript.step(forward) => {}
-            Command::Step(forward) => {
-                if forward {
-                    window.focus_next(cx)
-                } else {
-                    window.focus_prev(cx)
-                }
-                if self.transcript.focused(window, cx) {
-                    self.transcript.enter(forward);
-                }
-            }
+            Command::Step(forward) => self.step_keyboard(forward, window, cx),
             Command::Region(forward) => {
                 let shown = self.regions(window);
                 let current = self.region(window, cx);

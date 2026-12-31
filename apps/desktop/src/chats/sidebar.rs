@@ -141,11 +141,12 @@ impl Axio {
         if let Some(field) = self.input {
             top = top.child(
                 column()
-                    .key_context("ChatField")
+                    .key_context("ChatControls")
                     .mt(px(6.))
                     .gap(px(4.))
                     .child(
                         div()
+                            .key_context("ChatField")
                             .w_full()
                             .h(px(35.))
                             .p(px(1.))

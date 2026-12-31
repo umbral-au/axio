@@ -191,7 +191,11 @@ ctrl-space           HoldDictate
 escape               CancelVoice
 space                HeldSpace
 
-[Axio > ChatField]
+[Axio > ChatControls]
+ctrl-enter           AskAgent
+escape               CancelField
+
+[Axio > ChatControls > ChatField]
 ctrl-enter           AskAgent
 enter                SubmitField
 escape               CancelField
@@ -236,13 +240,16 @@ ctrl-shift-b         WholeWord
 ctrl-shift-c         MatchCase
 escape               CloseFind
 
-[Axio > FindBar]
+[Axio > FindControls]
+escape               CloseFind
+
+[Axio > FindControls > FindBar]
 ctrl-alt-f           ShowReplace
 enter                FindNext
 escape               CloseFind
 shift-enter          FindPrevious
 
-[Axio > FindBar TerminalFind]
+[Axio > FindControls > FindBar TerminalFind]
 ctrl-alt-f           ShowReplace
 ctrl-shift-j         AddOutput
 ctrl-shift-k         OpenOutput
@@ -250,12 +257,12 @@ enter                FindNext
 escape               CloseFind
 shift-enter          FindPrevious
 
-[Axio > DocumentFind]
+[Axio > FindControls DocumentFind]
 ctrl-shift-b         WholeWord
 ctrl-shift-c         MatchCase
 escape               CloseFind
 
-[Axio > DocumentFind > FindBar]
+[Axio > FindControls DocumentFind > FindBar]
 ctrl-alt-f           ShowReplace
 ctrl-shift-b         WholeWord
 ctrl-shift-c         MatchCase
@@ -263,7 +270,7 @@ enter                FindNext
 escape               CloseFind
 shift-enter          FindPrevious
 
-[Axio > ReplaceBar DocumentFind]
+[Axio > FindControls DocumentFind > ReplaceBar]
 ctrl-alt-f           ShowReplace
 ctrl-shift-b         WholeWord
 ctrl-shift-c         MatchCase

@@ -4,7 +4,14 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **5.** Find next and previous matches in a file, review or conversation
      without losing the reading position to a streaming reply. Start
-     Find from selected text in the editor or review.
+     Find from selected text in the editor or review. Keep Tab and Shift-Tab
+     among the fields and buttons of Find and Replace, so that no letter
+     after them changes the file, and close both with Escape from each.
+- **Verification for Tab in 5.** The [window trial](../../../apps/desktop/tests/window/find_bar.rs)
+  reaches every control of Replace both ways, presses it, types a letter on
+  it and leaves it with Escape. It goes round in the bars over a file, a
+  review and a conversation. From the field for a chat's name it goes on to
+  Cancel and Save, which keep the name and their own Return.
 
 - **6.** Search commands and open project files by name and line. Recall a
      question in its own chat without replacing an edited draft. Search

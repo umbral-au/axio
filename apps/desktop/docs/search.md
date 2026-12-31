@@ -73,7 +73,8 @@ Focus the file or its review, or focus a conversation or its prompt.
 Press ⌘F and type text. Find ignores case by default and matches
 equivalent composed and decomposed Unicode. Return
 or ⌘G moves to the next match. ⇧Return or ⇧⌘G goes back. Both wrap.
-Escape returns focus. A growing reply updates the count without scrolling
+Tab goes through the field and the buttons of Find and starts again, and
+Escape closes Find from each of them. A growing reply updates the count without scrolling
 to newly arriving matches. Press ⇧⌘L to jump to the latest reply.
 
 To find the text you just selected in a file or review, press ⌘E
