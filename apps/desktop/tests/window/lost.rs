@@ -452,6 +452,8 @@ impl Lost {
             });
             assert_eq!(self.place(cx), place, "{button}");
             let at = drawn(self.handle, cx, &button.into()).expect(button);
+            // An early press on "Send next" gives the keyboard away.
+            crate::runner::look();
             mouse(self.handle, cx, at.center(), true, 1);
             let now = self.place(cx);
             mouse(
