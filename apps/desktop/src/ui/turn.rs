@@ -14,6 +14,10 @@ fn buttons_width(column: gpui::Pixels) -> gpui::Pixels {
     column.min(px(736.)) - px(40. + 14. + 10.)
 }
 
+// The width of a button with only a picture, and the gap to the next one: the
+// edge, the space at both ends and the picture.
+const PICTURE: f32 = 2. * (2. + 7.) + 18. + 4.;
+
 // Letters of the interface font are narrower than this on average. The note
 // still grows if they are not.
 pub(super) fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
@@ -473,7 +477,9 @@ impl Axio {
                 .aria_label("Allow this command in this chat");
             answer(face, turns::Command::AllowInChat(run, request), cx)
         });
-        let (primary_action, primary) = if r.open || shown {
+        let decides = r.open || shown;
+        // What it says in full, and what stands on it.
+        let (says, primary) = if decides {
             let (once, short) = match (r.shell(), r.open) {
                 (false, true) if foreign && r.twice() => ("Allow…", "Allow…"),
                 (false, _) if foreign => ("Allow once", "Allow"),
@@ -482,27 +488,9 @@ impl Axio {
                 (false, _) if part => ("Apply…", "Apply…"),
                 (false, _) => ("Apply once", "Apply"),
             };
-            let id = own(if r.open { "approve-open" } else { "approve" });
-            let label = if compact { short } else { once };
-            let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
-            let decide = turns::Command::DecideAction(run, request, true);
-            (answer(face, decide, cx), label)
+            (once, if compact { short } else { once })
         } else {
-            let label = if compact { "Review" } else { review };
-            let button = button_in(
-                PRIMARY,
-                "review-action",
-                label,
-                if r.shell() {
-                    Icon::Terminal
-                } else {
-                    Icon::Diff
-                },
-                Command::Turns(turns::Command::ReviewAction(run, request, true)),
-                cx,
-            )
-            .aria_label(review);
-            (button, label)
+            (review, if compact { "Review" } else { review })
         };
         // The longest words go first. Everything else keeps its place then.
         let note = "Decline with note…";
@@ -527,13 +515,39 @@ impl Axio {
         drawn.extend(allow.is_some().then(|| long("Allow in chat…")));
         drawn.extend(approves.then_some(primary));
         let drawn = drawn.iter().map(|it| match *it {
-            // Only the edge, the space at both ends and the picture.
-            "" => px(2. * (2. + 7.) + 18. + 4.),
+            "" => px(PICTURE),
             it => button_width(it, 13., window) + px(4.),
         });
         // Decline has no picture then, and no gap after it.
         let bare = px(if compact { 18. + 8. } else { 0. });
-        let spelled = drawn.sum::<gpui::Pixels>() - bare <= buttons_width(width);
+        let whole = drawn.sum::<gpui::Pixels>() - bare;
+        let spelled = whole <= buttons_width(width);
+        // The pictures beside the words of Decline and of the last button go
+        // last. The words stay whole and inside.
+        let square = whole - button_width("Stop", 13., window) - px(4.) + px(PICTURE);
+        let pictured = square <= buttons_width(width);
+        let glyph = match (decides, r.shell()) {
+            (true, _) => Icon::Check,
+            (false, true) => Icon::Terminal,
+            (false, false) => Icon::Diff,
+        };
+        let glyph = pictured.then_some(glyph);
+        let primary_action = if decides {
+            let id = own(if r.open { "approve-open" } else { "approve" });
+            let face = face(id, primary, glyph, Some(PRIMARY)).aria_label(says);
+            let decide = turns::Command::DecideAction(run, request, true);
+            answer(face, decide, cx)
+        } else {
+            button_in(
+                PRIMARY,
+                "review-action",
+                primary,
+                glyph,
+                Command::Turns(turns::Command::ReviewAction(run, request, true)),
+                cx,
+            )
+            .aria_label(says)
+        };
         let placed = placed(question::Part::Buttons, cx);
         row()
             .on_children_prepainted(move |items, window, cx| {
@@ -574,7 +588,7 @@ impl Axio {
             .child(button(
                 own("decline"),
                 "Decline",
-                (!compact).then_some(Icon::Close),
+                (!compact && pictured).then_some(Icon::Close),
                 Command::Turns(turns::Command::DecideAction(run, request, false)),
                 cx,
             ))
