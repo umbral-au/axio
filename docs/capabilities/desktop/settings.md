@@ -19,6 +19,13 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       window came back and a click that only brings it to the front change
       nothing.
       Escape restores the chat, draft, scroll position and keyboard.
+      Open a row's list or question above the page. Choosing, answering and
+      cancelling lead back to that row with its new value, or to the search
+      field if the row is gone. Only resuming a project leaves the page. Open
+      the list of models only over the same opening of the page and the same
+      chat. Once a project is forgotten, count no quick second key or click on
+      the row that takes its place, whichever way led there. Find a row whose
+      choice renames it by both names.
       Show a searchable, read-only list of this build’s keyboard shortcuts.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
   check chat values, provider dialogs, permissions, zoom limits and the
@@ -35,6 +42,15 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   checks that typing doesn't look for the speech model again. [Notification](../../../apps/desktop/tests/window/notify.rs)
   and [voice](../../../apps/desktop/tests/window/voice_settings.rs) trials
   use made-up inputs.
+- **Verification for choices in 27.** The [table of rules](../../../apps/desktop/tests/tables/commands.txt)
+  names the one row that leaves the page and the choices in a list that lead
+  back to it. The [sign-in trial](../../../apps/desktop/tests/window/stay.rs)
+  opens the lists of models and levels after a real look at them, answers and
+  cancels questions, changes the layout and forgets projects with two quick
+  keys, two clicks and a way over the search. It also takes rows away under a
+  list and a question. The [set-up trial](../../../apps/desktop/tests/window/worktree_setup.rs)
+  and the [dictation trial](../../../apps/desktop/tests/window/dictation.rs)
+  check that their rows show what was just chosen.
 
 - **31.** Choose the model and reasoning per chat. Distinguish retry output,
       declines, blocks, errors and stops. Show reported usage and cost.

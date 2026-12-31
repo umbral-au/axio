@@ -71,6 +71,8 @@ inside it, such as `Command::Voice`. `act` always takes the same steps:
    closed yet, and the command can end here.
 3. The command's [`rules`](../../../apps/desktop/src/rules.rs) say whether the open
    list and then the page close. For some commands that is all they do.
+   A choice made on a row of Settings, or in a list that the row opened, keeps
+   the page whatever the area says.
 4. `prepare` ends dictation, closes Find, keeps what was typed and clears the
    sidebar's text field, as far as the rules ask for it.
 5. The area does the work, for example in `run_voice`. `act` itself does it for

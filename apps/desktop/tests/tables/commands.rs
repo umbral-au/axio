@@ -21,6 +21,16 @@ const HEAD: &str = "\
 # see act.txt and the other window trials.
 ";
 
+/// What a command that comes from Settings does differently.
+const FROM_SETTINGS: &str = "\
+# A choice made in Settings leads back to them, so the page stays for every row but
+# those here.
+";
+const OVER_SETTINGS: &str = "\
+# From a list that such a row opened, these lead back to Settings too. Any other
+# command goes by its line above.
+";
+
 /// Everything outside a command that a rule looks at.
 #[derive(Clone, Copy)]
 struct State {
@@ -65,20 +75,26 @@ fn states() -> Vec<State> {
     all
 }
 
-fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str); 10] {
+fn open(cmd: &Command, s: &State) -> Open {
     let own = match cmd {
         Command::Chats(chats::Command::Project(i)) => *i,
         _ => 1,
     };
-    let rules = cmd.rules(&Open {
+    Open {
         settings: s.settings,
+        row: false,
+        over: false,
         project: if s.own { own } else { own + 1 },
         dock: s.dock,
         terminal: s.panel,
         reader: s.reader,
         editing: s.editing,
         review: s.review,
-    });
+    }
+}
+
+fn said(cmd: &Command, s: &State) -> [(&'static str, &'static str, &'static str); 10] {
+    let rules = cmd.rules(&open(cmd, s));
     let all = rules.before == Before::All;
     let either = |is: bool, one: &'static str, other: &'static str| if is { one } else { other };
     [
@@ -193,6 +209,28 @@ fn table() -> String {
         };
         out += &format!("{name}: {words}\n");
     }
+    let stays = |cmd: &Command, s: &State, row, over| {
+        let from = Open {
+            row,
+            over,
+            ..open(cmd, s)
+        };
+        matches!(cmd.rules(&from).page, OnPage::Stays)
+    };
+    let names = |of: &dyn Fn(&Command, &State) -> bool| {
+        let named = samples().into_iter().filter(|(_, cmd)| {
+            let told: Vec<_> = states.iter().map(|s| of(cmd, s)).collect();
+            assert!(told.iter().all(|it| *it == told[0]), "it depends on more");
+            told[0]
+        });
+        named
+            .map(|(name, _)| format!("{name}\n"))
+            .collect::<String>()
+    };
+    out += &format!("\n{FROM_SETTINGS}\n");
+    out += &names(&|cmd, s| !stays(cmd, s, true, false));
+    out += &format!("\n{OVER_SETTINGS}\n");
+    out += &names(&|cmd, s| stays(cmd, s, false, true) && !stays(cmd, s, false, false));
     out
 }
 

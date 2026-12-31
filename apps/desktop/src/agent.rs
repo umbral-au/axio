@@ -48,9 +48,10 @@ pub use news::{Named, News, Note};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use questions::{CHOICES, Choice, Questions};
 pub use report::named;
+pub(crate) use report::one_line;
 use report::{
-    blocked, cause, declined, evidence, grouped, hint, money, one_line, only_reads, retrying,
-    spent, unreviewable, wait, without_notes,
+    blocked, cause, declined, evidence, grouped, hint, money, only_reads, retrying, spent,
+    unreviewable, wait, without_notes,
 };
 pub use run::{expire, left};
 pub use start::command;

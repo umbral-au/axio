@@ -254,7 +254,7 @@ pub(super) fn grouped(count: u64) -> String {
 
 // Untrusted text as one line of at most `limit` characters, with nothing
 // that could hide, reorder or restyle it.
-pub(super) fn one_line(text: &str, limit: usize) -> String {
+pub(crate) fn one_line(text: &str, limit: usize) -> String {
     let shows = |c: &char| c.is_whitespace() || !review_text::hidden(*c);
     let flat = markdown::clean(text)
         .chars()

@@ -201,3 +201,23 @@ fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
         );
     }
 }
+
+#[test]
+fn a_search_finds_a_row_by_each_name_that_it_can_have() {
+    for (names, command) in [
+        (["Hide sidebar", "Show sidebar"], Command::Sidebar),
+        (
+            ["Remember this project…", "Update recent project…"],
+            Command::Chats(chats::Command::RememberProject(1)),
+        ),
+    ] {
+        for label in names {
+            let mut section = Section::new("Any");
+            section.add(label, "", "", command.clone());
+            for query in names {
+                let query = query.trim_end_matches('…');
+                assert_eq!(section.results("", query).len(), 1, "{query} for {label}");
+            }
+        }
+    }
+}
