@@ -2,6 +2,7 @@
 //! there before. Every step says what the press did, and the end lists all that
 //! went wrong.
 use super::interaction::draw;
+use super::stay;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::activity::Filter;
 use crate::keys::hint;
@@ -14,6 +15,7 @@ use gpui::AnyWindowHandle;
 use serde_json::json;
 use std::time::Duration;
 
+const MODEL: &str = "Chat model…";
 const FIND: &str = "Find in project";
 const OPEN: &str = "Quick open";
 const PREVIEW: &str = "Replace “reef”";
@@ -258,12 +260,14 @@ impl Lists {
             })
             .unwrap();
         for letters in [&[][..], &["d", "e"]] {
-            self.row("chat model…", cx);
+            self.close(cx);
+            stay::go(self.handle, cx, MODEL).await;
+            list_key(self.handle, cx, "enter");
             until(self.handle, cx, "the models", |app| app.picker.is_some()).await;
             for key in letters {
                 list_key(self.handle, cx, key);
             }
-            let what = format!("Chat model…, then {letters:?} and Return");
+            let what = format!("{MODEL}, then {letters:?} and Return");
             self.too_early(&what, cx).await;
         }
         self.seen(cx).await;
@@ -271,10 +275,12 @@ impl Lists {
         let gone = self.list(cx).is_none();
         self.expect("Return once the models were read", gone);
         self.handle
-            .update(cx, |app, _, _| {
+            .update(cx, |app, w, cx| {
                 app.project_mut().chat_mut().agent.choice = Choice::default();
+                app.close_page(w, cx);
             })
             .unwrap();
+        draw(self.handle, cx);
     }
 
     async fn note(&mut self, cx: &mut AsyncApp) {
