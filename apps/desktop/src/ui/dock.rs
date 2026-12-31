@@ -16,6 +16,7 @@ pub(super) fn divider(cx: &mut Context<Axio>) -> impl IntoElement {
             |app, ev: &gpui::DragMoveEvent<ResizeDock>, window, cx| {
                 let right = window.viewport_size().width - px(10.);
                 app.layout.dock_width = Some(right - ev.event.position.x);
+                app.choices.dragged = Some("dock");
                 cx.notify();
             },
         ))

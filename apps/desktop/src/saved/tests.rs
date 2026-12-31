@@ -91,7 +91,7 @@ mod scripts {
                     turns: 0,
                     state: "newer_format",
                     modified: "2026-01-01T00:00:00Z".into(),
-                    agent: Some("Harbour".into()),
+                    agent: None,
                 },
             ]
         );

@@ -14,8 +14,8 @@ pub enum Flow {
     Due,
     /// It goes once the engine has listed the models that apply.
     Checking(Arc<()>),
-    /// Only the user. An earlier window left these messages, or they wanted to
-    /// stop the turn before them and it went on.
+    /// Only the user. The queue was restored, the agent changed or the
+    /// user tried to stop the turn before these messages and it went on.
     Held,
 }
 
@@ -30,6 +30,42 @@ const UNASKED: &str =
     "Load it and send it yourself, so Axio can ask what this chat may do with this provider.";
 
 impl Chat {
+    /// Neither an earlier list nor a pending check may take effect after a
+    /// switch, even if the user goes straight back to the previous agent.
+    pub fn changed_agent(&mut self) {
+        self.agent.forget_rights();
+        self.queue_version = Arc::new(());
+        self.flow = if self.follow_ups.is_empty() && !self.edits_queued() {
+            Flow::Follows
+        } else {
+            Flow::Held
+        };
+    }
+
+    fn for_another(&self) -> Option<&'static str> {
+        self.other_recipient(0)
+    }
+
+    pub fn queued_for(&self, index: usize) -> Option<String> {
+        let intended = self.other_recipient(index)?;
+        let chosen = self.agent.choice.agent.as_ref().map_or("Axio", |a| &a.name);
+        Some(format!("For {intended} · Chat uses {chosen}"))
+    }
+
+    fn other_recipient(&self, index: usize) -> Option<&'static str> {
+        let item = self.follow_ups.get(index)?;
+        let selected = self.agent.choice.agent.as_ref().map(|a| &a.id);
+        if item.agent.as_ref() == selected {
+            return None;
+        }
+        Some(match item.agent.as_deref() {
+            None => "Axio",
+            Some("codex") => "Codex",
+            Some("claude") => "Claude Code",
+            Some(_) => "another agent",
+        })
+    }
+
     /// Whether the draft is a queued message that the user took out to edit.
     pub fn edits_queued(&self) -> bool {
         self.recalled.is_some() && !self.note.is_empty()
@@ -40,6 +76,16 @@ impl Chat {
     pub fn turn_ended(&mut self) {
         if self.earlier == project::Earlier::Failed {
             self.earlier = project::Earlier::Waits;
+        }
+        if let Some(other) = self
+            .agent
+            .history
+            .last()
+            .and_then(|answer| answer.other.as_ref())
+            && other.message != Some(agent::Delivery::Arrived)
+        {
+            self.flow = Flow::Held;
+            return;
         }
         let finished = self
             .agent
@@ -85,6 +131,7 @@ impl Chat {
     }
 
     pub fn turn_started(&mut self) {
+        self.returned_turn = None;
         self.unread = false;
         if !matches!(self.flow, Flow::Held) {
             self.flow = Flow::Follows;
@@ -103,6 +150,7 @@ impl Chat {
     /// Call when the draft is emptied or moves away. A message the user took
     /// out and dropped must not make the one behind it leave at once.
     pub fn drop_draft(&mut self) {
+        self.returned_turn = None;
         if self.recalled.take().is_some() {
             self.pause_queue();
         }
@@ -115,6 +163,9 @@ impl Chat {
     }
 
     pub fn queue_paused(&self) -> bool {
+        if self.for_another().is_some() {
+            return true;
+        }
         match self.flow {
             Flow::Held => true,
             Flow::Follows => !self.agent.running(),
@@ -124,6 +175,7 @@ impl Chat {
 
     pub fn queue_state(&self) -> &'static str {
         match self.flow {
+            _ if self.for_another().is_some() => "For another agent",
             _ if self.queue_paused() => "Paused",
             Flow::Due if self.edits_queued() => "Waits for your edit",
             Flow::Due => "Waiting to send",
@@ -133,7 +185,11 @@ impl Chat {
     }
 }
 
-fn not_started(e: std::io::Error) -> String {
+pub(super) fn not_started(e: std::io::Error) -> String {
+    // A refusal from the check before launch already says what to do.
+    if e.get_ref().is_some_and(|why| why.is::<turn::Refusal>()) {
+        return e.to_string();
+    }
     format!("Could not start the bundled Axio engine. {e}")
 }
 
@@ -171,6 +227,7 @@ impl Project {
         let chat = &self.work.chats[n];
         if !matches!(chat.flow, Flow::Due)
             || chat.follow_ups.is_empty()
+            || chat.for_another().is_some()
             || chat.edits_queued()
             || chat.archived
         {
@@ -237,12 +294,13 @@ impl Axio {
             return self.send_planned(i, n, None, window, cx);
         }
         let token = Arc::new(());
-        self.projects[i].work.look = Arc::downgrade(&token);
         self.projects[i].work.chats[n].flow = Flow::Checking(token.clone());
         let root = self.projects[i].root.clone();
+        let choice = self.projects[i].work.chats[n].agent.choice.clone();
+        models::list::checking_default(&mut self.projects[i], &token, Some(&choice));
         let list = cx
             .background_executor()
-            .spawn(async move { models::list::listed(&root, true) });
+            .spawn(async move { models::list::listed(&root, Some(&choice)) });
         cx.spawn_in(window, async move |this, cx| {
             let list = list.await;
             let _ = this.update_in(cx, |app, window, cx| app.checked(&token, list, window, cx));
@@ -305,7 +363,7 @@ impl Axio {
         }
         if self.on_screen(i, n) {
             self.editor.set_prompts(&self.project().chat().recall());
-            self.tell("Sent the next queued message.");
+            self.tell("Starting the next queued message.");
         }
         self.watch_work(window, cx);
         cx.notify();
@@ -342,6 +400,13 @@ impl Axio {
         }
         if chat.edits_queued() {
             return self.tell("Send or queue the message you are editing first.");
+        }
+        if let Some(who) = chat.for_another() {
+            let selected = chat.agent.choice.agent.as_ref().map_or("Axio", |a| &a.name);
+            let said = format!(
+                "This follow-up is for {who}. Switch back and choose Send next, or load it to send to {selected} yourself."
+            );
+            return self.tell(said);
         }
         chat.flow = Flow::Follows;
         if chat.agent.running() {

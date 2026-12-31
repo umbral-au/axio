@@ -21,7 +21,7 @@ pub struct Saved {
     /// When it was last written, only to put lists of several folders in order.
     pub modified: String,
     /// The other agent that answers in it. Axio does if there is none.
-    pub agent: Option<String>,
+    pub agent: Option<crate::agents::Other>,
 }
 
 impl Saved {
@@ -187,6 +187,13 @@ fn parse_rows(out: &str, limit: usize) -> Result<Vec<Saved>, &'static str> {
         let id = row["id"].as_str().filter(|id| valid(id)).ok_or(BAD)?;
         let state = row["state"].as_str().ok_or(BAD)?;
         let state = *STATES.iter().find(|s| **s == state).ok_or(BAD)?;
+        // An unreadable agent must never let this chat continue as Axio’s.
+        let agent = crate::agents::Other::read(&row["agent"]);
+        let state = if agent.is_none() && !row["agent"].is_null() {
+            "newer_format"
+        } else {
+            state
+        };
         let turns = row["turns"].as_u64().ok_or(BAD)?;
         let first = match &row["first"] {
             serde_json::Value::Null => "",
@@ -202,7 +209,7 @@ fn parse_rows(out: &str, limit: usize) -> Result<Vec<Saved>, &'static str> {
             turns,
             state,
             modified: row["modified"].as_str().unwrap_or_default().to_owned(),
-            agent: crate::agent::named(&row["agent"]),
+            agent,
         });
     }
     Ok(saved)
@@ -229,5 +236,21 @@ pub(super) fn title(first: &str) -> String {
         _ if flat.is_empty() => "Untitled chat".into(),
         Some((end, _)) => format!("{}…", flat[..end].trim_end()),
         None => flat,
+    }
+}
+
+#[test]
+fn a_chat_of_an_agent_that_cannot_be_read_is_not_opened_as_axios_own() {
+    let row = |agent: &str| {
+        let line = format!(r#"{{"id":"a-1","state":"ready","turns":2,"agent":{agent}}}"#);
+        parse_rows(&line, 1).unwrap().remove(0)
+    };
+    let reef = row(r#"{"id":"reef","kind":"acp","name":"Reef"}"#);
+    assert_eq!(reef.state, "ready");
+    assert_eq!(reef.agent.unwrap().id, "reef");
+    let own = row("null");
+    assert_eq!((own.state, own.agent), ("ready", None));
+    for agent in [r#""reef""#, r#"{"id":"../reef","name":"Reef"}"#, "{}"] {
+        assert_eq!(row(agent).state, "newer_format", "{agent}");
     }
 }

@@ -92,12 +92,18 @@ impl crate::Axio {
         }
     }
 
+    /// Whether nothing of it is left for the next start.
+    pub fn forget_choice(&mut self) -> bool {
+        self.agents.last = Default::default();
+        data_dir().and_then(|data| clear(&data)).is_ok()
+    }
+
     /// Keep the choice in this window even if the saved choice must stay.
     pub fn remember_choice(&mut self, choice: &Choice) -> Result<(), &'static str> {
         self.agents.last = choice.clone();
         data_dir().and_then(|data| save(&data, choice)).map_err(|e| {
             if e.kind()==io::ErrorKind::Unsupported {
-                "Axio left a newer or unreadable choice file alone. Clear saved preferences in Settings to remove it."
+                "Axio left a newer or unreadable choice file alone. “Reset settings…” in Settings removes it."
             } else {
                 "Axio could not keep that for its next start. Check the data folder."
             }

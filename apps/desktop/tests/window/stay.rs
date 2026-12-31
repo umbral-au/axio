@@ -7,7 +7,7 @@ use super::pictures::act;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::question::READ;
 use crate::{chats, models, settings};
-use gpui::{AnyWindowHandle, Context, Focusable, Keystroke, Window};
+use gpui::{AnyWindowHandle, Context, Focusable, Keystroke, PlatformInput, Window};
 use std::time::Duration;
 
 const MODEL: &str = "Chat model…";
@@ -301,6 +301,7 @@ pub async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         assert_eq!(row(handle, cx), (name.into(), before));
     }
     gone(handle, cx).await;
+    moved(handle, cx).await;
     remembered(handle, cx).await;
     act(
         handle,
@@ -360,6 +361,73 @@ async fn gone(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     in_search(handle, cx);
 }
 
+fn look_for(handle: WindowHandle<Axio>, cx: &mut AsyncApp, query: &str) {
+    act(handle, cx, Command::Settings(settings::Command::Open));
+    handle
+        .update(cx, |app, _, cx| {
+            let search = &app.settings_page().unwrap().search;
+            search.set(query, settings::SEARCH, query.len(), "", cx);
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+// A mouse button can be down while a key takes a row away. What then lies under
+// the pointer was not what it went down on.
+async fn moved(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    remember(handle, cx).await;
+    let last = handle
+        .read_with(cx, |app, _| app.recent.last().unwrap().path.clone())
+        .unwrap();
+    let last = format!("Forget {}", last.display());
+    let id: gpui::ElementId = format!("setting-{last}").into();
+    let place = |cx: &mut AsyncApp| crate::runner::drawn(handle, cx, &id).unwrap().center();
+    let mouse = |cx: &mut AsyncApp, event: PlatformInput| {
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                w.dispatch_event(event, cx);
+                w.draw(cx).clear(cx);
+            })
+            .unwrap();
+    };
+    look_for(handle, cx, "forget");
+    pause(cx, READ).await;
+    let before = place(cx);
+    let down = gpui::MouseDownEvent {
+        position: before,
+        click_count: 1,
+        ..Default::default()
+    };
+    mouse(cx, PlatformInput::MouseDown(down));
+    list_key(handle, cx, "up");
+    list_key(handle, cx, "enter");
+    assert_eq!(recent(handle, cx), 1);
+    let position = place(cx);
+    assert!(position.y < before.y, "the row did not move");
+    // After a key the pointer counts again only once it moves.
+    let there = gpui::MouseMoveEvent {
+        position,
+        pressed_button: Some(gpui::MouseButton::Left),
+        ..Default::default()
+    };
+    mouse(cx, PlatformInput::MouseMove(there));
+    let up = gpui::MouseUpEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    mouse(cx, PlatformInput::MouseUp(up));
+    assert_eq!(recent(handle, cx), 1, "the click forgot another one");
+
+    // With the only result gone no row is left for the keyboard.
+    look_for(handle, cx, &last);
+    list_key(handle, cx, "down");
+    pause(cx, READ).await;
+    list_key(handle, cx, "enter");
+    assert_eq!(recent(handle, cx), 0);
+    in_search(handle, cx);
+}
+
 // Once a project is forgotten, the row that forgets the next one is under the
 // keyboard and the pointer. The second of two quick presses was not meant for it.
 async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -384,15 +452,7 @@ async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             draw(handle, cx);
         };
         if search {
-            act(handle, cx, Command::Settings(settings::Command::Open));
-            handle
-                .update(cx, |app, _, cx| {
-                    let query = "forget";
-                    let search = &app.settings_page().unwrap().search;
-                    search.set(query, settings::SEARCH, query.len(), "", cx);
-                })
-                .unwrap();
-            draw(handle, cx);
+            look_for(handle, cx, "forget");
             list_key(handle, cx, "down");
             pause(cx, READ).await;
         }

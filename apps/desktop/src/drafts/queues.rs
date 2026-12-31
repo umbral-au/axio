@@ -3,8 +3,9 @@
 // can load a message into the composer or send it.
 use super::*;
 use crate::project::{Chat, FollowUp, MAX_FOLLOW_UPS};
-pub(super) use crate::storage::queues::Row;
-use crate::storage::queues::{FILE, expired, open, write};
+#[cfg(test)]
+use crate::storage::queues::FILE;
+use crate::storage::queues::{Copies, HeldCopies, Row, available, expired, open, too_many, write};
 use crate::{Axio, Context, Window, decision};
 #[cfg(test)]
 mod tests;
@@ -14,8 +15,16 @@ const SKIPPED: &str = "Some not saved";
 const FAILED: &str = "Not saving";
 const STALE: &str = "Could not update the follow-up copies. Save important text separately.";
 
+pub(super) struct Removed {
+    row: Row,
+    // If deleting the chat made two files fit in one, reopening that file
+    // would lose which messages came from which. Keep the lease until the
+    // deletion has either finished or been undone.
+    split: Option<HeldCopies>,
+}
+
 pub struct Queues {
-    store: Store,
+    store: Copies,
     saved: Vec<Row>,
     // Recovered queues whose saved chat is not open in this window.
     waiting: Vec<Row>,
@@ -25,7 +34,14 @@ pub struct Queues {
 }
 
 // Returns the rows to keep and how many open follow-ups they leave out.
-fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row>, usize) {
+fn collect(
+    store: &Copies,
+    saved: &[Row],
+    returning: Option<&Row>,
+    waiting: &[Row],
+    chats: &[Chat],
+    now: u64,
+) -> (Vec<Row>, usize) {
     let mut rows = waiting.to_vec();
     for chat in chats.iter().filter(|c| !c.follow_ups.is_empty()) {
         let key = chat
@@ -44,8 +60,9 @@ fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row
     let fresh = |item: &FollowUp| {
         !saved
             .iter()
+            .chain(returning)
             .flat_map(|r| &r.items)
-            .any(|old| old.queued == item.queued && old.text == item.text)
+            .any(|old| Arc::ptr_eq(&old.text, &item.text))
     };
     let mut order: Vec<_> = rows
         .iter()
@@ -61,12 +78,12 @@ fn collect(saved: &[Row], waiting: &[Row], chats: &[Chat], now: u64) -> (Vec<Row
     order.sort_unstable();
     let (mut count, mut bytes) = (0, 0);
     let mut skipped = std::collections::BTreeSet::new();
-    for (_, _, r, i) in order {
+    for (fresh, _, r, i) in order {
         let item = &rows[r].items[i];
         if item.private
+            || item.agent.is_some() && !store.can_save_agents()
             || expired(item, now)
-            || count == MAX_COUNT
-            || bytes + item.text.len() > MAX_BYTES
+            || fresh && (count >= MAX_COUNT || bytes + item.text.len() > MAX_BYTES)
         {
             skipped.insert((r, i));
         } else {
@@ -99,14 +116,19 @@ impl Queues {
         like(&self.saved) >= like(&self.waiting) + open.filter(|i| *i == item).count()
     }
 
-    fn save(&mut self, chats: &mut [Chat], now: u64) -> io::Result<usize> {
-        let result = self.update(chats, now);
+    fn save(&mut self, chats: &mut [Chat], now: u64, returning: Option<&Row>) -> io::Result<usize> {
+        let result = self.update(chats, now, returning);
         self.failed = result.is_err();
         self.skipped = *result.as_ref().unwrap_or(&self.skipped);
         result
     }
 
-    fn update(&mut self, chats: &mut [Chat], now: u64) -> io::Result<usize> {
+    fn update(
+        &mut self,
+        chats: &mut [Chat],
+        now: u64,
+        returning: Option<&Row>,
+    ) -> io::Result<usize> {
         // An unchanged queue must not claim a copy that is no longer there.
         self.store.unchanged()?;
         let open = chats.iter_mut().flat_map(|c| &mut c.follow_ups);
@@ -123,8 +145,16 @@ impl Queues {
             row.items.retain(|i| !expired(i, now));
         }
         self.waiting.retain(|row| !row.items.is_empty());
-        let (rows, skipped) = collect(&self.saved, &self.waiting, chats, now);
-        if rows != self.saved {
+        let (rows, skipped) = collect(
+            &self.store,
+            &self.saved,
+            returning,
+            &self.waiting,
+            chats,
+            now,
+        );
+        // A failed move may have written the new file and left the old one.
+        if self.failed || rows != self.saved {
             write(&mut self.store, &rows)?;
             self.saved = rows;
         }
@@ -155,8 +185,8 @@ pub(super) fn owns(chat: &Chat, key: &str) -> bool {
 impl Project {
     // Prunes expired copies and reports the rest. It never restores one.
     pub(super) fn check_queues(&mut self, data: &Path, now: u64) {
-        self.queues_found = FILE.available(data, &self.root)
-            && (open(data, &self.root, now).is_err() || FILE.available(data, &self.root));
+        self.queues_found = available(data, &self.root)
+            && (open(data, &self.root, now).is_err() || available(data, &self.root));
     }
 
     // Returns the follow-ups put in a queue and those waiting for their chat.
@@ -169,12 +199,27 @@ impl Project {
         if self.queues.is_some() {
             return Err(reject());
         }
-        let (store, rows) = open(data, &self.root, now)?;
+        self.restore_queue_copies(now)?;
+        let (store, mut rows) = open(data, &self.root, now)?;
         if !recover && !rows.is_empty() {
             // Another window can save copies after this folder was opened.
             self.queues_found = true;
             return Err(reject());
         }
+        // Until recovery the whole queue belongs to one chat, including
+        // the surplus that only fits in a second file. Keep that key for
+        // deletion and for restoring the copies if deletion fails.
+        let saved = rows.clone();
+        let mut extra = Vec::new();
+        for row in &mut rows {
+            if row.items.len() > MAX_FOLLOW_UPS {
+                extra.push(Row {
+                    chat: None,
+                    items: row.items.split_off(MAX_FOLLOW_UPS),
+                });
+            }
+        }
+        rows.extend(extra);
         let owner = |row: &Row| {
             let key = row.chat.as_ref()?;
             self.work.chats.iter().position(|c| owns(c, key))
@@ -188,7 +233,6 @@ impl Project {
         }) {
             return Err(reject());
         }
-        let saved = rows.clone();
         let mut waiting = Vec::new();
         let mut restored = 0;
         for (row, owner) in rows.into_iter().zip(owners) {
@@ -264,8 +308,8 @@ impl Project {
     // Returns how many open follow-ups have no copy.
     pub fn save_queues(&mut self, now: u64) -> io::Result<usize> {
         match &mut self.queues {
-            Some(active) => active.save(&mut self.work.chats, now),
-            None => Ok(0),
+            Some(active) => active.save(&mut self.work.chats, now, None),
+            None => self.restore_queue_copies(now).map(|()| 0),
         }
     }
 
@@ -283,7 +327,7 @@ impl Project {
 
     /// How many follow-ups of a chat the user has not chosen to recover.
     pub(super) fn unrecovered(&self, data: &Path, key: &str, now: u64) -> io::Result<usize> {
-        if self.queues.is_some() || !FILE.available(data, &self.root) {
+        if self.queues.is_some() || !available(data, &self.root) {
             return Ok(0);
         }
         let (_, rows) = open(data, &self.root, now)?;
@@ -292,34 +336,82 @@ impl Project {
     }
 
     /// Forgets the follow-ups of a chat that is no longer in the window.
-    /// Returns those that the user has not chosen to recover.
+    /// Keeps the old copies available until deletion succeeds.
     pub(super) fn drop_queue(
         &mut self,
         data: &Path,
         key: &str,
         now: u64,
-    ) -> io::Result<Option<Row>> {
-        if self.queues.is_some() {
-            return self.save_queues(now).map(|_| None);
+    ) -> io::Result<Option<Removed>> {
+        let own = |row: &Row| row.chat.as_deref() == Some(key);
+        if let Some(active) = &mut self.queues {
+            let previous = if too_many(&active.saved) {
+                active.saved.iter().find(|row| own(row)).cloned()
+            } else {
+                None
+            };
+            active.save(&mut self.work.chats, now, None)?;
+            return Ok(previous.map(|row| Removed { row, split: None }));
         }
-        if !FILE.available(data, &self.root) {
+        if !available(data, &self.root) {
             return Ok(None);
         }
         let (mut store, mut rows) = open(data, &self.root, now)?;
-        let at = rows.iter().position(|row| row.chat.as_deref() == Some(key));
-        let own = at.map(|at| rows.remove(at));
-        if own.is_some() {
-            write(&mut store, &rows)?;
+        let Some(at) = rows.iter().position(own) else {
+            self.queues_found = store.unreadable || !rows.is_empty();
+            return Ok(None);
+        };
+        let split = too_many(&rows);
+        let row = rows.remove(at);
+        if let Err(error) = write(&mut store, &rows) {
+            // The first file may already have changed. Only this lease knows
+            // which messages belonged to which file before the deletion.
+            rows.insert(at, row);
+            self.queue_undo = Some(Box::new((store, rows)));
+            self.queues_found = true;
+            self.restore_queue_copies(now)?;
+            return Err(error);
         }
-        self.queues_found = !rows.is_empty();
-        Ok(own)
+        self.queues_found = store.unreadable || !rows.is_empty();
+        Ok(Some(Removed {
+            row,
+            split: split.then(|| Box::new((store, rows))),
+        }))
     }
 
-    pub(super) fn return_queue(&mut self, data: &Path, row: Row, now: u64) -> io::Result<()> {
-        let (mut store, mut rows) = open(data, &self.root, now)?;
-        rows.push(row);
-        write(&mut store, &rows)?;
+    pub(super) fn return_queue(
+        &mut self,
+        data: &Path,
+        removed: Removed,
+        now: u64,
+    ) -> io::Result<()> {
+        if let Some(active) = &mut self.queues {
+            return active
+                .save(&mut self.work.chats, now, Some(&removed.row))
+                .map(drop);
+        }
+        let (store, mut rows) = match removed.split {
+            Some(split) => *split,
+            None => open(data, &self.root, now)?,
+        };
+        rows.push(removed.row);
+        self.queue_undo = Some(Box::new((store, rows)));
         self.queues_found = true;
+        self.restore_queue_copies(now)
+    }
+
+    // Retry only the old copies. Recovery remains off until the user asks.
+    fn restore_queue_copies(&mut self, now: u64) -> io::Result<()> {
+        let Some((store, rows)) = self.queue_undo.as_deref_mut() else {
+            return Ok(());
+        };
+        for row in rows.iter_mut() {
+            row.items.retain(|item| !expired(item, now));
+        }
+        rows.retain(|row| !row.items.is_empty());
+        write(store, rows)?;
+        self.queues_found = store.unreadable || !rows.is_empty();
+        self.queue_undo = None;
         Ok(())
     }
 
@@ -349,24 +441,25 @@ impl Project {
     pub fn close_queues(&mut self, now: u64) -> io::Result<usize> {
         let result = self.save_queues(now);
         if let Some(active) = &mut self.queues {
-            active.store.closed = true;
+            active.store.close();
         }
         result
     }
 
     // Finds out whether deletion can succeed before anything is deleted.
-    pub(super) fn preflight_queues(&self, data: &Path) -> io::Result<Option<Store>> {
-        if let Some(active) = &self.queues {
+    pub(super) fn preflight_queues(&mut self, data: &Path) -> io::Result<Option<Copies>> {
+        self.restore_queue_copies(now())?;
+        if let Some(active) = &mut self.queues {
             active.store.preflight_erase()?;
-        } else if FILE.available(data, &self.root) {
-            let store = Store::lock_at(data, &self.root, FILE)?;
+        } else if available(data, &self.root) {
+            let mut store = Copies::lock(data, &self.root)?;
             store.preflight_erase()?;
             return Ok(Some(store));
         }
         Ok(None)
     }
 
-    pub(super) fn erase_queues(&mut self, inactive: Option<Store>) -> io::Result<()> {
+    pub(super) fn erase_queues(&mut self, inactive: Option<Copies>) -> io::Result<()> {
         if let Some(active) = &mut self.queues {
             active.store.erase()?;
         } else if let Some(mut store) = inactive {
@@ -383,11 +476,12 @@ impl Project {
     }
 
     pub fn loses_follow_ups(&self) -> bool {
-        self.work.chats.iter().any(|c| !c.follow_ups.is_empty())
-            && self
-                .queues
-                .as_ref()
-                .is_none_or(|q| q.failed || q.skipped > 0)
+        self.queue_undo.is_some()
+            || self.work.chats.iter().any(|c| !c.follow_ups.is_empty())
+                && self
+                    .queues
+                    .as_ref()
+                    .is_none_or(|q| q.failed || q.skipped > 0)
     }
 
     pub fn waiting_follow_ups(&self, chat: Option<&str>) -> usize {
@@ -564,6 +658,9 @@ impl Axio {
                                 count(waiting)
                             ));
                         }
+                        if self.project().queues.as_ref().is_some_and(|q| q.store.unreadable) {
+                            done.push_str(" One follow-up file could not be read. Axio left it untouched.");
+                        }
                         self.tell_queue(&done);
                         self.watch_queues(window, cx);
                     }
@@ -587,7 +684,8 @@ impl Axio {
                     .await;
                 let live = this.update_in(cx, |app, _, cx| {
                     let p = &mut app.projects[i];
-                    if lease.strong_count() == 0 || p.queues.as_ref().is_none_or(|q| q.store.closed)
+                    if lease.strong_count() == 0
+                        || p.queues.as_ref().is_none_or(|q| q.store.closed())
                     {
                         return false;
                     }

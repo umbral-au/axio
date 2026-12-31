@@ -29,7 +29,8 @@ impl Project {
         };
         mode == agent::Mode::ReadOnly
             && running.next().is_none()
-            && !other.reviewing()
+            && selected.choice.agent.is_none()
+            && !other.needs_folder()
             && other.target().is_some()
             && (selected.session.is_none() || selected.session != other.session)
     }
@@ -92,7 +93,18 @@ impl Axio {
                 "Run the offline fixture?".to_owned(),
                 "The local scripted provider will run through the bundled engine.".to_owned(),
             ),
-            Some(plan) => (
+            Some(choice::Plan::Other(plan)) => {
+                let root = &self.project().root;
+                (
+                    format!("Send to {}?", plan.name()),
+                    format!(
+                        "Project on this device\n{}\n\n{}",
+                        root.display(),
+                        plan.detail_in(root)
+                    ),
+                )
+            }
+            Some(choice::Plan::Own(plan)) => (
                 plan.title(),
                 format!(
                     "{}\n\n{}",
@@ -101,8 +113,17 @@ impl Axio {
                 ),
             ),
         };
-        let choices = if can_review { &MODES[..] } else { &MODES[..1] };
-        if can_review {
+        let choices = match &plan {
+            Some(choice::Plan::Other(plan)) => plan.choices(),
+            _ if can_review => MODES.to_vec(),
+            _ => MODES[..1].to_vec(),
+        };
+        if choices.is_empty() {
+            return self.fail("This agent offers no available mode. Nothing was sent.");
+        }
+        if matches!(plan, Some(choice::Plan::Other(_))) {
+            detail.push_str(&format!("\n\n{}", agents::REMEMBERED));
+        } else if can_review {
             detail.push_str(&format!("\n\n{REMEMBERED}"));
             if self.project().chat().agent.web_search() {
                 detail.push_str(&format!("\n\n{UNSEARCHES}"));
@@ -110,7 +131,7 @@ impl Axio {
         } else {
             detail.push_str("\n\nAnother chat is running in this folder. Both turns must be read only. Each uses its own session.");
         }
-        let decision = decision::ask(&title, &detail, choices.to_vec(), window, cx);
+        let decision = decision::ask(&title, &detail, choices, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let mode = decision.await;
@@ -130,6 +151,36 @@ impl Axio {
                 {
                     app.tell("Draft kept. Wait for the active turn or open Activity.");
                     return cx.notify();
+                }
+                if matches!(plan, Some(choice::Plan::Other(_))) {
+                    // A program or account may have changed while the question was open.
+                    let purpose = models::list::Purpose::Send(message.clone());
+                    app.list_models(purpose, window, cx, move |app, list, window, cx| {
+                        app.capture();
+                        let p = app.project();
+                        if !p.chat().still_says(&message)
+                            || p.chat().agent.session != session
+                            || !p.allows_turn(mode)
+                        {
+                            return app.tell("Draft kept. The chat changed while Axio checked the agent.");
+                        }
+                        let checked = list
+                            .map_err(str::to_owned)
+                            .and_then(|list| list.plan(&p.chat().agent.choice))
+                            .and_then(|plan| plan.with(message.pictures.len()));
+                        let plan = match checked {
+                            Ok(plan) if plan.provider() == provider => plan,
+                            Ok(_) => return app.fail(
+                                "The agent or its account changed. Review it again. Nothing was sent.",
+                            ),
+                            Err(e) => return app.fail(e),
+                        };
+                        let agent = &mut app.project_mut().chat_mut().agent;
+                        let _ = agent.agree(mode);
+                        agent.consent = Some(provider);
+                        app.start_turn(mode, Some(&plan), message, window, cx);
+                    });
+                    return;
                 }
                 // Read only was the one choice while another chat runs, so it
                 // says nothing about the turns after this one.
@@ -168,10 +219,55 @@ impl Axio {
                 self.watch_work(window, cx);
             }
             Err(e) => {
-                self.fail(format!("Could not start the bundled Axio engine. {e}"));
+                self.fail(queue::not_started(e));
                 cx.notify()
             }
         }
+    }
+
+    // Gives back a message whose agent never got it. Only the user sends it.
+    pub(crate) fn give_back(&mut self, i: usize, n: usize, cx: &mut Context<Self>) {
+        if let Some(said) = self.return_message(i, n, cx) {
+            self.tell(said);
+        }
+    }
+
+    pub(crate) fn return_message(
+        &mut self,
+        i: usize,
+        n: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let agent = &self.projects[i].work.chats[n].agent;
+        if !agent.undelivered
+            || self
+                .setting_up
+                .as_ref()
+                .is_some_and(|s| s.awaits(agent.latest_id))
+        {
+            return None;
+        }
+        let here = (i, n) == (self.index, self.project().selected);
+        if here {
+            self.capture_prompt();
+        }
+        let chat = &mut self.projects[i].work.chats[n];
+        let back = chat.take_back()?;
+        let name = chat.agent.history.last().map_or("The agent", |a| a.who());
+        let place = match here {
+            true => String::new(),
+            false => format!(" in “{}”", chat.label()),
+        };
+        let now = match back {
+            true => "It’s back in the message box.",
+            false => "Your newer draft stays, so it’s only in the conversation.",
+        };
+        let said = format!("{name} didn’t get your message{place}. {now}");
+        if here && back {
+            self.fill_chat(cx);
+        }
+        cx.notify();
+        Some(said)
     }
 
     // Leaves the draft and the view alone, since the chat can be off screen.
@@ -198,9 +294,18 @@ impl Axio {
     ) -> std::io::Result<agent::Prepared> {
         let path = executable()?;
         let project = &self.projects[project];
-        let model = plan.map(choice::Plan::model);
-        let mut cmd = agent::command(&path, &project.root, model, mode);
-        if let Some(plan) = plan {
+        let agent = &project.work.chats[chat].agent;
+        check_recipient(agent, plan, &project.root, mode)?;
+        let own = match plan {
+            Some(choice::Plan::Other(other)) => {
+                let cmd = agent::other_command(&path, &project.root);
+                return agent.prepare_other(cmd, mode, other.who(), message);
+            }
+            Some(choice::Plan::Own(own)) => Some(own),
+            None => None,
+        };
+        let mut cmd = agent::command(&path, &project.root, own.map(choice::Own::model), mode);
+        if let Some(plan) = own {
             cmd.args(["--reasoning", plan.reasoning()]);
         }
         // The engine passes this on to the commands it runs.
@@ -222,9 +327,10 @@ impl Axio {
         }
         let (asked, named) = Asked::about(self.project().chat());
         let agent = &self.project().chat().agent;
-        let now = agent
-            .access
-            .map_or("Asks when you send", agent::Mode::label);
+        // The answer still applies if the queue or the model changed. A
+        // waiting message must not start with the old rights instead.
+        let chosen = agent.choice.agent.as_ref().map(|a| a.id.clone());
+        let now = current_access(agent);
         let allowed = agent.allowed().map_or(String::new(), |allowed| {
             format!(", {allowed}. Any choice here takes that back.")
         });
@@ -233,16 +339,12 @@ impl Axio {
         } else {
             String::new()
         };
-        let access = access(&self.project().root);
+        let Some((access, choices)) = access_for(&self.agents, &self.project().root, agent) else {
+            return self.tell("Axio asks what this agent may do when you send a message.");
+        };
         let detail =
             format!("{named}\n\nNow: {now}{allowed}\n\n{access}{search}\n\nThis sends nothing.");
-        let decision = decision::ask(
-            "What may this chat do?",
-            &detail,
-            MODES.to_vec(),
-            window,
-            cx,
-        );
+        let decision = decision::ask("What may this chat do?", &detail, choices, window, cx);
         self.confirming = true;
         cx.spawn_in(window, async move |this, cx| {
             let mode = decision.await;
@@ -251,6 +353,14 @@ impl Axio {
                 let Some(mode) = mode else { return };
                 if let Some(why) = asked.left(app.project().chat()) {
                     app.fail(why);
+                    return cx.notify();
+                }
+                let agent = &app.project().chat().agent;
+                if agent.choice.agent.as_ref().map(|a| &a.id) != chosen.as_ref() {
+                    let now = current_access(agent);
+                    app.fail(format!(
+                        "Nothing changed. This chat now uses another agent. Access is set to “{now}”. Choose again."
+                    ));
                     return cx.notify();
                 }
                 app.focus_editor(window, cx);
@@ -343,4 +453,110 @@ pub(super) fn access(root: &std::path::Path) -> String {
     } else {
         format!("{ACCESS}\n\n{NO_GIT}")
     }
+}
+
+fn current_access(agent: &agent::Agent) -> &'static str {
+    agent
+        .access
+        .map_or("Asks when you send", agent::Mode::label)
+}
+
+type Modes = Vec<(&'static str, agent::Mode)>;
+
+fn access_for(
+    known: &agents::Agents,
+    root: &Path,
+    agent: &agent::Agent,
+) -> Option<(String, Modes)> {
+    let Some(other) = &agent.choice.agent else {
+        return Some((access(root), MODES.to_vec()));
+    };
+    if known.checking || known.problem.is_some() || !known.here(root) {
+        return None;
+    }
+    let plan = agents::Plan::new(other, &known.found).ok()?;
+    let modes = plan.choices();
+    (!modes.is_empty()).then(|| (plan.detail_in(root), modes))
+}
+
+#[test]
+fn changing_access_never_offers_another_agents_permissions() {
+    use crate::agent::Mode;
+    let root = crate::project::fixture();
+    let other = crate::project::fixture();
+    let mut agent = agent::Agent::default();
+    let mut known = agents::Agents::default();
+    let (words, modes) = access_for(&known, &root, &agent).unwrap();
+    assert!(words.contains(ACCESS));
+    assert_eq!(modes, MODES);
+    let codex = agents::tests::found("codex", "Codex", "ready");
+    agent.choice.agent = Some(codex.agent.clone());
+    assert!(access_for(&known, &root, &agent).is_none());
+    known.for_test(&root, vec![codex]);
+    assert!(access_for(&known, &other, &agent).is_none());
+    let (words, modes) = access_for(&known, &root, &agent).unwrap();
+    assert!(words.contains(agents::ASKS) && !words.contains(ACCESS));
+    assert_eq!(modes, [("Review actions", Mode::Review)]);
+    known.checking = true;
+    assert!(access_for(&known, &root, &agent).is_none());
+}
+
+#[derive(Debug)]
+pub(super) struct Refusal(String);
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+fn check_recipient(
+    agent: &agent::Agent,
+    plan: Option<&choice::Plan>,
+    root: &Path,
+    mode: agent::Mode,
+) -> std::io::Result<()> {
+    let refused = |why| std::io::Error::other(Refusal(why));
+    match (&agent.choice.agent, plan) {
+        (None, Some(choice::Plan::Own(_)) | None) => Ok(()),
+        (Some(chosen), Some(choice::Plan::Other(other)))
+            if other.id() == chosen.id && agent.agreed(other.recipient()) == Some(mode) =>
+        {
+            other.check_in(root, mode).map_err(refused)
+        }
+        _ => Err(refused("Review this agent before sending.".into())),
+    }
+}
+
+#[test]
+fn the_last_check_never_falls_back_to_a_different_agent() {
+    use crate::agent::Mode;
+    let dir = crate::project::fixture();
+    let root = &*dir;
+    let mut agent = agent::Agent::default();
+    assert!(check_recipient(&agent, None, root, Mode::Review).is_ok());
+    let codex = agents::tests::found("codex", "Codex", "ready");
+    agent.choice.agent = Some(codex.agent);
+    let refused = check_recipient(&agent, None, root, Mode::Review).unwrap_err();
+    assert_eq!(
+        queue::not_started(refused),
+        "Review this agent before sending."
+    );
+    let plan = choice::Plan::Other(Box::new(agents::tests::running_plan().in_folder(root)));
+    let _ = agent.agree(Mode::Review);
+    agent.consent = Some(plan.provider().into());
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_err());
+    agent.choice.agent = Some(agents::tests::found("reef", "Reef", "ready").agent);
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_ok());
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::ReadOnly).is_err());
+    let other = crate::project::fixture();
+    let refused = check_recipient(&agent, Some(&plan), &other, Mode::Review).unwrap_err();
+    assert_eq!(
+        queue::not_started(refused),
+        "The folder or its settings changed. Send again to review them."
+    );
+    agent.consent = None;
+    assert!(check_recipient(&agent, Some(&plan), root, Mode::Review).is_err());
 }

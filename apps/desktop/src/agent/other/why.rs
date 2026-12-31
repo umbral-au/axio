@@ -8,19 +8,42 @@ const MIDDLE: &str = " ended in the middle of the turn.";
 const UNKNOWN: &str = " Axio can’t tell whether your message arrived.";
 
 impl Answer {
+    /// What still needs saying beside the message itself.
+    pub fn delivery_label(&self) -> Option<Delivery> {
+        match self.other.as_ref()?.message {
+            Some(Delivery::NotArrived) => Some(Delivery::NotArrived),
+            Some(Delivery::Unknown) if self.cause.is_empty() => Some(Delivery::Unknown),
+            // Stop can leave no receipt, even with a warning about a command.
+            None if self.status == "Stopped" && self.session.is_some() => Some(Delivery::Unknown),
+            _ => None,
+        }
+    }
+
     /// Adds what may go on after a turn's process that ended without a report.
     /// What outlives that one ends only the agent and what is in its group. An
     /// agent can give a command a group of its own, except on Windows, where
     /// the system ends them all.
     pub(in crate::agent) fn unreported(&mut self) {
-        let Some(other) = self.other.as_ref().filter(|it| cfg!(unix) && it.begun) else {
+        let Some(other) = &self.other else {
             return;
         };
-        let message = match other.message {
-            Some(Delivery::Unknown) => format!("{UNKNOWN} It wasn’t sent again."),
-            _ => String::new(),
-        };
-        let said = format!("{}{message} {OUTLIVES}", self.cause);
+        let may_run = cfg!(unix) && other.begun && !other.unsent();
+        // With no explanation the transcript labels the message itself.
+        let uncertain = other.message == Some(Delivery::Unknown);
+        if !may_run && (!uncertain || self.cause.is_empty()) {
+            return;
+        }
+        let mut said = self.cause.to_string();
+        if uncertain {
+            if said.is_empty() {
+                said.push_str(UNKNOWN);
+            }
+            said.push_str(" It wasn’t sent again.");
+        }
+        if may_run {
+            said.push(' ');
+            said.push_str(OUTLIVES);
+        }
         self.cause = said.trim_start().to_owned().into();
     }
 }
@@ -38,13 +61,26 @@ impl Other {
     // the message, a later word may still have arrived. Answers to its
     // questions count here too. The turn's process goes only by the message
     // and later words.
-    fn unsent(&self) -> bool {
+    pub(in crate::agent) fn unsent(&self) -> bool {
         let not = |state| state == Delivery::NotArrived;
         self.message.is_some_and(not) && self.words.iter().all(|word| not(word.state))
     }
 
     /// Why a turn that did not complete ended, and what to do next.
     pub(in crate::agent) fn cause(&self, status: &str, hint: Option<&'static str>) -> String {
+        let mut said = self.reason(status, hint);
+        let next = self.failure.as_ref().map_or("", |failure| &failure.next);
+        if self.message == Some(Delivery::Unknown) && (!said.is_empty() || !next.is_empty()) {
+            said.push_str(UNKNOWN);
+        }
+        if !next.is_empty() {
+            said.push(' ');
+            said.push_str(next);
+        }
+        said.trim_start().into()
+    }
+
+    fn reason(&self, status: &str, hint: Option<&'static str>) -> String {
         let name = &self.name;
         let Some(failure) = &self.failure else {
             return match status {
@@ -65,7 +101,7 @@ impl Other {
         };
         // The turn's process ended it for a reason of its own, and says which.
         if matches!(status, "Stopped" | UNSURE) {
-            return [&*failure.error, &failure.next].join(" ").trim().into();
+            return failure.error.clone();
         }
         let mut said = match failure.cause.as_str() {
             cause::NOT_INSTALLED => format!("{name} isn’t on this computer."),
@@ -106,15 +142,8 @@ impl Other {
             _ if failure.error.is_empty() => format!("{name} gave up without a reason."),
             _ => format!("{name} could not finish: {}", failure.error),
         };
-        // Said only with the proof for it.
-        said.push_str(match self.message {
-            _ if self.unsent() => " Nothing was sent.",
-            Some(Delivery::Unknown) => UNKNOWN,
-            _ => "",
-        });
-        if !failure.next.is_empty() {
-            said.push(' ');
-            said.push_str(&failure.next);
+        if self.unsent() {
+            said.push_str(" Nothing was sent.");
         }
         said
     }

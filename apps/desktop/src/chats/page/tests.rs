@@ -429,7 +429,10 @@ fn a_turn_that_joins_an_open_chat_leaves_its_page() {
         turns: 2,
         state: "ready",
         modified: String::new(),
-        agent: Some("Harbour".into()),
+        agent: Some(crate::agents::Other {
+            id: "harbour-1".into(),
+            name: "Harbour".into(),
+        }),
     };
     let mut p = Project::default();
     let at = p.restore(row, Vec::new());

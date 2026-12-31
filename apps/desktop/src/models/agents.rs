@@ -1,9 +1,13 @@
 //! The other coding agents that can work in a chat: programs that the user
 //! installed and signed in to. The bundled CLI looks for them and asks each
 //! for its version and sign-in when the user opens the list, chooses
-//! Check again or tries to send without a model. The check starts no chat.
+//! Check again or tries to send without a model. A send to another
+//! agent checks that program again before starting the turn.
 use super::*;
+use crate::agent::{Mode, Who};
+mod plan;
 use axio_protocol::review_text::hidden;
+pub use plan::Plan;
 use serde_json::{Value, json};
 use std::{ffi::OsString, sync::Arc};
 mod list;
@@ -19,11 +23,16 @@ const NAME: usize = 100;
 /// The folder of the made-up programs in a window trial.
 #[cfg(any(test, feature = "navigation-trial"))]
 const TRIAL: &str = "AXIO_TRIAL_AGENTS";
+const PROGRAM: usize = 4096;
+/// What a turn that asks means for an agent which Axio does not hold back.
+pub const ASKS: &str =
+    "Axio shows you what this agent asks. It may do other things without asking.";
+pub const REMEMBERED: &str = "Axio remembers your answer for this chat. It asks again if the program’s place changes or the agent reports a different kind of account or plan. Axio can see only the account type and plan the agent reports. It can’t tell two accounts on the same plan apart.";
 const BAD: &str = "Axio’s list of other agents was not understood.";
 
 /// Who works in a chat, if not Axio's own agent. The id says which agent it
 /// is, and the name is only for people.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Other {
     pub id: String,
     pub name: String,
@@ -55,12 +64,32 @@ impl Other {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && !id.starts_with('-')
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+const UNKNOWN_ACCOUNT: &str = "Axio can’t tell what kind of account you use.";
+
+fn account(doc: &Value) -> Option<String> {
+    let plan = visible(&doc["plan"]);
+    let kind = match doc["account"].as_str()? {
+        "subscription" => "a subscription",
+        "api_key" => "an API key",
+        _ => {
+            return Some(match plan {
+                Some(plan) => format!("{UNKNOWN_ACCOUNT} The reported plan is {plan}."),
+                None => UNKNOWN_ACCOUNT.into(),
+            });
+        }
+    };
+    Some(match plan {
+        Some(plan) => format!("It signs in with {kind}, {plan}."),
+        None => format!("It signs in with {kind}."),
+    })
 }
 
 // Text of another program that is short and shows all that it holds.
@@ -91,6 +120,15 @@ pub struct Found {
     next: Option<String>,
     /// Whether the user can sign in to it from here.
     pub can_sign_in: bool,
+    kind: String,
+    /// The absolute path of the program that would run.
+    program: Option<String>,
+    /// How its account pays, as far as the program tells it.
+    account: Option<String>,
+    modes: Vec<Mode>,
+    /// Whether its own sandbox keeps a turn that only reads from writing.
+    sandboxed: bool,
+    pictures: bool,
 }
 
 // The agent list and turn notices show plain text.
@@ -112,7 +150,26 @@ impl Found {
     fn read(line: &str) -> Option<Self> {
         let doc: Value = serde_json::from_str(line).ok()?;
         let agent = Other::read(&doc)?;
+        let kind = doc["kind"].as_str().unwrap_or(&agent.id);
+        let modes = doc["modes"].as_array().into_iter().flatten();
         Some(Self {
+            kind: kind.to_owned(),
+            program: doc["program"]
+                .as_str()
+                .filter(|path| path.len() <= PROGRAM && !path.contains(hidden))
+                .filter(|path| Path::new(path).is_absolute())
+                .map(str::to_owned),
+            account: account(&doc),
+            modes: modes
+                .filter_map(|mode| match mode.as_str()? {
+                    "read" if kind != "codex" && agent.id != "codex" => Some(Mode::ReadOnly),
+                    "review" => Some(Mode::Review),
+                    "alone" => Some(Mode::Alone),
+                    _ => None,
+                })
+                .collect(),
+            sandboxed: doc["can"]["read_only"] == true,
+            pictures: doc["can"]["pictures"] == true,
             can_sign_in: agent.sign_in().is_some() && doc["sign_in"].as_str() == agent.sign_in(),
             agent,
             state: match doc["state"].as_str()? {
@@ -227,7 +284,7 @@ fn parse(text: &str) -> Result<Vec<Found>, &'static str> {
 
 // Trials and tests see only the programs they made up, never the ones that
 // the person who runs them has.
-fn search_path() -> Option<OsString> {
+pub(crate) fn search_path() -> Option<OsString> {
     #[cfg(any(test, feature = "navigation-trial"))]
     return Some(std::env::var_os(TRIAL).unwrap_or_default());
     #[cfg(all(unix, not(any(test, feature = "navigation-trial"))))]
@@ -236,7 +293,11 @@ fn search_path() -> Option<OsString> {
     std::env::var_os("PATH")
 }
 
-fn look(exe: &Path, root: &Path, path: Option<OsString>) -> Result<Vec<Found>, &'static str> {
+pub(super) fn look(
+    exe: &Path,
+    root: &Path,
+    path: Option<OsString>,
+) -> Result<Vec<Found>, &'static str> {
     let mut cmd = saved::base(exe, root);
     if let Some(path) = path {
         cmd.env("PATH", path);
@@ -272,7 +333,7 @@ pub struct Agents {
 }
 
 impl Agents {
-    pub(super) fn here(&self, root: &Path) -> bool {
+    pub(crate) fn here(&self, root: &Path) -> bool {
         self.root.as_deref().is_some_and(|path| path == root)
     }
 

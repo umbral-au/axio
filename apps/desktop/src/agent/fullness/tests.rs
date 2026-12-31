@@ -157,6 +157,21 @@ fn only_the_latest_look_at_the_models_says_what_the_default_is() {
     }
 }
 
+#[test]
+fn a_check_of_another_agent_cannot_replace_a_look_at_the_default_model() {
+    use crate::models::{choice::Choice, list::checking_default};
+    use std::sync::Arc;
+    let mut project = crate::project::Project::default();
+    let mut choice = Choice::default();
+    let own = Arc::new(());
+    checking_default(&mut project, &own, Some(&choice));
+    assert_eq!(project.work.look.as_ptr(), Arc::as_ptr(&own));
+    choice.agent = Some(crate::agents::tests::found("reef", "Reef", "ready").agent);
+    let other = Arc::new(());
+    checking_default(&mut project, &other, Some(&choice));
+    assert_eq!(project.work.look.as_ptr(), Arc::as_ptr(&own));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_turn_sent_here_says_what_the_default_stands_for() {

@@ -47,14 +47,13 @@ pub use lifetime::{UNHEARD, unheard};
 pub use news::{Named, News, Note};
 pub use other::{Delivery, Helper, LONG_PLAN, Other, Progress, Task};
 pub use questions::{CHOICES, Choice, Questions};
-pub use report::named;
 pub(crate) use report::one_line;
 use report::{
     blocked, cause, declined, evidence, grouped, hint, money, only_reads, retrying, spent,
     unreviewable, wait, without_notes,
 };
-pub use run::{expire, left};
-pub use start::command;
+pub use run::{Who, expire, left};
+pub use start::{command, other_command};
 
 pub(crate) mod redact;
 pub(super) use axio_protocol::review_text;
@@ -79,7 +78,7 @@ const UNSURE: &str = "Ended";
 const UNCHECKED: &str = "May still be working";
 const OVERLONG: &str = "Event too long";
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     ReadOnly,
     Review,
@@ -335,6 +334,8 @@ pub struct Agent {
     elapsed_seconds: u64,
     last_update: u64,
     pub history: Vec<Answer>,
+    /// Only this window can return a message that it took from its draft.
+    pub undelivered: bool,
     pub session: Option<String>,
     // Choices made in this chat count even when they match what it inherited.
     pub configured: bool,

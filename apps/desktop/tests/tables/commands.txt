@@ -13,8 +13,7 @@
 # ReviewTask. The order of the steps, and what comes after a command. For those
 # see act.txt and the other window trials.
 
-SavePreferences: page stays
-ClearPreferences: page stays
+ResetSettings: page stays
 RememberProject: as usual
 Resume: as usual
 ResumeAll: as usual

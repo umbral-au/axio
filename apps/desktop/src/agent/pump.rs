@@ -150,8 +150,28 @@ impl Agent {
                         "Tool refused" | "Turn failed" => answer.why,
                         _ => None,
                     };
-                    answer.cause = match &answer.other {
-                        Some(other) => other.cause(answer.status, hint).into(),
+                    // The engine records turn.started before starting an agent.
+                    // An unreadable stream is not proof of non-delivery.
+                    answer.cause = match &mut answer.other {
+                        Some(other) => {
+                            if other.message != Some(Delivery::Arrived)
+                                && (f.error.is_some()
+                                    || other.message.is_none()
+                                        && answer.session.is_some()
+                                        && answer.status != "Stopped")
+                            {
+                                other.message = Some(Delivery::Unknown);
+                            }
+                            self.undelivered = f.sent.is_none()
+                                && (other.message == Some(Delivery::NotArrived)
+                                    || answer.session.is_none() && other.message.is_none());
+                            if other.unsent() && answer.status == "Incomplete reply" {
+                                answer.status = "Turn failed";
+                                format!("Axio lost touch with {}.", other.name).into()
+                            } else {
+                                other.cause(answer.status, hint).into()
+                            }
+                        }
                         None => cause(answer.status, answer.stop, hint).into(),
                     };
                     // Nobody knows what a record says that cannot be read.

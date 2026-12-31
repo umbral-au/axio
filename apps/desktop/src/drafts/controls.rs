@@ -72,7 +72,7 @@ impl Axio {
             "Store unsent prompts and unsaved edits {storage} in Axio’s data folder. \
              Copies expire after seven days and are cleaned up on next open. \
              Large or sensitive drafts may be skipped. Some secrets can still be saved.\n\n\
-             Include layout to reopen up to 16 tabs and restore paths, cursors and pane sizes. \
+             Include layout to reopen up to 16 tabs and restore paths, cursors and, until you choose your own, pane sizes. \
              Drafts only removes saved layout data. Recovery never sends or saves your edits."
         );
         let (title, detail) = if remove {
@@ -170,7 +170,11 @@ impl Axio {
         match self.project_mut().enable_recovery(data, restore, panes) {
             Err(_) => self.fail("Recovery paused. Check for unsaved edits, missing files, another window or an unsafe recovery folder."),
             Ok(n) => {
-                if layout && restore && let Some(panes) = self.project().panes {
+                if layout
+                    && restore
+                    && self.takes_copied_sizes()
+                    && let Some(panes) = self.project().panes
+                {
                     self.apply_panes(panes);
                 }
                 if n > 0 || (layout && restore) {

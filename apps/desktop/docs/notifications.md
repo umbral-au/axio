@@ -57,7 +57,7 @@ close it. With all three off, Axio looks at no chat for this and asks the
 system nothing. It only stays ready to receive a click.
 
 Your choice is saved at once in `desktop/notifications` in Axio's data
-folder. **Clear saved preferences** switches all three off. Axio never
+folder. **Reset settings…** switches all three off. Axio never
 changes a file from a newer version, and replaces a damaged one only when
 you choose again. If your choice can't be saved, the row reads **On until
 Axio closes**.

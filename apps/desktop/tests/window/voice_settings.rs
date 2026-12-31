@@ -1,7 +1,7 @@
 #[cfg(feature = "voice-local")]
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, interaction, list_key};
 #[cfg(feature = "voice-local")]
-use crate::{settings, voice};
+use crate::voice;
 
 #[cfg(feature = "voice-local")]
 pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -15,24 +15,20 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
             assert!(!app.voice_controls && !app.recording && !app.replies.busy());
             app.act(Command::Voice(voice::Command::Toggle), window, cx);
             app.act(
-                Command::Settings(settings::Command::SavePreferences),
-                window,
-                cx,
-            );
-            app.act(
                 Command::Voice(voice::Command::ToggleShortReplies),
                 window,
                 cx,
             );
             assert!(app.replies.short);
+            app.replies.short = false;
             app.load_preferences();
-            assert!(!app.replies.short && app.voice.active.is_none() && !app.recording);
-            app.act(
-                Command::Settings(settings::Command::ClearPreferences),
-                window,
-                cx,
-            );
-
+            assert!(app.replies.short && app.voice.active.is_none() && !app.recording);
+        })
+        .unwrap();
+    super::access::reset(handle, cx).await;
+    handle
+        .update(cx, |app, window, cx| {
+            assert!(!app.replies.short);
             // Another action ends a hold. It reports the loss once, and the
             // next action clears it.
             let here = crate::voice::Target {

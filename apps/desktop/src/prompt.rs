@@ -147,6 +147,11 @@ impl Axio {
             Command::QueueFollowUp | Command::NextFollowUp | Command::LoadFollowUp(_) => {
                 let queue = matches!(cmd, Command::QueueFollowUp);
                 let project = self.project_mut();
+                let names = match &cmd {
+                    Command::LoadFollowUp(item) => project.chat().queued_for(item.index),
+                    Command::NextFollowUp => project.chat().queued_for(0),
+                    _ => None,
+                };
                 let result = match cmd {
                     Command::LoadFollowUp(item) => project.load_follow_up(Some(&item)),
                     Command::QueueFollowUp => project.chat_mut().queue(),
@@ -163,6 +168,8 @@ impl Axio {
                         self.display_chat(window, cx);
                         if queue {
                             self.tell_queued(window, cx);
+                        } else if let Some(names) = names {
+                            self.tell_queue(&format!("{names}. Draft loaded. Nothing sent."));
                         } else {
                             self.tell_queue("Follow-up loaded for review.");
                         }

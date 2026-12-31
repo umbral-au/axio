@@ -349,3 +349,26 @@ fn heads_with_the_same_name_have_different_element_ids() {
     let ids: std::collections::BTreeSet<_> = heads(&p).iter().map(Head::element_id).collect();
     assert_eq!(ids.len(), 4);
 }
+
+#[test]
+fn the_list_says_what_starts_a_new_chat_before_the_choice() {
+    let known = known(&[
+        found("a", "Reef", "ready"),
+        found("b", "Bay", "ready"),
+        found("c", "Cove", "not_installed"),
+    ]);
+    let selected = chose("a", "Reef");
+    let p = picker(models(), &selected, &known);
+    let starts = |p: &Picker, name: &str| row(p, name).hint.starts_with("Starts a new chat");
+    assert!(!starts(&p, "Its own default, Bay"));
+    let mut p = for_chat(models(), &selected, &known, true);
+    assert!(starts(&p, "Default model"));
+    assert!(starts(&p, "Its own default, Bay"));
+    assert!(!starts(&p, "Its own default, Reef"));
+    assert!(!starts(&p, "Check again, Cove"));
+    search(&mut p, "openai:unlisted");
+    assert!(starts(&p, "openai:unlisted"));
+    let (list, rows) = p.shown_mut::<Everyone>().unwrap();
+    list.renew(rows, &selected, &known, "");
+    assert!(starts(&p, "Its own default, Bay"));
+}

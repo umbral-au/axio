@@ -231,6 +231,44 @@ Desktop keeps the last agent beside the last Axio model. It leaves a newer
 file or one it could not read in full alone. The regular window still uses
 only the Axio model and offers no other agents.
 
+In that trial the first message needs an answer for this chat. The
+[question](../../apps/desktop/src/models/agents/plan.rs) names the program
+and the folder, lists only the modes that program offers and explains
+which rules it follows. With Work without asking, Axio can hold back
+a change to a file with unsaved edits only if the agent first asks to
+make it. The question says when the account type is unknown and
+that the agent uses its own default model. Desktop checks again after the
+answer and before each later message. A change in the path to the
+program, the target of a link, the available permissions, the kind of
+account or its plan
+ends that consent. An update in place leaves the path unchanged. Two
+accounts on the same plan can look the same to Axio. A new worktree
+gets its own check after set-up. The question names each `.codex`
+folder from the opened folder through the nearest folder with a
+`.git` file or directory. Without one, Axio checks only the opened
+folder. It reads no settings. Codex’s own settings can extend the search.
+If the list of folders changes before launch, the draft stays in place.
+
+Changing agents after a conversation has begun starts a new chat with
+the draft and its pictures. The transcript and [queued messages](desktop/queues.md)
+stay in the first chat. A saved chat keeps its agent by ID. Desktop
+does not open a chat with an unreadable agent as one of its own.
+
+Desktop gives back an unsent message once, including its pictures,
+only in the window that took it from the draft. It needs proof that the
+agent never started or a matching delivery report saying the message
+did not arrive. This also applies when the report comes during closing
+and the window stays open because Desktop could not save the choice to
+keep working. A newer draft stays in place. If several messages
+come back at once, one notice says how many did not arrive.
+
+A missing or conflicting report after the turn began leaves delivery
+uncertain unless the agent already confirmed receipt. A later unreadable
+event still pauses the queue but cannot take back that confirmation.
+Desktop never retries such a message on its own. On restart a recorded
+failure to deliver appears beside the full, selectable message in the
+conversation. It leaves the draft alone.
+
 The [tests](../../apps/cli/tests/cli/agent/turn.rs) drive the built command with a
 made-up agent that follows a script in the protocol of each driver, on a
 search path that holds nothing else. They run on macOS, Linux and Windows,

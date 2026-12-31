@@ -3,6 +3,7 @@ use super::*;
 pub mod api_key;
 mod list;
 mod page;
+mod reset;
 mod view;
 pub(crate) use list::Section;
 #[cfg(feature = "window-trial")]
@@ -16,8 +17,7 @@ use rules::{OnList, OnPage, Rules};
 
 #[derive(Clone)]
 pub enum Command {
-    SavePreferences,
-    ClearPreferences,
+    Reset,
     KeepPlace,
     ReturnKey,
     Open,
@@ -38,11 +38,9 @@ impl areas::Act for Command {
                 _ => OnList::Closes,
             },
             page: match self {
-                Command::Open
-                | Command::Visit(_)
-                | Command::Section(_)
-                | Command::SavePreferences
-                | Command::ClearPreferences => OnPage::Stays,
+                Command::Open | Command::Visit(_) | Command::Section(_) | Command::Reset => {
+                    OnPage::Stays
+                }
                 Command::ReturnKey if open.settings => OnPage::Stays,
                 _ => OnPage::Closes,
             },
@@ -108,9 +106,7 @@ impl Axio {
             Command::Open => self.open_settings(window, cx),
             Command::Visit(name) => self.visit_setting(&name, window, cx),
             Command::Section(title) => self.choose_section(title, window, cx),
-            Command::SavePreferences | Command::ClearPreferences => {
-                self.save_preferences(matches!(cmd, Command::ClearPreferences))
-            }
+            Command::Reset => self.reset_settings(window, cx),
             Command::KeepPlace => self.keep_place(window, cx),
             Command::ReturnKey => self.toggle_return_key(),
             Command::ApiKey(provider) => self.api_key(provider, None, window, cx),
