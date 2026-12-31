@@ -13,8 +13,8 @@ pub(super) fn face(
     let control = row();
     #[cfg(feature = "navigation-trial")]
     let control = control.on_children_prepainted(runner::watch(id.clone()));
-    control
-        .id(id)
+    let control = control
+        .id(id.clone())
         .role(Role::Button)
         .aria_label(label.clone())
         .focusable()
@@ -38,7 +38,10 @@ pub(super) fn face(
         .when_some(glyph.into(), |s, glyph| s.child(icon(glyph)))
         .when(!label.is_empty(), |d| {
             d.child(div().min_w_0().truncate().child(label))
-        })
+        });
+    #[cfg(feature = "navigation-trial")]
+    let control = control.child(runner::whole(id));
+    control
 }
 
 pub(crate) fn button(

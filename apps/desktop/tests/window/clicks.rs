@@ -17,7 +17,7 @@ const OTHER: &str = "keys-other.txt";
 
 thread_local! {
     static BUTTONS: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
-    // All that stands in it, not only what comes first.
+    // The button itself, not what comes first in it.
     static WHOLE: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
     // What a list covers.
     static BELOW: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
@@ -56,14 +56,19 @@ pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut Ap
     move |items, _, _| {
         if let Some(first) = items.first() {
             BUTTONS.with_borrow_mut(|all| all.push((id.clone(), *first)));
-            let all = items.iter().fold(*first, |all, it| all.union(it));
-            // What measures the place of a tip lies over the other parts and
-            // leaves out only the edge.
-            let covers = items.len() > 1 && items.contains(&all);
-            let whole = all.dilate(px(if covers { 2. } else { 9. }));
-            WHOLE.with_borrow_mut(|all| all.push((id.clone(), whole)));
         }
     }
+}
+
+/// Goes last into a button and is as large as it is, with the edge of 2 px.
+pub fn whole(id: ElementId) -> impl gpui::IntoElement {
+    use gpui::Styled as _;
+    let note = move |at, _: &mut Window, _: &mut App| {
+        WHOLE.with_borrow_mut(|all| all.push((id.clone(), at)));
+    };
+    gpui::canvas(note, |_, _, _, _| {})
+        .absolute()
+        .inset(px(-2.))
 }
 
 /// Each whole button, with its edge and the space at both ends.
