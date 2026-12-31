@@ -198,7 +198,7 @@ impl Axio {
                     .child("Send");
                 label_tip(label, self.send_tip(), cx)
             } else {
-                let send = button_in(
+                button_in(
                     PRIMARY,
                     "send",
                     "Send",
@@ -217,8 +217,9 @@ impl Axio {
                         "Send for confirmation"
                     },
                     self.send_said()
-                ));
-                words_tip(send, self.send_tip(), cx)
+                ))
+                // Only read aloud. A tip would cover the end of the draft just before it goes.
+                .aria_description(self.send_tip())
             });
         controls
     }

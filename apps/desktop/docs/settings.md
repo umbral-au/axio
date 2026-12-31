@@ -116,8 +116,9 @@ open the focused item. Moving focus leaves the open file and chat alone.
 Rest the pointer on a button that shows only a picture, or on one with keys
 that its text doesn't name. Axio shows what the button does and which keys do
 the same. It leaves the keys out where they do something else, such as Ctrl+J
-in a shell on Windows and Linux. A screen reader says both. **Send** says which
-keys send and make a new line in the message box.
+in a shell on Windows and Linux. A screen reader says both. While the message
+box is empty, **Send** says which keys send and make a new line there. Once you
+typed something, only a screen reader says it, so nothing covers your draft.
 
 The sidebar slides when you show or hide it. If you ask your Mac to reduce
 motion, or turn off animation effects in Windows, it doesn't. Axio reads the

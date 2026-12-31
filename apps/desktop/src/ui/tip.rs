@@ -49,18 +49,9 @@ pub(crate) fn label_tip(
     words: impl Into<SharedString>,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    words_tip(label.role(Role::Label), words, cx)
-}
-
-/// The same for a control that has its name already and says more in its tip than its name and keys.
-pub(crate) fn words_tip(
-    control: Stateful<Div>,
-    words: impl Into<SharedString>,
-    cx: &mut Context<Axio>,
-) -> Stateful<Div> {
     let words = words.into();
-    let control = control.aria_description(words.clone());
-    with_tip(control, words, None, cx)
+    let label = label.role(Role::Label).aria_description(words.clone());
+    with_tip(label, words, None, cx)
 }
 
 fn with_tip(

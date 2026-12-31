@@ -36,7 +36,7 @@ use room::{CHROME, Fit, Heading, PROMPT_CHROME, Rows, chat_layout};
 pub(crate) use room::{clamp_height, dock_width, sidebar_width, terminal_height};
 pub(crate) use sidebar::{chat_names, page_row};
 use terminal::terminal_cell;
-pub(crate) use tip::{keys_tip, label_tip, tip, words_tip};
+pub(crate) use tip::{keys_tip, label_tip, tip};
 
 use page::Page;
 pub(crate) use theme::*;

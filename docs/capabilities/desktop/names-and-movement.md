@@ -6,8 +6,9 @@ This capability belongs to [AUT-037](README.md).
   short wait, beside the control and inside the window. Name a key only if it
   works where the keyboard is. A button with a text has this only for its keys.
   Say the same name to a screen reader. A label without a command can say more
-  in the same way, and Send says which key sends and which makes a new line in
-  the message box.
+  in the same way. Send says which key sends and which makes a new line in the
+  message box, but shows that only while the box is empty, so that nothing
+  covers a draft before it goes.
   Show nothing over a request or a question, and end with a press, scrolling or
   another chat.
 - **Movement.** Slide the sidebar within about 120 ms. Count a click at once,

@@ -128,8 +128,9 @@ Two small files in [ui](../../../apps/desktop/src/ui.rs) do this for every contr
   which adds the tip, and a test fails for a plain `button` without a text. With a text, it
   only has a tip while its command has keys, and so does a control given to `keys_tip`.
   For a label that runs no command, `label_tip(label, "50 of 100 pages", cx)` shows those
-  words in the same way and has them read after the label's own text. `words_tip` does that for
-  a control that has its name already, such as Send, whose tip says both keys of the message box.
+  words in the same way and has them read after the label's own text. The empty Send does that
+  with both keys of the message box. With a draft, Send only has them read, because a tip would
+  cover the end of the draft.
 - [motion.rs](../../../apps/desktop/src/ui/motion.rs) moves what opens and closes. Use
   `glide(name, open, still, element, draw)`, where `draw` places the element for a value
   from 0 to 1. State changes at once and only the picture follows, so a click never waits.

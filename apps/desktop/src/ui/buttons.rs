@@ -309,8 +309,8 @@ mod tests {
         for command in [("Files", "QuickOpen"), ("Turns", "Stop"), ("Sidebar", "")] {
             assert!(known.contains(&command), "{command:?}");
         }
-        // These show the key in their text, have a tip of their own, or belong to a card or to the voice
-        // row, where no tip comes.
+        // These show the key in their text or beside it, or belong to a card or to the voice row, where
+        // no tip comes.
         let apart = [
             (
                 "chats/sidebar.rs",
