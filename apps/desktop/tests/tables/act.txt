@@ -241,7 +241,7 @@ Files: list=none, pane=files, keyboard=ProjectFiles
 Changes: list=none, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
 Compare: list=none, keyboard=FileEditor
 CompareScope.Staged: list=none, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
-ChangedLines: list=none, message=“Open Changes and select a comparison with added lines first.”, keyboard=FileEditor
+ChangedLines: message=“Open Changes and select a comparison with added lines first.”
 ReviewDraft: list=none, keyboard=FileEditor
 HideDock: list=none, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 Editor: list=none, keyboard=FileEditor
@@ -253,7 +253,7 @@ FollowUps: list=empty, keyboard=Picker FollowUps
 FollowUpRecovery: list=none, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, keyboard=Picker DraftPicker
 SendInWorktree: list=none, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: list=none, keyboard=FileEditor
+Dismiss: nothing
 Project.Scratchpad: list=none, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: list=none, folded=true, keyboard=FileEditor
 File: list=none, file=chart.txt, keyboard=FileEditor
@@ -829,7 +829,7 @@ FollowUps: list=empty, find=none, keyboard=Picker FollowUps
 FollowUpRecovery: find=none, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, find=none, keyboard=Picker DraftPicker
 SendInWorktree: find=none, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: find=none, keyboard=FileEditor
+Dismiss: nothing
 Project.Scratchpad: find=none, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: find=none, folded=true, keyboard=FileEditor
 File: find=none, file=chart.txt, keyboard=FileEditor
@@ -973,7 +973,7 @@ FollowUps: list=empty, find=none, reader=closed, keyboard=Picker FollowUps
 FollowUpRecovery: find=none, reader=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, find=none, reader=closed, keyboard=Picker DraftPicker
 SendInWorktree: find=none, reader=closed, keyboard=elsewhere
-Dismiss: find=none, reader=closed, message=none, keyboard=elsewhere
+Dismiss: message=none
 Project.Scratchpad: find=none, reader=closed, project=scratchpad, draft=“”, pane=none, file=none, terminal=closed, keyboard=Prompt SpaceKey
 Project: find=none, reader=closed, folded=true, keyboard=elsewhere
 File: find=none, reader=closed, file=chart.txt, keyboard=FileEditor
@@ -1117,7 +1117,7 @@ FollowUps: list=empty, field=none, keyboard=Picker FollowUps
 FollowUpRecovery: field=none, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, field=none, keyboard=Picker DraftPicker
 SendInWorktree: field=none, message=“Checking the new worktree…”, keyboard=elsewhere
-Dismiss: field=none, keyboard=elsewhere
+Dismiss: nothing
 Project.Scratchpad: field=none, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: field=none, folded=true, keyboard=elsewhere
 File: field=none, file=chart.txt, keyboard=FileEditor
