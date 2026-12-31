@@ -267,6 +267,7 @@ impl Lists {
             for key in letters {
                 list_key(self.handle, cx, key);
             }
+            assert_eq!(self.kept(cx).field, letters.concat());
             let what = format!("{MODEL}, then {letters:?} and Return");
             self.too_early(&what, cx).await;
         }
