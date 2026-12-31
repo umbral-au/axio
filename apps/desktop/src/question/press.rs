@@ -304,6 +304,7 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
         let to_front = crate::ui::brings_to_front(event, window);
         let press = cx.default_global::<Press>();
         press.clicked = false;
+        press.meets_mouse();
         press.mouse.down(event, to_front, Instant::now());
     })
     .capture_any_mouse_up(mouse::came_up)

@@ -40,6 +40,14 @@ impl Mouse {
 }
 
 impl Press {
+    // The mouse went down, wherever that was. The click can leave the keyboard on
+    // an answer, so a key that is down gives none any more.
+    pub(super) fn meets_mouse(&mut self) {
+        if let Some(began) = &mut self.began {
+            began.answers = false;
+        }
+    }
+
     // The press that is down now went down on this control, and a key that is
     // down too is no answer any more. A click that is over before the key comes
     // up is one: that key can belong to something else.
@@ -238,5 +246,37 @@ mod tests {
         // was there long enough.
         let touch = ClickEvent::Touch(TouchClickEvent::default());
         assert_eq!(Press::default().start(&touch, &run), None);
+    }
+
+    #[test]
+    fn a_key_that_was_down_before_the_mouse_answers_nothing() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let run = ElementId::from("run");
+        let key = ClickEvent::Keyboard(KeyboardClickEvent::default());
+        for name in ["space", "enter"] {
+            for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+                let mut press = Press::default();
+                let click = MouseDownEvent {
+                    button,
+                    click_count: 1,
+                    ..Default::default()
+                };
+                press.down(name, at(0));
+                press.meets_mouse();
+                press.mouse.down(&click, false, at(50));
+                press.mouse.up(&MouseUpEvent {
+                    button,
+                    ..Default::default()
+                });
+                press.up(name, at(90));
+                assert_eq!(press.start(&key, &run), None, "{name}, {button:?}");
+                // What sends goes by its own rule, and the next press counts.
+                assert!(press.pressed, "{name}, {button:?}");
+                press.down(name, at(1000));
+                press.up(name, at(1090));
+                assert_eq!(press.start(&key, &run), Some(at(1000)));
+            }
+        }
     }
 }
