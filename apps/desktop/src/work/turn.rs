@@ -359,7 +359,7 @@ impl Axio {
                 if agent.choice.agent.as_ref().map(|a| &a.id) != chosen.as_ref() {
                     let now = current_access(agent);
                     app.fail(format!(
-                        "Nothing changed. The agent changed while Axio asked. Now: {now}. Choose again."
+                        "Nothing changed. This chat now uses another agent. Access is set to “{now}”. Choose again."
                     ));
                     return cx.notify();
                 }

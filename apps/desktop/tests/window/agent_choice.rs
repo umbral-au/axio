@@ -183,7 +183,7 @@ async fn access(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     assert!(agent.access.is_none());
                     assert_eq!(
                         app.notice.problem.as_deref(),
-                        Some("Nothing changed. The agent changed while Axio asked. Now: Asks when you send. Choose again.")
+                        Some("Nothing changed. This chat now uses another agent. Access is set to “Asks when you send”. Choose again.")
                     );
                 } else {
                     assert!(agent.access == Some(Mode::ReadOnly));
