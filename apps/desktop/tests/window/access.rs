@@ -494,6 +494,7 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             click_to_the_front(handle, cx, at.center(), marked);
             assert_eq!(state(cx), before, "a click to the front: {what}");
         }
+        crate::runner::look();
         super::interaction::click(handle, cx, at.center(), 1);
         draw(handle, cx);
         assert_ne!(state(cx), before, "the next click: {what}");

@@ -85,14 +85,14 @@ pub(crate) fn button_in(
     let press = aim.clone();
     let control = face(id, label, glyph, fill.into())
         .child(aim.note(cmd.clone(), cx.entity()))
+        .when(sends, |s| s.capture_any_mouse_down(only_to_front))
         .capture_any_mouse_down(cx.listener(move |app, event, window, cx| {
             if !press.pressed(event, cx) {
                 window.prevent_default();
                 // As in `answers`. On the button, the next key could still do it.
                 app.focus_conversation(window, cx);
             }
-        }))
-        .when(sends, |s| s.capture_any_mouse_down(only_to_front));
+        }));
     control.on_click(
         cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
             if turns::stop::goes_on(event, cx) {
