@@ -193,6 +193,10 @@ impl Axio {
                 self.tell("This chat asks before every command again.");
             }
             Command::Stop | Command::StopNow => {
+                // A Return that still waits in a list opens nothing after this.
+                if let Some(picker) = &mut self.picker {
+                    picker.pending_open = None;
+                }
                 let agent = &self.project().chat().agent;
                 let running = agent.running();
                 if let Some(id) = agent.target() {
