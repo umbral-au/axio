@@ -344,11 +344,13 @@ impl Axio {
         if makes_way {
             // What was typed in the file goes into its tab first.
             self.capture();
-            self.layout.refresh = None;
         }
         let back = self.project_mut().share(fits, makes_way);
         let pane = self.project().dock.map(|dock| (self.index, dock));
-        self.layout.beside = pane.filter(|_| fits);
+        let beside = pane.filter(|_| fits);
+        if std::mem::replace(&mut self.layout.beside, beside) != beside {
+            self.layout.refresh = None;
+        }
         if back {
             // Before anything else. With the editor as the pane, `capture` writes
             // what that shows into this project's tab, and after a switch it can
