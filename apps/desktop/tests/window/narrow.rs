@@ -25,6 +25,16 @@ fn apart(all: &[Bounds<Pixels>], left: Pixels, right: Pixels) -> bool {
         && all.windows(2).all(|two| two[0].right() <= two[1].left())
 }
 
+/// A command that can be allowed in this chat. Without its folder it can't, and
+/// has a button less.
+fn repeated(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> serde_json::Value {
+    let root = handle.read_with(cx, |app, _| app.project().root.clone());
+    let mut asks = command(1);
+    asks["repeat"] = true.into();
+    asks["folder"] = root.unwrap().to_str().unwrap().into();
+    asks
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
     let window = AnyWindowHandle::from(handle);
     let before = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
@@ -63,9 +73,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
             act(handle, cx, Command::CancelField);
 
             let mut turn = Turn::new(handle, "review", cx);
-            let mut asks = command(1);
-            asks["repeat"] = true.into();
-            turn.says(asks);
+            turn.says(repeated(handle, cx));
             until(handle, cx, "the command", asked(Some(1))).await;
             let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
             let run = run.unwrap().unwrap();
@@ -88,9 +96,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
 
     // Beside a file, a command that can be repeated has the most buttons.
     let mut turn = Turn::new(handle, "review", cx);
-    let mut asks = command(1);
-    asks["repeat"] = true.into();
-    turn.says(asks);
+    turn.says(repeated(handle, cx));
     until(handle, cx, "the command", asked(Some(1))).await;
     let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
     act(handle, cx, Command::Files(files::Command::Toggle));
