@@ -7,6 +7,7 @@ from importlib import import_module
 import os
 from pathlib import Path
 import sys
+import traceback
 
 from trials import Scratch
 
@@ -32,6 +33,8 @@ def discover():
 
 
 TRIALS = discover()
+# Each failure can take minutes until it times out, and the job on GitHub has a limit.
+MOST = 3
 
 
 def chosen(names):
@@ -42,11 +45,31 @@ def chosen(names):
     return [name for name in TRIALS if not names or name in names]
 
 
+def drive(names, ctx):
+    """Goes on after a failure, so that one run shows what else is broken."""
+    failed = []
+    for place, name in enumerate(names, 1):
+        try:
+            TRIALS[name](ctx)
+        # An interruption is neither, so it still ends the run at once.
+        except (Exception, SystemExit):
+            traceback.print_exc()
+            failed.append(name)
+            if len(failed) == MOST:
+                break
+    if not failed:
+        return
+    said = f"Failed: {', '.join(failed)}."
+    if len(failed) > 1:
+        said += f" The trials share folders, so what failed after {failed[0]} can be a result of that."
+    if names[place:]:
+        said += f" Not started after {MOST} failures: {', '.join(names[place:])}."
+    sys.exit(said)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--list":
         print("\n".join(chosen(sys.argv[2:])))
         sys.exit()
     names = chosen(sys.argv[2:])
-    ctx = Scratch(Path(sys.argv[1]).resolve())
-    for name in names:
-        TRIALS[name](ctx)
+    drive(names, Scratch(Path(sys.argv[1]).resolve()))

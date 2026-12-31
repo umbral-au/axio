@@ -159,6 +159,7 @@ StopSignIn: as usual
 DeclineNote: list stays
 SendDecline: as usual
 Stop: reply stops; click not the second of two
+StopNow: reply stops; click not the second of two
 Model: as usual
 Access: as usual
 WebSearch: as usual

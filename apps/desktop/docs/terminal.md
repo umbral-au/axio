@@ -181,7 +181,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Duplicate lines | ⌘D |
 | Toggle line comment | ⌘/ |
 | Next or previous match | ⌘G or ⇧⌘G |
-| Ask to stop this chat’s turn | ⌘. |
+| Stop this chat’s turn | ⌘., then ⌘. again |
 | Insert a file path in a project prompt | ⇧⌘M or Ctrl+Shift+M |
 | Show or hide the terminal | ⌘J |
 | Add selected terminal output to the draft | ⇧⌘J or Ctrl+Shift+J |

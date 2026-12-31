@@ -23,8 +23,12 @@ impl Turn {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
         folders.recursive(true).create(&dir).unwrap();
-        let root = handle
-            .read_with(cx, |app, _| app.project().root.clone())
+        // One that follows another goes on in its session.
+        let (root, session) = handle
+            .read_with(cx, |app, _| {
+                let session = app.project().chat().agent.session.clone();
+                (app.project().root.clone(), session)
+            })
             .unwrap();
         let file = |name: &str, text: String| {
             let mut file = crate::disk::create(&dir.join(name)).unwrap();
@@ -32,7 +36,7 @@ impl Turn {
             file
         };
         let about = json!({"format":2,"mode":mode,"prompt":"look at the tide","project":root,
-            "session":null,"used":"","started":1,"message":"0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11",
+            "session":session,"used":"","started":1,"message":"0e7c1a52-5b0e-4a1f-9a55-3f0d2c6b8e11",
             "agent":{"id":"harbour-1","kind":"acp","name":"Harbour","program":"/opt/harbour",
                 "command":["harbour"],"model":null,"effort":null}});
         file("about", about.to_string());

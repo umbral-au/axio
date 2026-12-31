@@ -372,13 +372,7 @@ impl Axio {
             .child(mute);
         controls
             .when(self.project().chat().agent.running(), |s| {
-                s.child(button(
-                    "stop",
-                    "Stop",
-                    Icon::Stop,
-                    Command::Turns(turns::Command::Stop),
-                    cx,
-                ))
+                s.child(stop_button(None, "stop", "Stop", cx))
             })
             .when(
                 work::scripted()

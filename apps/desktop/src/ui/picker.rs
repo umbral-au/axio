@@ -159,6 +159,7 @@ impl Axio {
                             // The first click of two can open this list
                             // under the pointer.
                             if event.click_count() > 1
+                                || turns::stop::goes_on(event, cx)
                                 || commands && event.is_keyboard() && !question::tapped(cx)
                             {
                                 return;

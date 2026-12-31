@@ -1,6 +1,6 @@
 //! Every question that Axio asks, drawn in the window. It has its own focus
 //! order, so Tab cannot leave a pending decision and reach a control behind it.
-use super::{question, theme::*};
+use super::{StopAgent, question, theme::*};
 use gpui::{
     App, Bounds, ClickEvent, Context, ElementId, EventEmitter, FocusHandle, Focusable, FontWeight,
     Keystroke, Modifiers, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
@@ -72,8 +72,32 @@ pub fn ask<T: 'static>(
     ask_or("Cancel", title, detail, answers, window, cx)
 }
 
+/// Like `ask`, before a turn stops. A new press of the shortcut for Stop gives
+/// the last answer.
+pub fn ask_to_stop<T: 'static>(
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, T)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    put(true, "Cancel", title, detail, answers, window, cx)
+}
+
 /// Like `ask`, with `keep` on the button that does nothing.
 pub fn ask_or<T: 'static>(
+    keep: &'static str,
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, T)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    put(false, keep, title, detail, answers, window, cx)
+}
+
+fn put<T: 'static>(
+    stops: bool,
     keep: &'static str,
     title: &str,
     detail: &str,
@@ -87,7 +111,9 @@ pub fn ask_or<T: 'static>(
         buttons.push(PromptButton::new(label));
         meanings.push(Some(meaning));
     }
-    cx.set_prompt_builder(prompt);
+    cx.set_prompt_builder(move |_, title, detail, buttons, handle, window, cx| {
+        prompt(stops, title, detail, buttons, handle, window, cx)
+    });
     let reply = window.prompt(PromptLevel::Info, title, Some(detail), &buttons, cx);
     cx.reset_prompt_builder();
     async move { meant_by(reply.await.ok(), meanings) }
@@ -100,7 +126,7 @@ fn meant_by<T>(pressed: Option<usize>, meanings: Vec<Option<T>>) -> Option<T> {
 }
 
 fn prompt(
-    level: PromptLevel,
+    stops: bool,
     title: &str,
     detail: Option<&str>,
     buttons: &[PromptButton],
@@ -109,6 +135,7 @@ fn prompt(
     cx: &mut App,
 ) -> RenderablePromptHandle {
     let Some(cancel) = buttons.iter().position(PromptButton::is_cancel) else {
+        let level = PromptLevel::Info;
         return gpui::fallback_prompt_renderer(level, title, detail, buttons, handle, window, cx);
     };
     #[cfg(feature = "window-trial")]
@@ -117,6 +144,7 @@ fn prompt(
         buttons.iter().map(|b| b.label().to_string()).collect(),
         detail.unwrap_or_default().to_owned(),
     ));
+    let again = stops.then(|| Again::on(cx.compositor_name()));
     let view = cx.new(|cx| Decision {
         since: Instant::now(),
         title: title.to_owned(),
@@ -129,6 +157,7 @@ fn prompt(
         place: Default::default(),
         astray: None,
         miscount: Miscount::default(),
+        again,
         scroll: ScrollHandle::new(),
     });
     #[cfg(feature = "navigation-trial")]
@@ -211,6 +240,53 @@ impl Miscount {
     }
 }
 
+/// The shortcut for Stop answers its own question when it is pressed anew. The
+/// press that opened it can still be down, and its repeats must not.
+struct Again {
+    /// How long the shortcut has to be up before a press is a new one. This is
+    /// nothing on macOS. AppKit keeps the release to itself while Command is
+    /// down, but it marks each repeat.
+    pause: Option<Duration>,
+    /// When it last came up since the question is there.
+    up: Option<Instant>,
+}
+
+impl Again {
+    /// X11 marks no repeat, and can send a release right before each of them.
+    const PAIR: Duration = Duration::from_millis(100);
+
+    fn on(system: &str) -> Self {
+        let pause = if system == "X11" {
+            Self::PAIR
+        } else {
+            Duration::ZERO
+        };
+        Self {
+            pause: (!cfg!(target_os = "macos")).then_some(pause),
+            up: None,
+        }
+    }
+
+    fn is_shortcut(key: &Keystroke, keymap: &gpui::Keymap) -> bool {
+        let mut own = keymap.bindings_for_action(&StopAgent);
+        own.any(|own| own.match_keystrokes(std::slice::from_ref(key)) == Some(false))
+    }
+
+    /// Whether this key is the one of the shortcut, whatever else is held. Another
+    /// one can have been down since before it.
+    fn is_period(key: &Keystroke) -> bool {
+        key.key == "."
+    }
+
+    /// If in doubt it is not. Then the next press is.
+    fn is_new(&mut self, repeats: bool, at: Instant) -> bool {
+        // It is down again now, whichever press this is.
+        let up = self.up.take();
+        let rested = |pause| up.is_some_and(|up| at - up >= pause);
+        !repeats && self.pause.is_none_or(rested)
+    }
+}
+
 struct Decision {
     since: Instant,
     title: String,
@@ -221,6 +297,8 @@ struct Decision {
     /// When a key or a press last came in that was not meant for the question.
     astray: Option<Instant>,
     miscount: Miscount,
+    /// Only for the question whether a turn stops.
+    again: Option<Again>,
     scroll: ScrollHandle,
 }
 
@@ -278,6 +356,10 @@ impl Decision {
     // it either, and the answer that has the keyboard was chosen before.
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.since = Instant::now();
+        if let Some(again) = &mut self.again {
+            // The other window can have got the release.
+            again.up = None;
+        }
         question::came_back(cx);
         self.go_astray(window, cx);
     }
@@ -487,8 +569,37 @@ impl Render for Decision {
             .items_center()
             .justify_center()
             .child(panel)
+            .capture_key_up(cx.listener(|view, e: &gpui::KeyUpEvent, _, _| {
+                if let Some(again) = view
+                    .again
+                    .as_mut()
+                    .filter(|_| Again::is_period(&e.keystroke))
+                {
+                    again.up = Some(Instant::now());
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|view, e: &gpui::ModifiersChangedEvent, _, _| {
+                if let Some(again) = view.again.as_mut().filter(|_| !e.modifiers.control) {
+                    again.up = Some(Instant::now());
+                }
+            }))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
+                let own = Again::is_shortcut(key, &cx.key_bindings().borrow());
+                // With Alt it is another shortcut, but the period is down again.
+                let down = |_: &&mut Again| own || Again::is_period(key);
+                if let Some(again) = view.again.as_mut().filter(down) {
+                    let new = again.is_new(e.is_held, Instant::now());
+                    if own {
+                        if new {
+                            cx.emit(PromptResponse(view.buttons.len() - 1));
+                        } else {
+                            view.go_astray(window, cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
                 if writes(key) {
                     // A question can open after a look at the disk, in the middle
                     // of a word. A Tab from there chose no button.
@@ -531,6 +642,7 @@ impl Render for Decision {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys;
 
     // The system's dialog can start the keyboard on a button that does
     // something, and it knows neither a held key nor a click that came too soon.
@@ -630,6 +742,82 @@ mod tests {
         miscount.tab(&Tab::Moves, at(4030));
         assert!(!answers(&miscount, 4180), "the step after it was forgotten");
         assert!(answers(&miscount, 4730));
+    }
+
+    #[test]
+    fn the_shortcut_that_opened_a_question_answers_it_when_it_is_pressed_anew() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let after = |pause| Again { pause, up: None };
+        let mut mac = after(None);
+        assert!(!mac.is_new(true, at(500)), "it is held");
+        assert!(mac.is_new(false, at(600)), "a new press was lost");
+
+        for pause in [Duration::ZERO, Again::PAIR] {
+            let mut again = after(Some(pause));
+            for ms in [500, 530, 60_000] {
+                assert!(!again.is_new(false, at(ms)), "it never came up, {ms}");
+            }
+            again.up = Some(at(60_000));
+            assert!(!again.is_new(true, at(61_000)), "a repeat with a mark");
+            again.up = Some(at(60_000));
+            assert!(again.is_new(false, at(60_100)), "a new press was lost");
+            // It has no end.
+            again.up = Some(at(60_000));
+            assert!(again.is_new(false, at(900_000)));
+        }
+    }
+
+    #[test]
+    fn a_repeat_that_comes_as_a_release_and_a_press_is_no_new_press() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut again = Again {
+            pause: Some(Again::PAIR),
+            up: None,
+        };
+        for ms in (500..3000).step_by(30) {
+            for later in [0, 20, 99] {
+                again.up = Some(at(ms));
+                assert!(!again.is_new(false, at(ms + later)), "at {ms}");
+            }
+        }
+        again.up = Some(at(3000));
+        assert!(again.is_new(false, at(3100)), "a new press was lost");
+    }
+
+    #[test]
+    fn a_release_before_a_repeat_says_nothing_about_the_next_one() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut again = Again {
+            pause: Some(Again::PAIR),
+            up: None,
+        };
+        // GPUI drops the release before a repeat, unless the two come apart.
+        again.up = Some(at(500));
+        for ms in (501..2000).step_by(30) {
+            assert!(!again.is_new(false, at(ms)), "it is held, {ms}");
+        }
+        again.up = Some(at(2000));
+        assert!(again.is_new(false, at(2150)), "a new press was lost");
+    }
+
+    #[test]
+    fn only_the_shortcut_itself_and_ctrl_say_that_it_came_up() {
+        let mut keymap = gpui::Keymap::default();
+        keymap.add_bindings(keys::bindings());
+        let is = |key| Again::is_shortcut(&Keystroke::parse(key).unwrap(), &keymap);
+        assert!(is(keys::hint("cmd-.", "ctrl-.")));
+        for key in [".", "ctrl-alt-.", "cmd-shift-.", "cmd-,", "enter", "escape"] {
+            assert!(!is(key), "{key}");
+        }
+        assert!(Again::is_period(&Keystroke::parse(".").unwrap()));
+        assert!(Again::is_period(&Keystroke::parse("ctrl-.").unwrap()));
+        // It can have been down since before the shortcut.
+        for key in ["a", "enter", "space", "ctrl-a"] {
+            assert!(!Again::is_period(&Keystroke::parse(key).unwrap()), "{key}");
+        }
     }
 
     #[test]

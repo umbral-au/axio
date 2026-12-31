@@ -55,7 +55,8 @@ turn does. After 15 seconds without an engine event they also show how
 long the turn has been quiet. A quiet turn may still be working.
 Press ⌥⌘U (Ctrl+Alt+U) to jump to the next unread reply, including
 in a collapsed project. Returning to the chat clears its unread mark.
-Stop still asks for confirmation and checks the selected turn.
+**Stop** ends only the turn of the chat on screen. See
+[how a click or a key stops it](chats.md#choose-what-the-agent-may-do).
 
 The window title counts chats with unread results or pending reviews
 without including names or text. A collapsed project also shows how
@@ -254,8 +255,8 @@ so after you allow, decline or answer with a key or a screen reader, or if the
 question went while you had a list or Activity open. Only if you answer with a
 click of the mouse do you go on writing in the message box, where Return waits a
 moment before it sends. A click
-that answers nothing, such as **Cancel** after **Stop**, leaves the keyboard in
-the conversation.
+that answers nothing, such as **Cancel** when Axio asks before a stop, leaves
+the keyboard in the conversation.
 
 A chat that works without asking allows these actions itself, but never a
 second try. A question that says "This may already have run in part." always

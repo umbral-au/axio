@@ -20,7 +20,7 @@ use super::*;
 pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
 use buttons::{answers, face, placed, row_action};
-pub(crate) use buttons::{button, button_in};
+pub(crate) use buttons::{button, button_in, stop_button};
 pub(crate) use card::Card;
 use gpui::{
     AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
@@ -201,6 +201,7 @@ impl Render for Axio {
             Some((turn, it.request, format!("{} {}", it.at, it.now().text)))
         });
         question::Shown::note(&mut self.asked, asked, std::time::Instant::now());
+        self.show_stop(composer, window, cx);
         let fit = Fit::new(
             viewport.height,
             self.work().panel,
@@ -307,16 +308,7 @@ impl Render for Axio {
                 })
                 .when(
                     p.chat().agent.running() && (!chat_visible || p.work.expanded),
-                    |s| {
-                        s.child(button_in(
-                            DANGER,
-                            "stop-head",
-                            "Stop",
-                            Icon::Stop,
-                            Command::Turns(turns::Command::Stop),
-                            cx,
-                        ))
-                    },
+                    |s| s.child(stop_button(DANGER, "stop-head", "Stop", cx)),
                 )
                 .child(
                     button(
@@ -509,6 +501,7 @@ impl Render for Axio {
         areas::hear(question::followed(row()), cx)
             .size_full()
             .key_context("Axio")
+            .capture_any_mouse_down(|event, _, cx| turns::stop::any_mouse_down(event, cx))
             // The editor can own keyboard focus while the pointer is over the grid.
             .when_some(grid, |s, frame: std::rc::Rc<terminal::Frame>| {
                 s.on_modifiers_changed(cx.listener(
