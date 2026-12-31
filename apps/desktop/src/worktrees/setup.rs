@@ -521,8 +521,7 @@ impl Axio {
         if let Change::Run(command) = &change
             && let Some(why) = refused(command)
         {
-            self.fail(why);
-            return;
+            return self.fail(why);
         }
         let Some((chooser, rows)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Chooser>())
         else {
@@ -544,15 +543,16 @@ impl Axio {
         };
         let write = cx.background_executor().spawn(async move {
             let data = drafts::data_dir().map_err(|_| UNSAVED)?;
-            apply(&data, &main, change)
+            apply(&data, &main, change).map(|chosen| (main, chosen))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = write.await;
             let _ = this.update_in(cx, |app, _, cx| {
                 let open = owner.upgrade().is_some();
                 match result {
-                    Ok(chosen) => {
+                    Ok((main, chosen)) => {
                         app.tell(done);
+                        app.settings_set_up(&main, &chosen);
                         if open
                             && let Some((chooser, _)) =
                                 app.picker.as_mut().and_then(|p| p.shown_mut::<Chooser>())

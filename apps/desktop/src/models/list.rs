@@ -265,6 +265,9 @@ pub struct Check {
     choice: Choice,
     // What the chat may do, for a check that sends.
     rights: Option<agent::Rights>,
+    // The opening of Settings where a row asked for the list, which then opens
+    // over them.
+    settings: Option<Arc<()>>,
     purpose: Purpose,
 }
 
@@ -275,6 +278,7 @@ impl Check {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),
             rights: sends.then(|| chat.agent.rights()),
+            settings: None,
             purpose,
         }
     }
@@ -291,6 +295,7 @@ impl Check {
         Arc::ptr_eq(&self.owner, &other.owner)
             && self.choice == other.choice
             && self.rights == other.rights
+            && self.settings.as_ref().map(Arc::as_ptr) == other.settings.as_ref().map(Arc::as_ptr)
             && self.purpose == other.purpose
     }
 
@@ -358,7 +363,10 @@ impl Axio {
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, Listed, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let check = Check::new(self.project().chat(), purpose);
+        let mut check = Check::new(self.project().chat(), purpose);
+        if !check.sends() && self.settings_open() {
+            check.settings = self.settings_page().map(|page| page.opening.clone());
+        }
         // Holding the shortcut must not start a pair of processes each time.
         if self.checking.as_ref().is_some_and(|c| c.repeats(&check)) {
             self.tell(CHECKING);
@@ -416,9 +424,18 @@ impl Axio {
         if self.voice.hands_free.is_some() || self.replies.busy() {
             return Some("Local voice started");
         }
+        // A list that Settings asked for needs them still there, and not closed
+        // or searched since.
+        let covered = match &check.settings {
+            Some(asked) => {
+                let page = self.settings_page().filter(|_| self.settings_open());
+                !page.is_some_and(|page| Arc::ptr_eq(&page.opening, asked))
+            }
+            None => self.covered(),
+        };
         if self.decision_pending(window) {
             Some("Another prompt opened")
-        } else if self.covered() || self.input.is_some() {
+        } else if covered || self.input.is_some() {
             Some("Something else opened")
         } else if check.sends() && self.work().expanded {
             Some("The terminal covered the chat")
@@ -687,6 +704,17 @@ fn a_model_check_belongs_to_one_chat_choice_and_draft() {
     let models = Check::new(&chat, Purpose::Choose(List::Models));
     assert!(!models.sends() && !check.repeats(&models));
     assert!(!models.repeats(&Check::new(&chat, Purpose::Choose(List::Levels))));
+    // One that the chat asked for never opens over Settings, so a row asks
+    // anew, and so does the same row once Settings have opened again.
+    let row = |opening: &Arc<()>| {
+        let mut check = Check::new(&chat, Purpose::Choose(List::Models));
+        check.settings = Some(opening.clone());
+        check
+    };
+    let (first, second) = (Arc::new(()), Arc::new(()));
+    assert!(!row(&first).sends() && !row(&first).repeats(&models));
+    assert!(!models.repeats(&row(&first)) && row(&first).repeats(&row(&first)));
+    assert!(!row(&second).repeats(&row(&first)));
 
     assert_eq!(check.left(&chat), None);
     assert!(check.left(&other).unwrap().contains("open chat"));

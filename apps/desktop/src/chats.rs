@@ -1,4 +1,5 @@
 //! Projects and their chats, also the saved ones.
+pub(crate) mod asked;
 mod automatic;
 mod chat;
 mod choose;

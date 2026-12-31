@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct Chat {
+    // This chat's alone, and never another's, whatever becomes of its place.
+    pub own: Arc<()>,
     pub reading: Option<crate::transcript::Reading>,
     #[cfg(feature = "voice-local")]
     pub dialogue: crate::conversation::Dialogue,

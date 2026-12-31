@@ -2,7 +2,7 @@
 // process and the fixture supplies two projects and a private data folder.
 use super::access::answer;
 use super::interaction::draw;
-use super::{AsyncApp, Axio, Command, WindowHandle, history, list_key};
+use super::{AsyncApp, Axio, Command, WindowHandle, history, list_key, restarts};
 use crate::{chats, files, prompt, settings, turns};
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         "--gone" => gone(handle, cx).await,
         "--folder" => folder(handle, cx).await,
         "--off" => off(handle, cx).await,
-        mode => panic!("unknown mode {mode}"),
+        mode => restarts::run(mode, handle, cx).await,
     }
     eprintln!("Place passed.");
 }
@@ -201,7 +201,7 @@ async fn choose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
-async fn opened(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) {
+pub(super) async fn opened(handle: WindowHandle<Axio>, cx: &mut AsyncApp, count: usize) {
     let end = Instant::now() + Duration::from_secs(15);
     loop {
         let ready = handle

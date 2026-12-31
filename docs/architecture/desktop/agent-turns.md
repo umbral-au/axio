@@ -148,10 +148,26 @@ has no two spaces in a row and no `;`, `&`, `|`, backtick, `$(`, `<(` or
 `>(`, not even in quotes. The full view says which of these it was. Any
 other command asks a second time after the full view, and so does a change
 shown only in part. The time starts again when the request, its text or
-folder changes and when the window was not in front. Each request has a
-button of its own that takes no press before then, so a
-press that began earlier ends nowhere, and a held key does not count. The
-CLI checks the rules before asking and rechecks the path and file snapshot
+folder changes, when the window was not in front and when the text or a
+button is drawn in another place or size, in whole pixels. A press of the
+mouse or a key counts from when it went down, and only if the time had
+passed by then and has not started again since. A press of the mouse
+belongs to the control it went down on, and answers only once. A key that
+goes down or comes up ends it, and a key that is down together with such a
+press is no answer either. A press that is no answer when it goes down gives
+the keyboard to the conversation. The next key is often meant for the answer.
+On the button it could give it later, and where the keyboard was it could
+send a draft or run a command. The buttons are dimmed until the time has
+passed, but the time decides, not how they were drawn last. `Press` in
+[press.rs](../../../apps/desktop/src/question/press.rs) is the one place
+that knows when and where it went down, also for questions with choices
+and for Axio's own. The first Space or Return after coming back answers
+nothing, unless that key came up in the window first or another one shows
+that it is new, such as a letter or Tab. X11 does not mark a key that was
+held since another window. The other systems do, so there that ends after
+three seconds. Each request has a button of its own that takes no press
+before then, so a press that began earlier ends nowhere, and a held key
+does not count. The CLI checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
@@ -243,8 +259,50 @@ allowed can do whatever the user can, so it could write an answer or
 `keep` there and approve a later action unseen. It gains no access that
 way. Closing this gap needs commands to run in a sandbox.
 
-Stop asks for confirmation and checks the turn ID again. It puts a file
-named `stop` in the turn's folder. The engine ends its commands, saves the
+A click on Stop ends the turn at once.
+[Desktop](../../../apps/desktop/src/turns/stop.rs) notes since when Stop has
+been offered for which turn. A click counts 700 ms later at the earliest,
+because Stop takes the place of Send. Of several quick clicks one counts only if
+the first was already on the Stop of the same turn in the same place. A click on
+Send counts as long after the turn on screen is over, and Desktop says so if it
+does not. Once one of several quick clicks was on Stop, also of a turn that is
+stopping already, those after it press no button, answer no request and choose
+no row of a list that takes its place. On an answer they also give the keyboard
+to the conversation, as every press does that is none. A click that began before
+another window came to the front no longer counts. The one that brings the
+window back does. Its 700 ms run on behind another window, since the turn and
+not the window decides what Stop would end. If another turn runs by then, that
+click stops nothing. A click has the count of its own press. If the right button
+goes down before the left one comes up, the system counts anew, and a click that
+goes on from Stop would look like the first. A click leaves the keyboard where
+it is. If that was on Stop itself, `leave_stop` takes it to the message box, or
+to the window's own container if the chat is not on screen, and never to an open
+file or the terminal.
+
+Everything else asks first and then checks the turn ID again: the shortcut, the
+menu, a key on the button, **Stop** in a conversation, a spoken request and a
+turn whose folder is gone. What people press after the shortcut goes to that
+question, which starts on the button that does nothing, so it cannot approve,
+send or run something behind it.
+
+A new press of the shortcut answers that one question with **Stop turn**, however
+soon it comes. `Again` in [decision.rs](../../../apps/desktop/src/decision.rs) says
+which press is new, and the question itself keeps what it needs for that. A repeat
+that the system marks never is. On Windows and Linux the period or Ctrl also has
+to come up after the question opened, and X11 has to leave 100 ms after that, since
+it marks no repeat and can send a release right before each. macOS keeps the
+release to itself while Command is down, but it marks every repeat, and the
+question gets the key before the menu does. If another window was in front, or the
+question was opened without the shortcut, the first press on Windows and Linux can
+do nothing. The next one counts.
+
+Each press of the period uses up the release before it, whatever else is held,
+because X11 can send one such pair in two parts and the next ones without a
+release. Axio measures the 100 ms when it handles the keys, not with the time of
+X11. If a pair comes in two parts and Axio is stuck for more than 100 ms right
+between them, the held key still counts as new.
+
+Stop puts a file named `stop` in the turn's folder. The engine ends its commands, saves the
 session and writes its result. It does the same if the folder is deleted,
 since nobody could then answer or stop it. Desktop ends an engine it
 started after 3.5 seconds for Axio's own turn or 7 seconds for

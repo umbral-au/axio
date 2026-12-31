@@ -732,7 +732,7 @@ impl Axio {
     // This window came to the front or went behind another one.
     fn switched_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // One behind another may not draw, so start again here.
-        self.asked = None;
+        self.start_reading_again(window, cx);
         self.settings_start_again();
         if window.is_window_active() {
             self.back_from_another_app(window, cx);

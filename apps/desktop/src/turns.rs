@@ -5,6 +5,7 @@ use rules::{OnField, OnList, OnPage, Rules};
 mod decline;
 pub mod plan;
 pub(crate) mod queue;
+pub mod stop;
 pub(crate) use decline::Decline;
 
 #[derive(Clone)]
@@ -23,7 +24,10 @@ pub enum Command {
     TogglePlan,
     DeclineNote(u64, u64),
     SendDecline(u64, u64),
+    /// Asks before it stops the turn, or keeps back the next message.
     Stop,
+    /// Stops the turn at once, for a click on Stop.
+    StopNow,
     Access,
     WebSearch,
     GoOn(u64),
@@ -41,7 +45,7 @@ impl areas::Act for Command {
                 _ => OnPage::Closes,
             },
             #[cfg(any(test, feature = "voice-local"))]
-            stops_reply: matches!(self, Command::Ask | Command::Stop),
+            stops_reply: matches!(self, Command::Ask | Command::Stop | Command::StopNow),
             field: match self {
                 // It uses what the text field in the sidebar holds.
                 Command::Ask => OnField::Stays,
@@ -54,6 +58,7 @@ impl areas::Act for Command {
                     | Command::AnswerQuestions(..)
                     | Command::ReviewAction(..)
                     | Command::Stop
+                    | Command::StopNow
             ),
             ..Rules::default()
         }
@@ -175,11 +180,18 @@ impl Axio {
                 self.project_mut().chat_mut().agent.forget_allowed();
                 self.tell("This chat asks before every command again.");
             }
-            Command::Stop => {
-                if let Some(id) = self.project().chat().agent.target() {
-                    self.confirm_stop(id, window, cx);
+            Command::Stop | Command::StopNow => {
+                let agent = &self.project().chat().agent;
+                let running = agent.running();
+                if let Some(id) = agent.target() {
+                    match cmd {
+                        Command::StopNow => self.stop_now(id, window),
+                        _ => self.confirm_stop(id, window, cx),
+                    }
                 } else if self.project_mut().chat_mut().pause_queue() {
                     self.tell("Queue paused. Nothing was sent.");
+                } else if running {
+                    self.tell("This turn is stopping already.");
                 } else if self.projects.iter().any(|p| p.work.running()) {
                     self.tell("This chat is idle. Open Agent activity to find the running turn.");
                 } else {

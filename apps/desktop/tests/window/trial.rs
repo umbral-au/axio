@@ -18,9 +18,12 @@ mod presses;
 pub mod pull_requests;
 mod quit;
 mod reopen;
+mod restarts;
 mod resume;
 mod settings_page;
 pub mod sign_in;
+pub mod stay;
+mod stopping;
 pub mod tables;
 pub mod traces;
 #[cfg(unix)]
@@ -70,6 +73,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-launch" => launch::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,
+            "--test-stopping" => stopping::run(handle, target, cx).await,
             "--test-sign-in" => sign_in::run(handle, cx).await,
             "--test-pull-requests" => pull_requests::run(handle, cx).await,
             "--test-worktree-removal" => worktree_removal::run(handle, cx).await,
@@ -114,6 +118,17 @@ fn pump_until(a: &mut super::agent::Agent, done: impl Fn(&super::agent::Agent) -
         a.pump();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+/// Asks for the tree that a screen reader gets. Without this there is none, and
+/// [`accessible`] has nothing to read.
+#[cfg(target_os = "macos")]
+fn request_tree() {
+    unsafe extern "C" {
+        fn axio_trial_request_tree();
+    }
+    // The trial runs on the main thread after the window opens.
+    unsafe { axio_trial_request_tree() };
 }
 
 #[cfg(target_os = "macos")]

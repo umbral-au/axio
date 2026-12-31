@@ -101,6 +101,7 @@ filtered() {
 voice_tests=(
     voice:: local:: tables:: keys::tests:: shortcuts::
     chats::chat::tests::recall_and_search_only_use_questions_in_this_chat
+    decision::tests::only_the_shortcut_itself_and_ctrl_say_that_it_came_up
     settings::list::tests::
     transcript::tests::local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs
 )

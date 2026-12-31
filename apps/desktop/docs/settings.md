@@ -37,6 +37,17 @@ place in the conversation. If the Send shortcut closes Settings or
 Activity, release it and wait 700 milliseconds before sending. Axio says
 so if you press it sooner.
 
+A row can open a list or a question above Settings. Once you choose or
+cancel, you are back on that row and see its value. If the row is gone by
+then, the keyboard is in the search field. Only **Resume** leaves
+Settings, as it shows the project. After **Forget**, the row for the next
+project moves up to the same place. For 700 milliseconds no key and no
+click counts there, so a second quick press forgets nothing else, also if
+you go through the search field. The list of models takes a moment to
+open. It doesn't open any more if you leave Settings, press ⌘F or Ctrl+F
+or go to another chat meanwhile. Opening Settings again doesn't bring it
+back.
+
 - **Chat** shows which chat the model, reasoning, permissions and web
   search apply to. You can change them between turns.
 - **Look** has text size, line wrapping and the window layout.
@@ -84,8 +95,9 @@ Models that start with `chatgpt:` use your ChatGPT plan or credits. No
 other model does. Choose **Sign in with ChatGPT…** in the model menu, or
 **ChatGPT sign-in…** in Settings, then **Open browser**. Approve access on
 OpenAI's page and return to Axio. It says whether the sign-in worked and
-opens the model list. You type no command, and Axio never sees your
-password. Signing in sends nothing to a model.
+opens the model list, unless you are in Settings or Activity. You type no
+command, and Axio never sees your password. Signing in sends nothing to a
+model.
 
 Axio waits up to five minutes. **Cancel sign-in** under the prompt ends the
 wait, and so does closing the app. Axio also asks when you send to a plan

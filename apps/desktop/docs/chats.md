@@ -20,8 +20,9 @@ prompt show the choice for the next turn, and so does the confirmation.
 In a narrow window or with larger text, they keep their usual width while
 the words beside them give way: first how to make a new line, then the model
 of the last turn, the key that sends and the words on **New worktree…**. Only
-then do they get narrower. A model name of more than 28 letters is always
-shortened in the middle.
+then do they get narrower. The button shortens a model name of more than 28
+letters in the middle. The list has the whole name, and so does the line that
+stands there while a turn runs, as far as it fits.
 
 Axio remembers the last model and reasoning level you chose, also after you
 quit. The next project you open starts with them. A new chat, or a saved one
@@ -154,8 +155,9 @@ documents that the model of that name reads them.
 
 Choose **Web search off** under the prompt or **Search the web in this chat…**
 in **Settings → Chat** to let the model use its provider's web search. Axio first says
-what that means. The button then shows **Web search on** until you switch
-it off or close the project. A new chat starts without it.
+what that means and [for which chat](#choose-what-the-agent-may-do). The
+button then shows **Web search on** until you switch it off or close the
+project. A new chat starts without it.
 
 - The model decides when to search and writes the words. They go to your
   provider and can contain something from the chat or your project.
@@ -206,22 +208,27 @@ Axio remembers the choice for this chat and for new chats in the same
 folder until you close the project. Later prompts then go straight to
 the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
-do…** in Settings. That sends nothing.
+do…** in Settings. That sends nothing. The question starts with the
+chat's name in quotation marks, on one line and shortened if it is long.
+Your answer counts for that chat only. If it is no longer on screen when
+you answer, or a turn has started in it, nothing changes and Axio says so.
 
 Every question that Axio asks opens inside the window. The keyboard
 starts on the button that does nothing, so Return, Space or a key you
 hold down gives, sends, closes and deletes nothing. Tab moves to the
-other answers, and a short press of Space or Return chooses one. Keys and
-clicks count for them once the question has been on screen for a moment.
-Coming back to the window starts that moment again, with the keyboard
-back on the button that does nothing. A Tab that you hold down moves once.
-On Linux with X11, the first Tab after you come back can be one that you
-still hold, so it moves nothing, and neither does one within 0.1 seconds
-of the last. A Tab that moved nothing, and the next one after it, start
-the moment again, so you can see which answer has the keyboard. A double
-click chooses none, so it cannot answer two questions in a row. If a
-question opens while you type or paste, that doesn't answer it. Escape
-always cancels.
+other answers, and a short press of Space or Return chooses one. A click
+or a key counts for one of them if you press it once the question has
+been on screen for a moment. That moment starts again when the question
+moves, for example with larger text, and when you come back to the
+window, with the keyboard back on the button that does nothing. A Tab
+that you hold down moves once. On Linux with X11, the first Tab after you
+come back can be one that you still hold, so it moves nothing, and
+neither does one within 0.1 seconds of the last. A Tab that moved
+nothing, and the next one after it, start the moment again, so you can
+see which answer has the keyboard. A double click chooses none, so it
+cannot answer two questions in a row. If you press or let go of Space or
+Return during a click, neither of the two chooses one. If a question opens
+while you type or paste, that doesn't answer it. Escape always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -251,12 +258,18 @@ With **Review actions**:
   one, with `;`, `&`, `|`, a backtick, `$(`, `<(` or `>(` anywhere in it,
   or one with two spaces in a row. That includes `cargo test 2>&1` and a
   sign in quotes.
-- A click counts once the text has been on screen for a moment. Coming
-  back to the window or answering another question over it starts that
-  moment again. A double click, a key you hold down or a press that began
-  on the question before approves nothing. While a request waits, Tab
-  moves once for each press, and one that moved nothing starts the moment
-  again, as does the next.
+- A click counts if you press the button once the text has been on screen
+  for a moment. That moment starts again when you come back to the window,
+  answer another question over it or move it, for example with the terminal
+  or larger text. A double click, a key you hold down or a press that began
+  before that approves nothing, and neither does a click during which you
+  press or let go of Space or Return. The keyboard is in the conversation
+  after a click that comes too early, the second of a double click, one that
+  brings the window to the front and one with another mouse button. Space
+  and Return answer and send nothing there, and a draft stays as it is.
+  Click the message box to go on writing. While a request waits, Tab moves
+  once for each press, and one that moved nothing starts the moment again,
+  as does the next.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.
@@ -283,8 +296,7 @@ With **Review actions**:
   skips only that action. **Declined** records your choice. **Blocked**
   identifies a refusal by Axio. A deny rule in your settings also stops a
   command that you allowed in this chat, and an allow rule in your settings
-  cannot skip review. **Stop**
-  asks to interrupt the turn.
+  cannot skip review. **Stop** ends the turn, and the action does not run.
 - To suggest an alternative, choose **Note…** (the pen in a narrow
   pane) or **Decline with note…**
   in the command palette. Write one line, choose **Review note…** and
@@ -310,7 +322,16 @@ incur provider charges. A turn that can change files needs the project
 to itself until the engine exits. You can type a follow-up while waiting.
 **View run** returns to the only running chat. With two turns running,
 use **Activity** to choose one.
-Choose **Stop** and confirm to interrupt that turn and keep the partial reply visible.
+Click **Stop** to end that turn at once. The partial reply stays, and so
+does everything the turn has done. A click counts once **Stop** has been
+there for a moment, and not if it goes on from one on **Send**. So a double
+click there does not end the turn it started. The click that brings Axio to
+the front counts too, if that turn still runs. A click on **Send** counts
+once **Stop** has been gone for a moment, and Axio tells you if it did not.
+If you click on after the turn has stopped, that presses no other button.
+⌘. or Ctrl+., the menu, and Space or Return on the button ask first. Press
+⌘. or Ctrl+. once more to stop the turn, or choose **Stop turn**. Return and
+Escape let it go on. Holding the keys down stops nothing.
 An action that you or Axio allowed at the same moment then does not run and
 shows **Skipped**. One that was already running is ended.
 The prompt grows to fit up to eight lines, including wrapped text. It
@@ -556,7 +577,9 @@ earlier pages keeps the same recall order.
 loaded conversations. Return opens the first matching active chat. If a
 question matches, Find selects the text in the conversation. To search
 the current project's saved prompts, type a phrase and choose **Search
-saved**. The phrase travels to the bundled CLI over a pipe. Results
+saved**. The phrase travels to the bundled CLI over a pipe. What you
+press right after you open this field, or the one for a chat's name,
+never reaches your message. Results
 include questions on any branch, even when the title differs. Replies
 are excluded. Open a ready result to jump to the first matching question
 on the active branch. Find can then step through replies too.

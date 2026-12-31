@@ -1,9 +1,9 @@
 //! The row below the draft: the model, the reasoning and what stands beside
 //! Send. Nothing is sent and no program starts.
 use super::interaction::draw;
-use super::other_agents::Turn;
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::agent::Answer;
+use crate::runner::stand_in::Turn;
 use crate::runner::{drawn, drawn_controls, drawn_each, list_key, prepare_viewport, press};
 use crate::theme::TextSize;
 use crate::{files, keys::hint};
@@ -11,7 +11,7 @@ use gpui::{
     AnyWindowHandle, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point, Size, point, px,
     size,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const LONG: &str = "coast:tide-large-experimental-2026-10-01-high";
 /// What its button shows of it.
@@ -114,19 +114,21 @@ pub(super) fn held_until_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp,
 async fn stop(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let turn = Turn::new(handle, "review", cx);
     draw(handle, cx);
-    let asks = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.confirming).unwrap();
+    let works = |cx: &mut AsyncApp| {
+        let target = |app: &Axio| app.project().chat().agent.target();
+        handle.read_with(cx, |app, _| target(app)).unwrap()
+    };
     held_until_settings(handle, cx, "stop");
-    assert!(!asks(cx), "a press from before Settings asked to stop");
+    assert!(
+        works(cx).is_some(),
+        "a press from before Settings stopped it"
+    );
+    // Stop has to be there for a while before a click counts.
+    cx.background_executor()
+        .timer(Duration::from_millis(750))
+        .await;
     press(handle, cx, "stop");
-    assert!(asks(cx), "Stop did nothing");
-    list_key(handle, cx, "escape");
-    let end = Instant::now() + Duration::from_secs(5);
-    while asks(cx) {
-        assert!(Instant::now() < end, "the question about Stop stayed");
-        cx.background_executor()
-            .timer(Duration::from_millis(5))
-            .await;
-    }
+    assert_eq!(works(cx), None, "Stop did nothing");
     turn.leave(handle, cx);
 }
 

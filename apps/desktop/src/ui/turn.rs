@@ -169,14 +169,7 @@ impl Axio {
                 },
             )
             .child(if a.running() {
-                button_in(
-                    DANGER,
-                    "stop",
-                    "Stop",
-                    Icon::Stop,
-                    Command::Turns(turns::Command::Stop),
-                    cx,
-                )
+                stop_button(DANGER, "stop", "Stop", cx)
             } else if work.active_count() > 1 {
                 button_in(
                     RUNNING,
@@ -219,6 +212,9 @@ impl Axio {
                     Command::Turns(turns::Command::Ask),
                     cx,
                 )
+                .on_mouse_down(gpui::MouseButton::Left, |event, _, cx| {
+                    turns::stop::mouse_down(false, event, cx);
+                })
                 .aria_label(format!(
                     "{}, {}",
                     if a.consent.is_some() {
@@ -329,7 +325,13 @@ impl Axio {
         Some((card, height))
     }
 
-    pub(super) fn question_card(&self, card: &question::Card, room: gpui::Pixels) -> Stateful<Div> {
+    pub(super) fn question_card(
+        &self,
+        card: &question::Card,
+        room: gpui::Pixels,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let placed = placed(question::Part::Text, cx);
         let scale = self.text_size.factor();
         let line = |text: &str| {
             div()
@@ -345,10 +347,12 @@ impl Axio {
                 .flex_shrink_0()
         };
         let code = |text: &str| line(text).px(px(6.));
-        let whole = column();
-        #[cfg(feature = "window-trial")]
-        let whole = whole.on_children_prepainted(window_trial::interaction::measure_question);
-        whole
+        column()
+            .on_children_prepainted(move |items, window, cx| {
+                placed(&items, window, cx);
+                #[cfg(feature = "window-trial")]
+                window_trial::interaction::measure_question(items, window, cx);
+            })
             .id("question")
             .role(Role::Group)
             .aria_label(card.heard())
@@ -443,21 +447,19 @@ impl Axio {
         let opened = r.open;
         let (approvable, takes_note) = (r.approvable(), r.takes_note());
         let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
+        let answer = |face: Stateful<Div>, answer, cx: &mut Context<Self>| {
+            answers(face, ready, (run, request), answer, cx)
+        };
         // Each question has buttons of its own, so that a press which began on
         // the one before ends nowhere.
         let own = |name: &str| gpui::ElementId::Name(format!("{name}-{run}-{request}").into());
         // A turn that can search the web asks about every command.
         let searching = self.project().chat().agent.web_search();
         let allow = (r.repeats() && !searching && (r.open || shown)).then(|| {
-            button(
-                own("allow-command"),
-                if compact { "" } else { "Allow in chat…" },
-                Icon::Reload,
-                Command::Turns(turns::Command::AllowInChat(run, request)),
-                cx,
-            )
-            .aria_label("Allow this command in this chat")
-            .when(!ready, |s| s.opacity(0.6))
+            let label = if compact { "" } else { "Allow in chat…" };
+            let face = face(own("allow-command"), label, Icon::Reload, None)
+                .aria_label("Allow this command in this chat");
+            answer(face, turns::Command::AllowInChat(run, request), cx)
         });
         let primary_action = if r.open || shown {
             let (once, short) = match (r.shell(), r.open) {
@@ -471,19 +473,7 @@ impl Axio {
             let id = own(if r.open { "approve-open" } else { "approve" });
             let label = if compact { short } else { once };
             let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
-            if ready {
-                question::for_readers(face.on_click(cx.listener(
-                    move |app, event: &gpui::ClickEvent, window, cx| {
-                        let held = event.is_keyboard() && !question::tapped(cx);
-                        if event.click_count() == 1 && !held {
-                            let yes = turns::Command::DecideAction(run, request, true);
-                            app.use_button(event, Command::Turns(yes), window, cx);
-                        }
-                    },
-                )))
-            } else {
-                face.opacity(0.6)
-            }
+            answer(face, turns::Command::DecideAction(run, request, true), cx)
         } else {
             button_in(
                 PRIMARY,
@@ -499,23 +489,17 @@ impl Axio {
             )
             .aria_label(review)
         };
-        let controls = row();
-        #[cfg(feature = "window-trial")]
-        let controls = controls.on_children_prepainted(window_trial::interaction::measure_review);
-        controls
+        let placed = placed(question::Part::Buttons, cx);
+        row()
+            .on_children_prepainted(move |items, window, cx| {
+                placed(&items, window, cx);
+                #[cfg(feature = "window-trial")]
+                window_trial::interaction::measure_review(items, window, cx);
+            })
             .h(px(35.))
             .px(px(5.))
             .gap(px(4.))
-            .child(
-                button(
-                    "stop",
-                    "",
-                    Icon::Stop,
-                    Command::Turns(turns::Command::Stop),
-                    cx,
-                )
-                .aria_label("Stop turn"),
-            )
+            .child(stop_button(None, "stop", "", cx).aria_label("Stop turn"))
             .when(r.open, |s| {
                 s.child(
                     button(

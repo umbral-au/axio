@@ -250,8 +250,10 @@ impl Project {
     ) -> Vec<&'a Saved> {
         let searched = self.saved_page(query);
         let page = page.into_iter().flat_map(|p| &p.rows);
-        // The one that is loading takes the place of the chat on screen.
-        let loading = self.returning.as_ref().map(|(_, key)| key);
+        // The one that is loading takes the place of the chat on screen. One
+        // that could not be read has no other row than this.
+        let returning = self.returning.as_ref().map(|(_, key)| key);
+        let loading = returning.filter(|_| self.awaiting.is_some());
         let mut seen = self
             .work
             .chats

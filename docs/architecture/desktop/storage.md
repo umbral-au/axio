@@ -38,8 +38,9 @@ is one separate opt-in. The file under `desktop/recent/open` is the
 choice, and holds the ordered open projects, what to keep for each and up
 to 64 of its open chats: a hash of the session, how the last turn ended and
 whether that was read. Those chats are listed again from their session
-hashes, and only a click opens one. A chat that nobody opens keeps its place
-in the list for seven days. Closing the window offers the same choice when
+hashes, and only a click opens one. So is a chat that the launch could not
+read, while an empty one stands in for it. A chat that nobody opens keeps its
+place in the list for seven days. Closing the window offers the same choice when
 it would lose work that a copy can keep.
 Its lease lasts as long as the window, so a second copy can neither read
 nor replace it. Drafts and layouts stay in the draft store. While the
@@ -48,6 +49,7 @@ selected chat records a hash of its session. That link and the text are
 one atomic write, so a draft can only return to its own chat. At launch
 each project gets its slot first. One thread per folder lists it and
 reads its kept files before the window opens it, and the window waits at
-most ten seconds. A skipped folder keeps its entry until it expires. A
+most ten seconds. A skipped folder keeps its entry until it expires.
+Removing a project writes the list at once, and Axio says so if that fails. A
 flag written before opening and cleared by the next save stops a project
 that crashes the app from doing so at every launch.

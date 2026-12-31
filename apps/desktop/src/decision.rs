@@ -1,11 +1,10 @@
 //! Every question that Axio asks, drawn in the window. It has its own focus
 //! order, so Tab cannot leave a pending decision and reach a control behind it.
-use super::{question, theme::*};
+use super::{StopAgent, question, theme::*};
 use gpui::{
-    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Keystroke,
-    Modifiers, MouseButton, MouseDownEvent, Pixels, PromptButton, PromptHandle, PromptLevel,
-    PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*,
-    px, rgba,
+    App, Bounds, ClickEvent, Context, ElementId, EventEmitter, FocusHandle, Focusable, FontWeight,
+    Keystroke, Modifiers, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
+    RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
 };
 use std::time::{Duration, Instant};
 
@@ -73,8 +72,32 @@ pub fn ask<T: 'static>(
     ask_or("Cancel", title, detail, answers, window, cx)
 }
 
+/// Like `ask`, before a turn stops. A new press of the shortcut for Stop gives
+/// the last answer.
+pub fn ask_to_stop<T: 'static>(
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, T)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    put(true, "Cancel", title, detail, answers, window, cx)
+}
+
 /// Like `ask`, with `keep` on the button that does nothing.
 pub fn ask_or<T: 'static>(
+    keep: &'static str,
+    title: &str,
+    detail: &str,
+    answers: Vec<(&'static str, T)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl Future<Output = Option<T>> + use<T> {
+    put(false, keep, title, detail, answers, window, cx)
+}
+
+fn put<T: 'static>(
+    stops: bool,
     keep: &'static str,
     title: &str,
     detail: &str,
@@ -88,7 +111,9 @@ pub fn ask_or<T: 'static>(
         buttons.push(PromptButton::new(label));
         meanings.push(Some(meaning));
     }
-    cx.set_prompt_builder(prompt);
+    cx.set_prompt_builder(move |_, title, detail, buttons, handle, window, cx| {
+        prompt(stops, title, detail, buttons, handle, window, cx)
+    });
     let reply = window.prompt(PromptLevel::Info, title, Some(detail), &buttons, cx);
     cx.reset_prompt_builder();
     async move { meant_by(reply.await.ok(), meanings) }
@@ -101,7 +126,7 @@ fn meant_by<T>(pressed: Option<usize>, meanings: Vec<Option<T>>) -> Option<T> {
 }
 
 fn prompt(
-    level: PromptLevel,
+    stops: bool,
     title: &str,
     detail: Option<&str>,
     buttons: &[PromptButton],
@@ -110,6 +135,7 @@ fn prompt(
     cx: &mut App,
 ) -> RenderablePromptHandle {
     let Some(cancel) = buttons.iter().position(PromptButton::is_cancel) else {
+        let level = PromptLevel::Info;
         return gpui::fallback_prompt_renderer(level, title, detail, buttons, handle, window, cx);
     };
     #[cfg(feature = "window-trial")]
@@ -118,6 +144,7 @@ fn prompt(
         buttons.iter().map(|b| b.label().to_string()).collect(),
         detail.unwrap_or_default().to_owned(),
     ));
+    let again = stops.then(|| Again::on(cx.compositor_name()));
     let view = cx.new(|cx| Decision {
         since: Instant::now(),
         title: title.to_owned(),
@@ -127,9 +154,10 @@ fn prompt(
             .map(|b| (b.label().clone(), cx.focus_handle()))
             .collect(),
         cancel,
-        pressed: None,
+        place: Default::default(),
         astray: None,
         miscount: Miscount::default(),
+        again,
         scroll: ScrollHandle::new(),
     });
     #[cfg(feature = "navigation-trial")]
@@ -148,18 +176,6 @@ fn prompt(
         })
     });
     handle.with_view(view, window, cx)
-}
-
-/// Whether a click or a tap of a key was meant for the question, which was
-/// `shown` for so long when it went down. It can come up under a pointer that
-/// still clicks what was there before, like the question before this one. The
-/// click that brings the window to the front was meant for the window.
-fn meant(event: &ClickEvent, shown: Option<Duration>) -> bool {
-    let first = event.first_focus();
-    let read = shown.is_some_and(|shown| shown >= question::READ);
-    // Letting go of any button ends in a click if the left one is down.
-    let left = event.standard_click();
-    read && (event.is_keyboard() || (event.click_count() == 1 && !first && left))
 }
 
 /// Whether a key belongs to somebody who still writes elsewhere. Those that
@@ -224,19 +240,65 @@ impl Miscount {
     }
 }
 
+/// The shortcut for Stop answers its own question when it is pressed anew. The
+/// press that opened it can still be down, and its repeats must not.
+struct Again {
+    /// How long the shortcut has to be up before a press is a new one. This is
+    /// nothing on macOS. AppKit keeps the release to itself while Command is
+    /// down, but it marks each repeat.
+    pause: Option<Duration>,
+    /// When it last came up since the question is there.
+    up: Option<Instant>,
+}
+
+impl Again {
+    /// X11 marks no repeat, and can send a release right before each of them.
+    const PAIR: Duration = Duration::from_millis(100);
+
+    fn on(system: &str) -> Self {
+        let pause = if system == "X11" {
+            Self::PAIR
+        } else {
+            Duration::ZERO
+        };
+        Self {
+            pause: (!cfg!(target_os = "macos")).then_some(pause),
+            up: None,
+        }
+    }
+
+    fn is_shortcut(key: &Keystroke, keymap: &gpui::Keymap) -> bool {
+        let mut own = keymap.bindings_for_action(&StopAgent);
+        own.any(|own| own.match_keystrokes(std::slice::from_ref(key)) == Some(false))
+    }
+
+    /// Whether this key is the one of the shortcut, whatever else is held. Another
+    /// one can have been down since before it.
+    fn is_period(key: &Keystroke) -> bool {
+        key.key == "."
+    }
+
+    /// If in doubt it is not. Then the next press is.
+    fn is_new(&mut self, repeats: bool, at: Instant) -> bool {
+        // It is down again now, whichever press this is.
+        let up = self.up.take();
+        let rested = |pause| up.is_some_and(|up| at - up >= pause);
+        !repeats && self.pause.is_none_or(rested)
+    }
+}
+
 struct Decision {
     since: Instant,
     title: String,
     detail: String,
     buttons: Vec<(gpui::SharedString, FocusHandle)>,
     cancel: usize,
-    /// How long the question had been there when the mouse went down on an
-    /// answer. A press that does not count leaves nothing here, however long it
-    /// is held, and neither does one that a key or another press came into.
-    pressed: Option<Duration>,
+    place: question::Place,
     /// When a key or a press last came in that was not meant for the question.
     astray: Option<Instant>,
     miscount: Miscount,
+    /// Only for the question whether a turn stops.
+    again: Option<Again>,
     scroll: ScrollHandle,
 }
 
@@ -251,17 +313,26 @@ impl Focusable for Decision {
 impl Decision {
     // The mouse went down on an answer. That would take the keyboard along, and
     // the next Return would give the answer that the click did not.
-    fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn press(&mut self, button: &ElementId, window: &mut Window, cx: &mut Context<Self>) {
         window.prevent_default();
-        let shown = self.since.elapsed();
-        let counts = event.button == MouseButton::Left
-            && event.click_count == 1
-            && !super::ui::brings_to_front(event, window)
-            && shown >= question::READ;
-        self.pressed = counts.then_some(shown);
-        if !counts {
+        let began = question::mouse_went_down(button, cx);
+        if !self.meant(began, false) {
             self.go_astray(window, cx);
         }
+    }
+
+    /// Whether a click, or the tap of a `key`, was meant for the question. That
+    /// can come up under a pointer that still clicks what was there before, like
+    /// the question before this one. A key also needs the keyboard where it is
+    /// seen.
+    fn meant(&self, began: Option<Instant>, key: bool) -> bool {
+        began.is_some_and(|at| {
+            if key {
+                self.shown(at).min(self.miscount.shown(at)) >= question::READ
+            } else {
+                question::counts(at, self.since)
+            }
+        })
     }
 
     /// How long the question had been there when a key went down.
@@ -273,11 +344,22 @@ impl Decision {
         at.saturating_duration_since(self.since)
     }
 
+    /// Larger text or another size of the window moves its buttons, maybe under
+    /// a pointer that clicks already.
+    fn placed(&mut self, part: question::Part, items: &[Bounds<Pixels>]) {
+        if self.place.moved(part, items) {
+            self.since = Instant::now();
+        }
+    }
+
     // Nobody read it behind another window. A press from there was not made on
     // it either, and the answer that has the keyboard was chosen before.
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.since = Instant::now();
-        self.pressed = None;
+        if let Some(again) = &mut self.again {
+            // The other window can have got the release.
+            again.up = None;
+        }
         question::came_back(cx);
         self.go_astray(window, cx);
     }
@@ -383,8 +465,10 @@ impl Render for Decision {
             .iter()
             .enumerate()
             .map(|(index, (label, focus))| {
+                let id = ElementId::from(("decision-button", index));
+                let on = id.clone();
                 let button = div()
-                    .id(("decision-button", index))
+                    .id(id.clone())
                     .track_focus(focus)
                     .role(Role::Button)
                     .aria_label(label.clone())
@@ -400,18 +484,16 @@ impl Render for Decision {
                     .py(px(7.))
                     .child(label.clone())
                     .when(index != self.cancel, |button| {
-                        button.on_any_mouse_down(cx.listener(|view, event, window, cx| {
-                            view.press(event, window, cx);
+                        button.on_any_mouse_down(cx.listener(move |view, _, window, cx| {
+                            view.press(&on, window, cx);
                         }))
                     })
                     .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
                         // A press counts from when it went down. A key held since
                         // before the button had the keyboard was not meant for it.
                         let keyboard = event.is_keyboard();
-                        let press = view.pressed.take();
-                        let tap = question::tapped_at(cx)
-                            .map(|at| view.shown(at).min(view.miscount.shown(at)));
-                        let meant = meant(event, if keyboard { tap } else { press });
+                        let began = question::began(event, &id, cx);
+                        let meant = view.meant(began, keyboard);
                         // The space between two words is no answer either.
                         let astray =
                             keyboard && view.astray.is_some_and(|at| at.elapsed() < question::READ);
@@ -430,18 +512,21 @@ impl Render for Decision {
             .justify_end()
             .gap(px(8.))
             .children(buttons);
+        let view = cx.weak_entity();
+        let actions = actions.on_children_prepainted(move |items, _window, cx| {
+            let _ = view.update(cx, |view, _| view.placed(question::Part::Buttons, &items));
+            #[cfg(feature = "window-trial")]
+            super::window_trial::interaction::measure_buttons(items, _window, cx);
+        });
+        let view = cx.weak_entity();
         #[cfg(feature = "window-trial")]
-        let actions =
-            actions.on_children_prepainted(super::window_trial::interaction::measure_buttons);
-        let panel = div();
-        #[cfg(feature = "window-trial")]
-        let panel = {
-            let scroll = self.scroll.clone();
-            panel.on_children_prepainted(move |items, _, _| {
+        let scroll = self.scroll.clone();
+        let panel = div()
+            .on_children_prepainted(move |items, _, cx| {
+                let _ = view.update(cx, |view, _| view.placed(question::Part::Text, &items));
+                #[cfg(feature = "window-trial")]
                 super::window_trial::interaction::measure_decision(items, &scroll)
             })
-        };
-        let panel = panel
             .id("decision")
             .role(Role::AlertDialog)
             .aria_label(self.title.clone())
@@ -484,10 +569,37 @@ impl Render for Decision {
             .items_center()
             .justify_center()
             .child(panel)
-            .capture_any_mouse_down(cx.listener(|view, _, _, _| view.pressed = None))
-            .capture_key_down(cx.listener(|view, _, _, _| view.pressed = None))
+            .capture_key_up(cx.listener(|view, e: &gpui::KeyUpEvent, _, _| {
+                if let Some(again) = view
+                    .again
+                    .as_mut()
+                    .filter(|_| Again::is_period(&e.keystroke))
+                {
+                    again.up = Some(Instant::now());
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|view, e: &gpui::ModifiersChangedEvent, _, _| {
+                if let Some(again) = view.again.as_mut().filter(|_| !e.modifiers.control) {
+                    again.up = Some(Instant::now());
+                }
+            }))
             .on_key_down(cx.listener(|view, e: &gpui::KeyDownEvent, window, cx| {
                 let key = &e.keystroke;
+                let own = Again::is_shortcut(key, &cx.key_bindings().borrow());
+                // With Alt it is another shortcut, but the period is down again.
+                let down = |_: &&mut Again| own || Again::is_period(key);
+                if let Some(again) = view.again.as_mut().filter(down) {
+                    let new = again.is_new(e.is_held, Instant::now());
+                    if own {
+                        if new {
+                            cx.emit(PromptResponse(view.buttons.len() - 1));
+                        } else {
+                            view.go_astray(window, cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
                 if writes(key) {
                     // A question can open after a look at the disk, in the middle
                     // of a word. A Tab from there chose no button.
@@ -530,7 +642,7 @@ impl Render for Decision {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{MouseClickEvent, MouseUpEvent};
+    use crate::keys;
 
     // The system's dialog can start the keyboard on a button that does
     // something, and it knows neither a held key nor a click that came too soon.
@@ -613,10 +725,8 @@ mod tests {
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut miscount = Miscount::default();
         miscount.tab(&Tab::Moves, at(0));
-        let answers = |miscount: &Miscount, ms| {
-            // It counts from when the key went down, however long it is held.
-            meant(&ClickEvent::default(), Some(miscount.shown(at(ms))))
-        };
+        // It counts from when the key went down, however long it is held.
+        let answers = |miscount: &Miscount, ms| miscount.shown(at(ms)) >= question::READ;
         assert!(answers(&miscount, 50), "a Tab alone made it wait");
         miscount.tab(&Tab::Nothing, at(120));
         assert!(!answers(&miscount, 350) && !answers(&miscount, 819));
@@ -632,6 +742,82 @@ mod tests {
         miscount.tab(&Tab::Moves, at(4030));
         assert!(!answers(&miscount, 4180), "the step after it was forgotten");
         assert!(answers(&miscount, 4730));
+    }
+
+    #[test]
+    fn the_shortcut_that_opened_a_question_answers_it_when_it_is_pressed_anew() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let after = |pause| Again { pause, up: None };
+        let mut mac = after(None);
+        assert!(!mac.is_new(true, at(500)), "it is held");
+        assert!(mac.is_new(false, at(600)), "a new press was lost");
+
+        for pause in [Duration::ZERO, Again::PAIR] {
+            let mut again = after(Some(pause));
+            for ms in [500, 530, 60_000] {
+                assert!(!again.is_new(false, at(ms)), "it never came up, {ms}");
+            }
+            again.up = Some(at(60_000));
+            assert!(!again.is_new(true, at(61_000)), "a repeat with a mark");
+            again.up = Some(at(60_000));
+            assert!(again.is_new(false, at(60_100)), "a new press was lost");
+            // It has no end.
+            again.up = Some(at(60_000));
+            assert!(again.is_new(false, at(900_000)));
+        }
+    }
+
+    #[test]
+    fn a_repeat_that_comes_as_a_release_and_a_press_is_no_new_press() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut again = Again {
+            pause: Some(Again::PAIR),
+            up: None,
+        };
+        for ms in (500..3000).step_by(30) {
+            for later in [0, 20, 99] {
+                again.up = Some(at(ms));
+                assert!(!again.is_new(false, at(ms + later)), "at {ms}");
+            }
+        }
+        again.up = Some(at(3000));
+        assert!(again.is_new(false, at(3100)), "a new press was lost");
+    }
+
+    #[test]
+    fn a_release_before_a_repeat_says_nothing_about_the_next_one() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut again = Again {
+            pause: Some(Again::PAIR),
+            up: None,
+        };
+        // GPUI drops the release before a repeat, unless the two come apart.
+        again.up = Some(at(500));
+        for ms in (501..2000).step_by(30) {
+            assert!(!again.is_new(false, at(ms)), "it is held, {ms}");
+        }
+        again.up = Some(at(2000));
+        assert!(again.is_new(false, at(2150)), "a new press was lost");
+    }
+
+    #[test]
+    fn only_the_shortcut_itself_and_ctrl_say_that_it_came_up() {
+        let mut keymap = gpui::Keymap::default();
+        keymap.add_bindings(keys::bindings());
+        let is = |key| Again::is_shortcut(&Keystroke::parse(key).unwrap(), &keymap);
+        assert!(is(keys::hint("cmd-.", "ctrl-.")));
+        for key in [".", "ctrl-alt-.", "cmd-shift-.", "cmd-,", "enter", "escape"] {
+            assert!(!is(key), "{key}");
+        }
+        assert!(Again::is_period(&Keystroke::parse(".").unwrap()));
+        assert!(Again::is_period(&Keystroke::parse("ctrl-.").unwrap()));
+        // It can have been down since before the shortcut.
+        for key in ["a", "enter", "space", "ctrl-a"] {
+            assert!(!Again::is_period(&Keystroke::parse(key).unwrap()), "{key}");
+        }
     }
 
     #[test]
@@ -687,40 +873,5 @@ mod tests {
         ] {
             assert!(!writes(key), "{key}");
         }
-    }
-
-    #[test]
-    fn a_click_meant_for_the_question_before_does_not_answer() {
-        let click = |click_count| {
-            let up = MouseUpEvent {
-                click_count,
-                ..Default::default()
-            };
-            ClickEvent::Mouse(MouseClickEvent {
-                up,
-                ..Default::default()
-            })
-        };
-        let read = question::READ;
-        assert!(!meant(&click(2), Some(read * 2)), "a double click answered");
-        assert!(!meant(&click(1), Some(read / 2)), "it was not read yet");
-        assert!(!meant(&click(1), None), "a click without a press answered");
-        assert!(meant(&click(1), Some(read)));
-        let mut first = MouseClickEvent::default();
-        (first.down.first_mouse, first.up.click_count) = (true, 1);
-        let first = ClickEvent::Mouse(first);
-        assert!(
-            !meant(&first, Some(read * 2)),
-            "the click to the front answered"
-        );
-        let mut other = MouseClickEvent::default();
-        (other.up.button, other.up.click_count) = (MouseButton::Right, 1);
-        let other = ClickEvent::Mouse(other);
-        assert!(!meant(&other, Some(read)), "another button came up");
-        // Tab can have moved the keyboard to an answer already.
-        let key = ClickEvent::default();
-        assert!(key.is_keyboard() && meant(&key, Some(read)));
-        assert!(!meant(&key, Some(read / 2)), "a key came too soon");
-        assert!(!meant(&key, None), "a held key answered");
     }
 }
