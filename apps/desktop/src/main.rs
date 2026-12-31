@@ -778,7 +778,7 @@ impl Axio {
             if self.input == Some(Field::Search) && matches!(rules.field, rules::OnField::Clears) {
                 self.end_message_search();
             }
-            self.input = None;
+            self.close_field();
         }
         if !rules.keeps_manage {
             self.manage = false;

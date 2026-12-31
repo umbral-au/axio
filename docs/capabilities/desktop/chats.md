@@ -46,6 +46,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       when one is damaged and offer a retry when the list fails.
       Show progress for slow reads, allow a refresh and reload a page
       displaced by deletion once the outcome is known.
+      Say why a name can't be used while its field is open, and no longer.
+- **Verification for a name that can't be used in 23.** The [trial of chat
+  names](../../../apps/desktop/tests/window/chat_names.rs) tries one that is
+  too long, then saves another one, cancels, starts a search and opens
+  another chat, a new one and the scratchpad. An error about something else
+  stays.
 
 - **38.** Resume each project's saved chat without displacing new drafts.
       Identify recovered follow-ups waiting for a saved chat. Reopen

@@ -654,7 +654,9 @@ or across a page break
 may have no selectable match. Closing the search drops the excerpts.
 
 Use the title menu to pin, rename or archive a chat. Clear a custom
-name and choose **Reset** to use the original title again. Choose a row
+name and choose **Reset** to use the original title again. If Axio can't
+use a name, it says why until you save another one, cancel or go
+somewhere else. Choose a row
 in **Archived chats** to restore it. Archiving leaves the saved session
 intact. To remove it from your device, [delete the chat](#delete-a-chat).
 

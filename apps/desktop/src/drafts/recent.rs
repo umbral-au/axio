@@ -122,7 +122,7 @@ impl Axio {
             return;
         }
         self.archived = false;
-        self.input = None;
+        self.close_field();
         if let Some(i) = self.projects.iter().position(|p| p.root == entry.path) {
             self.index = i;
             self.display(window, cx);

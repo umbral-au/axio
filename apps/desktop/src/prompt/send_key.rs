@@ -318,7 +318,7 @@ impl Axio {
     fn send_from_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.input.is_some() {
             self.end_message_search();
-            self.input = None;
+            self.close_field();
         }
         self.act(crate::Command::Turns(turns::Command::Ask), window, cx);
     }

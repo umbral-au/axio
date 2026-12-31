@@ -1,10 +1,13 @@
 //! Shows another chat, and gives the one on screen a name.
 use super::*;
 
+/// What a name has to be.
+const RULE: &str = "Use a single line of 1–80 characters.";
+
 impl Axio {
     pub fn switch_to_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.archived = false;
-        self.input = None;
+        self.close_field();
         self.manage = false;
         let home = group::home(&self.projects, self.index);
         self.projects[home].collapsed = false;
@@ -36,6 +39,14 @@ impl Axio {
         }
     }
 
+    /// Closes the text field in the sidebar, and what was wrong with a name goes
+    /// with it.
+    pub fn close_field(&mut self) {
+        self.input = None;
+        // Another error stays, since nobody may have read it yet.
+        self.notice.problem.take_if(|problem| problem == RULE);
+    }
+
     pub fn apply_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.field.text();
         let title = text.trim();
@@ -48,7 +59,7 @@ impl Axio {
                 .chars()
                 .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
         {
-            self.fail("Use a single line of 1–80 characters.");
+            self.fail(RULE);
             return;
         }
         if self.project().chat().label() != title {

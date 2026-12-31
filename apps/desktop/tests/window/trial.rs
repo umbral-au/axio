@@ -3,6 +3,7 @@ pub mod agent_choice;
 pub mod agents;
 mod aim;
 pub mod changes;
+mod chat_names;
 mod choices;
 pub mod deletion;
 pub mod editor;
@@ -74,6 +75,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-presses" => presses::run(handle, cx).await,
             "--test-access" => access::run(handle, cx).await,
             "--test-changes" => changes::run(handle, cx).await,
+            "--test-chat-names" => chat_names::run(handle, cx),
             "--test-agent-choice" => agent_choice::run(handle, cx).await,
             "--test-agents" => agents::run(handle, cx).await,
             "--test-place" => place::run(handle, cx).await,
