@@ -368,7 +368,11 @@ mode, anyone with a copy of both files can recover the tokens.
 
 An endpoint is a server that speaks the Chat Completions API, such as a
 gateway or a model server on your machine. Define it in
-`user-settings.json`, with the models it serves:
+`user-settings.json`, with the models it serves. Axio does not create
+the file. Make it at `~/.config/axio/user-settings.json` on macOS and
+Linux or `%APPDATA%\axio\user-settings.json` on Windows. If you set
+`AXIO_DIR`, make it directly in that folder. `axio doctor` shows the
+path it looks for, also before the file exists:
 
 ```json
 {

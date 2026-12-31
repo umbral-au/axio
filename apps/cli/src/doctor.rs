@@ -149,6 +149,15 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
         if let Some(fix) = &finding.fix {
             out.extend(format!("         Fix: {fix}\n").as_bytes());
         }
+        if finding.check == "places"
+            && let Some(path) = crate::config::user_file(&places)
+        {
+            let yet = match loaded.found.user {
+                Some(_) => "",
+                None => " (not there yet)",
+            };
+            out.extend(format!("         User settings: {path}{yet}\n").as_bytes());
+        }
     }
     let failed = found
         .iter()

@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 
 use axio_runtime::places::Places;
-use axio_settings::settings::{Settings, supported};
+use axio_settings::settings::{Settings, USER_FILE, supported};
 use serde_json::{Value, json};
 
 use crate::report;
@@ -18,14 +18,23 @@ fn applied(loaded: &Loaded) -> Settings {
     loaded.settings()
 }
 
+/// Where the user's settings file is, or would be once somebody makes it.
+pub(crate) fn user_file(places: &Places) -> Option<String> {
+    let path = places.config.as_ref()?.join(USER_FILE);
+    Some(axio_term::sanitize(&path.to_string_lossy()))
+}
+
 /// The plain report, one line each, for `axio config` and for showing
 /// the same in a session.
-pub(crate) fn lines(loaded: &Loaded) -> Vec<String> {
+pub(crate) fn lines(loaded: &Loaded, places: &Places) -> Vec<String> {
     let settings = applied(loaded);
     let mut lines = effective(&settings);
     lines.push(match &loaded.found.user {
         Some(file) => format!("User settings: {}", file.name),
-        None => "User settings: none".into(),
+        None => match user_file(places) {
+            Some(path) => format!("User settings: none. Axio looks for {path}"),
+            None => "User settings: none".into(),
+        },
     });
     let project: Vec<&str> = loaded
         .found
@@ -214,7 +223,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
         }
         (None, true) => out.extend(crate::json::line(&report_json(&loaded))),
         (None, false) => {
-            for text in lines(&loaded) {
+            for text in lines(&loaded, &places) {
                 out.extend(text.into_bytes());
                 out.push(b'\n');
             }

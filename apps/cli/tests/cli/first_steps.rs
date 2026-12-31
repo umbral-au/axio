@@ -280,3 +280,23 @@ fn setup_errors_say_what_to_do_next() {
         "{unlisted}"
     );
 }
+
+#[test]
+fn doctor_and_config_say_where_user_settings_go() {
+    let workspace = Workspace::new();
+    let path = workspace.data().join("user-settings.json");
+    let path = path.to_str().unwrap();
+    let doctor = text(&run(&workspace, &["doctor"]).stdout);
+    assert!(doctor.contains(path), "{doctor}");
+    let config = text(&run(&workspace, &["config"]).stdout);
+    assert!(config.contains(path), "{config}");
+    assert!(config.contains("User settings: none"), "{config}");
+    assert!(!workspace.data().exists());
+
+    workspace.put("data/user-settings.json", r#"{"reasoning":"high"}"#);
+    let doctor = text(&run(&workspace, &["doctor"]).stdout);
+    assert!(doctor.contains(path), "{doctor}");
+    let json = text(&run(&workspace, &["doctor", "--json"]).stdout);
+    assert!(!json.contains("user-settings.json\""), "{json}");
+    assert!(json.contains("Axio has a settings and a data folder."));
+}
