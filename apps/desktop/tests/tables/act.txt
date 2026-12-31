@@ -6,8 +6,7 @@
 
 [Nothing is open above the chat and the file]
 before: list=none, page=closed, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=FileEditor
-SavePreferences: message=“Preferences saved for new windows.”
-ClearPreferences: message=“Saved settings cleared. New windows will use defaults.”
+ResetSettings: question=“Reset settings?”, keyboard=elsewhere
 RememberProject: question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: question=“Open where you left off?”, keyboard=elsewhere
 Latest: keyboard=AgentComposer SpaceKey ReturnSends
@@ -151,8 +150,7 @@ ToggleStartup: message=“New terminals will skip your shell startup files.”  
 
 [Commands is open]
 before: list=80 from “Save All Files”, page=closed, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Picker
-SavePreferences: list=none, message=“Preferences saved for new windows.”, keyboard=FileEditor
-ClearPreferences: list=none, message=“Saved settings cleared. New windows will use defaults.”, keyboard=FileEditor
+ResetSettings: list=none, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: list=none, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: list=none, question=“Open where you left off?”, keyboard=elsewhere
 Latest: list=none, keyboard=AgentComposer SpaceKey ReturnSends
@@ -296,8 +294,7 @@ ToggleStartup: list=none, message=“New terminals will skip your shell startup 
 
 [Settings is open]
 before: list=none, page=Settings, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Page > SettingsSearch
-SavePreferences: message=“Preferences saved for new windows.”
-ClearPreferences: message=“Saved settings cleared. New windows will use defaults.”
+ResetSettings: question=“Reset settings?”, keyboard=elsewhere
 RememberProject: page=closed, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: page=closed, question=“Open where you left off?”, keyboard=elsewhere
 Latest: page=closed, keyboard=AgentComposer SpaceKey ReturnSends
@@ -441,8 +438,7 @@ ToggleStartup: message=“New terminals will skip your shell startup files.”  
 
 [Activity is open, over a terminal]
 before: list=none, page=open, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=open, sidebar=open, archived=false, text=100%, keyboard=Page
-SavePreferences: message=“Preferences saved for new windows.”
-ClearPreferences: message=“Saved settings cleared. New windows will use defaults.”
+ResetSettings: question=“Reset settings?”, keyboard=elsewhere
 RememberProject: page=closed, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: page=closed, question=“Open where you left off?”, keyboard=elsewhere
 Latest: page=closed, keyboard=AgentComposer SpaceKey ReturnSends
@@ -586,8 +582,7 @@ ToggleStartup: page=closed, message=“New terminals will skip your shell startu
 
 [Settings replaced Activity over Files]
 before: list=none, page=Settings, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=files, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Page > SettingsSearch
-SavePreferences: message=“Preferences saved for new windows.”
-ClearPreferences: message=“Saved settings cleared. New windows will use defaults.”
+ResetSettings: question=“Reset settings?”, keyboard=elsewhere
 RememberProject: page=closed, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: page=closed, question=“Open where you left off?”, keyboard=elsewhere
 Latest: page=closed, keyboard=AgentComposer SpaceKey ReturnSends
@@ -731,8 +726,7 @@ ToggleStartup: message=“New terminals will skip your shell startup files.”  
 
 [Find is open in the file]
 before: list=none, page=closed, find=file, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=DocumentFind > FindBar
-SavePreferences: find=none, message=“Preferences saved for new windows.”, keyboard=FileEditor
-ClearPreferences: find=none, message=“Saved settings cleared. New windows will use defaults.”, keyboard=FileEditor
+ResetSettings: find=none, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: find=none, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: find=none, question=“Open where you left off?”, keyboard=elsewhere
 Latest: find=none, keyboard=AgentComposer SpaceKey ReturnSends
@@ -876,8 +870,7 @@ ToggleStartup: find=none, message=“New terminals will skip your shell startup 
 
 [The terminal is open to read and find]
 before: list=none, page=closed, find=terminal, reader=open, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=open, sidebar=open, archived=false, text=100%, keyboard=FindBar TerminalFind
-SavePreferences: find=none, reader=closed, message=“Preferences saved for new windows.”, keyboard=FileEditor
-ClearPreferences: find=none, reader=closed, message=“Saved settings cleared. New windows will use defaults.”, keyboard=FileEditor
+ResetSettings: find=none, reader=closed, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: find=none, reader=closed, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: find=none, reader=closed, question=“Open where you left off?”, keyboard=elsewhere
 Latest: find=none, reader=closed, keyboard=AgentComposer SpaceKey ReturnSends
@@ -1021,8 +1014,7 @@ ToggleStartup: find=none, reader=closed, message=“New terminals will skip your
 
 [The chat search has words in it]
 before: list=none, page=closed, find=none, reader=closed, field=search “tide”, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=ChatField
-SavePreferences: field=none, message=“Preferences saved for new windows.”, keyboard=FileEditor
-ClearPreferences: field=none, message=“Saved settings cleared. New windows will use defaults.”, keyboard=FileEditor
+ResetSettings: field=none, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: field=none, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: field=none, question=“Open where you left off?”, keyboard=elsewhere
 Latest: field=none, keyboard=AgentComposer SpaceKey ReturnSends

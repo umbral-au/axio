@@ -24,8 +24,7 @@ For a clean shell, turn off **Load shell startup files in the terminal**
 in Settings. New terminals then use zsh with `-f` on macOS or Bash with
 `--noprofile --norc` on Linux, a plain prompt, no saved history, no SSH
 agent and a short fixed PATH with the bundled `axio` first. Use this if a startup
-file stops the shell from opening. Save preferences to keep the choice
-for new windows. Shells that are already open do not change.
+file stops the shell from opening. Shells that are already open do not change.
 
 On Windows the shell also gets a minimal environment, and `/D` disables
 AutoRun. Hiding or expanding the pane keeps the shell alive.

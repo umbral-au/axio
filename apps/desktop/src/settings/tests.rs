@@ -4,9 +4,9 @@ use super::*;
 fn commands_visit_settings_without_running_the_selected_action() {
     let mut commands = picker::Picker::commands(true);
     let mut section = Section::new("General");
-    section.keep_preferences();
+    section.reset();
     commands.rows.link_settings(vec![section]);
-    for name in ["Reset window layout", "Clear saved preferences"] {
+    for name in ["Reset window layout", "Reset settings…"] {
         commands.search(name);
         assert!(
             matches!(
@@ -98,21 +98,16 @@ fn settings_name_the_selected_agent_without_offering_axios_reasoning() {
 }
 
 #[test]
-fn saving_and_clearing_keep_their_own_commands() {
+fn resetting_asks_first() {
     let mut general = Section::new("General");
-    general.keep_preferences();
-    let [save, clear] = general.rows.as_slice() else {
-        panic!("expected one save and one clear action");
+    general.reset();
+    let [reset] = general.rows.as_slice() else {
+        panic!("expected one row");
     };
-    assert!(save.label.starts_with("Save window, editor and "));
+    assert_eq!(reset.label, "Reset settings…");
     assert!(matches!(
-        save.command,
-        Command::Settings(settings::Command::SavePreferences)
-    ));
-    assert_eq!(clear.label, "Clear saved preferences");
-    assert!(matches!(
-        clear.command,
-        Command::Settings(settings::Command::ClearPreferences)
+        reset.command,
+        Command::Settings(settings::Command::Reset)
     ));
 }
 

@@ -27,7 +27,7 @@ stands there while a turn runs, as far as it fits.
 Axio remembers the last model and reasoning level you chose, also after you
 quit. The next project you open starts with them. A new chat, or a saved one
 that you open again, starts with those of the chat you were in. Choose
-**Default model** or **Clear saved preferences** in Settings to go back.
+**Default model** or **Reset settings…** in Settings to go back.
 Only the model's name and the level are kept, in Axio's data folder. If the
 model needs a key or a sign-in that is gone, Axio says so when you send.
 
@@ -100,7 +100,7 @@ While Axio still adds a file that you dropped, records you or writes down
 what you said, neither key sends, and Axio says what it waits for.
 
 To type new lines with Return instead, choose **Settings → General →
-Return key**, then save your preferences to keep that for new windows.
+Return key**.
 ⌘Return or Ctrl+Enter sends either way, once for each press, but not
 while you compose a word or write an agent an answer in your own words.
 Return in other fields, files and the scratchpad stays as it is. If an earlier version of Axio saves its

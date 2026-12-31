@@ -57,10 +57,10 @@ fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, row: usize) {
 
 /// The model chosen last goes to the next project and the next start of Axio,
 /// until the user clears their settings.
-fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
+async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
     let folder = tool.with_file_name("next project");
     std::fs::create_dir(&folder).unwrap();
-    handle
+    let (from, chosen) = handle
         .update(cx, |app, w, cx| {
             let (from, chosen) = (app.index, app.project().chat().agent.choice.clone());
             assert!(chosen.model.is_some());
@@ -70,11 +70,12 @@ fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp, tool: &Path) {
             app.agents.last = Default::default();
             app.load_last_choice();
             assert_eq!(app.agents.last, chosen);
-            app.act(
-                Command::Settings(settings::Command::ClearPreferences),
-                w,
-                cx,
-            );
+            (from, chosen)
+        })
+        .unwrap();
+    super::access::reset(handle, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
             assert_eq!(app.agents.last, Default::default());
             app.load_last_choice();
             assert_eq!(app.agents.last, Default::default());
@@ -165,7 +166,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(model.unwrap().starts_with("openai:"), "{model:?}");
         })
         .unwrap();
-    remembered(handle, cx, &tool);
+    remembered(handle, cx, &tool).await;
     stay::models(handle, cx, openai).await;
     stay::rows(handle, cx).await;
     act(handle, cx, Command::Turns(turns::Command::Ask));

@@ -552,8 +552,7 @@ fn pressed(app: &Axio, cx: &App) -> Vec<Pressed> {
     // app or a project, or needs a turn. Other trials do those.
     #[cfg_attr(windows, expect(unused_mut))]
     let mut all: Vec<Pressed> = list! {
-        Command::Settings(settings::Command::SavePreferences);
-        Command::Settings(settings::Command::ClearPreferences);
+        Command::Settings(settings::Command::Reset);
         Command::Chats(chats::Command::RememberProject(1));
         Command::Settings(settings::Command::KeepPlace);
         Command::Chats(chats::Command::Latest), JumpLatest;

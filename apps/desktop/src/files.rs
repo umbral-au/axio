@@ -463,6 +463,7 @@ impl Axio {
                 } else {
                     "Line wrapping on"
                 });
+                self.keep(&["unwrapped"]);
             }
             Command::CloseOtherSaved => {
                 let closed = self.project_mut().close_other_saved();

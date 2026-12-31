@@ -196,7 +196,8 @@ impl Rows {
                 (None, Some(otherwise)) if last.is_some() => Some(otherwise),
                 _ => nearby()
                     .or_else(|| stops.get(self.selected))
-                    .map(|(_, h)| h),
+                    .map(|(_, h)| h)
+                    .or(browser.otherwise.as_ref()),
             };
             window.focus(target.unwrap_or(&browser.focus), cx);
         }

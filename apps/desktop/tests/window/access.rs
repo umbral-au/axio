@@ -4,10 +4,10 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::agent::Mode;
 use crate::choice::Catalogue;
-use crate::work::queue::Flow;
-use crate::{chats, prompt, turns};
 #[cfg(unix)]
-use crate::{settings, terminal};
+use crate::terminal;
+use crate::work::queue::Flow;
+use crate::{chats, prompt, settings, turns};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -57,6 +57,13 @@ pub async fn next_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp, title:
             .await;
     }
     draw(handle, cx);
+}
+
+/// Takes every setting back to its default.
+pub async fn reset(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    super::pictures::act(handle, cx, Command::Settings(settings::Command::Reset));
+    next_question(handle, cx, "Reset settings?").await;
+    answer(handle, cx, 1).await;
 }
 
 pub async fn finish(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> &'static str {
@@ -498,6 +505,9 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let follows = "Sends after this turn";
 
     write(cx, "working");
+    // Where the window draws nothing by itself, only this frame took Stop away,
+    // and a click that comes right after that is not meant for Send.
+    cx.background_executor().timer(crate::question::READ).await;
     let send = button(cx, "send");
     let now = twice(cx, send, "Send");
     assert_eq!(now, ((false, true), String::new(), (0, follows)));
@@ -886,9 +896,8 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
-            app.act(Command::Settings(settings::Command::SavePreferences), w, cx);
-            app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
-            assert!(!app.bare_shell);
+            assert!(app.bare_shell);
+            app.bare_shell = false;
             app.load_preferences();
             assert!(app.bare_shell);
             let id = app.work().terminals.current();
@@ -901,7 +910,7 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     shows(handle, cx, "❯").await;
     handle
-        .update(cx, |app, w, cx| {
+        .update(cx, |app, _, _| {
             assert!(
                 !app.work()
                     .shell()
@@ -911,13 +920,10 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .contents()
                     .contains("reef")
             );
-            app.act(
-                Command::Settings(settings::Command::ClearPreferences),
-                w,
-                cx,
-            );
             app.close_shells();
         })
         .unwrap();
+    reset(handle, cx).await;
+    assert!(!handle.read_with(cx, |app, _| app.bare_shell).unwrap());
     eprintln!("Startup files passed.");
 }

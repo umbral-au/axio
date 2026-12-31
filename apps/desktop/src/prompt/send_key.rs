@@ -392,6 +392,7 @@ impl Axio {
     pub(crate) fn toggle_return_key(&mut self) {
         self.send_key.new_line = !self.send_key.new_line;
         self.tell(switched(self.send_key.new_line));
+        self.keep(&["return_new_line"]);
     }
 }
 
@@ -426,9 +427,9 @@ fn switched(new_line: bool) -> String {
         send, line, always, ..
     } = names();
     if new_line {
-        format!("{send} makes a new line. {always} sends. Save preferences to keep this.")
+        format!("{send} makes a new line. {always} sends.")
     } else {
-        format!("{send} sends. {line} makes a new line. Save preferences to keep this.")
+        format!("{send} sends. {line} makes a new line.")
     }
 }
 
@@ -485,6 +486,10 @@ fn on_its_way(adding: bool, recording: bool, writing: bool) -> Option<&'static s
 pub fn defaults_used() -> String {
     let send = &names().send;
     format!("Could not read Desktop settings. Using defaults, so {send} sends.")
+}
+
+pub fn makes_a_new_line() -> String {
+    format!("{} makes a new line", names().send)
 }
 
 fn nothing_in(chat: &project::Chat) -> bool {
@@ -850,11 +855,16 @@ mod tests {
     }
 
     #[test]
-    fn the_switch_says_how_to_keep_the_choice() {
-        for new_line in [true, false] {
-            let said = switched(new_line);
-            assert!(said.ends_with("Save preferences to keep this."), "{said}");
-        }
+    fn the_switch_says_what_each_key_does_now() {
+        let Names {
+            send, line, always, ..
+        } = names();
+        let said = format!("{send} makes a new line. {always} sends.");
+        assert_eq!(switched(true), said);
+        assert_eq!(
+            switched(false),
+            format!("{send} sends. {line} makes a new line.")
+        );
     }
 
     #[test]
