@@ -380,14 +380,10 @@ impl Lost {
             }
             act(self.handle, cx, Command::Commands);
             self.type_letters(&["j", "u", "m", "p"], cx);
-            // The rows follow the letters a moment later.
-            let row = |app: &Axio| {
-                front(app)
-                    .0
-                    .is_some_and(|it| it.1 == "Jump to changed line")
-            };
-            until(self.handle, cx, "the row", row).await;
+            self.update(cx, |app, w, cx| app.update_picker(0, w, cx));
             let before = self.is(cx, front);
+            let row = before.0.as_ref().map(|it| &*it.1);
+            assert_eq!(row, Some("Jump to changed line"), "{before:?}");
             self.update(cx, |app, _, _| app.project_mut().changes.snapshot = None);
             for time in ["first", "second"] {
                 let what = format!("no line to jump to, over a page {page}, {time} time");
