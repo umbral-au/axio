@@ -267,16 +267,17 @@ the first was already on the Stop of the same turn in the same place. A click on
 Send counts as long after the turn on screen is over, and Desktop says so if it
 does not. Once one of several quick clicks was on Stop, also of a turn that is
 stopping already, those after it press no button, answer no request and choose
-no row of a list that takes its place. A click that began before another window
-came to the front no longer counts. The one that brings the window back does.
-Its 700 ms run on behind another window, since the turn and not the window
-decides what Stop would end. If another turn runs by then, that click stops
-nothing. A click has the count of its own press. If the right button goes down
-before the left one comes up, the system counts anew, and a click that goes on
-from Stop would look like the first. A click leaves the keyboard where it is. If
-that was on Stop itself, `leave_stop` takes it to the message box, or to the
-window's own container if the chat is not on screen, and never to an open file
-or the terminal.
+no row of a list that takes its place. On an answer they also give the keyboard
+to the conversation, as every press does that is none. A click that began before
+another window came to the front no longer counts. The one that brings the
+window back does. Its 700 ms run on behind another window, since the turn and
+not the window decides what Stop would end. If another turn runs by then, that
+click stops nothing. A click has the count of its own press. If the right button
+goes down before the left one comes up, the system counts anew, and a click that
+goes on from Stop would look like the first. A click leaves the keyboard where
+it is. If that was on Stop itself, `leave_stop` takes it to the message box, or
+to the window's own container if the chat is not on screen, and never to an open
+file or the terminal.
 
 Everything else asks first and then checks the turn ID again: the shortcut, the
 menu, a key on the button, **Stop** in a conversation, a spoken request and a
