@@ -80,16 +80,17 @@ again." These buttons need the same time, but say nothing: **Send next**,
 and **Restart** in the terminal.
 
 The time starts again when a button comes to mean something else, for
-example another chat, file or picture. It goes on when the button moves a
-little and the point you click was on it all along. A click that comes too
-early is not kept for later. After one, with any mouse button, the
-keyboard is in the conversation, where Space and Return do none of these
-things. Later on, a click with another mouse button leaves the keyboard
-where it was. If you hold the left button and press and release the right
-one before you let go, neither of them counts. If you let go of the left
-one first, that is a click like any other. Keys and what a screen reader
-presses don’t need the 0.3 seconds. Neither does **Save draft…** on the
-scratchpad, which only asks where to, or **Stop**, which has [a time of its
+example another chat, file or picture. It goes on when the button moves
+a little and the point you click was on it all along. A click that comes
+too early is not kept for later. After one, with any mouse button, the
+keyboard is in the conversation, or in the window if no conversation is
+showing. Space and Return do none of these things there. Later on, a
+click with another mouse button leaves the keyboard where it was. If you
+hold the left button and press and release the right one before you let
+go, neither of them counts. If you let go of the left one first, that is
+a click like any other. Keys and what a screen reader presses don’t need
+the 0.3 seconds. Neither does **Save draft…** on the scratchpad, which
+only asks where to, or **Stop**, which has [a time of its
 own](#choose-what-the-agent-may-do).
 
 A click that [brings Axio back from another app](#ask-about-a-project) does
