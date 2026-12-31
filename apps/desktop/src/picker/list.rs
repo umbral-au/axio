@@ -266,7 +266,10 @@ impl Axio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        picker.restore = window.focused(cx);
+        let page = self.page.as_ref();
+        picker.restore = page
+            .and_then(|open| open.keyboard(window, cx))
+            .or_else(|| window.focused(cx));
         self.picker = Some(picker);
         self.field
             .set(text, field, text.encode_utf16().count(), "", cx);

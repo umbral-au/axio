@@ -29,13 +29,26 @@ pub(crate) struct Row {
 }
 
 impl Row {
-    // A toggle can change its name without moving the keyboard.
+    // A row can change its name without moving the keyboard.
     pub fn id(&self) -> String {
         let name = match self.command {
             Command::Sidebar => "Toggle sidebar",
+            Command::Chats(chats::Command::RememberProject(_)) => "Remember this project",
             _ => &self.label,
         };
         format!("setting-{name}")
+    }
+
+    /// Each name of a row whose choice changes it. A search that found the row
+    /// still finds it then.
+    fn names(&self) -> &'static str {
+        match self.command {
+            Command::Sidebar => "Hide sidebar Show sidebar",
+            Command::Chats(chats::Command::RememberProject(_)) => {
+                "Remember this project Update recent project"
+            }
+            _ => "",
+        }
     }
 
     pub fn spoken(&self) -> String {
@@ -86,7 +99,8 @@ impl Section {
         self.rows
             .iter()
             .filter(|r| {
-                let words = format!("{} {} {}", self.title, r.label, r.note).to_lowercase();
+                let words = [self.title, &r.label, r.note, r.names()].join(" ");
+                let words = words.to_lowercase();
                 query.split_whitespace().all(|word| words.contains(word))
             })
             .collect()
@@ -233,16 +247,7 @@ impl Axio {
             return;
         }
         let chat = self.project().chat();
-        // An unnamed draft can contain private text. Keep it out of headings.
-        let title = if chat.title.is_empty()
-            && chat.custom_title.is_empty()
-            && chat.agent.history.is_empty()
-        {
-            "New chat".to_owned()
-        } else {
-            chat.label()
-        };
-        section.scope = Some(format!("In this chat: {title}"));
+        section.scope = Some(chats::asked::line(chat));
         section.chat(&chat.agent, work::scripted());
     }
 

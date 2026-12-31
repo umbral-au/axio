@@ -20,8 +20,9 @@ prompt show the choice for the next turn, and so does the confirmation.
 In a narrow window or with larger text, they keep their usual width while
 the words beside them give way: first how to make a new line, then the model
 of the last turn, the key that sends and the words on **New worktree…**. Only
-then do they get narrower. A model name of more than 28 letters is always
-shortened in the middle.
+then do they get narrower. The button shortens a model name of more than 28
+letters in the middle. The list has the whole name, and so does the line that
+stands there while a turn runs, as far as it fits.
 
 Axio remembers the last model and reasoning level you chose, also after you
 quit. The next project you open starts with them. A new chat, or a saved one
@@ -154,8 +155,9 @@ documents that the model of that name reads them.
 
 Choose **Web search off** under the prompt or **Search the web in this chat…**
 in **Settings → Chat** to let the model use its provider's web search. Axio first says
-what that means. The button then shows **Web search on** until you switch
-it off or close the project. A new chat starts without it.
+what that means and [for which chat](#choose-what-the-agent-may-do). The
+button then shows **Web search on** until you switch it off or close the
+project. A new chat starts without it.
 
 - The model decides when to search and writes the words. They go to your
   provider and can contain something from the chat or your project.
@@ -206,7 +208,10 @@ Axio remembers the choice for this chat and for new chats in the same
 folder until you close the project. Later prompts then go straight to
 the agent. Axio asks again if you change provider or open a saved chat.
 To change it, use the button under the prompt or **What this chat may
-do…** in Settings. That sends nothing.
+do…** in Settings. That sends nothing. The question starts with the
+chat's name in quotation marks, on one line and shortened if it is long.
+Your answer counts for that chat only. If it is no longer on screen when
+you answer, or a turn has started in it, nothing changes and Axio says so.
 
 Every question that Axio asks opens inside the window. The keyboard
 starts on the button that does nothing, so Return, Space or a key you

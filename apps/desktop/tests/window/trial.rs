@@ -22,6 +22,7 @@ mod restarts;
 mod resume;
 mod settings_page;
 pub mod sign_in;
+pub mod stay;
 pub mod tables;
 pub mod traces;
 #[cfg(unix)]

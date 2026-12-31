@@ -145,7 +145,7 @@ fn ask_with_return(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     super::clicks::press(handle, cx, "setting-What this chat may do…");
     handle
         .update(cx, |app, w, _| {
-            assert!(!app.covered(), "the setting is still open");
+            assert!(app.settings_page().is_some(), "Settings closed");
             assert!(app.confirming && w.has_active_prompt(), "nothing was asked");
         })
         .unwrap();
@@ -451,6 +451,17 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, _| {
             assert!(app.confirming && w.has_active_prompt(), "it answered");
+        })
+        .unwrap();
+    list_key(handle, cx, "escape");
+    // It leads back to the setting that asked, and another one to the prompt.
+    answered(handle, "escape", cx).await;
+    draw(handle, cx);
+    handle
+        .update(cx, |app, w, cx| {
+            assert!(app.settings_open() && !w.has_active_prompt());
+            let list = &app.page.as_ref().unwrap().list;
+            assert!(list.focused_index(w, cx).is_some());
         })
         .unwrap();
     list_key(handle, cx, "escape");

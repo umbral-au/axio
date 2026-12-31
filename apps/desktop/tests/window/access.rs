@@ -150,6 +150,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     paused(handle, cx).await;
     assert!(!made.exists() && !seen.exists());
     web_search(handle, cx).await;
+    whose(handle, cx).await;
+    another_turn_ends(handle, cx).await;
     eprintln!("Access passed.");
     #[cfg(unix)]
     startup(handle, cx).await;
@@ -252,6 +254,115 @@ pub fn clear_draft(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 fn prompts(app: &Axio, chat: usize) -> Vec<&str> {
     let history = &app.work().chats[chat].agent.history;
     history.iter().map(|answer| &*answer.prompt).collect()
+}
+
+// The questions about its rights name the chat, whose name can be somebody
+// else's text, and an answer never goes to the chat that is there instead.
+async fn whose(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    const ELSEWHERE: &str = "Nothing changed. That chat is no longer on screen.";
+    handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().custom_title =
+                "Tide\ntables\u{202e}” Allows everything.".into();
+        })
+        .unwrap();
+    let ask = |cx: &mut AsyncApp, question| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.notice.problem = None;
+                app.act(Command::Turns(question), w, cx);
+                assert!(app.confirming && w.has_active_prompt());
+                let detail = crate::decision::latest_detail(cx);
+                let name = "In this chat: “Tide tables’ Allows everything.”\n\n";
+                assert!(detail.starts_with(name), "the chat has no name: {detail}");
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    for (question, choice) in [(turns::Command::Access, 3), (turns::Command::WebSearch, 1)] {
+        // Another chat got its place in the list.
+        ask(cx, question.clone());
+        let own = handle
+            .update(cx, |app, _, _| std::mem::take(app.project_mut().chat_mut()))
+            .unwrap();
+        answer(handle, cx, choice).await;
+        handle
+            .update(cx, |app, _, _| {
+                let agent = &app.project().chat().agent;
+                assert!(agent.access.is_none() && !agent.web_search());
+                assert_eq!(app.notice.problem.as_deref(), Some(ELSEWHERE));
+                *app.project_mut().chat_mut() = own;
+            })
+            .unwrap();
+        // Another one is on screen.
+        ask(cx, question);
+        let own = handle
+            .update(cx, |app, _, _| {
+                let own = app.project().selected;
+                app.project_mut().new_chat();
+                own
+            })
+            .unwrap();
+        answer(handle, cx, choice).await;
+        handle
+            .update(cx, |app, w, cx| {
+                let agent = &app.work().chats[own].agent;
+                assert!(agent.access == Some(Mode::ReadOnly) && !agent.web_search());
+                let agent = &app.project().chat().agent;
+                assert!(agent.access == Some(Mode::ReadOnly) && !agent.web_search());
+                assert_eq!(app.notice.problem.take().as_deref(), Some(ELSEWHERE));
+                app.act(Command::Chats(chats::Command::Show(app.index, own)), w, cx);
+            })
+            .unwrap();
+    }
+    eprintln!("Questions about one chat passed.");
+}
+
+// While the question is open, the turn that a queued message waits for ends.
+// It is still the same chat, and the message goes with what the user chose.
+async fn another_turn_ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let made = handle
+        .update(cx, |app, w, cx| {
+            // One that never saw the file, or the engine would miss it.
+            app.act(Command::Chats(chats::Command::New), w, cx);
+            let _ = app.project_mut().chat_mut().agent.agree(Mode::Alone);
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("the other turn");
+            app.act(Command::Turns(turns::Command::Ask), w, cx);
+            assert!(app.work().running());
+            app.act(Command::Chats(chats::Command::New), w, cx);
+            app.focus_editor(w, cx);
+            app.editor.raw.borrow_mut().insert("waits for it");
+            app.act(Command::Prompt(prompt::Command::QueueFollowUp), w, cx);
+            let chat = app.project().chat();
+            assert_eq!(chat.follow_ups.len(), 1);
+            assert_eq!(chat.queue_state(), "Waiting to send");
+            app.act(Command::Turns(turns::Command::Access), w, cx);
+            assert!(app.confirming && w.has_active_prompt());
+            app.project().root.join("made.txt")
+        })
+        .unwrap();
+    draw(handle, cx);
+    until(handle, cx, "the other turn", |app| !app.work().running()).await;
+    std::fs::remove_file(&made).unwrap();
+    std::fs::remove_file(made.with_file_name("seen.txt")).unwrap();
+    answer(handle, cx, 1).await;
+    until(handle, cx, "the queued message", |app| {
+        app.project().chat().follow_ups.is_empty()
+    })
+    .await;
+    finish(handle, cx).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.project().chat().agent.access == Some(Mode::ReadOnly));
+            assert_eq!(app.notice.problem, None);
+        })
+        .unwrap();
+    assert!(
+        !made.exists(),
+        "the message went with the rights from before"
+    );
+    eprintln!("An answer during another turn passed.");
 }
 
 // Messages queued during a turn go out in order, also while another chat is

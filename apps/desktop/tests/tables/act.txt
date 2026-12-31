@@ -375,7 +375,7 @@ DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”,
 Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: page=closed, keyboard=FileEditor
 Search: field=search “”, keyboard=ChatField
-CancelField: keyboard=Page
+CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
 SearchSaved: nothing
@@ -397,7 +397,7 @@ FollowUps: list=empty, page=closed, keyboard=Picker FollowUps
 FollowUpRecovery: page=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, page=closed, keyboard=Picker DraftPicker
 SendInWorktree: page=closed, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: keyboard=Page
+Dismiss: nothing
 Project.Scratchpad: page=closed, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: folded=true
 File: page=closed, file=chart.txt, keyboard=FileEditor
@@ -663,7 +663,7 @@ DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”,
 Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: page=closed, keyboard=ProjectFiles
 Search: field=search “”, keyboard=ChatField
-CancelField: keyboard=Page
+CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
 SearchSaved: nothing
@@ -685,7 +685,7 @@ FollowUps: list=empty, page=closed, keyboard=Picker FollowUps
 FollowUpRecovery: page=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, page=closed, keyboard=Picker DraftPicker
 SendInWorktree: page=closed, message=“Checking the new worktree…”, keyboard=ProjectFiles
-Dismiss: keyboard=Page
+Dismiss: nothing
 Project.Scratchpad: page=closed, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: folded=true
 File: page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
