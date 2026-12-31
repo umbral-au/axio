@@ -15,6 +15,9 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+#[path = "find_bar.rs"]
+mod find_bar;
+
 const SIDEBAR: &str = hint("cmd-b", "ctrl-b");
 const NARROW: f32 = 800.;
 
@@ -876,6 +879,8 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     typing.reads_again(cx).await;
     typing.reads_only_itself(cx).await;
     typing.finds_in_file(cx).await;
+    typing.goes_round_in_replace(cx).await;
+    typing.goes_on_from_a_name(cx).await;
     typing.in_front(cx).await;
     typing.stays(cx).await;
     typing.projects(cx).await;
@@ -885,6 +890,8 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     typing.unfolds(cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     typing.conversation(cx).await;
+    typing.keeps_the_chat(cx).await;
+    typing.goes_round_in_find(cx).await;
     typing.question(&mut turn, cx).await;
     typing.waiting_click(&mut turn, cx).await;
     turn.leave(handle, cx);

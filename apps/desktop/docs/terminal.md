@@ -201,7 +201,9 @@ reading order through the sidebar, header, conversation, prompt, side
 pane and terminal, and Return or Space activates the focused control.
 A light ring marks it. Tab indents in a file you are editing and goes to
 the shell in the terminal, so use ⌃Tab to leave either. The regions are
-the sidebar, chat, side pane and terminal. While you write a note for an
+the sidebar, chat, side pane and terminal. In
+[Find](search.md#find-in-a-file-review-or-conversation), Tab stays among
+its fields and buttons until Escape closes it. While you write a note for an
 agent or a commit message, ⌃Tab does nothing, so your text stays.
 
 ⌘W hides the terminal when it has the keyboard, then the side pane, then

@@ -141,7 +141,7 @@ fn scope(context: &str) -> &str {
         "AgentComposer || FileEditor" => "Project prompt or file editor",
         "Page" => "Page in place of the chat",
         "FollowUps" => "Follow-up picker",
-        "ChatField" => "Chat field",
+        "ChatField" | "ChatControls" => "Chat field",
         "PullRequest" => "Pull request",
         "AnswerField" => "Reply field",
         "!Picker && !AnswerField" => "Outside lists and reply fields",

@@ -82,6 +82,29 @@ pub(super) fn click_count(
         .unwrap();
 }
 
+/// Tab stays in the bar over the text of a terminal: Find, Previous, Next, Done.
+fn goes_round(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let found = |cx: &mut AsyncApp| {
+        let state = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            let open = app.find.output.is_some();
+            (open, app.find.field.focused(w, cx))
+        };
+        handle.update(cx, state).unwrap()
+    };
+    for key in ["tab", "shift-tab"] {
+        for step in 1..=4 {
+            list_key(handle, cx, key);
+            assert_eq!(found(cx), (true, step == 4), "{key}, step {step}");
+        }
+    }
+    list_key(handle, cx, "shift-tab");
+    list_key(handle, cx, keys::hint("cmd-f", "ctrl-f"));
+    assert_eq!(found(cx), (true, true), "the Find key on Done");
+    list_key(handle, cx, "shift-tab");
+    list_key(handle, cx, "escape");
+    assert_eq!(found(cx), (false, false), "Escape on Done");
+}
+
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let draw = |cx: &mut AsyncApp| {
         gpui::AnyWindowHandle::from(handle)
@@ -170,18 +193,27 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     check(cx, "reef");
     handle
-        .update(cx, |app, w, cx| {
+        .update(cx, |app, _, _| {
             let shell = app.work_mut().shell_mut().unwrap();
             shell
                 .parser
                 .process("other\r\npassword=example\r\ncompiler 🪸\r\n".as_bytes());
-            app.act(Command::Find(find::Command::Output), w, cx);
-            app.find.field.set("example", (6, "Find"), 0, "", cx);
-            app.update_find(0);
-            assert_eq!(app.find.count, "1 of 1");
         })
         .unwrap();
-    draw(cx);
+    let find_example = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                app.act(Command::Find(find::Command::Output), w, cx);
+                app.find.field.set("example", (6, "Find"), 0, "", cx);
+                app.update_find(0);
+                assert_eq!(app.find.count, "1 of 1");
+            })
+            .unwrap();
+        draw(cx);
+    };
+    find_example(cx);
+    goes_round(handle, cx);
+    find_example(cx);
     add(cx);
     handle
         .update(cx, |app, w, cx| {

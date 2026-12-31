@@ -194,12 +194,14 @@ impl Command {
             },
             #[cfg(any(test, feature = "voice-local"))]
             stops_reply: matches!(self, Command::Sample | Command::CloseWindow),
-            keeps_find: matches!(self, Command::Sidebar | Command::Dismiss),
+            keeps_find: matches!(self, Command::Sidebar | Command::Dismiss | Command::Step(_)),
             field: match self {
                 // It uses what the text field in the sidebar holds.
                 Command::CancelField => OnField::Stays,
                 // It is only about the message.
                 Command::Dismiss => OnField::Stays,
+                // Its own buttons come next.
+                Command::Step(_) => OnField::Stays,
                 _ => OnField::Clears,
             },
             ..Rules::default()
@@ -210,6 +212,16 @@ impl Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_leaves_find_and_a_text_field_open() {
+        // Closed, they would hand the keyboard and the next letters to the file,
+        // and a name that was typed would be gone.
+        for forward in [true, false] {
+            let rules = Command::Step(forward).rules(&Open::default());
+            assert!(rules.keeps_find && matches!(rules.field, OnField::Stays));
+        }
+    }
 
     #[test]
     fn only_what_ends_running_work_stops_something() {

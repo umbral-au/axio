@@ -22,6 +22,29 @@ impl Axio {
         }
     }
 
+    /// Moves the keyboard to the next control, or to the one before it.
+    pub(crate) fn step_keyboard(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Inside the conversation Tab walks its links before moving on.
+        if self.transcript.focused(window, cx) && self.transcript.step(forward)
+            || self.step_in_find(forward, window, cx)
+        {
+            return;
+        }
+        if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
+        }
+        if self.transcript.focused(window, cx) {
+            self.transcript.enter(forward);
+        }
+    }
+
     /// Notes the pane that has the keyboard, at the start of a frame. Later,
     /// `focus_lost_restore_target` names no project, and for a control that no
     /// frame ever had it goes by the control before.
