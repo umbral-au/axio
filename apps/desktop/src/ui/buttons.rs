@@ -89,13 +89,17 @@ pub(crate) fn button_in(
         .child(aim.note(cmd.clone(), cx.entity()))
         .when(acts, question::for_readers)
         .when(sends, |s| s.capture_any_mouse_down(only_to_front))
-        .capture_any_mouse_down(cx.listener(move |app, event, window, cx| {
-            if !press.pressed(event, cx) {
+        .capture_any_mouse_down(cx.listener(
+            move |app, event: &gpui::MouseDownEvent, window, cx| {
+                // On the button, the next key could still do what this press can't.
+                match press.early(event, cx) {
+                    Some(true) => app.focus_conversation(window, cx),
+                    Some(false) if event.button != gpui::MouseButton::Left => {}
+                    _ => return,
+                }
                 window.prevent_default();
-                // As in `answers`. On the button, the next key could still do it.
-                app.focus_conversation(window, cx);
-            }
-        }));
+            },
+        ));
     control.on_click(
         cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
             if turns::stop::goes_on(event, cx) {

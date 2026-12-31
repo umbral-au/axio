@@ -40,10 +40,10 @@ impl Shown {
         }
     }
 
-    fn pressed(&mut self, on: Point<Pixels>, at: Instant) {
+    fn long_at(&self, on: Point<Pixels>, at: Instant) -> bool {
         let places = self.places.iter().rev();
         let under = places.take_while(|(area, _)| area.contains(&on));
-        self.aimed = under.last().is_some_and(|(_, since)| at - *since >= AIMED);
+        under.last().is_some_and(|(_, since)| at - *since >= AIMED)
     }
 }
 
@@ -77,19 +77,14 @@ impl Aim {
         canvas(note, |_, _, _, _| {}).absolute().inset(px(-2.))
     }
 
-    /// Notes a press of the left button, and says whether a click can come of this one.
-    pub fn pressed(&self, event: &MouseDownEvent, cx: &mut App) -> bool {
-        let Some(shown) = self.0.get() else {
-            return true;
-        };
-        let left = event.button == MouseButton::Left;
-        if left {
-            shown.update(cx, |shown, cx| {
-                shown.pressed(event.position, now());
-                shown.aimed |= question::by_reader(cx);
-            });
+    /// Notes a press of the left button. Says of any press whether it came too early, if that matters.
+    pub fn early(&self, event: &MouseDownEvent, cx: &mut App) -> Option<bool> {
+        let shown = self.0.get()?;
+        let aimed = shown.read(cx).long_at(event.position, now()) || question::by_reader(cx);
+        if event.button == MouseButton::Left {
+            shown.update(cx, |shown, _| shown.aimed = aimed);
         }
-        left && shown.read(cx).aimed
+        Some(!aimed)
     }
 
     /// Whether the click counts. The right button can come up while the left one is down.
@@ -120,7 +115,7 @@ mod tests {
         let chat = Added::default();
         let mut shown = Shown::default();
         let aimed = |shown: &mut Shown, y: f32, ms| {
-            shown.pressed(point(px(320.), px(y)), at(ms));
+            shown.aimed = shown.long_at(point(px(320.), px(y)), at(ms));
             shown.aimed
         };
         shown.drawn(means(On::Chat, chat), area(100.), at(0));
