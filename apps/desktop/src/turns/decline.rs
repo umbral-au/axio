@@ -3,7 +3,7 @@ use super::*;
 use crate::Command;
 use crate::picker::{List, Rows, list::Fill};
 use crate::theme::{FOCUS_RING, PRIMARY, STATUS_WARNING_FG, SURFACE_INPUT};
-use crate::ui::{button, button_in, column, list_box, muted, only_to_front, row};
+use crate::ui::{button, button_in, list_box, list_room, muted, only_to_front, row};
 use gpui::{Div, FontWeight, div};
 use std::borrow::Cow;
 
@@ -56,10 +56,8 @@ impl Axio {
         let action = self
             .decline_target(run, request)
             .unwrap_or("Request closed");
-        list_box(
-            600.,
-            None,
-            column()
+        list_room().child(
+            list_box(600.)
                 .gap(px(10.))
                 .child(
                     div()

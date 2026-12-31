@@ -2,7 +2,8 @@
 use super::*;
 use crate::theme::*;
 use crate::ui::{
-    Icon, PRIMARY, button, button_in, column, list_box, muted, named_button, only_to_front, row,
+    Icon, PRIMARY, button, button_in, column, list_box, list_height, list_room, muted,
+    named_button, only_to_front, row,
 };
 use gpui::{Div, FontWeight, Role, Toggled, div};
 
@@ -140,10 +141,10 @@ impl Axio {
             );
         #[cfg(feature = "navigation-trial")]
         let footer = footer.on_children_prepainted(runner::replace_controls);
-        list_box(
-            670.,
-            Some(520.),
-            column()
+        list_room().child(
+            list_box(670.)
+                .max_h(list_height(520.))
+                .min_h_0()
                 .gap(px(9.))
                 .child(
                     row()

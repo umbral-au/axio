@@ -6,6 +6,8 @@ use gpui::FocusHandle;
 
 /// Where a key goes that starts from a control below a list.
 const COVERED: &str = "Covered";
+/// Between the edge of the box of a list and what it has in it.
+const EDGE: f32 = 12.;
 
 /// The first and the last stop of Tab below a list. Neither does anything.
 pub(crate) struct Ends([FocusHandle; 2]);
@@ -41,24 +43,38 @@ impl Ends {
     }
 }
 
-/// The box of a list, as wide and as high as its content may get. Together with
-/// the space around it, it takes 18 px on each side.
-pub(crate) fn list_box(width: f32, height: Option<f32>, content: Div) -> Div {
-    let edge = 12.;
-    let list = column();
+/// The room of a list, which has one [`list_box`] in it.
+pub(crate) fn list_room() -> Div {
+    let room = column().flex_1().items_center().p(px(18. - EDGE));
     #[cfg(feature = "navigation-trial")]
-    let list = list.on_children_prepainted(runner::watch("list-box".into()));
-    column().flex_1().items_center().p(px(18. - edge)).child(
-        list.w_full()
-            .max_w(px(width + 2. * edge))
-            .when_some(height, |s, height| s.max_h(px(height + 2. * edge)))
-            .p(px(edge - 1.))
-            .rounded(px(12.))
-            .bg(SURFACE_PANEL)
-            .border_1()
-            .border_color(BORDER_STRONG)
-            .child(content),
-    )
+    let room = room.on_children_prepainted(runner::watch("list-box".into()));
+    room
+}
+
+/// The box of a list, whose content is up to `width` wide. Together with the
+/// space around it, it takes 18 px on each side.
+pub(crate) fn list_box(width: f32) -> Div {
+    column()
+        .w_full()
+        .max_w(px(width + 2. * EDGE))
+        .p(px(EDGE - 1.))
+        .rounded(px(12.))
+        .bg(SURFACE_PANEL)
+        .border_1()
+        .border_color(BORDER_STRONG)
+}
+
+/// The height of a box for `content`.
+pub(crate) fn list_height(content: f32) -> gpui::Pixels {
+    px(content + 2. * EDGE)
+}
+
+/// Something in a row that may get too narrow for all of it. What has a higher
+/// `turn` is cut first, and only then the rest.
+pub(super) fn gives_way<S: Styled>(turn: i32, mut it: S) -> S {
+    // Room is taken in proportion to this number.
+    it.style().flex_shrink = Some(1000f32.powi(turn));
+    it.min_w_0().truncate()
 }
 
 impl Axio {

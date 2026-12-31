@@ -6,10 +6,10 @@ use crate::keys::hint;
 use crate::runner::stand_in::{Turn, act};
 use crate::runner::{drawn, drawn_below, drawn_each, press};
 use crate::theme::TextSize;
-use crate::{activity, settings};
+use crate::{activity, files, settings};
 use gpui::{
     AnyWindowHandle, Bounds, ElementId, FocusHandle, Focusable, Pixels, PlatformInput, Point,
-    ScrollDelta, ScrollEvent, point, px,
+    ScrollDelta, ScrollEvent, point, px, size,
 };
 
 const BOX: &str = "list-box";
@@ -103,10 +103,7 @@ impl Page {
             if let Some(first) = below[0].filter(|_| !by_key) {
                 let list = drawn(self.handle, cx, &BOX.into()).unwrap();
                 let beside = point(first.left() + px(2.), first.center().y);
-                assert!(
-                    list.dilate(px(12.)).left() > beside.x,
-                    "{beside:?} in {list:?}"
-                );
+                assert!(list.left() > beside.x, "{beside:?} in {list:?}");
                 click(self.handle, cx, beside, 1);
                 self.wheel(cx, beside);
                 self.wheel(cx, below[1].unwrap().center());
@@ -132,6 +129,34 @@ impl Page {
         AnyWindowHandle::from(self.handle)
             .update(cx, |_, w, cx| w.focused(cx))
             .unwrap()
+    }
+
+    /// The cross of a list is the only one on screen, so the rest of its head
+    /// makes room for it.
+    async fn narrow(&mut self, cx: &mut AsyncApp) {
+        let window = AnyWindowHandle::from(self.handle);
+        let before = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
+        let small = size(px(730.), px(470.));
+        crate::runner::prepare_viewport(window, small, cx).await;
+        for percent in [100, 150] {
+            text_size(self.handle, cx, percent);
+            for (name, cmd) in [
+                ("Commands", Command::Commands),
+                ("Quick open", Command::Files(files::Command::QuickOpen)),
+            ] {
+                act(self.handle, cx, cmd);
+                draw(self.handle, cx);
+                let cross = drawn(self.handle, cx, &"dismiss-picker".into()).unwrap();
+                let list = drawn(self.handle, cx, &BOX.into()).unwrap();
+                let other = drawn(self.handle, cx, &"mode".into());
+                eprintln!("{name} at {percent} %: {cross:?} and {other:?} in {list:?}");
+                let what = format!("{name} shows its cross at {percent} %");
+                self.expect(&what, list.contains(&cross.bottom_right()));
+                list_key(self.handle, cx, "escape");
+            }
+        }
+        text_size(self.handle, cx, 100);
+        crate::runner::prepare_viewport(window, before, cx).await;
     }
 
     /// Tab from a button of a list closes it, and then goes on from the start
@@ -261,5 +286,6 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
     page.tab("Activity", cx);
     act(handle, cx, Command::Close);
     turn.leave(handle, cx);
+    page.narrow(cx).await;
     page.wrong
 }

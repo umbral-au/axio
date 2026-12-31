@@ -192,27 +192,27 @@ impl Axio {
                 Command::Files(files::Command::QuickOpen),
             )
         };
-        list_box(
-            640.,
-            Some(list.height()),
-            column()
+        list_room().child(
+            list_box(640.)
+                .max_h(list_height(list.height()))
                 .gap(px(10.))
                 .child(
                     row()
                         .flex_shrink_0()
                         .gap(px(12.))
                         .child(
-                            div()
+                            gives_way(2, div().child(self.picker_title(picker)))
+                                .min_w(type_size(44.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(type_size(16.))
-                                .child(self.picker_title(picker)),
+                                .text_size(type_size(16.)),
                         )
-                        .child(muted(count))
+                        .child(gives_way(1, muted(count)))
                         .child(div().flex_1())
                         .map(|r| add(Place::Title, r, cx))
                         .when(self.index != 0 && list.leads_on(), |s| {
                             s.child(
-                                button("mode", other, Icon::Search, cmd, cx).child(muted(shortcut)),
+                                gives_way(0, button("mode", other, Icon::Search, cmd, cx))
+                                    .child(muted(shortcut).flex_shrink_0()),
                             )
                         })
                         .child(named_button(

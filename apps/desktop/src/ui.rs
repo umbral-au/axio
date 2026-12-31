@@ -26,7 +26,8 @@ use crate::chats::sidebar;
 use buttons::{answers, face, placed, row_action};
 pub(crate) use buttons::{button, button_in, leaves_keyboard, named_button, stop_button};
 pub(crate) use card::Card;
-pub(crate) use cover::{Ends, list_box};
+use cover::gives_way;
+pub(crate) use cover::{Ends, list_box, list_height, list_room};
 use gpui::{
     AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
     WindowControlArea, canvas, div, rgb,
