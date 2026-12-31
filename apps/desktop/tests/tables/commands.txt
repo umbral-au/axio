@@ -157,7 +157,7 @@ SignIn: as usual
 StopSignIn: as usual
 DeclineNote: list stays
 SendDecline: as usual
-Stop: reply stops; click not the second of two
+Stop: list stays; reply stops; field stays; click not the second of two
 StopNow: reply stops; click not the second of two
 Model: as usual
 Access: as usual
@@ -286,5 +286,6 @@ Resume
 ChangeSetUp
 ApiKey
 SignIn
+Stop
 Choose
 CheckAgents
