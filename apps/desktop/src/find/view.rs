@@ -2,7 +2,7 @@
 use super::*;
 use crate::Command;
 use crate::theme::*;
-use crate::ui::{Icon, button, muted, row};
+use crate::ui::{Icon, button, muted, named_button, row, tip};
 use gpui::{Div, FontWeight, Pixels, Role, Toggled, div};
 
 impl Axio {
@@ -58,50 +58,50 @@ impl Axio {
                 document && !p.review && self.find.replacement.is_none(),
                 |s| {
                     s.child(
-                        button(
+                        named_button(
                             "show-replace",
                             "",
+                            "Find and replace in file",
                             Icon::Pen,
                             Command::Find(super::Command::ShowReplace),
                             cx,
                         )
-                        .when(tight, |b| b.px(px(3.)))
-                        .aria_label("Find and replace in file"),
+                        .when(tight, |b| b.px(px(3.))),
                     )
                 },
             )
             .child(
-                button(
+                named_button(
                     "find-prev",
                     if short { "" } else { "Previous" },
+                    "Previous match",
                     Icon::Up,
                     Command::Find(super::Command::Previous),
                     cx,
                 )
-                .when(tight, |b| b.px(px(3.)))
-                .aria_label("Previous match"),
+                .when(tight, |b| b.px(px(3.))),
             )
             .child(
-                button(
+                named_button(
                     "find-next",
                     if short { "" } else { "Next" },
+                    "Next match",
                     Icon::Down,
                     Command::Find(super::Command::Next),
                     cx,
                 )
-                .when(tight, |b| b.px(px(3.)))
-                .aria_label("Next match"),
+                .when(tight, |b| b.px(px(3.))),
             )
             .child(
-                button(
+                named_button(
                     "find-close",
                     if short { "" } else { "Done" },
+                    "Close Find",
                     Icon::Close,
                     Command::Find(super::Command::Close),
                     cx,
                 )
-                .when(tight, |b| b.px(px(3.)))
-                .aria_label("Close Find"),
+                .when(tight, |b| b.px(px(3.))),
             );
         #[cfg(feature = "navigation-trial")]
         let controls = controls.when(document, |r| {
@@ -129,8 +129,9 @@ impl Axio {
                         .h(px(30.))
                         .child(field.view.clone()),
                 )
-                .child(button(
+                .child(named_button(
                     "replace",
+                    "Replace",
                     "Replace",
                     Icon::Pen,
                     Command::Find(super::Command::ReplaceOne),
@@ -156,24 +157,27 @@ pub fn filters(r: Div, options: Options, short: bool, cx: &mut Context<Axio>) ->
             Toggled::False
         }
     };
-    let toggle =
-        |id: &'static str, label, title: &'static str, active, cmd, cx: &mut Context<Axio>| {
-            button(id, label, None, cmd, cx)
-                .aria_label(title)
-                .aria_toggled(on(active))
-                .px(px(5.))
-                .when(active, |b| {
-                    b.bg(SURFACE_SELECTED)
-                        .underline()
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-        };
+    let toggle = |id: &'static str,
+                  label,
+                  title: &'static str,
+                  active,
+                  cmd: Command,
+                  cx: &mut Context<Axio>| {
+        tip(button(id, label, None, cmd.clone(), cx), title, &cmd, cx)
+            .aria_toggled(on(active))
+            .px(px(5.))
+            .when(active, |b| {
+                b.bg(SURFACE_SELECTED)
+                    .underline()
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
+    };
 
     r.child(toggle(
         "match-case",
         if short { "Aa" } else { "Match case" },
-        keys::hint("Match case (⇧⌘C)", "Match case (Ctrl+Shift+C)"),
+        "Match case",
         options.match_case,
         Command::Find(super::Command::MatchCase),
         cx,
@@ -181,7 +185,7 @@ pub fn filters(r: Div, options: Options, short: bool, cx: &mut Context<Axio>) ->
     .child(toggle(
         "whole-word",
         if short { "Word" } else { "Whole word" },
-        keys::hint("Whole word (⇧⌘B)", "Whole word (Ctrl+Shift+B)"),
+        "Whole word",
         options.whole_word,
         Command::Find(super::Command::WholeWord),
         cx,

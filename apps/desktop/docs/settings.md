@@ -111,6 +111,19 @@ The project list and Files each take one Tab stop. Use ↑ and ↓ to
 browse, Home or End to reach the first or last control and Return to
 open the focused item. Moving focus leaves the open file and chat alone.
 
+### Names and keys of buttons
+
+Rest the pointer on a button that shows only a picture, or on one with keys
+that its text doesn't name. Axio shows what the button does and which keys do
+the same. It leaves the keys out where they do something else, such as Ctrl+J
+in a shell on Windows and Linux. A screen reader says both. While the message
+box is empty, **Send** says which keys send and make a new line there. Once you
+typed something, only a screen reader says it, so nothing covers your draft.
+
+The sidebar slides when you show or hide it. If you ask your Mac to reduce
+motion, or turn off animation effects in Windows, it doesn't. Axio reads the
+setting when you return to its window. On Linux nothing slides.
+
 ## Sign in with ChatGPT
 
 Models that start with `chatgpt:` use your ChatGPT plan or credits. No

@@ -10,17 +10,19 @@ mod dock;
 mod head;
 mod icons;
 pub(crate) mod messages;
+pub(crate) mod motion;
 pub(crate) mod parts;
 mod picker;
 mod pictures;
 mod questions;
 mod room;
+mod tip;
 mod turn;
 use super::*;
 pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
 use buttons::{answers, face, placed, row_action};
-pub(crate) use buttons::{button, button_in, stop_button};
+pub(crate) use buttons::{button, button_in, named_button, stop_button};
 pub(crate) use card::Card;
 use gpui::{
     AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
@@ -34,6 +36,7 @@ use room::{CHROME, Fit, Heading, PROMPT_CHROME, Rows, chat_layout};
 pub(crate) use room::{clamp_height, dock_width, sidebar_width, terminal_height};
 pub(crate) use sidebar::{chat_names, page_row};
 use terminal::terminal_cell;
+pub(crate) use tip::{keys_tip, label_tip, tip};
 
 use page::Page;
 pub(crate) use theme::*;
@@ -73,7 +76,17 @@ pub(crate) fn watch_front<V: 'static>(
     cx.observe_window_activation(window, then).detach();
 }
 
+const SIDEBAR: &str = "sidebar";
 struct ResizeSidebar;
+
+impl Axio {
+    /// Whether somebody has to answer something here. No tip covers it, and nothing moves.
+    pub(crate) fn awaits_answer(&self, window: &Window) -> bool {
+        self.project().chat().agent.asks().is_some()
+            || self.replacing().is_some_and(|panel| panel.confirming())
+            || self.decision_pending(window)
+    }
+}
 
 impl Render for Axio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -88,6 +101,7 @@ impl Render for Axio {
         // From this frame on nobody sees them.
         let shown = (self.index, self.project().selected);
         group::drop_rights(&mut self.projects, shown);
+        keys::look_up(window, cx);
         self.show_waiting(window, cx);
         self.watch_agents(window, cx);
         self.await_click(window, cx);
@@ -281,72 +295,57 @@ impl Render for Axio {
         );
         if self.index != 0 {
             head = head
-                .child(
-                    button(
-                        "manage",
-                        "",
-                        Icon::More,
-                        Command::Chats(chats::Command::Manage),
-                        cx,
-                    )
-                    .aria_label("Chat options")
-                    .aria_expanded(self.manage)
-                    .aria_toggled(on(self.manage))
-                    .when(self.manage, |s| s.bg(SURFACE_SELECTED)),
-                )
+                .child({
+                    let open = Command::Chats(chats::Command::Manage);
+                    named_button("manage", "", "Chat options", Icon::More, open, cx)
+                        .aria_expanded(self.manage)
+                        .aria_toggled(on(self.manage))
+                        .when(self.manage, |s| s.bg(SURFACE_SELECTED))
+                })
                 .when(p.work.expanded, |s| {
-                    s.child(
-                        button(
-                            "chat",
-                            "",
-                            Icon::Chat,
-                            Command::Prompt(prompt::Command::Draft),
-                            cx,
-                        )
-                        .aria_label("Return to chat"),
-                    )
+                    let back = Command::Prompt(prompt::Command::Draft);
+                    s.child(named_button(
+                        "chat",
+                        "",
+                        "Return to chat",
+                        Icon::Chat,
+                        back,
+                        cx,
+                    ))
                 })
                 .when(
                     p.chat().agent.running() && (!chat_visible || p.work.expanded),
-                    |s| s.child(stop_button(DANGER, "stop-head", "Stop", cx)),
+                    |s| {
+                        let control = stop_button(DANGER, "stop-head", "Stop", cx);
+                        let stop = Command::Turns(turns::Command::Stop);
+                        s.child(keys_tip(control, "Stop", &stop, cx))
+                    },
                 )
-                .child(
-                    button(
-                        "files",
-                        "Files",
-                        Icon::Folder,
-                        Command::Files(files::Command::Toggle),
-                        cx,
-                    )
-                    .aria_toggled(on(matches!(p.dock, Some(Dock::Files | Dock::Editor))))
-                    .when(matches!(p.dock, Some(Dock::Files | Dock::Editor)), |s| {
-                        s.bg(SURFACE_SELECTED)
-                    })
-                    .when(self.unsaved(), |s| s.child(dot(STATUS_INFO_FG))),
-                )
-                .child(
-                    button(
-                        "changes",
-                        "Changes",
-                        Icon::Diff,
-                        Command::Changes(changes::Command::Toggle),
-                        cx,
-                    )
-                    .aria_toggled(on(p.dock == Some(Dock::Changes)))
-                    .when(p.dock == Some(Dock::Changes), |s| s.bg(SURFACE_SELECTED)),
-                );
+                .child({
+                    let toggle = Command::Files(files::Command::Toggle);
+                    let files = button("files", "Files", Icon::Folder, toggle.clone(), cx);
+                    let open = matches!(p.dock, Some(Dock::Files | Dock::Editor));
+                    tip(files, "Files", &toggle, cx)
+                        .aria_toggled(on(open))
+                        .when(open, |s| s.bg(SURFACE_SELECTED))
+                        .when(self.unsaved(), |s| s.child(dot(STATUS_INFO_FG)))
+                })
+                .child({
+                    let toggle = Command::Changes(changes::Command::Toggle);
+                    let changes = button("changes", "Changes", Icon::Diff, toggle.clone(), cx);
+                    let open = p.dock == Some(Dock::Changes);
+                    tip(changes, "Changes", &toggle, cx)
+                        .aria_toggled(on(open))
+                        .when(open, |s| s.bg(SURFACE_SELECTED))
+                });
         }
+        let toggle = Command::Terminal(terminal::Command::Toggle);
+        let shell = button("terminal", "Terminal", Icon::Terminal, toggle.clone(), cx);
         head = head.child(
-            button(
-                "terminal",
-                "Terminal",
-                Icon::Terminal,
-                Command::Terminal(terminal::Command::Toggle),
-                cx,
-            )
-            .aria_toggled(on(p.work.panel))
-            .when(p.work.panel, |s| s.bg(SURFACE_SELECTED))
-            .when(self.shell_runs(), |s| s.child(dot(STATUS_SUCCESS_FG))),
+            tip(shell, "Terminal", &toggle, cx)
+                .aria_toggled(on(p.work.panel))
+                .when(p.work.panel, |s| s.bg(SURFACE_SELECTED))
+                .when(self.shell_runs(), |s| s.child(dot(STATUS_SUCCESS_FG))),
         );
         let tools = row()
             .flex_shrink_0()
@@ -369,16 +368,9 @@ impl Render for Axio {
                 cx,
             ))
             .when(area >= px(580.) * scale && self.can_move_draft(), |s| {
-                s.child(
-                    button(
-                        "move-draft",
-                        "Move draft…",
-                        Icon::Chat,
-                        Command::Prompt(prompt::Command::MoveDraft),
-                        cx,
-                    )
-                    .aria_label("Move draft to another chat"),
-                )
+                let to = Command::Prompt(prompt::Command::MoveDraft);
+                let draft = button("move-draft", "Move draft…", Icon::Chat, to.clone(), cx);
+                s.child(tip(draft, "Move draft to another chat", &to, cx))
             })
             .when(!p.chat().agent.running(), |s| {
                 s.child(button(
@@ -394,33 +386,23 @@ impl Render for Axio {
                     && !p.chat().agent.running()
                     && p.chat().agent.session.is_some(),
                 |s| {
-                    s.child(
-                        button(
-                            "delete-chat",
-                            "Delete…",
-                            Icon::Trash,
-                            Command::Chats(chats::Command::Delete),
-                            cx,
-                        )
-                        .aria_label("Delete chat for good"),
-                    )
+                    let delete = Command::Chats(chats::Command::Delete);
+                    let chat = button("delete-chat", "Delete…", Icon::Trash, delete.clone(), cx);
+                    s.child(tip(chat, "Delete chat for good", &delete, cx))
                 },
             )
             .child(div().flex_1())
             .when(p.chat().agent.session.is_some(), |s| {
-                s.child(
-                    button(
-                        "copy-id",
-                        "Copy ID",
-                        Icon::Copy,
-                        Command::Chats(chats::Command::CopySession),
-                        cx,
-                    )
-                    .aria_label("Copy session ID"),
-                )
+                let copy = Command::Chats(chats::Command::CopySession);
+                let id = button("copy-id", "Copy ID", Icon::Copy, copy.clone(), cx);
+                s.child(tip(id, "Copy session ID", &copy, cx))
             })
             .when(p.chat().agent.session.is_none(), |s| {
-                s.child(muted("This window").truncate())
+                let own = muted("This window").truncate();
+                #[cfg(feature = "navigation-trial")]
+                let own = own.on_children_prepainted(runner::watch("no-session".into()));
+                let own = own.id("no-session").aria_label("This window");
+                s.child(label_tip(own, "No session ID before the first turn", cx))
             });
         // Beside the composer a message takes its height from the conversation.
         // The buttons stay where they are, also for a second press.
@@ -498,6 +480,8 @@ impl Render for Axio {
                 cx.listener(|app, _: &$action, window, cx| app.act($cmd, window, cx))
             };
         }
+        let still = self.awaits_answer(window);
+        let slide = move |list: Div, at: f32| list.left(-width * (1. - at));
         areas::hear(question::followed(row()), cx)
             .size_full()
             .capture_any_mouse_up(cx.listener(|app, _, _, _| app.keep_dragged()))
@@ -745,11 +729,11 @@ impl Render for Axio {
             .on_action(cx.listener(|app, _: &FocusPrevious, window, cx| {
                 app.step_with_tab(false, window, cx)
             }))
-            .on_action(cx.listener(|app, _: &NextRegion, window, cx| {
-                app.act(Command::Region(true), window, cx)
-            }))
+            .on_action(
+                cx.listener(|app, _: &NextRegion, window, cx| app.change_region(true, window, cx)),
+            )
             .on_action(cx.listener(|app, _: &PreviousRegion, window, cx| {
-                app.act(Command::Region(false), window, cx)
+                app.change_region(false, window, cx)
             }))
             .on_action(handle!(Sidebar, Command::Sidebar))
             .on_action(handle!(Close, Command::Close))
@@ -761,7 +745,9 @@ impl Render for Axio {
             .on_action(handle!(Narrower, Command::Narrower))
             .on_action(handle!(Wider, Command::Wider))
             .when(self.layout.sidebar, |s| {
-                s.child(self.navigation(width, viewport.height < px(600.), window, cx))
+                let list = self.navigation(width, viewport.height < px(600.), window, cx);
+                let list = div().relative().h_full().flex_shrink_0().child(list);
+                s.child(motion::glide(SIDEBAR, true, still, list, slide))
                     .child(
                         div()
                             .id("sidebar-divider")
@@ -793,5 +779,21 @@ impl Render for Axio {
                     .when(!self.layout.sidebar, |s| s.pl(px(7.)))
                     .child(page),
             )
+            // The page has the whole width at once, and only this slides away over it.
+            .when(!self.layout.sidebar, |s| {
+                let gone = div()
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .w(width)
+                    .bg(sidebar::fill())
+                    // A press on it is not for what it still covers.
+                    .occlude();
+                #[cfg(feature = "navigation-trial")]
+                let gone = gone
+                    .child(div().size_full())
+                    .on_children_prepainted(runner::watch("sidebar-gone".into()));
+                s.child(motion::glide(SIDEBAR, false, still, gone, slide))
+            })
     }
 }

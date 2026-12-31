@@ -5,8 +5,12 @@ use prompt::send_key::{self, NewLine, SendMessage};
 
 mod follow;
 mod names;
+mod shown;
 pub use follow::{follow, opens};
 pub use names::{named, said};
+#[cfg(feature = "window-trial")]
+pub use shown::action;
+pub use shown::{look_up, shown, stroke};
 
 // Tab belongs to the shell and to a file being edited. Everywhere else,
 // the prompt included, it moves focus. In a picker it steps through results.
@@ -905,16 +909,6 @@ mod tests {
         assert_eq!(bound("escape", form), action("CancelField"));
         assert_eq!(bound("tab", form), action("FocusNext"));
         assert_eq!(bound("enter", form), None);
-    }
-
-    #[test]
-    fn return_follows_a_link_only_in_the_conversation() {
-        assert_eq!(
-            bound("enter", &["Axio", "Transcript"]),
-            action("ActivateLink")
-        );
-        assert_eq!(bound("enter", &["Axio"]), None);
-        assert_eq!(bound("tab", &["Axio", "Transcript"]), action("FocusNext"));
     }
 
     #[test]

@@ -72,11 +72,7 @@ impl Axio {
                 ),
             ] {
                 title = if p.navigation.can_go(forward) {
-                    title.child(
-                        button(label, "", glyph, command, cx)
-                            .aria_label(label)
-                            .px(px(4.)),
-                    )
+                    title.child(named_button(label, "", label, glyph, command, cx).px(px(4.)))
                 } else {
                     title.child(
                         row()
@@ -89,16 +85,14 @@ impl Axio {
                 };
             }
             title = title
-                .child(
-                    button(
-                        "browse",
-                        "Files",
-                        Icon::Folder,
-                        Command::Files(files::Command::Toggle),
-                        cx,
-                    )
-                    .aria_label("Browse files"),
-                )
+                .child(named_button(
+                    "browse",
+                    "Files",
+                    "Browse files",
+                    Icon::Folder,
+                    Command::Files(files::Command::Toggle),
+                    cx,
+                ))
                 .child(muted("/"))
                 .child(div().min_w_0().truncate().child(p.active.clone().unwrap()));
         } else {
@@ -130,8 +124,9 @@ impl Axio {
         }
         title = title.child(div().flex_1());
         if dock == Dock::Editor && p.tabs.len() == 1 {
-            title = title.child(button(
+            title = title.child(named_button(
                 "close-file",
+                "Close file",
                 "Close file",
                 Icon::Close,
                 Command::Files(files::Command::Close),
@@ -140,31 +135,34 @@ impl Axio {
         }
         if dock == Dock::Files {
             title = title
-                .child(button(
+                .child(named_button(
                     "new-file",
+                    "New file",
                     "New file",
                     Icon::Note,
                     Command::Files(files::Command::New),
                     cx,
                 ))
-                .child(
-                    button("refresh", "", Icon::Reload, Command::Refresh, cx)
-                        .aria_label("Refresh files"),
-                );
+                .child(named_button(
+                    "refresh",
+                    "",
+                    "Refresh files",
+                    Icon::Reload,
+                    Command::Refresh,
+                    cx,
+                ));
         } else if dock == Dock::Changes
             && !p.changes.comparing
             && !matches!(&p.changes.snapshot,Some(Ok(s)) if s.files.is_empty() && !s.truncated)
         {
-            title = title.child(
-                button(
-                    "refresh-changes",
-                    "",
-                    Icon::Reload,
-                    Command::Changes(changes::Command::Compare),
-                    cx,
-                )
-                .aria_label("Refresh this comparison"),
-            );
+            title = title.child(named_button(
+                "refresh-changes",
+                "",
+                "Refresh this comparison",
+                Icon::Reload,
+                Command::Changes(changes::Command::Compare),
+                cx,
+            ));
         }
         column()
             .track_focus(&self.dock_focus)
@@ -180,12 +178,14 @@ impl Axio {
             .overflow_hidden()
             .when_some(width, |s, w| s.w(w).flex_shrink_0())
             .when(width.is_none(), |s| s.flex_1())
-            .child(
-                title.child(
-                    button("close-dock", "", Icon::Sidebar, Command::HideDock, cx)
-                        .aria_label("Hide workspace dock"),
-                ),
-            )
+            .child(title.child(named_button(
+                "close-dock",
+                "",
+                "Hide workspace dock",
+                Icon::Sidebar,
+                Command::HideDock,
+                cx,
+            )))
             .child(match dock {
                 Dock::Editor => self.file(width.unwrap_or(space), window, cx),
                 Dock::Changes => self.changes(cx),
@@ -356,8 +356,9 @@ impl Axio {
                     .px(px(10.))
                     .pt(px(6.))
                     .gap(px(8.))
-                    .child(button(
+                    .child(named_button(
                         "new-folder",
+                        "New folder",
                         "New folder",
                         Icon::Folder,
                         Command::Files(files::Command::NewFolder),

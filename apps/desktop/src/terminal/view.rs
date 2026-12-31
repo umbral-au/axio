@@ -2,7 +2,9 @@
 use super::*;
 use crate::Command;
 use crate::theme::*;
-use crate::ui::{Icon, button, clamp_height, column, icon, mono_family, muted, name, row};
+use crate::ui::{
+    Icon, button, clamp_height, column, icon, mono_family, muted, name, named_button, row, tip,
+};
 use gpui::{AnyElement, FontWeight, Role, Toggled, canvas, div, rgb};
 
 pub(crate) fn grid_size(
@@ -136,14 +138,14 @@ impl Axio {
             } else {
                 ""
             };
-            button(
+            named_button(
                 "open-output",
                 label,
+                "Open selected terminal location in the project editor",
                 Icon::Location,
                 Command::Terminal(terminal::Command::OpenOutput(self.output_target(cx))),
                 cx,
             )
-            .aria_label("Open selected terminal location in the project editor")
         };
         let add = |cx: &mut Context<Self>| {
             let label = if width >= px(640.) * self.text_size.factor() {
@@ -151,14 +153,14 @@ impl Axio {
             } else {
                 ""
             };
-            button(
+            named_button(
                 "add-output",
                 label,
+                "Add selected terminal output to the draft",
                 Icon::Chat,
                 Command::Terminal(terminal::Command::AddOutput(self.output_target(cx))),
                 cx,
             )
-            .aria_label("Add selected terminal output to the draft")
         };
         let compact = width < px(610.) * self.text_size.factor();
         let tabs = &self.work().terminals;
@@ -203,27 +205,26 @@ impl Axio {
             );
         }
         if !tabs.full() {
+            let new = Command::Terminal(terminal::Command::New(self.index, Some(id)));
             switches = switches.child(
-                button(
-                    "new-terminal",
-                    "+",
-                    None,
-                    Command::Terminal(terminal::Command::New(self.index, Some(id))),
+                tip(
+                    button("new-terminal", "+", None, new.clone(), cx),
+                    "New terminal",
+                    &new,
                     cx,
                 )
-                .aria_label("New terminal")
                 .px(px(6.)),
             );
         }
         switches = switches.child(
-            button(
+            named_button(
                 "close-terminal",
                 "",
+                "Close current terminal",
                 Icon::Close,
                 Command::Terminal(terminal::Command::Close(id)),
                 cx,
             )
-            .aria_label("Close current terminal")
             .px(px(4.)),
         );
         #[cfg(feature = "navigation-trial")]
@@ -339,8 +340,9 @@ impl Axio {
                             Command::Find(find::Command::Output),
                             cx,
                         ))
-                        .child(button(
+                        .child(named_button(
                             "live-output",
+                            "Back to shell",
                             "Back to shell",
                             Icon::Terminal,
                             Command::Find(find::Command::Close),
@@ -362,59 +364,53 @@ impl Axio {
                 shell.selected.range().is_some() || shell.selected.lost(),
                 |s| s.child(open(cx)).child(add(cx)),
             )
-            .child(
-                button(
-                    "find-output",
-                    if compact { "" } else { "Find" },
-                    Icon::Search,
-                    Command::Find(find::Command::Output),
-                    cx,
-                )
-                .aria_label("Find and copy terminal output"),
-            )
+            .child(named_button(
+                "find-output",
+                if compact { "" } else { "Find" },
+                "Find and copy terminal output",
+                Icon::Search,
+                Command::Find(find::Command::Output),
+                cx,
+            ))
             .child(if shell.running() {
-                button(
+                named_button(
                     "int",
                     if compact { "" } else { "Interrupt" },
+                    "Interrupt the current command",
                     Icon::Stop,
                     Command::Terminal(terminal::Command::Interrupt(id)),
                     cx,
                 )
-                .aria_label("Interrupt the current command")
             } else {
-                button(
+                named_button(
                     "newsh",
                     if compact { "" } else { "Restart" },
+                    "Restart this shell",
                     Icon::Reload,
                     Command::Terminal(terminal::Command::Restart(id)),
                     cx,
                 )
-                .aria_label("Restart this shell")
             })
-            .child(
-                button(
-                    "max",
-                    "",
-                    Icon::Expand,
-                    Command::Terminal(terminal::Command::Expand),
-                    cx,
-                )
-                .aria_label(if self.work().expanded {
+            .child(named_button(
+                "max",
+                "",
+                if self.work().expanded {
                     "Restore split"
                 } else {
                     "Expand terminal"
-                }),
-            )
-            .child(
-                button(
-                    "hide-term",
-                    "",
-                    Icon::Down,
-                    Command::Terminal(terminal::Command::Toggle),
-                    cx,
-                )
-                .aria_label("Hide terminal"),
-            );
+                },
+                Icon::Expand,
+                Command::Terminal(terminal::Command::Expand),
+                cx,
+            ))
+            .child(named_button(
+                "hide-term",
+                "",
+                "Hide terminal",
+                Icon::Down,
+                Command::Terminal(terminal::Command::Toggle),
+                cx,
+            ));
         #[cfg(feature = "navigation-trial")]
         if shell.selected.range().is_some() {
             title = title.on_children_prepainted(runner::grid_controls);

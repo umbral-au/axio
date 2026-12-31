@@ -3,20 +3,24 @@
 use super::*;
 use crate::Command;
 use crate::theme::*;
-use crate::ui::{Icon, button, button_in, column, input, mark, muted, row, sidebar_width};
+use crate::ui::{
+    Icon, button, button_in, column, input, keys_tip, mark, muted, named_button, row, sidebar_width,
+};
 use gpui::{AnyElement, FontWeight, div};
 
 impl Axio {
     pub(crate) fn draft(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.project();
         let action = if self.index == 0 {
-            button(
+            let label = if p.chat().note.is_empty() {
+                "Open project"
+            } else {
+                "Move draft to project…"
+            };
+            named_button(
                 "choose",
-                if p.chat().note.is_empty() {
-                    "Open project"
-                } else {
-                    "Move draft to project…"
-                },
+                label,
+                label,
                 Icon::Folder,
                 Command::Chats(chats::Command::Pick),
                 cx,
@@ -41,15 +45,16 @@ impl Axio {
             .child(if p.chat().note.is_empty() {
                 muted("Local draft").mr(px(10.)).into_any_element()
             } else {
-                button_in(
+                let save = Command::Files(files::Command::Save);
+                let write = button_in(
                     PRIMARY,
                     "write",
                     "Save draft…",
                     Icon::Save,
-                    Command::Files(files::Command::Save),
+                    save.clone(),
                     cx,
-                )
-                .into_any_element()
+                );
+                keys_tip(write, "Save draft…", &save, cx).into_any_element()
             });
         let actions = self.dictation_row(actions, px(editor::TEXT_LEFT), cx);
         column()

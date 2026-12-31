@@ -1,7 +1,9 @@
 //! The lines that a replacement would change, before anything does.
 use super::*;
 use crate::theme::*;
-use crate::ui::{Icon, PRIMARY, button, button_in, column, muted, only_to_front, row};
+use crate::ui::{
+    Icon, PRIMARY, button, button_in, column, muted, named_button, only_to_front, row,
+};
 use gpui::{Div, FontWeight, Role, Toggled, div};
 
 impl Axio {
@@ -122,8 +124,9 @@ impl Axio {
                 s.child(toggle.capture_any_mouse_down(only_to_front))
             })
             .when(panel.confirming(), |s| {
-                s.child(button(
+                s.child(named_button(
                     "change-replacement",
+                    "Back",
                     "Back",
                     None,
                     Command::CancelField,
@@ -158,10 +161,14 @@ impl Axio {
                         )
                         .child(div().flex_1())
                         .child(muted(panel.summary()).flex_shrink_0())
-                        .child(
-                            button("close-preview", "", Icon::Close, Command::Close, cx)
-                                .aria_label("Cancel replacement"),
-                        ),
+                        .child(named_button(
+                            "close-preview",
+                            "",
+                            "Cancel replacement",
+                            Icon::Close,
+                            Command::Close,
+                            cx,
+                        )),
                 )
                 .child(
                     row()

@@ -31,7 +31,14 @@ fn main() {
     println!("cargo:rerun-if-changed=src/Match.h");
     println!("cargo:rerun-if-changed=src/Pasteboard.h");
     println!("cargo:rerun-if-changed=src/TextScale.h");
-    for name in ["TextView", "Transcript", "Find", "Trash", "Notify"] {
+    for name in [
+        "TextView",
+        "Transcript",
+        "Find",
+        "Trash",
+        "Notify",
+        "Motion",
+    ] {
         compile_view(name, &format!("src/{name}.m"));
     }
     println!("cargo:rustc-link-lib=framework=AppKit");

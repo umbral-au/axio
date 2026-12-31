@@ -177,6 +177,8 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
         }
     }
     eprintln!("Early Return passed. Waited for the best file and cancelled stale choices.");
+    step("Region keys");
+    keep_writing(handle, cx);
     step("Mouse selection");
     stale_click(handle, cx).await;
     step("Reopen tab");
@@ -213,6 +215,33 @@ pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut A
     worktrees::run(handle, original, cx).await;
     step("Rights");
     rights::run(handle, cx).await;
+}
+
+/// The keys that go to another region would close the list, and the text with it.
+fn keep_writing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    const TEXT: &str = "Name the reefs";
+    handle
+        .update(cx, |app, w, cx| {
+            let back = app.leave_list(w, cx).unwrap();
+            app.show_list(crate::changes::CommitMessage::default(), "", back, w, cx);
+            app.field
+                .set(TEXT, (28, "Commit message"), TEXT.len(), "", cx);
+        })
+        .unwrap();
+    for key in ["ctrl-tab", "ctrl-shift-tab"] {
+        list_key(handle, cx, key);
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.picker.is_some(), "{key} closed the commit message");
+                assert_eq!(app.field.text(), TEXT, "{key}");
+                assert!(app.field.focused(w, cx), "{key} took the keyboard");
+            })
+            .unwrap();
+    }
+    handle
+        .update(cx, |app, w, cx| app.act(Command::CancelField, w, cx))
+        .unwrap();
+    eprintln!("Region keys passed. A commit message stayed.");
 }
 
 fn combine(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {

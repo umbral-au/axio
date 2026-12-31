@@ -114,12 +114,27 @@ fn names() -> &'static Names {
     })
 }
 
+impl Names {
+    /// What sends from the box and what makes a new line there.
+    fn both(&self, new_line: bool) -> String {
+        let (sends, line) = if new_line {
+            (&self.always, &self.send)
+        } else {
+            (&self.send, &self.line)
+        };
+        format!("{sends} sends, {line} for a new line")
+    }
+
+    /// On the button itself Return sends, and a shell takes these keys too.
+    fn tip(&self, new_line: bool) -> String {
+        format!("In the message box: {}", self.both(new_line))
+    }
+}
+
 /// What stands beside Send, or beside Stop while the chat runs. An empty box
 /// has room for more.
 fn beside_send(new_line: bool, empty: bool, roomy: bool, runs: bool) -> Option<String> {
-    let Names {
-        send, line, always, ..
-    } = names();
+    let Names { send, always, .. } = names();
     if runs {
         return match (new_line, empty) {
             (true, true) => None,
@@ -130,7 +145,7 @@ fn beside_send(new_line: bool, empty: bool, roomy: bool, runs: bool) -> Option<S
     }
     match (new_line, empty) {
         (true, true) => None,
-        (false, true) if roomy => Some(format!("{send} sends, {line} for a new line")),
+        (false, true) if roomy => Some(names().both(new_line)),
         (false, true) => Some(format!("{send} sends")),
         (true, false) => Some(sign(always)),
         (false, false) => Some(sign(send)),
@@ -368,6 +383,10 @@ impl Axio {
         beside_send(!self.return_sends(), empty, roomy, runs)
     }
 
+    pub(crate) fn send_tip(&self) -> String {
+        names().tip(!self.return_sends())
+    }
+
     /// The key that sends, as a screen reader says it.
     pub(crate) fn send_said(&self) -> &'static str {
         if self.return_sends() {
@@ -574,6 +593,20 @@ mod tests {
             );
             assert_eq!(hint(true, true, roomy), None);
         }
+    }
+
+    #[test]
+    fn the_tip_on_send_names_both_keys_as_they_are_set() {
+        let usual = keys::hint(
+            "In the message box: Return sends, Shift+Return for a new line",
+            "In the message box: Enter sends, Shift+Enter for a new line",
+        );
+        assert_eq!(names().tip(false), usual);
+        let turned = keys::hint(
+            "In the message box: ⌘Return sends, Return for a new line",
+            "In the message box: Ctrl+Enter sends, Enter for a new line",
+        );
+        assert_eq!(names().tip(true), turned);
     }
 
     #[test]

@@ -16,6 +16,18 @@ pub struct Sizes {
     pub terminal_height: Option<Pixels>,
 }
 
+impl Default for Sizes {
+    fn default() -> Self {
+        Self {
+            dock_width: None,
+            sidebar: true,
+            sidebar_chosen: true,
+            sidebar_width: px(242.),
+            terminal_height: None,
+        }
+    }
+}
+
 impl Axio {
     /// Each of these is a choice, so the next start has it too.
     pub(super) fn resize(&mut self, cmd: &Command, window: &mut Window) {

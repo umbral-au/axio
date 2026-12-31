@@ -32,6 +32,7 @@
 | [Terminal tabs and shells](terminal.md) | 3, 8, 32, 35, 40, 41, 50, 57 |
 | [Projects and recovery](recovery.md) | 11, 15, 24, 29, 65 |
 | [Notifications](notifications.md) | 78 |
+| [Names and movement](names-and-movement.md) | Without a number |
 
 See also the [shared verification for points 1 to 32](verification.md).
 

@@ -11,6 +11,7 @@ mod keyboard;
 pub mod launch;
 mod lists;
 mod message_box;
+mod names;
 pub mod notify;
 pub mod other_agents;
 pub mod pictures;
@@ -76,6 +77,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-choices" => choices::run(handle, cx).await,
             "--test-launch" => launch::run(handle, cx).await,
             "--test-lists" => lists::run(handle, cx).await,
+            "--test-names" => names::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,
             "--test-shell-keys" => shell_keys::run(handle, target, cx).await,

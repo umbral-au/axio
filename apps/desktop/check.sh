@@ -99,7 +99,7 @@ filtered() {
 # runs each test with one of these in its name, and .github/ci/voice_tests.py
 # finds one that is missing.
 voice_tests=(
-    voice:: local:: tables:: keys::tests:: shortcuts::
+    voice:: local:: tables:: keys::tests:: keys::shown:: shortcuts::
     chats::chat::tests::recall_and_search_only_use_questions_in_this_chat
     decision::tests::only_the_shortcut_itself_and_ctrl_say_that_it_came_up
     settings::reset::tests:: storage::preferences::tests::

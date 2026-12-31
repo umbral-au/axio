@@ -81,4 +81,14 @@ mod tests {
             assert_eq!(found, hint(mac, other));
         }
     }
+
+    #[test]
+    fn return_follows_a_link_only_in_the_conversation() {
+        assert_eq!(
+            bound("enter", &["Axio", "Transcript"]),
+            action("ActivateLink")
+        );
+        assert_eq!(bound("enter", &["Axio"]), None);
+        assert_eq!(bound("tab", &["Axio", "Transcript"]), action("FocusNext"));
+    }
 }
