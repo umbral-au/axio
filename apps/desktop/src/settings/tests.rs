@@ -313,6 +313,30 @@ fn the_command_of_a_row_decides_whether_it_is_a_switch_a_value_or_a_door() {
 }
 
 #[test]
+fn a_row_for_notifications_looks_like_what_a_press_does_now() {
+    use notify::{KINDS, Kind, Stands};
+    for (stands, form, on, enabled) in [
+        (Stands::Switch(true), Form::Switch, Some(true), true),
+        (Stands::Switch(false), Form::Switch, Some(false), true),
+        (Stands::Open, Form::Value, None, true),
+        (Stands::Elsewhere, Form::Door, None, true),
+        (Stands::Never, Form::Switch, Some(false), false),
+    ] {
+        let mut section = Section::new("Notifications");
+        for kind in KINDS {
+            section.tells(kind, (stands, "Its words"));
+        }
+        assert_eq!(section.rows.len(), KINDS.len());
+        for (row, kind) in section.rows.iter().zip(KINDS) {
+            let looks = (row.form(), row.on, row.enabled);
+            assert_eq!(looks, (form, on, enabled), "{stands:?}");
+            assert_eq!(row.words(), Some("Its words"));
+            assert_eq!(row.label, Kind::row(kind));
+        }
+    }
+}
+
+#[test]
 fn a_switch_says_in_words_only_what_it_does_not_show() {
     let mut section = Section::new("Any");
     for more in [None, Some("On"), Some("On until Axio closes")] {

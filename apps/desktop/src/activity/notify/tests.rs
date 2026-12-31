@@ -915,6 +915,30 @@ fn a_forgotten_permission_is_not_asked_for_by_itself() {
     assert!(tells.choice() == Choice::from([true, true, false]));
 }
 
+/// What a press does is what the row says, whatever the system has answered.
+#[test]
+fn a_row_claims_no_switch_that_nobody_knows_or_that_a_press_does_not_turn() {
+    let mut tells = tells(Permission::Unread);
+    let stands = |tells: &mut TellMe<Made>, now, wanted| {
+        tells.system.finds.set(now);
+        tells.returned();
+        tells.hear();
+        assert_eq!(tells.row(Kind::Needs).0, wanted, "{now:?}");
+    };
+    assert_eq!(tells.row(Kind::Needs).0, Stands::Switch(false));
+    tells.restore(Choice::from([true, false, false]));
+    assert_eq!(
+        tells.row(Kind::Needs),
+        (Stands::Open, "Checking with macOS")
+    );
+    assert_eq!(tells.row(Kind::Done).0, Stands::Switch(false));
+    stands(&mut tells, Permission::Allowed, Stands::Switch(true));
+    stands(&mut tells, Permission::Denied, Stands::Elsewhere);
+    assert_eq!(tells.press(Kind::Needs), Pressed::Settings);
+    stands(&mut tells, Permission::Allowed, Stands::Switch(true));
+    stands(&mut tells, Permission::Unavailable, Stands::Never);
+}
+
 #[test]
 fn a_system_without_notifications_says_so() {
     let mut tells = tells(Permission::Unavailable);

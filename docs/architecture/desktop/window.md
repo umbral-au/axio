@@ -159,7 +159,8 @@ it leaves out while `covered` is true. `list_room` and `list_box` are the frame.
 
 A row of Settings gets its look from `Form::of` in
 [settings/list.rs](../../../apps/desktop/src/settings/list.rs), which goes by the command
-and not by the words. `Row::step` says which rows share one line as the steps of a
+and not by the words. Only the rows for notifications go by what the system
+answered, in `Section::tells`. `Row::step` says which rows share one line as the steps of a
 value. A new switch needs a line in `Form::of`, and the table of rows shows it.
 
 The files in [tests/tables](../../../apps/desktop/tests/tables/mod.rs) list the

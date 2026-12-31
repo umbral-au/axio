@@ -44,7 +44,7 @@ fn voice_form(command: &voice::Command) -> Form {
 }
 
 impl Form {
-    /// Only the command decides. The link in Commands is the same for all rows.
+    /// What the command does as a rule. Only a row for notifications can differ.
     fn of(command: &Command) -> Self {
         use {activity::Command as Tell, terminal::Command as Shell};
         match command {
@@ -93,11 +93,18 @@ pub(crate) struct Row {
     pub enabled: bool,
     /// How a switch stands. Other rows have none.
     pub on: Option<bool>,
+    pub(super) form: Form,
 }
 
 impl Row {
     pub fn form(&self) -> Form {
-        Form::of(&self.command)
+        self.form
+    }
+
+    /// Whether the page shows it. What leads back to a value is gone while the
+    /// value is there.
+    pub(super) fn shown(&self) -> bool {
+        self.enabled || !matches!(self.step(), Some((_, Step::Back)))
     }
 
     /// What the page calls it. In Commands a row says what it does now.
@@ -188,6 +195,7 @@ impl Section {
             label: label.into(),
             note,
             value: value.into(),
+            form: Form::of(&command),
             command,
             enabled: true,
             on: None,
@@ -205,6 +213,26 @@ impl Section {
     ) {
         self.add(label, note, more.unwrap_or(on(is_on)), command);
         self.rows.last_mut().unwrap().on = Some(is_on);
+    }
+
+    /// The row looks like what a press on it does now.
+    pub fn tells(&mut self, kind: notify::Kind, (stands, words): (notify::Stands, &str)) {
+        use notify::{Kind, Stands};
+        let note = match kind {
+            Kind::Needs => "Get a system notification when a question needs an answer.",
+            Kind::Failed => "Get a system notification when a turn fails.",
+            Kind::Done => "Get a system notification when a turn finishes.",
+        };
+        let command = Command::Activity(activity::Command::Notify(kind));
+        let is_on = stands == Stands::Switch(true);
+        self.switch(kind.row(), note, is_on, Some(words), command);
+        let row = self.rows.last_mut().unwrap();
+        match stands {
+            Stands::Switch(_) => {}
+            Stands::Open => (row.form, row.on) = (Form::Value, None),
+            Stands::Elsewhere => (row.form, row.on) = (Form::Door, None),
+            Stands::Never => row.enabled = false,
+        }
     }
 
     pub fn results(&self, selected: &str, query: &str) -> Vec<&Row> {
@@ -295,6 +323,7 @@ impl Section {
                     "Text size is already at this limit."
                 },
                 value: size.clone(),
+                form: Form::Value,
                 command,
                 enabled,
                 on: None,
@@ -426,18 +455,7 @@ impl Axio {
             Command::Activity(activity::Command::ToggleAttention),
         );
         for kind in notify::KINDS {
-            let note = match kind {
-                notify::Kind::Needs => "Get a system notification when a question needs an answer.",
-                notify::Kind::Failed => "Get a system notification when a turn fails.",
-                notify::Kind::Done => "Get a system notification when a turn finishes.",
-            };
-            section.switch(
-                kind.row(),
-                note,
-                self.tell_me.on(kind),
-                Some(self.tell_me.hint(kind)),
-                Command::Activity(activity::Command::Notify(kind)),
-            );
+            section.tells(kind, self.tell_me.row(kind));
         }
     }
 
