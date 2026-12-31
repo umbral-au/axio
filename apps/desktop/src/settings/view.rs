@@ -313,6 +313,8 @@ fn step_button(setting: &Row, step: Step, cx: &mut Context<Axio>) -> Stateful<Di
                 .when(!setting.enabled, |s| s.opacity(GREYED))
                 .child(sign),
         );
+    #[cfg(feature = "navigation-trial")]
+    let button = button.child(runner::whole(setting.id().into()));
     pressed(button, setting, cx)
 }
 
