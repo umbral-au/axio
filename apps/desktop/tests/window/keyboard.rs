@@ -680,8 +680,19 @@ async fn asked_again(
     // for its own work, and when it is said. That leaves the keyboard on Decline.
     let waits = |titles: Value| json!({"type":"agent.waiting","for":titles});
     turn.says(waits(json!([{"title":"make tide"}])));
-    let offers = |app: &Axio| app.transcript.raw.borrow().text.contains("make tide");
-    until(handle, cx, "the link for Stop", offers).await;
+    // The conversation shows it with the next frame, and on macOS and Windows a
+    // hidden window gets none by itself.
+    let works_on = |app: &Axio| {
+        let last = app.project().chat().agent.history.last();
+        let other = last.and_then(|answer| answer.other.as_ref());
+        other.is_some_and(|other| !other.waits.is_empty())
+    };
+    let offers = |cx: &AsyncApp| {
+        let shown = |app: &Axio| app.transcript.raw.borrow().text.contains("make tide");
+        handle.read_with(cx, |app, _| shown(app)).unwrap()
+    };
+    until(handle, cx, "the agent’s own work", works_on).await;
+    assert!(offers(cx), "the link for Stop did not come");
     for said in [false, true] {
         select(handle, cx);
         turn.says(command(number));
@@ -717,7 +728,8 @@ async fn asked_again(
         number += 1;
     }
     turn.says(waits(json!([])));
-    until(handle, cx, "the link to go", |app| !offers(app)).await;
+    until(handle, cx, "its work to end", |app| !works_on(app)).await;
+    assert!(!offers(cx), "the link for Stop did not go");
 
     for reader in [false, true] {
         let mut long = command(number);

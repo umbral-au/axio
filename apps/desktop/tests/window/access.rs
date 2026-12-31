@@ -493,6 +493,9 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let follows = "Sends after this turn";
 
     write(cx, "working");
+    // Where the window draws nothing by itself, only this frame took Stop away,
+    // and a click that comes right after that is not meant for Send.
+    cx.background_executor().timer(crate::question::READ).await;
     let send = button(cx, "send");
     let now = twice(cx, send, "Send");
     assert_eq!(now, ((false, true), String::new(), (0, follows)));
