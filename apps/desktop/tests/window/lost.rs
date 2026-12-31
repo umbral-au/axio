@@ -283,6 +283,9 @@ impl Lost {
                 "message box"
             };
             self.update(cx, |app, _, cx| {
+                // "Send next" shows only beside an empty message box.
+                app.editor.select_all();
+                app.editor.raw.borrow_mut().insert("");
                 let copies = button == "copy-id";
                 app.manage = copies;
                 let chat = app.project_mut().chat_mut();
