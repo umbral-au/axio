@@ -27,7 +27,7 @@ starts a new scan. Escape closes the search.
 - If a result's file has changed or disappeared, Axio keeps the current
   editor open and refreshes the list. Choose a new result to continue.
 
-Results show up to 80 matching lines. The scan uses Quick Open’s
+Results show up to 80 matching lines. The scan uses Quick open’s
 exclusions, skips likely credential filenames, hard links and binary
 files, and reads up to 32 MiB of UTF-8 text, at most 1 MiB per file.
 It can include untracked and Git-ignored files. Results stay in the
@@ -73,8 +73,10 @@ Focus the file or its review, or focus a conversation or its prompt.
 Press ⌘F and type text. Find ignores case by default and matches
 equivalent composed and decomposed Unicode. Return
 or ⌘G moves to the next match. ⇧Return or ⇧⌘G goes back. Both wrap.
-Escape returns focus. A growing reply updates the count without scrolling
-to newly arriving matches. Press ⇧⌘L to jump to the latest reply.
+Tab goes through the field and the buttons of Find and starts again, and
+Escape closes Find from each of them. ⌘F on a button goes back to the
+field. A growing reply updates the count without scrolling to newly
+arriving matches. Press ⇧⌘L to jump to the latest reply.
 
 To find the text you just selected in a file or review, press ⌘E
 (Ctrl+E on Windows and Linux). Find starts on that occurrence. Press

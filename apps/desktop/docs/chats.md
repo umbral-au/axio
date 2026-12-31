@@ -61,7 +61,8 @@ about a third of the space the model can work with at once. At 80% the
 label adds **High**. A screen reader gives both counts, for example
 “68,400 of 200,000 tokens”.
 
-The label makes way for the controls in a narrow chat. It keeps the last
+The label makes way for the controls in a narrow chat. From 80% on, the
+number alone stays there, such as **82%**. The label keeps the last
 number until the next turn reports its own. A new chat or a different
 model starts without one, and so does a chat you reopen. With **Default
 model**, Axio looks up which model that is when you send or open the
@@ -75,7 +76,7 @@ A click on **Send** counts if the button had been under that point for 0.3
 seconds when you pressed. So if a file closes and **Send** appears where
 you were about to click, your draft stays and Axio says "Click Send
 again." These buttons need the same time, but say nothing: **Send next**,
-**Resume**, **Save**, **Save all**, **Replace**, **Replace all**,
+**Resume**, **Save**, **Save all files**, **Replace**, **Replace all**,
 **Archive**, **Decline**, the one that removes a picture, and **Interrupt**
 and **Restart** in the terminal.
 
@@ -348,9 +349,9 @@ With **Review actions**:
   identifies a refusal by Axio. A deny rule in your settings also stops a
   command that you allowed in this chat, and an allow rule in your settings
   cannot skip review. **Stop** ends the turn, and the action does not run.
-- To suggest an alternative, choose **Note…** (the pen in a narrow
-  pane) or **Decline with note…**
-  in the command palette. Write one line, choose **Review note…** and
+- To suggest an alternative, choose **Decline with note…** (the pen
+  where there is little room), also in the command palette. Write one
+  line, choose **Review note…** and
   confirm **Decline and send**. Cancel keeps the request pending. The
   action cannot run on that decision. Your provider receives the note
   as part of the tool result and the session keeps it. Avoid secrets.
@@ -374,7 +375,8 @@ to itself until the engine exits. You can type a follow-up while waiting.
 **View run** returns to the only running chat. With two turns running,
 use **Activity** to choose one.
 Click **Stop** to end that turn at once. The partial reply stays, and so
-does everything the turn has done. A click counts once **Stop** has been
+does everything the turn has done. Axio says that the turn is stopping
+until it has stopped or you do something else. A click counts once **Stop** has been
 there for a moment, and not if it goes on from one on **Send**. So a double
 click there does not end the turn it started. The click that brings Axio to
 the front counts too, if that turn still runs. A click on **Send** counts
@@ -442,7 +444,7 @@ credential, the whole drop is refused. Folders and files under
 node_modules, target, build and dist are excluded. If your file manager
 does not deliver a drop, use the picker instead.
 
-The picker uses Quick Open’s list and filters likely credential names.
+The picker uses Quick open’s list and filters likely credential names.
 Untracked and Git-ignored files may appear. Check the name before
 sending. The path is editable text and stays as written if the file
 moves. Inserting it does not read the file contents, attach unsaved
@@ -596,7 +598,9 @@ While you read a chat, confirmations appear in its header and clear at
 your next action. One that doesn’t fit there, such as a long sentence in
 a narrow window or with large text, gets its own row above the message
 box. Errors stay above the message box until you choose **Dismiss**. A
-confirmation in the header leaves an open question where it is.
+confirmation in the header leaves an open question where it is. In an
+empty chat the greeting makes way for these messages. In a small window
+or with large text it can lose its logo or go altogether.
 
 ## Move a draft to another chat
 
@@ -653,7 +657,9 @@ or across a page break
 may have no selectable match. Closing the search drops the excerpts.
 
 Use the title menu to pin, rename or archive a chat. Clear a custom
-name and choose **Reset** to use the original title again. Choose a row
+name and choose **Reset** to use the original title again. If Axio can't
+use a name, it says why until you save another one, cancel or go
+somewhere else. Choose a row
 in **Archived chats** to restore it. Archiving leaves the saved session
 intact. To remove it from your device, [delete the chat](#delete-a-chat).
 
@@ -668,8 +674,9 @@ and says so, but cannot detect all of them.
 They don't expire. Once a folder has 1,024, the next one replaces the
 oldest choice for a chat that Axio can no longer find, or else for one that
 is only archived. Names and pins of the other chats are never replaced. To
-delete all of them for a project, choose **Settings → Projects → Names and pins…** and
-**Delete**. Open chats keep theirs until you close the window.
+delete all of them for a project, choose **Delete names and pins…** in Commands or
+under **Settings → Projects**, then **Delete**. Open chats keep theirs until you
+close the window.
 
 When you open a project, the sidebar shows its open chats, pins, chats
 you left open and chats with recovered follow-ups waiting, then the five
@@ -711,7 +718,7 @@ After that, preserve your drafts and reopen the project to refresh
 the saved history. Chats in use, damaged logs and
 newer formats cannot be opened here. Loading history sends no prompt.
 
-To continue in the CLI, choose **Copy ID** from the title menu and use
+To continue in the CLI, choose **Copy session ID** from the title menu and use
 `axio --session ID` in the same folder. The CLI uses its own permission
 settings when you resume there.
 

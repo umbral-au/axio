@@ -13,6 +13,10 @@ impl List for GoTo {
         "Go to line and column".into()
     }
 
+    fn value_field(&self) -> bool {
+        true
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (17, "Line and optional column")
     }

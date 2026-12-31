@@ -1190,45 +1190,71 @@ pub fn measure_question(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     QUESTION.set(items);
 }
 
+/// The buttons of a request beside a file, whole and apart in every width of the
+/// chat. Its words get shorter below 525 px, and below 645 px at 150 %.
 pub fn review_row(handle: WindowHandle<Axio>, cx: &mut AsyncApp, run: u64, request: u64) {
-    let (width, sidebar, size) = handle
-        .update(cx, |app, _, _| {
+    let (width, sidebar, size, space) = handle
+        .update(cx, |app, w, _| {
             let old = (app.layout.dock_width, app.layout.sidebar, app.text_size);
             app.layout.sidebar = false;
-            app.layout.dock_width = Some(px(2000.));
             assert!(app.project().dock.is_some());
-            old
+            (old.0, old.1, old.2, w.viewport_size().width - px(16.))
         })
         .unwrap();
+    let chats = [
+        416., 440., 465., 489., 507., 525., 540., 557., 580., 600., 622., 645., 663., 680.,
+    ]
+    .map(px);
     for open in [false, true] {
         for percent in [100, 150] {
-            handle
-                .update(cx, |app, _, cx| {
-                    app.project_mut()
-                        .chat_mut()
-                        .agent
-                        .show_review(run, request, open);
-                    app.set_text_size(crate::theme::TextSize::read(percent).unwrap());
-                    cx.notify();
-                })
-                .unwrap();
-            REVIEW.take();
-            QUESTION.take();
-            draw(handle, cx);
-            let actions = REVIEW.take();
-            let container = *COMPOSER.take().last().unwrap();
-            assert!(
-                container.size.width <= px(380.),
-                "expected narrow split {container:?}"
-            );
-            assert_eq!(actions.len(), 5 + usize::from(open));
-            let whole = QUESTION.take();
-            assert_eq!(whole.len(), if open { 0 } else { 3 });
-            for item in actions.into_iter().chain(whole) {
-                assert!(
-                    item.left() >= container.left() && item.right() <= container.right(),
-                    "review clipped at {percent}% open={open} {item:?} in {container:?}"
-                );
+            // On a small screen the file has no room beside the widest ones.
+            for chat in chats.into_iter().filter(|chat| space - *chat >= px(386.)) {
+                handle
+                    .update(cx, |app, _, cx| {
+                        app.layout.dock_width = Some(space - chat);
+                        app.project_mut()
+                            .chat_mut()
+                            .agent
+                            .show_review(run, request, open);
+                        app.set_text_size(crate::theme::TextSize::read(percent).unwrap());
+                        cx.notify();
+                    })
+                    .unwrap();
+                REVIEW.take();
+                QUESTION.take();
+                draw(handle, cx);
+                let actions = REVIEW.take();
+                let row = *COMPOSER.take().last().unwrap();
+                let other = row.size.width - (chat - px(60.));
+                assert!(other.abs() < px(1.), "{row:?} for a chat of {chat:?}");
+                let repeats = handle
+                    .read_with(cx, |app, _| {
+                        let (_, review) = app.project().chat().agent.pending_review().unwrap();
+                        review.repeats()
+                    })
+                    .unwrap();
+                assert_eq!(actions.len(), 5 + usize::from(open) + usize::from(repeats));
+                let what = format!("{percent}% open={open} in {chat:?}");
+                eprintln!("Buttons at {what} repeats={repeats}: {actions:?}");
+                let whole = QUESTION.take();
+                assert_eq!(whole.len(), if open { 0 } else { 3 });
+                for item in whole {
+                    assert!(
+                        item.left() >= row.left() && item.right() <= row.right(),
+                        "review clipped at {what} {item:?} in {row:?}"
+                    );
+                }
+                // Without the space at both ends of the row.
+                let (left, right) = (row.left() + px(5.), row.right() - px(5.));
+                for item in &actions {
+                    assert!(
+                        item.left() >= left && item.right() <= right,
+                        "button clipped at {what} {item:?} in {row:?}"
+                    );
+                }
+                for two in actions.windows(2) {
+                    assert!(two[0].right() <= two[1].left(), "{what}: {two:?} overlap");
+                }
             }
         }
     }
@@ -1251,15 +1277,18 @@ pub fn measure_said(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     SAID.set(items);
 }
 
+/// The parts of the composer and the messages above it.
+pub fn composer_and_said(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> (Rects, Rects) {
+    SAID.take();
+    COMPOSER.take();
+    draw(handle, cx);
+    (COMPOSER.take(), SAID.take())
+}
+
 // A message leaves the composer where it was, so a second press lands on the
 // button that the first one was for.
 fn messages_move_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    let place = |cx: &mut AsyncApp| {
-        SAID.take();
-        COMPOSER.take();
-        draw(handle, cx);
-        (COMPOSER.take(), SAID.take())
-    };
+    let place = |cx: &mut AsyncApp| composer_and_said(handle, cx);
     let sidebar = handle
         .update(cx, |app, w, _| {
             let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());

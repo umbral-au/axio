@@ -15,7 +15,7 @@ InsertPath: list=2 from “chart.txt”, keyboard=Picker DraftPicker
 ProjectSearch: list=empty, keyboard=Picker ProjectFind
 NextResult: list=empty, keyboard=Picker ProjectFind
 PreviousResult: list=empty, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Picker
+Commands: list=80 from “New chat”, keyboard=Picker
 Settings: page=Settings, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Picker
 RecentProjects: list=empty, keyboard=Picker
@@ -45,19 +45,19 @@ SpeechModel: question=“Download the speech model?”, keyboard=elsewhere
 ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”
 NextSpelling: message=“Dictation uses British spelling.”
 DictationWords: list=empty, keyboard=Picker
-FindOutput: find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+FindOutput: find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
 SelectOutput: find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
-ShowReplace: find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
+ShowReplace: find=file and replace, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 ReplaceOne: keeps=menu message
 ReplaceAll: keeps=menu message
-ShowFind: find=file, keeps=menu message, keyboard=DocumentFind > FindBar
+ShowFind: find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 MatchCase: keeps=menu message dictation
 WholeWord: keeps=menu message dictation
 FindSelection: message=“Select up to 4 KiB of text on one line to find it.”, keeps=menu
 EditLines.Down: unsaved=true
 EditLines.Duplicate: unsaved=true
-FindNext: find=file, keeps=menu message, keyboard=DocumentFind > FindBar
-FindPrevious: find=file, keeps=menu message, keyboard=DocumentFind > FindBar
+FindNext: find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
+FindPrevious: find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 CloseFind: keeps=menu message, keyboard=AgentComposer SpaceKey ReturnSends
 Terminal: terminal=open, keyboard=Terminal TerminalGrid
 TallerTerminal: message=“Open the terminal with {⌘J|Ctrl+J}.”
@@ -84,9 +84,9 @@ ChatOrganization: message=“Axio keeps names, pins and archived chats here once
 Archive: chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: message=“Axio has nothing saved of this chat yet.”
-Rename: field=rename “When is low tide?”, keyboard=ChatField
+Rename: field=rename “When is low tide?”, keyboard=ChatControls > ChatField
 ApplyTitle: nothing
-Search: field=search “”, keyboard=ChatField
+Search: field=search “”, keyboard=ChatControls > ChatField
 CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
@@ -149,7 +149,7 @@ Reload: message=“Reloaded from disk”
 ToggleStartup: message=“New terminals will skip your shell startup files.”  @unix
 
 [Commands is open]
-before: list=80 from “Save All Files”, page=closed, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Picker
+before: list=80 from “New chat”, page=closed, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Picker
 ResetSettings: list=none, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: list=none, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: list=none, question=“Open where you left off?”, keyboard=elsewhere
@@ -189,19 +189,19 @@ SpeechModel: list=none, question=“Download the speech model?”, keyboard=else
 ToggleDictationStyle: list=none, message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”, keyboard=FileEditor
 NextSpelling: list=none, message=“Dictation uses British spelling.”, keyboard=FileEditor
 DictationWords: list=empty
-FindOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+FindOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
 SelectOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
-ShowReplace: list=none, find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
+ShowReplace: list=none, find=file and replace, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 ReplaceOne: list=none, keeps=menu message, keyboard=FileEditor
 ReplaceAll: list=none, keeps=menu message, keyboard=FileEditor
-ShowFind: list=none, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
+ShowFind: list=none, find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 MatchCase: keeps=menu message dictation
 WholeWord: keeps=menu message dictation
 FindSelection: list=none, message=“Select up to 4 KiB of text on one line to find it.”, keeps=menu, keyboard=FileEditor
 EditLines.Down: list=none, unsaved=true, keyboard=FileEditor
 EditLines.Duplicate: list=none, unsaved=true, keyboard=FileEditor
-FindNext: list=none, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
-FindPrevious: list=none, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
+FindNext: list=none, find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
+FindPrevious: list=none, find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 CloseFind: list=none, keeps=menu message, keyboard=AgentComposer SpaceKey ReturnSends
 Terminal: list=none, terminal=open, keyboard=Terminal TerminalGrid
 TallerTerminal: list=none, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
@@ -210,7 +210,7 @@ ResetTerminal: list=none, keyboard=FileEditor
 Expand: list=none, keyboard=elsewhere
 SelectTerminal: list=none, terminal=open, keyboard=Terminal TerminalGrid
 RenameTerminal: list=1 from “Restore terminal number”
-Ask: list=none, message=“All files are up to date”, keyboard=FileEditor
+Ask: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 AddSelection: list=none, message=“Select the text to include in your draft first.”, keyboard=FileEditor
 AddOutput: keeps=menu message dictation
 OpenOutput: keeps=menu message dictation
@@ -228,9 +228,9 @@ ChatOrganization: list=none, message=“Axio keeps names, pins and archived chat
 Archive: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: list=none, archived=true, keyboard=FileEditor
 DeleteChat: list=none, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
-Rename: list=none, field=rename “When is low tide?”, keyboard=ChatField
+Rename: list=none, field=rename “When is low tide?”, keyboard=ChatControls > ChatField
 ApplyTitle: list=none, keyboard=FileEditor
-Search: list=none, field=search “”, keyboard=ChatField
+Search: list=none, field=search “”, keyboard=ChatControls > ChatField
 CancelField: list=none, keeps=menu message dictation, keyboard=FileEditor
 LoadSaved: list=none, keyboard=FileEditor
 ShowMore: list=none, keyboard=FileEditor
@@ -303,7 +303,7 @@ InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicke
 ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
 NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Page > Picker
+Commands: list=80 from “New chat”, keyboard=Page > Picker
 Settings: nothing
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
@@ -333,9 +333,9 @@ SpeechModel: page=closed, question=“Download the speech model?”, keyboard=el
 ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”
 NextSpelling: message=“Dictation uses British spelling.”
 DictationWords: list=empty, keyboard=Page > Picker
-FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
 SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
-ShowReplace: page=closed, find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
+ShowReplace: page=closed, find=file and replace, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 ReplaceOne: page=closed, keeps=menu message, keyboard=FileEditor
 ReplaceAll: page=closed, keeps=menu message, keyboard=FileEditor
 ShowFind: nothing
@@ -344,8 +344,8 @@ WholeWord: page=closed, keeps=menu message dictation, keyboard=FileEditor
 FindSelection: page=closed, message=“Select up to 4 KiB of text on one line to find it.”, keeps=menu, keyboard=FileEditor
 EditLines.Down: page=closed, unsaved=true, keyboard=FileEditor
 EditLines.Duplicate: page=closed, unsaved=true, keyboard=FileEditor
-FindNext: page=closed, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
-FindPrevious: page=closed, find=file, keeps=menu message, keyboard=DocumentFind > FindBar
+FindNext: page=closed, find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
+FindPrevious: page=closed, find=file, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 CloseFind: page=closed, keeps=menu message, keyboard=AgentComposer SpaceKey ReturnSends
 Terminal: page=closed, terminal=open, keyboard=Terminal TerminalGrid
 TallerTerminal: page=closed, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
@@ -372,9 +372,9 @@ ChatOrganization: page=closed, message=“Axio keeps names, pins and archived ch
 Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
-Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
+Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatControls > ChatField
 ApplyTitle: page=closed, keyboard=FileEditor
-Search: field=search “”, keyboard=ChatField
+Search: field=search “”, keyboard=ChatControls > ChatField
 CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
@@ -447,7 +447,7 @@ InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicke
 ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
 NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Page > Picker
+Commands: list=80 from “New chat”, keyboard=Page > Picker
 Settings: page=Settings, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
@@ -477,9 +477,9 @@ SpeechModel: page=closed, question=“Download the speech model?”, keyboard=el
 ToggleDictationStyle: page=closed, message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”, keyboard=Terminal TerminalGrid
 NextSpelling: page=closed, message=“Dictation uses British spelling.”, keyboard=Terminal TerminalGrid
 DictationWords: list=empty, keyboard=Page > Picker
-FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
 SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=TerminalReader
-ShowReplace: page=closed, find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
+ShowReplace: page=closed, find=file and replace, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 ReplaceOne: page=closed, keeps=menu message, keyboard=Terminal TerminalGrid
 ReplaceAll: page=closed, keeps=menu message, keyboard=Terminal TerminalGrid
 ShowFind: list=empty, keyboard=Page > Picker
@@ -488,8 +488,8 @@ WholeWord: page=closed, keeps=menu message dictation, keyboard=Terminal Terminal
 FindSelection: page=closed, message=“Select text in the file or its review first.”, keeps=menu, keyboard=Terminal TerminalGrid
 EditLines.Down: page=closed, unsaved=true, keyboard=FileEditor
 EditLines.Duplicate: page=closed, unsaved=true, keyboard=FileEditor
-FindNext: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-FindPrevious: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+FindNext: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
+FindPrevious: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
 CloseFind: page=closed, keeps=menu message, keyboard=AgentComposer SpaceKey ReturnSends
 Terminal: page=closed, keeps=menu message dictation, keyboard=Terminal TerminalGrid
 TallerTerminal: page=closed, keyboard=Terminal TerminalGrid
@@ -516,9 +516,9 @@ ChatOrganization: page=closed, message=“Axio keeps names, pins and archived ch
 Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=Terminal TerminalGrid
-Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
+Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatControls > ChatField
 ApplyTitle: page=closed, keyboard=Terminal TerminalGrid
-Search: field=search “”, keyboard=ChatField
+Search: field=search “”, keyboard=ChatControls > ChatField
 CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
@@ -591,7 +591,7 @@ InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicke
 ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
 NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Page > Picker
+Commands: list=80 from “New chat”, keyboard=Page > Picker
 Settings: nothing
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
@@ -621,7 +621,7 @@ SpeechModel: page=closed, question=“Download the speech model?”, keyboard=el
 ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”
 NextSpelling: message=“Dictation uses British spelling.”
 DictationWords: list=empty, keyboard=Page > Picker
-FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
 SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
 ShowReplace: page=closed, message=“Open a file in the editor to replace text.”, keeps=menu, keyboard=ProjectFiles
 ReplaceOne: page=closed, keeps=menu message, keyboard=ProjectFiles
@@ -660,9 +660,9 @@ ChatOrganization: page=closed, message=“Axio keeps names, pins and archived ch
 Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=ProjectFiles
-Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
+Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatControls > ChatField
 ApplyTitle: page=closed, keyboard=ProjectFiles
-Search: field=search “”, keyboard=ChatField
+Search: field=search “”, keyboard=ChatControls > ChatField
 CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
@@ -725,7 +725,7 @@ Reload: page=closed, keyboard=ProjectFiles
 ToggleStartup: message=“New terminals will skip your shell startup files.”  @unix
 
 [Find is open in the file]
-before: list=none, page=closed, find=file, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=DocumentFind > FindBar
+before: list=none, page=closed, find=file, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=FindControls DocumentFind > FindBar
 ResetSettings: find=none, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: find=none, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: find=none, question=“Open where you left off?”, keyboard=elsewhere
@@ -735,7 +735,7 @@ InsertPath: list=2 from “chart.txt”, find=none, keyboard=Picker DraftPicker
 ProjectSearch: list=empty, find=none, keyboard=Picker ProjectFind
 NextResult: list=empty, find=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, find=none, keyboard=Picker
+Commands: list=80 from “New chat”, find=none, keyboard=Picker
 Settings: page=Settings, find=none, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, find=none, keyboard=Picker
 RecentProjects: list=empty, find=none, keyboard=Picker
@@ -765,7 +765,7 @@ SpeechModel: find=none, question=“Download the speech model?”, keyboard=else
 ToggleDictationStyle: find=none, message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”, keyboard=FileEditor
 NextSpelling: find=none, message=“Dictation uses British spelling.”, keyboard=FileEditor
 DictationWords: list=empty, find=none, keyboard=Picker
-FindOutput: find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
+FindOutput: find=terminal, reader=open, keeps=menu message, keyboard=FindControls > FindBar TerminalFind
 SelectOutput: find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
 ShowReplace: find=file and replace, keeps=menu message
 ReplaceOne: keeps=menu message
@@ -804,9 +804,9 @@ ChatOrganization: find=none, message=“Axio keeps names, pins and archived chat
 Archive: find=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: find=none, archived=true, keyboard=FileEditor
 DeleteChat: find=none, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
-Rename: find=none, field=rename “When is low tide?”, keyboard=ChatField
+Rename: find=none, field=rename “When is low tide?”, keyboard=ChatControls > ChatField
 ApplyTitle: find=none, keyboard=FileEditor
-Search: find=none, field=search “”, keyboard=ChatField
+Search: find=none, field=search “”, keyboard=ChatControls > ChatField
 CancelField: find=none, keyboard=FileEditor
 LoadSaved: find=none, keyboard=FileEditor
 ShowMore: find=none, keyboard=FileEditor
@@ -860,8 +860,8 @@ Narrower: find=none, keyboard=FileEditor
 Wider: find=none, keyboard=FileEditor
 Close: find=none, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 FocusFile: find=none, keyboard=FileEditor
-Step: find=none, keyboard=FileEditor
-Step: find=none, keyboard=elsewhere
+Step: keyboard=FindControls DocumentFind
+Step: keyboard=FindControls DocumentFind
 Region: find=none, keyboard=FileEditor
 Region: find=none, keyboard=elsewhere
 Refresh: find=none, keyboard=FileEditor
@@ -869,7 +869,7 @@ Reload: find=none, message=“Reloaded from disk”, keyboard=FileEditor
 ToggleStartup: find=none, message=“New terminals will skip your shell startup files.”, keyboard=FileEditor  @unix
 
 [The terminal is open to read and find]
-before: list=none, page=closed, find=terminal, reader=open, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=open, sidebar=open, archived=false, text=100%, keyboard=FindBar TerminalFind
+before: list=none, page=closed, find=terminal, reader=open, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=open, sidebar=open, archived=false, text=100%, keyboard=FindControls > FindBar TerminalFind
 ResetSettings: find=none, reader=closed, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: find=none, reader=closed, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: find=none, reader=closed, question=“Open where you left off?”, keyboard=elsewhere
@@ -879,7 +879,7 @@ InsertPath: list=2 from “chart.txt”, find=none, reader=closed, keyboard=Pick
 ProjectSearch: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 NextResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, find=none, reader=closed, keyboard=Picker
+Commands: list=80 from “New chat”, find=none, reader=closed, keyboard=Picker
 Settings: page=Settings, find=none, reader=closed, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
 RecentProjects: list=empty, find=none, reader=closed, keyboard=Picker
@@ -911,7 +911,7 @@ NextSpelling: find=none, reader=closed, message=“Dictation uses British spelli
 DictationWords: list=empty, find=none, reader=closed, keyboard=Picker
 FindOutput: keeps=menu message
 SelectOutput: keeps=menu message, keyboard=TerminalReader
-ShowReplace: find=file and replace, reader=closed, keeps=menu message, keyboard=DocumentFind > FindBar
+ShowReplace: find=file and replace, reader=closed, keeps=menu message, keyboard=FindControls DocumentFind > FindBar
 ReplaceOne: keeps=menu message
 ReplaceAll: keeps=menu message
 ShowFind: keeps=menu message
@@ -948,9 +948,9 @@ ChatOrganization: find=none, reader=closed, keyboard=elsewhere
 Archive: find=none, reader=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: find=none, reader=closed, archived=true, keyboard=elsewhere
 DeleteChat: find=none, reader=closed, keyboard=elsewhere
-Rename: find=none, reader=closed, field=rename “When is low tide?”, keyboard=ChatField
+Rename: find=none, reader=closed, field=rename “When is low tide?”, keyboard=ChatControls > ChatField
 ApplyTitle: find=none, reader=closed, keyboard=elsewhere
-Search: find=none, reader=closed, field=search “”, keyboard=ChatField
+Search: find=none, reader=closed, field=search “”, keyboard=ChatControls > ChatField
 CancelField: find=none, reader=closed, keyboard=FileEditor
 LoadSaved: find=none, reader=closed, keyboard=elsewhere
 ShowMore: find=none, reader=closed, keyboard=elsewhere
@@ -1004,8 +1004,8 @@ Narrower: find=none, reader=closed, keyboard=elsewhere
 Wider: find=none, reader=closed, keyboard=elsewhere
 Close: find=none, reader=closed, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 FocusFile: find=none, reader=closed, keyboard=FileEditor
-Step: find=none, reader=closed, keyboard=elsewhere
-Step: find=none, reader=closed, keyboard=elsewhere
+Step: keyboard=FindControls
+Step: keyboard=FindControls
 Region: find=none, reader=closed, keyboard=FileEditor
 Region: find=none, reader=closed, keyboard=elsewhere
 Refresh: find=none, reader=closed, keyboard=elsewhere
@@ -1013,7 +1013,7 @@ Reload: find=none, reader=closed, message=“Reloaded from disk”, keyboard=Fil
 ToggleStartup: find=none, reader=closed, message=“New terminals will skip your shell startup files.”, keyboard=elsewhere  @unix
 
 [The chat search has words in it]
-before: list=none, page=closed, find=none, reader=closed, field=search “tide”, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=ChatField
+before: list=none, page=closed, find=none, reader=closed, field=search “tide”, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=ChatControls > ChatField
 ResetSettings: field=none, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: field=none, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: field=none, question=“Open where you left off?”, keyboard=elsewhere
@@ -1023,7 +1023,7 @@ InsertPath: list=2 from “chart.txt”, field=none, keyboard=Picker DraftPicker
 ProjectSearch: list=empty, field=none, keyboard=Picker ProjectFind
 NextResult: list=empty, field=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, field=none, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, field=none, keyboard=Picker
+Commands: list=80 from “New chat”, field=none, keyboard=Picker
 Settings: page=Settings, field=none, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, field=none, keyboard=Picker
 RecentProjects: list=empty, field=none, keyboard=Picker
@@ -1148,8 +1148,8 @@ Narrower: field=none, keyboard=elsewhere
 Wider: field=none, keyboard=elsewhere
 Close: field=none, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 FocusFile: field=none, keyboard=FileEditor
-Step: field=none, keyboard=elsewhere
-Step: field=none, keyboard=elsewhere
+Step: keyboard=ChatControls
+Step: keyboard=elsewhere
 Region: field=none, keyboard=AgentComposer SpaceKey ReturnSends
 Region: field=none, keyboard=FileEditor
 Refresh: field=none, keyboard=elsewhere

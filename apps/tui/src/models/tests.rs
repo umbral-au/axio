@@ -33,9 +33,9 @@ fn resolve_takes_exact_names_unique_parts_and_named_providers() {
     // A provider prefix is explicit, even if it matches part of a known name.
     assert_eq!(
         resolved("elsewhere:other-model").unwrap_err(),
-        "/model names an unknown provider, elsewhere. Use openai:, anthropic:, opencode-go: \
-         or an endpoint from your user settings. To keep a model ID that contains a colon, \
-         write openai:elsewhere:other-model."
+        "/model names an unknown provider, elsewhere. Use openai:, anthropic:, opencode-go:, \
+         chatgpt: or an endpoint from your user settings. To keep a model ID that contains a \
+         colon, write openai:elsewhere:other-model."
     );
     assert!(
         resolved("ai:gpt-wide-m")
@@ -475,4 +475,32 @@ fn chatgpt_selections_come_from_the_account_instead_of_the_api_registry() {
             .unwrap()
             .contains("prices are unknown")
     );
+}
+
+#[test]
+fn chatgpt_without_an_account_shows_its_sign_in_and_is_no_model() {
+    let mut list = sample();
+    let count = list.len();
+    list.push(super::sign_in());
+    let mut picker = Picker::new(list, Some("openai:gpt-wide".into()));
+    let lines = texts(&picker.lines_within(20, 80));
+    assert_eq!(lines[0], format!("Choose a model · {count} models"));
+    assert!(picker.providers("chatgpt"));
+    let screen = texts(&picker.lines_within(20, 80)).join("\n");
+    for part in ["Needs a sign-in", "ChatGPT", "axio auth login chatgpt"] {
+        assert!(screen.contains(part), "{part}:\n{screen}");
+    }
+    // Neither pane uses it or saves it.
+    for key in [
+        Key::plain(KeyCode::Enter),
+        Key::ctrl('s'),
+        Key::plain(KeyCode::Tab),
+        Key::plain(KeyCode::Enter),
+        Key::ctrl('s'),
+    ] {
+        assert_eq!(picker.key(key), Action::Stay);
+    }
+    for (rows, width) in [(20, 40), (6, 40), (5, 30), (3, 24)] {
+        assert!(!texts(&picker.lines_within(rows, width)).is_empty());
+    }
 }

@@ -99,8 +99,9 @@ fn title(name: &str) -> String {
         "PickPageDown" => "Next page of results",
         "PrioritizeFollowUp" => "Move to front of queue",
         "RemoveFollowUp" => "Remove queued follow-up…",
-        "ActivityList" => "Agent activity",
-        "DefaultText" => "Actual text size",
+        "ActivityList" => "Activity",
+        "FindChat" => "Search chats",
+        "DefaultText" => "Actual size (100%)",
         "LocationBack" => "Go back in editor",
         "LocationForward" => "Go forward in editor",
         _ => {
@@ -140,7 +141,10 @@ fn scope(context: &str) -> &str {
         "AgentComposer || FileEditor" => "Project prompt or file editor",
         "Page" => "Page in place of the chat",
         "FollowUps" => "Follow-up picker",
-        "ChatField" => "Chat field",
+        "ChatField" | "ChatControls" => "Chat field",
+        "PullRequest" => "Pull request",
+        "AnswerField" => "Reply field",
+        "!Picker && !AnswerField" => "Outside lists and reply fields",
         "VoicePrompt" => "Voice prompt",
         "Holding" => "While holding to speak",
         "SpaceKey" => "Prompt",
@@ -178,6 +182,12 @@ impl Shortcuts {
             entry.hint = labels.join(" ");
             entry.searchable =
                 format!("{} {} {}", entry.label, entry.hint, raw.join(" ")).to_lowercase();
+            entry.searchable.push_str(match name.as_str() {
+                "Activity" => " agent activity",
+                "Search chats" => " find chat search chats and prompts",
+                "Actual size (100%)" => " actual text size",
+                _ => "",
+            });
             rows.entries.push(entry);
         }
         rows.entries.sort_by(|a, b| a.label.cmp(&b.label));
@@ -219,4 +229,27 @@ fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
     }
     sift(&mut list, "impossible shortcut");
     assert!(list.matches.is_empty());
+}
+
+#[test]
+fn shortcut_scopes_are_names_a_reader_knows() {
+    let rows = Shortcuts::rows(true);
+    let internal: std::collections::BTreeSet<_> = rows
+        .entries
+        .iter()
+        .map(|e| e.label.split_once(" · ").unwrap().1)
+        .filter(|scope| {
+            scope.contains(['!', '&', '|'])
+                || scope
+                    .as_bytes()
+                    .windows(2)
+                    .any(|pair| pair[0].is_ascii_lowercase() && pair[1].is_ascii_uppercase())
+        })
+        .collect();
+    assert!(internal.is_empty(), "{internal:?}");
+    assert!(
+        rows.entries
+            .iter()
+            .any(|e| e.label == "Cancel field · Pull request")
+    );
 }

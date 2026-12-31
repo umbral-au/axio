@@ -21,6 +21,13 @@ impl List for Purpose {
         .into()
     }
 
+    fn returns(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::NewTask => "↵  Choose",
+            Self::Compare => "↵  Compare",
+        })
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (26, "Local branch")
     }

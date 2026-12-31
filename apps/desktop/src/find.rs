@@ -134,7 +134,11 @@ impl areas::Area for Here {
             bind(shortcut!("shift-g"), FindPrevious, Some("!Terminal")),
             bind("enter", FindNext, Some("FindBar")),
             bind("shift-enter", FindPrevious, Some("FindBar")),
-            bind("escape", CloseFind, Some("FindBar || DocumentFind")),
+            bind(
+                "escape",
+                CloseFind,
+                Some("FindBar || FindControls || DocumentFind"),
+            ),
             bind(
                 shortcut!("shift-c"),
                 MatchCase,
@@ -153,7 +157,7 @@ impl areas::Area for Here {
             "ShowFind" => "Find",
             "ShowReplace" => "Find and replace",
             "FindBar" => "Find bar",
-            "FindBar || DocumentFind" => "Find in document",
+            "FindBar || FindControls || DocumentFind" => "Find in document",
             "DocumentFind || ProjectFind" => "Find in file, review or project",
             "ReplaceBar" => "Replace bar",
             "FileEditor || FindBar || ReplaceBar" => "Editor, find or replace",
@@ -261,6 +265,10 @@ pub struct Find {
     pub output: Option<Editor>,
     output_matches: Option<u64>,
     pub replacement: Option<Editor>,
+    /// The bars of Find and of Replace. A click never puts the keyboard there.
+    bars: [gpui::FocusHandle; 2],
+    /// The last button in them.
+    last: gpui::FocusHandle,
 }
 
 impl Find {
@@ -301,6 +309,8 @@ impl Find {
             output: None,
             output_matches: None,
             replacement: None,
+            bars: [cx.focus_handle(), cx.focus_handle()],
+            last: cx.focus_handle().tab_stop(true),
         }
     }
 
@@ -604,10 +614,10 @@ impl Axio {
             self.find.surface = Some(Surface::Terminal);
         } else if self.finds_in().is_none()
             || (opening
-                && !self.find.field.focused(window, cx)
-                && !self.find.replacement.as_ref().is_some_and(|field| {
-                    field.focused(window, cx) || self.document.focused(window, cx)
-                })
+                && !window
+                    .focused(cx)
+                    .is_some_and(|at| self.of_find(&at, window, cx))
+                && !(self.find.replacement.is_some() && self.document.focused(window, cx))
                 && !self
                     .find
                     .output

@@ -1,10 +1,9 @@
-1411 apps/cli/src/ask.rs
-1070 apps/desktop/src/TextView.m
+1408 apps/cli/src/ask.rs
+1041 apps/desktop/src/TextView.m
 1096 apps/desktop/src/changes/pull_request/control.rs
-1170 apps/desktop/src/main.rs
+1133 apps/desktop/src/main.rs
 1064 apps/desktop/src/terminal/session.rs
 1253 apps/desktop/src/voice.rs
-1269 apps/desktop/src/worktrees/setup.rs
 1246 crates/axio-agents/src/claude_code.rs
 1366 crates/axio-agents/src/codex.rs
 1172 crates/axio-engine/src/provider.rs

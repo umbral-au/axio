@@ -5,12 +5,29 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **19.** Change text size between 85% and 150% while retaining editable
       text, undo history and search queries. Resize the shell grid. Restore
       the size of a saved layout only until somebody has chosen one.
+      Keep the text of a short field in its middle at each size. On a Mac it
+      stays on one line that moves sideways with the caret, without scroll
+      bars. The title of a pull request wraps, and shows two lines where they
+      fit.
+- **Verification for fields in 19.** The [native test](../../../apps/desktop/tests/TextViewUndo.m)
+  gives short Mac fields their place in a window like the app's, also under
+  its title bar, at every size. It checks the first frame, empty and filled,
+  the keyboard, a narrower field and another size. A title goes from one line
+  to two and back by typing, Undo, Redo, a composed word, a new width and a
+  new size, with its selection and undo steps as they were. In four fields
+  long text keeps its line and its caret in sight at every size, in a new
+  width, by letter, word, Home and End, after typing, Undo, Redo and a
+  composed word, and when the same view shows a text that wraps before or
+  after. Text of several lines keeps its place there.
 
 - **27.** Show settings by section, with the scope and current values.
-      Search all sections and reach each setting by name from Commands.
-      In Commands, change text size, the sidebar and line wrapping
-      directly, and open shortcuts, worktree setup, recovery, names and
-      pins there.
+      Search all sections. Offer one row per available action in Commands,
+      using the state when the list opens. Start with opening a project on
+      the scratchpad and a new chat in a project. Keep shortcuts available.
+      Change text size, toggle the sidebar and reset the window layout
+      directly. Change line wrapping in the editor or go to the setting
+      when the editor is hidden. Open shortcuts, worktree setup, recovery, names
+      and pins there. Stop a running turn with the menu’s question.
       Keep the search and keyboard on a switch as its value changes.
       Ask the system and the disk for values when the page opens, when the
       window comes back and after a change, not while drawing.
@@ -18,8 +35,13 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       closed a list or question over the page, a key from before the
       window came back and a click that only brings it to the front change
       nothing.
+      Let a row look like what a press on it does: a switch, a value with its
+      steps or a way to a list, a page or a question. Give a value one row,
+      whose buttons stay in place while they are pressed.
       Escape restores the chat, draft, scroll position and keyboard.
-      Open a row's list or question above the page. Choosing, answering and
+      Open a row's list or question above the page. Under a list the page stays
+      in sight and in place, dimmed. No press, wheel, drag, key or screen reader
+      gets to it, and it goes on as before once the list closes. Choosing, answering and
       cancelling lead back to that row with its new value, or to the search
       field if the row is gone. Only resuming a project leaves the page. Open
       the list of models only over the same opening of the page and the same
@@ -35,8 +57,20 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       signals, speaks or listens. Ask before a reset and say what stays.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
   check chat values, provider dialogs, permissions, zoom limits and that
-  resetting asks first. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
-  matches each row to search and Commands and checks its spoken label.
+  resetting settings asks first. [Command tests](../../../apps/desktop/src/picker/commands/tests.rs)
+  check names, icons, availability and search results with and without a
+  running turn and queued messages. They check each prefix of send, delete,
+  remove, names and pins. Two initial letters of the verb or the whole
+  word “names” or “pins” let the usual order decide. When no match can
+  be selected safely, Return waits for a selection. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
+  checks a held Return, the question and cancelling it. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
+  matches each row to search and Commands, checks its spoken label and that
+  its form fits its command. It also presses the buttons of a value fast and
+  by key, in small windows too, and goes on from a search that has nothing to do.
+  It checks that Files and Changes reappear behind a full-height terminal,
+  including under Settings, and close when already visible. The
+  [worktree tests](../../../apps/desktop/src/worktrees/switch.rs) check that
+  the switcher starts on a worktree and lists removal last.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
   focus, settings values, quick second presses, keys held since Commands, a
   question or another page, a click from another window, returning to the
@@ -48,6 +82,14 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   checks that typing doesn't look for the speech model again. [Notification](../../../apps/desktop/tests/window/notify.rs)
   and [voice](../../../apps/desktop/tests/window/voice_settings.rs) trials
   use made-up inputs.
+- **Verification for lists over a page in 27.** The [trial of a covered
+  page](../../../apps/desktop/tests/window/covered.rs) opens Commands over
+  Settings, a search there and Activity. It compares places, scroll position,
+  row, section and search before, under and after the list, clicks and turns
+  the wheel beside it and goes on with Tab. The [trial of small
+  windows](../../../apps/desktop/tests/window/narrow.rs) checks that the cross
+  of a list and every button of the sidebar and of a request stay whole. What
+  a screen reader finds under a list is only checked on macOS.
 - **Verification for choices in 27.** The [table of rules](../../../apps/desktop/tests/tables/commands.txt)
   names the one row that leaves the page and the choices in a list that lead
   back to it. The [sign-in trial](../../../apps/desktop/tests/window/stay.rs)

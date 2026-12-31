@@ -4,30 +4,71 @@ For the full list of key bindings, see [Shortcuts](terminal.md#shortcuts).
 
 ## Navigate from the keyboard
 
-Press ⇧⌘P to search common workspace commands. Use ↑ and ↓ to select
-a result, Return to open it or Escape to go back. Tab and ⇧Tab also
+Press ⇧⌘P on Mac or Ctrl+Shift+P on Windows and Linux to open **Commands**.
+The first row is **Open project…** on the scratchpad and **New chat**
+in a project. Type to search all commands, including those beyond the first
+80 results. With no matches, Escape takes you back. Fields where you
+write a name or a message show what Return does, such as **Rename**
+or **Review staged files**. Use ↑ and ↓ to select a result, Return to run it or Escape to
+go back. Tab and ⇧Tab also
 step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.
+
+The list shows what you can do when you open it. For example, **Save all files**
+appears when you have unsaved edits and **Actual size (100%)** appears
+when you change the text size. A shortcut still works when its row is
+hidden. Older names such as “Toggle sidebar” still find the new row.
+Commands can select an action that sends, deletes or removes something
+when you type at least two letters from the start of its name. For **Delete
+names and pins…**, typing the whole word “names” or “pins” also works.
+If no result is selected, press ↓ to choose one before pressing Return.
+
 A click on a result that brings Axio back from another app only shows the
 window. Click it once more to run it. A result that stops something, such as
-**Stop pull request work**, runs at once.
+**Stop pull request work**, runs at once. While a turn runs, choose
+**Stop turn…** to see the same question as the menu. Escape cancels.
+
+The row that Return takes is clearly lit. The one under the pointer is
+only a little brighter than the others.
+
+Over Settings and Activity a list leaves the page where it was, dimmed.
+Until you close the list, nothing in the page answers to a click, the
+wheel, a key or a screen reader. Then you are back at the same place.
 
 ## Find a setting
 
 Press ⌘, on Mac or Ctrl+, on Windows and Linux. Type in the search field
 to look across every section. Press ↓ or Return to focus the first match,
 then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
-back to search. In **Commands**, text size, the sidebar and line wrapping
-change immediately. Keyboard shortcuts, worktree setup, recovery, names and
+back to search. In **Commands**, text size, **Show sidebar** and **Hide sidebar**
+take effect immediately. **Wrap editor lines** changes wrapping directly
+when the editor is visible. Otherwise it takes you to the setting in **Look**.
+**Reset window layout** restores the default pane sizes,
+sidebar and text size immediately. Start your search with “reset” to select
+it by default. **Reset settings…** takes you to Settings.
+Keyboard shortcuts, worktree setup, recovery, names and
 pins open there too. Other settings take you to their row.
+
+A row shows what a press on it does. A switch goes on or off. An arrow
+opens a list, a page or a question. A value without an arrow changes to
+the next one. **Text size**, **Sidebar width** and **Terminal height** have
+minus and plus beside their value. The way back, such as **Back to 100%**,
+is there only while there is something to go back to. Tab goes from one of
+these buttons to the next, and ↑ and ↓ go to another row. In Commands each
+step is a row of its own, such as **Larger text**. Quick clicks on minus or
+plus go on with the same step, even if larger text moves the button.
+
+Return in the search goes to what you searched for. If that has nothing to
+do now, such as **Actual size** at 100%, you stay in the search.
+
 Return changes nothing in the first 700 milliseconds after it took you to
 a row, so pressing it twice is safe. The same goes for Return and Space
 right after a list or question above Settings closes or you come back to
 the window, and for a key you were already holding. A press that begins
 too early never counts. A click that only brings the window to the front
 changes nothing either.
-At 85% and 150%, the text size control at its limit stays in place
-and explains why the size cannot change further.
+A button that can't go further is grey and stays in its place, such as
+plus at 150%.
 
 Use Tab to reach the sections, ↑ and ↓ to move and Return to choose.
 In a narrow window the sections sit above the rows. Changing line wrapping
@@ -47,6 +88,10 @@ you go through the search field. The list of models takes a moment to
 open. It doesn't open any more if you leave Settings, press ⌘F or Ctrl+F
 or go to another chat meanwhile. Opening Settings again doesn't bring it
 back.
+
+Settings opens at the first section that has something to choose. Without
+an open project that isn't **Chat**, which then only says what is missing
+and offers **Open project**.
 
 - **Chat** shows which chat the model, reasoning, permissions and web
   search apply to. You can change them between turns.
@@ -117,8 +162,11 @@ Rest the pointer on a button that shows only a picture, or on one with keys
 that its text doesn't name. Axio shows what the button does and which keys do
 the same. It leaves the keys out where they do something else, such as Ctrl+J
 in a shell on Windows and Linux. A screen reader says both. While the message
-box is empty, **Send** says which keys send and make a new line there. Once you
-typed something, only a screen reader says it, so nothing covers your draft.
+box is empty, **Send** says which keys send and make a new line there, unless the
+same words stand beside it. Once you typed something, only a screen reader
+says it, so nothing covers your draft.
+
+In a narrow sidebar the keys beside a name go before the name is cut.
 
 The sidebar slides when you show or hide it. If you ask your Mac to reduce
 motion, or turn off animation effects in Windows, it doesn't. Axio reads the

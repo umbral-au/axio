@@ -4,6 +4,8 @@
 //! one stays in the editor with the closest known command named. A first
 //! word with another `/`, such as a path, is an ordinary prompt.
 
+use super::wrap::words;
+
 #[cfg(test)]
 mod tests;
 
@@ -387,26 +389,25 @@ pub(super) fn unknown(word: &str, closest: Option<&str>) -> String {
     format!("Unknown command {word}, so nothing was sent.{guess} /help lists the commands.")
 }
 
-/// Keep the aligned list when it fits. At smaller widths use a hanging
-/// indent and wrap the description independently of the command.
-pub(super) fn help_within(cols: usize) -> String {
+/// The commands to start with, from `/help` to `/exit`.
+const CORE: usize = 13;
+
+/// [`help`] for a window with `rows` rows free. Keep the aligned list when
+/// it fits. At smaller widths use a hanging indent and wrap the description
+/// independently of the command. A list longer than the window ends with
+/// the commands to start with, since its end is what stays on the screen.
+pub(super) fn help_within(cols: usize, rows: usize) -> String {
     let full = help();
-    if full.lines().all(|line| axio_term::width(line) <= cols) {
-        return full;
-    }
-    let mut lines = Vec::new();
-    for spec in &COMMANDS {
-        let mut line = usage(spec);
-        line.push(' ');
-        for word in spec.summary.split_whitespace() {
-            if axio_term::width(&line) + 1 + axio_term::width(word) > cols {
-                lines.push(line.trim_end().to_owned());
-                line = " ".to_owned();
-            }
-            line.push(' ');
-            line.push_str(word);
-        }
-        lines.push(line);
+    let mut lines: Vec<String> = if full.lines().all(|line| axio_term::width(line) <= cols) {
+        full.lines().map(str::to_owned).collect()
+    } else {
+        COMMANDS
+            .iter()
+            .map(|spec| words(&format!("{}  {}", usage(spec), spec.summary), cols, 2))
+            .collect()
+    };
+    if lines.iter().map(|line| line.lines().count()).sum::<usize>() > rows {
+        lines.rotate_left(CORE);
     }
     lines.join("\n")
 }

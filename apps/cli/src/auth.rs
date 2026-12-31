@@ -37,6 +37,18 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     };
     match args.as_slice() {
         ["-h" | "--help"] => crate::print_help(crate::help::AUTH),
+        ["set", provider::CHATGPT, ..] => report(
+            2,
+            &crate::launcher::hint(
+                "ChatGPT takes a sign-in, not a key. Run axio auth login chatgpt.",
+            ),
+        ),
+        ["remove", provider::CHATGPT] => report(
+            2,
+            &crate::launcher::hint(
+                "ChatGPT has no saved key. To sign out, run axio auth logout chatgpt.",
+            ),
+        ),
         ["set", provider] => set(provider, false),
         ["set", provider, "--stdin"] | ["set", "--stdin", provider] => set(provider, true),
         ["list"] => list(),
@@ -120,10 +132,14 @@ fn list() -> u8 {
                 "unknown    could not read the saved key".to_owned()
             }
         };
-        lines.push(format!("{:<10} {state}", provider.id));
+        lines.push(format!("{:<11} {state}", provider.id));
     }
     match crate::saved::chatgpt().and_then(|s| s.accounts().map_err(str::to_owned)) {
         Ok(accounts) => {
+            if accounts.is_empty() {
+                let hint = "chatgpt     not signed in  axio auth login chatgpt";
+                lines.push(crate::launcher::hint(hint).into_owned());
+            }
             for account in accounts {
                 let state = if account.active {
                     "active"
@@ -132,12 +148,12 @@ fn list() -> u8 {
                 } else {
                     "signed out"
                 };
-                lines.push(format!("chatgpt    account {}  {state}", account.number));
+                lines.push(format!("chatgpt     account {}  {state}", account.number));
             }
         }
         Err(_) => {
             code = 1;
-            lines.push("chatgpt    unknown    could not read accounts".into());
+            lines.push("chatgpt     unknown    could not read accounts".into());
         }
     }
     match print(&lines.join("\n")) {

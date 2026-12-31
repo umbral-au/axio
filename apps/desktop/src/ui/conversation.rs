@@ -3,10 +3,33 @@
 use super::*;
 use turn::question_width;
 
+// What the greeting of an empty chat takes, by the lines of its title and its
+// hint. Large text can need two for each. The mark and the gaps don't grow.
+fn greeting_height(mark: bool, [title, hint]: [usize; 2], scale: f32) -> gpui::Pixels {
+    let text = 42.1 * title as f32 + 19.5 * hint as f32;
+    px(46. + if mark { 54. } else { 0. } + text * scale)
+}
+
 // The empty conversation has a title and a hint, plus a mark on tall layouts.
-fn greeting(room: gpui::Pixels, panel: bool, scale: f32) -> (bool, bool) {
-    let room = room / scale.max(1.);
-    (room >= px(110.), !panel && room >= px(162.))
+fn greeting(room: gpui::Pixels, panel: bool, lines: [usize; 2], scale: f32) -> (bool, bool) {
+    let fits = |mark| room >= greeting_height(mark, lines, scale);
+    (fits(false), !panel && fits(true))
+}
+
+// The height that an empty chat counts above the composer in the middle, and
+// what it shows beside messages. They take none of that height, so the composer
+// stays where it is, and the greeting makes way for them upwards.
+fn above_composer(
+    (room, said): (gpui::Pixels, gpui::Pixels),
+    lines: [usize; 2],
+    scale: f32,
+) -> (gpui::Pixels, (bool, bool)) {
+    let room = room + said;
+    let (_, mark) = greeting(room, false, lines, scale);
+    let counts = greeting_height(mark, lines, scale).max(px(162.)).min(room);
+    // What is left is above and below by halves.
+    let above = (room + counts) / 2.;
+    (counts, greeting(above - said, false, lines, scale))
 }
 
 // The row has a maximum width even on a wide screen. Give the controls
@@ -36,30 +59,64 @@ impl Axio {
         let work = self.work();
         let p = self.project();
         let empty = !p.chat().has_messages();
-        let (show_greeting, show_mark) = greeting(room, work.panel, self.text_size.factor());
+        let title = if self.local_composer() {
+            "What’s on your mind?"
+        } else {
+            "What should we work on?"
+        };
+        let hint = self.start_hint();
+        let scale = self.text_size.factor();
+        let (counts, (show_greeting, show_mark)) = if empty {
+            // A little less than it gets, since the layout rounds.
+            let wide = width.min(px(736.)) - px(46.);
+            let lines = |text: &str, points: f32, weight| {
+                let mut style = window.text_style();
+                style.font_weight = weight;
+                let run = style.to_run(text.len());
+                let text = text.to_owned().into();
+                let system = window.text_system();
+                match system.shape_text(text, px(points) * scale, &[run], Some(wide), None) {
+                    Ok(lines) => lines.iter().map(|it| it.wrap_boundaries().len() + 1).sum(),
+                    Err(_) => 2,
+                }
+            };
+            let lines = [
+                lines(title, 26., FontWeight::SEMIBOLD),
+                lines(&hint, 12., FontWeight::NORMAL),
+            ];
+            if work.panel {
+                (px(0.), greeting(room, true, lines, scale))
+            } else {
+                let said = said.as_ref().map_or(px(0.), |said| said.height);
+                above_composer((room, said), lines, scale)
+            }
+        } else {
+            (px(0.), (false, false))
+        };
         let messages = if empty && !show_greeting {
             column()
         } else if empty {
-            column()
+            let greeting = column();
+            #[cfg(feature = "window-trial")]
+            let greeting =
+                greeting.on_children_prepainted(window_trial::empty_chat::measure_greeting);
+            greeting
                 .w_full()
                 .justify_center()
                 .items_center()
                 .gap(px(14.))
-                .pt(px(20.))
+                .pt(px(18.))
                 .pb(px(14.))
+                .px(px(20.))
                 .when(show_mark, |s| s.child(mark(40.)))
                 .child(
                     div()
                         .text_center()
                         .text_size(type_size(26.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(if self.local_composer() {
-                            "What’s on your mind?"
-                        } else {
-                            "What should we work on?"
-                        }),
+                        .child(title),
                 )
-                .child(muted(self.start_hint()))
+                .child(muted(hint).text_center())
         } else {
             let agent = &p.chat().agent;
             let question = card.is_some()
@@ -151,13 +208,14 @@ impl Axio {
             (None, None) => (label, Icon::Folder, root.to_string()),
         };
         let narrow = self.narrow_prompt(window);
-        let fullness = p.chat().agent.fullness().filter(|_| {
-            context_fits(
-                width,
-                self.text_size.factor(),
-                narrow || self.local_composer(),
-            )
-        });
+        let fits = context_fits(
+            width,
+            self.text_size.factor(),
+            narrow || self.local_composer(),
+        );
+        // A warning is worth a little room everywhere.
+        let fullness = p.chat().agent.fullness();
+        let fullness = fullness.filter(|value| fits || value.high());
         let context = row()
             .gap(px(7.))
             .h(px(33.))
@@ -181,7 +239,7 @@ impl Axio {
             .child(div().flex_1())
             // First, so that nothing beside it moves when it comes or grows.
             .when_some(fullness, |s, value| {
-                let label = muted(value.label());
+                let label = muted(if fits { value.label() } else { value.short() });
                 #[cfg(feature = "navigation-trial")]
                 let label = label.on_children_prepainted(runner::watch("chat-context".into()));
                 s.child(
@@ -371,38 +429,35 @@ impl Axio {
         // The conversation spans the pane so its scroller sits at the edge.
         // It keeps its own text in the same column as the composer.
         let column_width = |d: Div| d.w_full().max_w(px(736.)).flex_shrink_0();
+        let mut said = said.map(|said| {
+            let said = column()
+                .px(px(20.))
+                .children(said.problem)
+                .children(said.notice);
+            #[cfg(feature = "window-trial")]
+            let said = said.on_children_prepainted(window_trial::interaction::measure_said);
+            column_width(said)
+        });
+        let messages = if !empty {
+            messages.flex_1()
+        } else if work.panel {
+            messages.max_w(px(736.)).overflow_hidden().flex_1()
+        } else {
+            let above = column().absolute().bottom_0().left_0().w_full();
+            column()
+                .w_full()
+                .max_w(px(736.))
+                .h(counts)
+                .relative()
+                .child(above.child(messages).children(said.take()))
+        };
         column()
             .flex_1()
             .items_center()
             .pb(margin)
             .when(empty && !work.panel, |s| s.justify_center())
-            .child(if empty {
-                messages
-                    .max_w(px(736.))
-                    .px(px(20.))
-                    .overflow_hidden()
-                    .when(work.panel, |s| s.flex_1())
-                    .when(!work.panel, |s| s.h(px(162.)))
-            } else {
-                messages.flex_1()
-            })
-            .children(said.map(|said| {
-                let said = column()
-                    .w_full()
-                    .px(px(20.))
-                    .children(said.problem)
-                    .children(said.notice);
-                #[cfg(feature = "window-trial")]
-                let said = said.on_children_prepainted(window_trial::interaction::measure_said);
-                if empty && !work.panel {
-                    // Laid over the greeting, whose height keeps the composer
-                    // in the middle.
-                    column_width(column().h(px(0.)).relative())
-                        .child(said.absolute().bottom_0().left_0())
-                } else {
-                    column_width(said)
-                }
-            }))
+            .child(messages)
+            .children(said)
             .child(column_width(
                 column()
                     .px(px(20.))
@@ -416,14 +471,51 @@ impl Axio {
 
 #[test]
 fn short_transcripts_drop_the_empty_greeting_before_it_clips() {
-    assert_eq!(greeting(px(32.), false, 1.), (false, false));
-    assert_eq!(greeting(px(110.), true, 1.), (true, false));
-    assert_eq!(greeting(px(130.), false, 1.), (true, false));
-    assert_eq!(greeting(px(162.), false, 1.), (true, true));
-    assert_eq!(greeting(px(900.), true, 1.), (true, false));
-    assert_eq!(greeting(px(150.), false, 1.5), (false, false));
-    assert_eq!(greeting(px(210.), false, 1.5), (true, false));
-    assert_eq!(greeting(px(310.), false, 1.5), (true, true));
+    let one = [1, 1];
+    assert_eq!(greeting(px(32.), false, one, 1.), (false, false));
+    assert_eq!(greeting(px(110.), true, one, 1.), (true, false));
+    assert_eq!(greeting(px(130.), false, one, 1.), (true, false));
+    assert_eq!(greeting(px(162.), false, one, 1.), (true, true));
+    assert_eq!(greeting(px(900.), true, one, 1.), (true, false));
+    // Large text takes more, and a second line of it as much again.
+    assert_eq!(greeting(px(130.), false, one, 1.5), (false, false));
+    assert_eq!(greeting(px(190.), false, one, 1.5), (true, false));
+    assert_eq!(greeting(px(310.), false, one, 1.5), (true, true));
+    assert_eq!(greeting(px(190.), false, [2, 1], 1.5), (false, false));
+    assert_eq!(greeting(px(230.), false, [2, 2], 1.5), (false, false));
+    assert_eq!(greeting(px(250.), false, [2, 2], 1.5), (true, false));
+    assert_eq!(greeting(px(310.), false, [2, 2], 1.5), (true, true));
+}
+
+#[test]
+fn an_empty_chat_keeps_the_composer_in_place_and_messages_off_the_greeting() {
+    for lines in [[1, 1], [2, 1], [2, 2]] {
+        for scale in [0.85, 1., 1.2, 1.5] {
+            for whole in (32..900).step_by(7) {
+                let whole = px(whole as f32);
+                let (alone, _) = above_composer((whole, px(0.)), lines, scale);
+                assert!(alone <= whole);
+                for said in [0., 44., 80., 124.] {
+                    let said = px(said);
+                    if said > whole {
+                        continue;
+                    }
+                    let case = format!("{lines:?} {scale} {whole:?} {said:?}");
+                    let (counts, (text, mark)) = above_composer((whole - said, said), lines, scale);
+                    assert_eq!(counts, alone, "{case}: the composer moves");
+                    let above = (whole - counts) / 2. + counts;
+                    let takes = greeting_height(mark, lines, scale) + said;
+                    assert!(!text || takes <= above, "{case}: {takes:?} in {above:?}");
+                    assert!(text || !mark, "{case}: a mark alone");
+                }
+            }
+        }
+    }
+    // There is room above in a usual window, so a message takes nothing away.
+    let (_, shown) = above_composer((px(460.), px(44.)), [2, 2], 1.5);
+    assert_eq!(shown, (true, true));
+    let (_, shown) = above_composer((px(130.), px(124.)), [2, 2], 1.5);
+    assert_eq!(shown, (false, false));
 }
 
 fn waiting_draft(p: &crate::project::Project) -> &'static str {

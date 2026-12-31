@@ -36,12 +36,13 @@ use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
 use crate::turn::end::{SHUTDOWN_GRACE, stopped};
-use crate::turn::gate::{gate, refusal};
+use crate::turn::gate::{gate, refusal, refused, tool_rule_allows};
 use crate::turn::wording::{self, Call};
 use crate::{context, flags, report, stdio};
 
 pub(crate) mod desktop;
 pub(crate) mod json;
+mod line_end;
 #[cfg(test)]
 mod tests;
 pub(crate) mod turn_files;
@@ -92,7 +93,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                 None => (arg, None),
             };
             if flag == "--continue" && inline.is_some() {
-                return Err(unsupported());
+                return Err(flags::unknown("ask", arg).unwrap_or_else(unsupported));
             }
             let value = || match inline.take() {
                 Some(value) => Ok(value),
@@ -169,7 +170,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                 "--allow" => Some(Decision::Allow),
                 "--ask" => Some(Decision::Ask),
                 "--deny" => Some(Decision::Deny),
-                _ => return Err(unsupported()),
+                _ => return Err(flags::unknown("ask", arg).unwrap_or_else(unsupported)),
             };
             let value = match inline {
                 Some(value) => value,
@@ -747,6 +748,7 @@ impl Run {
         }
         // What the last reply streamed before the turn stopped.
         host.out.finish_reply();
+        host.out.end_answer();
         // Commands and everything they started end before the result.
         let lingering = self.runtime.shutdown(SHUTDOWN_GRACE).is_err();
 
@@ -877,7 +879,8 @@ fn answer(
             Err(stop) => return Err(batch.abandon(index, stop)),
         };
         if verdict.decision != Decision::Allow {
-            let message = host.borrow_mut().refuse(call_id, name, verdict);
+            let rule = tool_rule_allows(rules, files, &name, call.arguments);
+            let message = host.borrow_mut().refuse(call_id, name, verdict, rule);
             batch.refuse(index, message)?;
             continue;
         }
@@ -1038,7 +1041,7 @@ impl Host<'_> {
             return;
         }
         let (title, body, _) = report.row();
-        stdio::diagnostic(&title);
+        self.say(&title);
         if !body.is_empty() {
             stdio::diagnostic(&body);
         }
@@ -1144,14 +1147,10 @@ impl Host<'_> {
     }
 
     /// Reports a call's row on stderr without `--json`, with `body`
-    /// indented below it. On a terminal, an answer line still open on
-    /// stdout ends first, so the row does not run into it.
+    /// indented below it.
     fn activity(&mut self, title: &str, body: &str) {
         if self.json {
             return;
-        }
-        if self.out.terminal.is_some() && self.out.last.is_some_and(|last| last != b'\n') {
-            let _ = self.out.write(b"\n");
         }
         let mut text = title.to_owned();
         for line in body.lines() {
@@ -1161,7 +1160,7 @@ impl Host<'_> {
                 text.push_str(line);
             }
         }
-        stdio::diagnostic(&text);
+        self.say(&text);
     }
 
     /// Reports that the step's request is sent again after a wait. On a
@@ -1174,38 +1173,36 @@ impl Host<'_> {
             let _ = self
                 .out
                 .line(&json::step_retrying(step, purpose, retry, &discarded));
-        } else if self.out.terminal.is_some() {
+        } else {
             let _ = self.out.end_text();
-            if self.out.last.is_some_and(|last| last != b'\n') {
-                let _ = self.out.write(b"\n");
-            }
         }
-        stdio::diagnostic(&provider::retrying(name, retry, Some(retry.delay), true));
+        self.say(&provider::retrying(name, retry, Some(retry.delay), true));
     }
 
     /// Reports a refusal to the user and returns what the model is told.
-    fn refuse(&mut self, call_id: String, tool: String, mut verdict: Verdict) -> String {
+    fn refuse(&mut self, id: String, tool: String, mut verdict: Verdict, rule: bool) -> String {
         // The instruction belongs in the tool result only. Diagnostics and
         // structured refusal summaries can outlive the conversation.
-        let (mut user, model) = refusal(&call_id, &tool, &verdict);
+        let (mut user, model) = refusal(&id, &tool, &verdict);
         if self.review.is_some() && verdict.reason.starts_with(desktop::NOTED) {
             verdict.reason = desktop::DECLINED.into();
-            user = refusal(&call_id, &tool, &verdict).0;
+            user = refusal(&id, &tool, &verdict).0;
         }
-        let reason = &verdict.reason;
         if self.json {
             let _ = self.replied();
             let _ = self.out.line(&json!({
                 "type": EventName::ToolRefused.name(),
-                "call_id": call_id,
+                "call_id": id,
                 "tool": tool,
                 "decision": verdict.decision.as_str(),
-                "reason": reason,
+                "reason": verdict.reason,
             }));
+        } else {
+            user = refused(&tool, &verdict, rule);
         }
-        stdio::diagnostic(&user);
+        self.say(&user);
         self.refusals.push(Refusal {
-            call_id,
+            call_id: id,
             tool,
             verdict,
         });

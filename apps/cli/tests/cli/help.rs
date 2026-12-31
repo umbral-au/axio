@@ -144,6 +144,10 @@ fn help_command_shows_the_help_of_a_command_or_subcommand() {
         (&["auth", "set"], &["auth", "set", "--help"]),
         (&["auth", "list"], &["auth", "list", "-h"]),
         (&["auth", "remove"], &["auth", "remove", "--help"]),
+        (&["config", "get"], &["config", "get", "--help"]),
+        (&["config", "set"], &["config", "set", "--help"]),
+        (&["config", "unset"], &["config", "unset", "--help"]),
+        (&["runs", "stop"], &["runs", "stop", "--help"]),
     ] {
         let args: Vec<&str> = std::iter::once("help")
             .chain(topic.iter().copied())
@@ -200,11 +204,11 @@ fn the_first_screen_explains_session_controls_and_commands() {
 }
 
 #[test]
-fn unknown_options_name_the_command_help_without_echoing_them() {
+fn unknown_options_are_named_with_the_command_help_but_never_a_value() {
     for (args, pointer) in [
         (&["sample-word"][..], "axio help"),
-        (&["ask", "--sample-option", "x"], "axio ask --help"),
-        (&["models", "--sample-option"], "axio models --help"),
+        (&["ask", "--sample-option", "secret"], "axio ask --help"),
+        (&["models", "--sample-option=secret"], "axio models --help"),
         (&["providers", "--sample-option"], "axio providers --help"),
         (&["doctor", "--sample-option"], "axio doctor --help"),
         (&["sessions", "--sample-option"], "axio sessions --help"),
@@ -218,7 +222,10 @@ fn unknown_options_name_the_command_help_without_echoing_them() {
         assert!(output.stdout.is_empty(), "{args:?}");
         let error = text(&output.stderr);
         assert!(error.contains(pointer), "{args:?}: {error}");
-        assert!(!error.contains("sample"), "{args:?}: {error}");
+        assert!(!error.contains("secret"), "{args:?}: {error}");
+        assert!(!error.contains("sample-word"), "{args:?}: {error}");
+        let option = args.iter().any(|arg| arg.starts_with("--"));
+        assert_eq!(error.contains("--sample-option"), option, "{error}");
     }
 }
 

@@ -207,6 +207,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .read_with(cx, |app, _| {
             assert!(rows(app)[0].1.starts_with("Blocked"), "{:?}", rows(app));
+            let mut all = app.setting_sections().into_iter().flat_map(|s| s.rows);
+            let row = all.find(|row| row.label == Kind::Needs.row()).unwrap();
+            assert_eq!((row.form(), row.on), (crate::settings::Form::Door, None));
             let problem = app.notice.problem.as_ref().unwrap();
             assert!(problem.contains("System Settings"), "{problem}");
         })

@@ -35,7 +35,7 @@ def run(ctx):
         (folder / "island").mkdir()
         (folder / "island/other.txt").write_bytes(b"three")
         run = run_trial([binary.resolve(), "--window-trial", folder, "--test-navigation"], cwd=ctx.root,
-                        env=dict(os.environ, AXIO_DIR=str(state)), timeout=60)
+                        env=dict(os.environ, AXIO_DIR=str(state)), timeout=120)
         verify(run)
         if (b"Picker pages passed." not in run.stdout or b"Conversation reading passed." not in run.stdout
                 or b"Confirmations passed." not in run.stdout

@@ -2,7 +2,8 @@
 use super::*;
 use crate::theme::*;
 use crate::ui::{
-    Icon, PRIMARY, button, button_in, column, muted, named_button, only_to_front, row,
+    Icon, PRIMARY, button, button_in, column, list_box, list_height, list_room, muted,
+    named_button, only_to_front, row,
 };
 use gpui::{Div, FontWeight, Role, Toggled, div};
 
@@ -48,11 +49,11 @@ impl Axio {
                         Toggled::False
                     })
                     .aria_selected(picker.selected == n)
-                    .when(picker.selected == n, |s| s.bg(SURFACE_SELECTED))
+                    .when(picker.selected == n, |s| s.bg(SURFACE_CHOSEN))
                     .when(!panel.confirming(), |s| {
                         s.capture_any_mouse_down(only_to_front)
                             .cursor_pointer()
-                            .hover(|s| s.bg(SURFACE_HOVER))
+                            .when(picker.selected != n, |s| s.hover(|s| s.bg(SURFACE_POINTED)))
                             .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                             .on_click(cx.listener(move |app, _, w, cx| app.act(cmd.clone(), w, cx)))
                     })
@@ -140,11 +141,9 @@ impl Axio {
             );
         #[cfg(feature = "navigation-trial")]
         let footer = footer.on_children_prepainted(runner::replace_controls);
-        column().flex_1().items_center().p(px(18.)).child(
-            column()
-                .w_full()
-                .max_w(px(670.))
-                .max_h(px(520.))
+        list_room().child(
+            list_box(670.)
+                .max_h(list_height(520.))
                 .min_h_0()
                 .gap(px(9.))
                 .child(

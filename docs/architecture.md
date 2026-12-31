@@ -124,7 +124,7 @@ A folder in this table includes the file of the same name beside it.
 | [`changes/`](../apps/desktop/src/changes.rs) | Comparisons, the questions before Git writes something, and pull requests |
 | [`chats/`](../apps/desktop/src/chats.rs) | The sidebar, saved chats in the window, names of projects and chats, recent projects and moving a prompt to another chat |
 | [`drafts/`](../apps/desktop/src/drafts.rs) | Recovery copies, remembering recent projects, closing projects and opening the last window again |
-| [`files/`](../apps/desktop/src/files.rs) | Creating, moving and deleting files, file tabs, refreshing the open file, Quick Open, going to a line or symbol, and file names in a prompt |
+| [`files/`](../apps/desktop/src/files.rs) | Creating, moving and deleting files, file tabs, refreshing the open file, Quick open, going to a line or symbol, and file names in a prompt |
 | [`find/`](../apps/desktop/src/find.rs) | Find and Replace in what is on screen |
 | [`local/`](../apps/desktop/src/local/mod.rs) | Conversations by voice without Apple's speech services, in voice builds only |
 | [`models/`](../apps/desktop/src/models.rs) | The model and reasoning level of a chat |
@@ -161,7 +161,7 @@ such as moving through the rows and remembering where the keyboard was. It
 asks the open list for the rest through
 [`List`](../apps/desktop/src/picker/list.rs). Each list is with its area, such
 as [follow-ups](../apps/desktop/src/turns/queue.rs) in `turns/` and
-[Quick Open](../apps/desktop/src/files/open.rs) in `files/`.
+[Quick open](../apps/desktop/src/files/open.rs) in `files/`.
 
 Desktop uses AppKit text views on macOS and Rust text views on Linux and
 Windows. Each caller passes the text field's spoken name with its numeric

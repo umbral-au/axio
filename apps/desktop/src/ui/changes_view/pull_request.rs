@@ -139,11 +139,13 @@ impl Axio {
         }
         top = top.child(div().flex_1());
         if let Some(offer) = offer {
-            top = top.child(self.pull_button("open-pull", offer, Action::Look, cx));
+            let open = self.pull_button("open-pull", offer, Action::Look, cx);
+            top = top.child(open.bg(SURFACE_TINT));
         }
         if pull.is_some_and(|pull| pull.address.is_some()) {
             top = top.child(
                 self.pull_button("browse-pull", "Open in browser", Action::Browse, cx)
+                    .bg(SURFACE_TINT)
                     .aria_label("Open pull request in browser"),
             );
         }

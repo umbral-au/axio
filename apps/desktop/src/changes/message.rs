@@ -14,6 +14,10 @@ impl List for CommitMessage {
         "Commit staged changes".into()
     }
 
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Review staged files")
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (28, "Commit message")
     }

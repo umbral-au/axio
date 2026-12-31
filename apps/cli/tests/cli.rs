@@ -37,6 +37,8 @@ mod endpoints;
 mod environment;
 #[path = "cli/find.rs"]
 mod find;
+#[path = "cli/first_steps.rs"]
+mod first_steps;
 #[path = "cli/help.rs"]
 mod help;
 #[cfg(unix)]
@@ -501,11 +503,12 @@ fn ask_streams_one_message_across_a_pause() {
 }
 
 #[test]
-fn ask_rejects_unsupported_options_without_echoing_them() {
+fn ask_names_an_unsupported_option_and_repeats_nothing_else() {
     let workspace = Workspace::new();
     let script = fixture("answer.json");
     for args in [
-        &["--sample-prompt"][..],
+        &["--sample-option", "sample-prompt"][..],
+        &["--sample-option=sample-prompt"],
         &["sample-prompt", "second"],
         &["--allow"],
         &["--allow", "sample-prompt"],
@@ -518,6 +521,8 @@ fn ask_rejects_unsupported_options_without_echoing_them() {
         let error = text(&output.stderr);
         assert_eq!(error.lines().count(), 1, "{error}");
         assert!(!error.contains("sample-prompt"), "{error}");
+        let unknown = args[0].starts_with("--sample-option");
+        assert_eq!(error.contains("no option --sample-option."), unknown);
     }
 }
 
@@ -621,15 +626,12 @@ fn ask_refuses_actions_outside_the_rules_and_says_why() {
     // The read runs and is reported; each refusal has its own line only.
     assert_eq!(lines.len(), 3, "{error}");
     assert_eq!(lines[0], "Read notes.txt", "{error}");
-    assert!(
-        lines[1].starts_with("Refused edit_file (edit-1): "),
-        "{error}"
-    );
+    assert!(lines[1].starts_with("Refused edit_file: "), "{error}");
     assert!(
         lines[1].contains("changing files needs approval"),
         "{error}"
     );
-    assert!(lines[2].starts_with("Refused shell (shell-1): "), "{error}");
+    assert!(lines[2].starts_with("Refused shell: "), "{error}");
     assert!(lines[2].contains("cannot ask"), "{error}");
 
     let output = ask(
@@ -1460,7 +1462,7 @@ fn ask_edits_a_file_through_the_responses_provider_under_its_rules() {
     assert_eq!(workspace.get("work/notes.txt"), "two\n");
     assert_eq!(
         text(&output.stdout),
-        "Editing notes.txt.\nnotes.txt now says two."
+        "Editing notes.txt.\nnotes.txt now says two.\n"
     );
     // The bundled catalogue has no price for the fixture's model.
     assert_eq!(
@@ -1509,10 +1511,7 @@ fn ask_edits_a_file_through_the_responses_provider_under_its_rules() {
     let lines: Vec<&str> = error.lines().collect();
     assert_eq!(lines.len(), 3, "{error}");
     assert_eq!(lines[0], "Read notes.txt", "{error}");
-    assert!(
-        lines[1].starts_with("Refused edit_file (call_edit): "),
-        "{error}"
-    );
+    assert!(lines[1].starts_with("Refused edit_file: "), "{error}");
     assert!(
         lines[2].ends_with(" · cost unknown · context 529 tokens (window unknown)"),
         "{error}"
@@ -2097,7 +2096,7 @@ fn an_anthropic_model_edits_a_file_through_the_messages_provider() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "Editing notes.txt.\nnotes.txt now says two."
+        "Editing notes.txt.\nnotes.txt now says two.\n"
     );
     let (_, body) = request_parts(&server.request());
     assert_eq!(body["model"], "fixture-model");

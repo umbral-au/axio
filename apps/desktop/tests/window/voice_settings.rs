@@ -95,7 +95,7 @@ pub(super) async fn voice_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp
         ("Spoken reply length", "Short", "Standard", |app| {
             app.replies.short
         }),
-        ("Spoken replies", "Muted", "On", |app| app.replies.muted),
+        ("Spoken replies", "Off", "On", |app| app.replies.muted),
     ];
     for (query, first, second, chosen) in rows {
         super::settings_page::search(handle, cx, query);

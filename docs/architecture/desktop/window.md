@@ -151,6 +151,18 @@ Lists share one frame, with a text field above the rows. The
    have opened again, so compare the token in `loading` as well, as the
    [list of commits](../../../apps/desktop/src/commits.rs) does.
 
+Over a page, `cover` in [cover.rs](../../../apps/desktop/src/ui/cover.rs) draws the
+list above what was open. The page is laid out as before, but dimmed, below a layer
+that takes the mouse, hidden from screen readers and passed over by Tab. So a page
+needs no code for this. Whatever it does while it draws, such as moving the keyboard,
+it leaves out while `covered` is true. `list_room` and `list_box` are the frame.
+
+A row of Settings gets its look from `Form::of` in
+[settings/list.rs](../../../apps/desktop/src/settings/list.rs), which goes by the command
+and not by the words. Only the rows for notifications go by what the system
+answered, in `Section::tells`. `Row::step` says which rows share one line as the steps of a
+value. A new switch needs a line in `Form::of`, and the table of rows shows it.
+
 The files in [tests/tables](../../../apps/desktop/tests/tables/mod.rs) list the
 commands, rows, keys and lists that a person sees. They change only if a person
 should see something else.

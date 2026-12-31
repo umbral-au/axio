@@ -43,44 +43,50 @@ impl Axio {
         cx: &mut Context<Self>,
     ) -> Div {
         let title = open.page.title();
-        self.head(height, cx)
-            .child(
-                drag().pl(px(6.)).child(
-                    div()
-                        .id("page-title")
-                        .role(Role::Heading)
-                        .aria_level(1)
-                        .aria_label(title)
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                ),
-            )
-            .child(match &open.page {
-                Page::Activity => button(
-                    "page-search",
-                    "Search…",
-                    Icon::Search,
-                    Command::Activity(crate::activity::Command::Filter(
-                        crate::activity::Filter::All,
-                    )),
-                    cx,
-                )
-                .aria_label("Search and filter activity")
-                .into_any_element(),
-                Page::Settings(state) if self.picker.is_none() => {
-                    state.search_box(window, cx).into_any_element()
-                }
-                Page::Settings(_) => div().into_any_element(),
-            })
-            .child(named_button(
-                "page-close",
-                "",
-                format!("Close {title}"),
-                Icon::Close,
-                Command::Close,
+        // No layer goes over this, for the button that shows the sidebar still
+        // works. The list has the only button that closes something.
+        let covered = self.picker.is_some();
+        let head = self.head(height, cx).child(
+            drag().pl(px(6.)).child(
+                div()
+                    .id("page-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .aria_label(title)
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .when(covered, |s| s.text_color(dimmed(TEXT_PRIMARY)))
+                    .child(title),
+            ),
+        );
+        if covered {
+            return head
+                .rounded_t(px(11.))
+                .bg(dimmed(SURFACE_PANEL))
+                .border_color(dimmed(BORDER_SUBTLE));
+        }
+        head.child(match &open.page {
+            Page::Activity => button(
+                "page-search",
+                "Search…",
+                Icon::Search,
+                Command::Activity(crate::activity::Command::Filter(
+                    crate::activity::Filter::All,
+                )),
                 cx,
-            ))
+            )
+            .aria_label("Search and filter activity")
+            .into_any_element(),
+            Page::Settings(state) => state.search_box(window, cx).into_any_element(),
+        })
+        .child(named_button(
+            "page-close",
+            "",
+            format!("Close {title}"),
+            Icon::Close,
+            Command::Close,
+            cx,
+        ))
     }
 }

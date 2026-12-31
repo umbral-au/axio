@@ -29,6 +29,7 @@ mod layout;
 mod markdown;
 mod meanwhile;
 mod models;
+mod notice;
 mod page;
 mod picker;
 mod pictures;
@@ -69,6 +70,7 @@ use gpui::{
     QuitMode, Window, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
 use models::{agents, choice};
+use notice::Notice;
 use project::{Dock, Project};
 use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
@@ -221,31 +223,6 @@ enum Field {
     Rename,
 }
 
-#[derive(Default)]
-struct Notice {
-    text: String,
-    problem: Option<String>,
-    copied: Option<ui::messages::Copied>,
-    offers: bool,
-}
-impl Notice {
-    // Typing and each action clear a confirmation. An error stays until the
-    // user dismisses it, so it can still be read.
-    fn settle(&mut self) {
-        self.text.clear();
-        self.copied = None;
-        self.offers = false;
-    }
-    fn confirm(&mut self, text: String) {
-        self.settle();
-        self.text = text;
-    }
-    fn failure(&mut self, text: String) {
-        self.settle();
-        self.problem = Some(text);
-    }
-}
-
 struct Axio {
     recent: Vec<drafts::recent::Entry>,
     place: Option<drafts::Place>,
@@ -308,6 +285,7 @@ struct Axio {
     closing: bool,
     sample: Option<PathBuf>,
     focus: gpui::FocusHandle,
+    ends: ui::Ends,
     terminal_focus: gpui::FocusHandle,
     grid_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     grid_press: Option<terminal::TerminalPress>,
@@ -654,6 +632,7 @@ impl Axio {
             closing: false,
             sample,
             focus: cx.focus_handle(),
+            ends: ui::Ends::new(cx),
             terminal_focus: cx.focus_handle().tab_stop(true),
             grid_origin: Default::default(),
             grid_press: None,
@@ -801,7 +780,7 @@ impl Axio {
             if self.input == Some(Field::Search) && matches!(rules.field, rules::OnField::Clears) {
                 self.end_message_search();
             }
-            self.input = None;
+            self.close_field();
         }
         if !rules.keeps_manage {
             self.manage = false;
@@ -890,19 +869,7 @@ impl Axio {
                 }
             }
             Command::Refresh => self.refresh_files(false, window, cx),
-            // Inside the conversation Tab walks its links before moving on.
-            Command::Step(forward)
-                if self.transcript.focused(window, cx) && self.transcript.step(forward) => {}
-            Command::Step(forward) => {
-                if forward {
-                    window.focus_next(cx)
-                } else {
-                    window.focus_prev(cx)
-                }
-                if self.transcript.focused(window, cx) {
-                    self.transcript.enter(forward);
-                }
-            }
+            Command::Step(forward) => self.step_keyboard(forward, window, cx),
             Command::Region(forward) => {
                 let shown = self.regions(window);
                 let current = self.region(window, cx);
@@ -974,12 +941,8 @@ impl Axio {
 
     fn toggle_dock(&mut self, dock: Dock, window: &mut Window, cx: &mut Context<Self>) {
         let p = self.project_mut();
-        p.work.expanded = false;
-        p.dock = if p.dock == Some(dock) {
-            None
-        } else {
-            Some(dock)
-        };
+        let covered = std::mem::take(&mut p.work.expanded);
+        p.dock = (covered || p.dock != Some(dock)).then_some(dock);
         if p.dock == Some(Dock::Changes) {
             if p.changes.snapshot.is_none() {
                 self.compare(window, cx);
@@ -1030,8 +993,8 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Next Project Result", search::NextResult),
                     MenuItem::action("Previous Project Result", search::PreviousResult),
                     MenuItem::action("New Chat", StartChat),
-                    MenuItem::action("Find Chat", FindChat),
-                    MenuItem::action("Focus Chat", FocusChat),
+                    MenuItem::action("Search Chats", FindChat),
+                    MenuItem::action("Focus Prompt", FocusChat),
                     MenuItem::action("Jump to Latest Reply", JumpLatest),
                     MenuItem::action("Focus File", FocusFile),
                     MenuItem::separator(),
@@ -1095,7 +1058,7 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Toggle Sidebar", Sidebar),
                     MenuItem::action("Larger Text", LargerText),
                     MenuItem::action("Smaller Text", SmallerText),
-                    MenuItem::action("Actual Size", DefaultText),
+                    MenuItem::action("Actual Size (100%)", DefaultText),
                     MenuItem::action("Narrow Sidebar", Narrower),
                     MenuItem::action("Widen Sidebar", Wider),
                     MenuItem::action("Review Edits", Review),

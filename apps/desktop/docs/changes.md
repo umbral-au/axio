@@ -172,7 +172,8 @@ If the selected commit leaves the recent list, reopen History.
    cancels at the confirmation and keeps your message. Choose
    **Commit locally** to proceed. A commit stays on this computer until
    you [push it](#push-and-open-a-pull-request).
-3. These commands also appear in **Commands** in the same views.
+3. These actions also appear in **Commands** in the same views.
+   **Commit staged changes…** appears only when you can commit.
    Refresh after external changes. Finish active agent turns and save
    edits to the files you want to review. Use a terminal for individual
    hunks, unresolved conflicts, a detached HEAD, hidden paths, new

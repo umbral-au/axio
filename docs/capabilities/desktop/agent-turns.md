@@ -6,7 +6,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
      shell commands and writes by default. Stop a turn with one click, and
      never with a click meant for Send. Ask first after the shortcut, and
      take a new press of it as the answer. Never take a click or a key that
-     was meant for Stop as an approval, a message or a command.
+     was meant for Stop as an approval, a message or a command. Say that a
+     turn is stopping only until it is over, and leave what was said since.
 - **Verification for 1.** [Stop tests](../../../apps/desktop/src/turns/stop/tests.rs)
   cover how long Stop must have been offered and fast clicks. Those of
   [Axio's questions](../../../apps/desktop/src/decision.rs) cover which press of
@@ -14,7 +15,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   clicks where Send became Stop and back, and presses Return, Space and Tab
   after the shortcut in the message box, on **Queue**, in an open file, before a
   large terminal and on the button that allows something. It also holds the
-  shortcut down and presses it again once the next turn runs.
+  shortcut down and presses it again once the next turn runs. It ends a
+  stopped turn with a later message, an error, the next turn, another chat
+  and a closed project beside it, and reads what Axio still says.
 
 - **13.** For an explicitly reviewed turn, show the exact command or full
       hunk, confirm each action separately, reject stale answers and

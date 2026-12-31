@@ -13,8 +13,8 @@ pub(super) fn face(
     let control = row();
     #[cfg(feature = "navigation-trial")]
     let control = control.on_children_prepainted(runner::watch(id.clone()));
-    control
-        .id(id)
+    let control = control
+        .id(id.clone())
         .role(Role::Button)
         .aria_label(label.clone())
         .focusable()
@@ -38,7 +38,10 @@ pub(super) fn face(
         .when_some(glyph.into(), |s, glyph| s.child(icon(glyph)))
         .when(!label.is_empty(), |d| {
             d.child(div().min_w_0().truncate().child(label))
-        })
+        });
+    #[cfg(feature = "navigation-trial")]
+    let control = control.child(runner::whole(id));
+    control
 }
 
 pub(crate) fn button(
@@ -49,6 +52,25 @@ pub(crate) fn button(
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
     button_in(None, id, label, glyph, cmd, cx)
+}
+
+/// How wide a button with a picture gets for these words, which have the size
+/// `points`.
+pub(crate) fn button_width(words: &str, points: f32, window: &Window) -> gpui::Pixels {
+    // The edge, the space at both ends, the picture and the gap after it. The
+    // rest is for bold words.
+    px(2. * (2. + 7.) + 18. + 8. + 4.) + words_width(words, points, false, window)
+}
+
+pub(crate) fn words_width(words: &str, points: f32, bold: bool, window: &Window) -> gpui::Pixels {
+    let mut run = window.text_style().to_run(words.len());
+    if bold {
+        run.font.weight = FontWeight::SEMIBOLD;
+    }
+    let size = type_size(points).to_pixels(window.rem_size());
+    let system = window.text_system();
+    let words = system.shape_line(words.to_owned().into(), size, &[run], None);
+    words.width()
 }
 
 /// A button with a tip, if it shows only a picture or has keys that its text does not name. `name` says
@@ -323,10 +345,6 @@ mod tests {
         // These show the key in their text or beside it, or belong to a card or to the voice row, where
         // no tip comes.
         let apart = [
-            (
-                "chats/sidebar.rs",
-                vec!["commands", "new", "open", "find", "quick-open"],
-            ),
             ("search/view.rs", vec!["project-quick-open"]),
             ("ui/turn.rs", vec!["send"]),
             ("turns/decline.rs", vec!["cancel-note"]),

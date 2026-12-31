@@ -139,7 +139,8 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             out.extend(crate::json::line(&json!({
                 "check": finding.check,
                 "status": finding.status.name(),
-                "message": finding.message,
+                // Programs know this sentence as it was before it named every provider.
+                "message": finding.message.replace(":, chatgpt: or an", ": or an"),
                 "fix": finding.fix,
             })));
             continue;
@@ -147,6 +148,15 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
         out.extend(format!("{:<7}  {}\n", finding.status.name(), finding.message).as_bytes());
         if let Some(fix) = &finding.fix {
             out.extend(format!("         Fix: {fix}\n").as_bytes());
+        }
+        if finding.check == "places"
+            && let Some(path) = crate::config::user_file(&places)
+        {
+            let yet = match loaded.found.user {
+                Some(_) => "",
+                None => " (not there yet)",
+            };
+            out.extend(format!("         User settings: {path}{yet}\n").as_bytes());
         }
     }
     let failed = found

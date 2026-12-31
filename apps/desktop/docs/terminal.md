@@ -145,7 +145,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Action | Shortcut |
 | --- | --- |
 | Open a project | ⌘O |
-| Quick Open or search commands | ⌘P or ⇧⌘P |
+| Quick open or search commands | ⌘P or ⇧⌘P |
 | Switch back to the previous open tab | ⌘P then Return |
 | Go to a line and optional column | ⇧⌘O |
 | Go to a symbol in the open file | ⌘R (Ctrl+R on Windows and Linux) |
@@ -201,7 +201,9 @@ reading order through the sidebar, header, conversation, prompt, side
 pane and terminal, and Return or Space activates the focused control.
 A light ring marks it. Tab indents in a file you are editing and goes to
 the shell in the terminal, so use ⌃Tab to leave either. The regions are
-the sidebar, chat, side pane and terminal. While you write a note for an
+the sidebar, chat, side pane and terminal. In
+[Find](search.md#find-in-a-file-review-or-conversation), Tab stays among
+its fields and buttons until Escape closes it. While you write a note for an
 agent or a commit message, ⌃Tab does nothing, so your text stays.
 
 ⌘W hides the terminal when it has the keyboard, then the side pane, then
@@ -216,7 +218,7 @@ the window if no conversation is showing. Shortcuts keep working there,
 and Return and Space do nothing. The same happens when something else
 with the keyboard goes away, such as a chat in the sidebar. The keyboard
 never moves into a shell that way, and into an open file only from Find
-or a button above the text. **Refresh** and **Save all** in **Changes**
+or a button above the text. **Refresh** and **Save all files** in **Changes**
 leave it in that pane.
 
 **Dismiss** also leaves an open list, a name in the sidebar and Find as

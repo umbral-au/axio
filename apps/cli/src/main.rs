@@ -124,13 +124,18 @@ fn main() -> ExitCode {
         (Some(flag), None) if flag == "--version" || flag == "-V" => {
             return print(&version(option_env!("AXIO_REVISION"))).into();
         }
-        _ => {
-            return report(
-                2,
-                &crate::launcher::hint("Unsupported arguments. Run axio --help for the commands, axio help COMMAND for one, or \
-                 axio ask PROMPT to run one task."),
-            )
-            .into();
+        (first, _) => {
+            let option = first.as_ref().and_then(|arg| arg.to_str());
+            let message = option
+                .and_then(|arg| flags::unknown("", arg))
+                .unwrap_or_else(|| {
+                    crate::launcher::hint(
+                        "Unsupported arguments. Run axio --help for the commands, axio help \
+                         COMMAND for one, or axio ask PROMPT to run one task.",
+                    )
+                    .into_owned()
+                });
+            return report(2, &message).into();
         }
     };
     print_help(text).into()

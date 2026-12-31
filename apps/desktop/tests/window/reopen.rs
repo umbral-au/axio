@@ -425,6 +425,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     settings_page::from_commands(handle, cx);
+    settings_page::values(handle, cx).await;
     settings_page::second_presses(handle, cx).await;
     settings_page::held_from_elsewhere(handle, cx).await;
     settings_page::from_another_app(handle, cx).await;
@@ -837,8 +838,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().total, 2);
-            app.field
-                .set("other", (10, "Search agent activity"), 5, "", cx);
+            app.field.set("other", (10, "Search activity"), 5, "", cx);
             app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })

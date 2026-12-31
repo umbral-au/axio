@@ -767,7 +767,11 @@ numbers below refer to its [acceptance scenarios](../interaction.md#acceptance-s
   Repeated Tab preserves undo. See
   `page_completion_keeps_the_choice_visible_and_tab_undoable` and
   `tab_completes_design_arguments_without_running_or_erasing_undo`. Short menus keep the selected command
-  above the draft in preference to key hints. Narrow menus omit the
+  above the draft in preference to key hints. A menu that shows only
+  some commands says which of how many, and `/help` ends with the
+  commands to start with where the list is longer than the window
+  (`the_command_menu_says_how_many_commands_there_are`,
+  `help_leaves_the_commands_to_start_with_on_the_screen`). Narrow menus omit the
   argument column. See `short_windows_keep_the_choice_visible_above_the_draft`.
   The session picker filters the local listing by prompt and ID with
   `/resume [QUERY]` (SES-013). Model, session, activity and branch

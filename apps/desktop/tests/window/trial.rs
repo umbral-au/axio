@@ -3,9 +3,12 @@ pub mod agent_choice;
 pub mod agents;
 mod aim;
 pub mod changes;
+mod chat_names;
 mod choices;
+mod covered;
 pub mod deletion;
 pub mod editor;
+pub mod empty_chat;
 pub mod history;
 pub mod interaction;
 mod keyboard;
@@ -14,6 +17,7 @@ mod lists;
 mod lost;
 mod message_box;
 mod names;
+mod narrow;
 pub mod notify;
 pub mod other_agents;
 pub mod pictures;
@@ -74,6 +78,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-presses" => presses::run(handle, cx).await,
             "--test-access" => access::run(handle, cx).await,
             "--test-changes" => changes::run(handle, cx).await,
+            "--test-chat-names" => chat_names::run(handle, cx),
             "--test-agent-choice" => agent_choice::run(handle, cx).await,
             "--test-agents" => agents::run(handle, cx).await,
             "--test-place" => place::run(handle, cx).await,
@@ -85,6 +90,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-typing" => typing::run(handle, target, cx).await,
             "--test-names" => names::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
+            "--test-empty-chat" => empty_chat::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,
             "--test-shell-keys" => shell_keys::run(handle, target, cx).await,
             "--test-stopping" => stopping::run(handle, target, cx).await,

@@ -56,11 +56,11 @@ struct Activity {
 
 impl List for Activity {
     fn title(&self, _: &Axio) -> Cow<'static, str> {
-        "Agent activity".into()
+        "Activity".into()
     }
 
     fn field(&self) -> (i32, &'static str) {
-        (10, "Search agent activity")
+        (10, "Search activity")
     }
 
     fn nothing(&self, rows: &Rows, app: &Axio) -> &'static str {

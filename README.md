@@ -368,7 +368,11 @@ mode, anyone with a copy of both files can recover the tokens.
 
 An endpoint is a server that speaks the Chat Completions API, such as a
 gateway or a model server on your machine. Define it in
-`user-settings.json`, with the models it serves:
+`user-settings.json`, with the models it serves. Axio does not create
+the file. Make it at `~/.config/axio/user-settings.json` on macOS and
+Linux or `%APPDATA%\axio\user-settings.json` on Windows. If you set
+`AXIO_DIR`, make it directly in that folder. `axio doctor` shows the
+path it looks for, also before the file exists:
 
 ```json
 {
@@ -417,7 +421,8 @@ as a review opens go into the draft. Backspace removes them.
 The status row shows the active model and, when available and space
 allows, context use, estimated spend and the folder. A running
 command shows its latest lines and how long it has run. Esc stops a
-running command, Ctrl+C stops the turn, Ctrl+O opens the details of a
+running command and the turn goes on. While a reply comes in, Esc stops
+the turn, as Ctrl+C does at any time. Ctrl+O opens the details of a
 finished call, including its bounded result, and Ctrl+D or Ctrl+C
 twice exits. Type `/` for local commands. `/status` shows the workspace,
 model and resume command. `/usage` shows the latest breakdown and
@@ -493,10 +498,12 @@ excluding one final LF or CRLF. Both forms take the same options and
 single prompt argument as `ask`.
 
 Answer text goes to stdout and diagnostics to stderr, including a line
-for each call, such as `Ran cargo test · done in 4.2 s`, unless `--json`
-is given. By default, reads inside the working
+for each call, such as `Ran cargo test · done in 4.2 s`. With `--json`,
+only a refused call has a line there. If the answer does not end its
+last line, Axio does. By default, reads inside the working
 directory run and every other call needs approval, which a headless run
-cannot give, so it refuses them. Rules widen or narrow that:
+cannot give, so it refuses them and says how to allow each. Rules widen
+or narrow that:
 
 ```sh
 axio ask --allow edit_file --allow "shell:cargo test *" "Fix the failing test"
@@ -627,7 +634,8 @@ shell, date, model, what runs without approval and the Git branch. In a
 trusted project, Axio also runs Git, with the project's hooks and
 filters switched off, to summarise the working tree.
 
-`axio providers` lists providers, key availability and model counts.
+`axio providers` lists providers, key availability and model counts,
+and how to sign in to ChatGPT if you have not.
 Try `axio models --provider opencode-go --ready flash` to narrow the
 catalogue by provider, local readiness and name. A configured key
 does not guarantee account access. `axio doctor`

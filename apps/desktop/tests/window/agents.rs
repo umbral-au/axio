@@ -541,6 +541,25 @@ async fn decide(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| {
             assert!(app.asked.is_none());
             let title = "Jump to latest reply";
+            assert!(!app.picker.as_ref().unwrap().entries.iter().any(|e| {
+                e.label == title || matches!(e.command, Command::Chats(chats::Command::Latest))
+            }));
+            // A shortcut reaches Latest directly, even when its row is gone.
+            app.act(Command::Chats(chats::Command::Latest), w, cx);
+            assert!(app.asked.is_none());
+            assert!(app.picker.is_some(), "the shortcut dismissed Commands");
+            assert!(!app.editor.focused(w, cx));
+
+            // A list opened before the review arrived can still have its row.
+            app.picker
+                .as_mut()
+                .unwrap()
+                .entries
+                .push(crate::picker::Entry::new(
+                    title.into(),
+                    "",
+                    Command::Chats(chats::Command::Latest),
+                ));
             app.field.set(title, (12, "Commands"), title.len(), "", cx);
             app.update_picker(0, w, cx);
             assert!(matches!(

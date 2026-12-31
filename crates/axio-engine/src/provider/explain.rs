@@ -3,6 +3,12 @@
 use axio_protocol::words;
 use axio_providers::provider::{Class, Failure, SEARCHES};
 
+/// Says the same as `axio doctor`'s fix, and where each key comes from.
+pub const NO_MODEL: &str = "No model is configured. Choose one with axio --model ID or /model in a \
+                            session, where Ctrl+S saves it as your default, or set AXIO_MODEL or \
+                            model in user-settings.json. axio models lists the models Axio knows. \
+                            Run axio providers to see what each provider needs.";
+
 pub(super) fn explain_plan(failure: Failure, attempts: u32) -> String {
     match failure {
         Failure::PlanResponse { .. } => {

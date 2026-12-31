@@ -504,7 +504,9 @@ live is part of the open data-location decision under
   (`apps/cli/tests/cli/help.rs`, `doctor_suggests_saving_a_missing_key`). Statements 1 to 4 hold for these checks: each passes,
   warns or fails with a fix, no key value or endpoint URL is printed,
   `--json` writes one object per finding and nothing is contacted or
-  written ([setup tests](../../apps/cli/tests/cli/setup.rs)). Installation,
+  written ([setup tests](../../apps/cli/tests/cli/setup.rs)). The plain
+  report also shows where `user-settings.json` is or would be
+  (`doctor_and_config_say_where_user_settings_go`). Installation,
   sandbox, tool servers, sessions, Git, skills, themes and terminal
   capabilities are not checked yet. · **Docs.** [Diagnostics](../target-architecture.md#diagnostics)
 

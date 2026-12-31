@@ -3,10 +3,12 @@ use crate::Command;
 use crate::state::{self, State};
 use crate::theme::*;
 use crate::ui::{
-    Icon, browse, button, button_in, column, dot, drag, icon, leaves_keyboard, mark, muted,
-    named_button, project_label, row, tip,
+    Icon, browse, button, button_in, button_width, column, dot, drag, icon, leaves_keyboard, mark,
+    muted, named_button, project_label, row, words_width,
 };
-use gpui::{AnyElement, Div, FontWeight, Role, Toggled, div, linear_color_stop, linear_gradient};
+use gpui::{
+    AnyElement, Div, FontWeight, Role, Stateful, Toggled, div, linear_color_stop, linear_gradient,
+};
 use ui::parts;
 
 #[cfg(test)]
@@ -64,9 +66,20 @@ impl Axio {
         } else {
             String::new()
         };
-        let commands = button(
+        // The keys go where the button would get wider than what the others leave:
+        // the one that hides the sidebar, or the mark and the name.
+        let shortcut = keys::hint("⇧⌘P", "Ctrl+Shift+P");
+        let others = if short {
+            px(2. * (2. + 7.) + 18.)
+        } else {
+            px(2. * 9. + 24. + 3. * 9.) + words_width("Axio", 19., true, window)
+        };
+        let room = width - px(6. + 2. * 12.);
+        let keys = button_width(shortcut, 12., window) <= room - others;
+        let commands = named_button(
             "commands",
-            keys::hint("⇧⌘P", "Ctrl+Shift+P"),
+            if keys { shortcut } else { "" },
+            "Commands",
             Icon::Search,
             Command::Commands,
             cx,
@@ -74,7 +87,6 @@ impl Axio {
         .text_size(type_size(12.))
         .text_color(TEXT_SECONDARY)
         .bg(SURFACE_TINT);
-        let commands = tip(commands, "Commands", &Command::Commands, cx);
         let mut top = column().gap(px(2.)).flex_shrink_0();
         let mut bar = row().h(px(48.)).flex_shrink_0().child(drag());
         let hide = leaves_keyboard(named_button(
@@ -107,33 +119,26 @@ impl Axio {
         }
         if self.index != 0 {
             top = top.child(
-                button(
-                    "new",
-                    "New chat",
-                    Icon::Note,
+                entry(
+                    ("new", "New chat", Icon::Note),
+                    keys::hint("⌘N", "Ctrl+N"),
                     Command::Chats(chats::Command::New),
+                    room,
+                    window,
                     cx,
                 )
-                .bg(SURFACE_TINT)
-                .child(div().flex_1())
-                .child(muted(keys::hint("⌘N", "Ctrl+N"))),
+                .bg(SURFACE_TINT),
             );
         }
-        top = top.child(
-            button(
-                "open",
-                if self.index == 0 && !self.project().chat().note.is_empty() {
-                    "Move draft…"
-                } else {
-                    "Open project"
-                },
-                Icon::Folder,
-                Command::Chats(chats::Command::Pick),
-                cx,
-            )
-            .child(div().flex_1())
-            .child(muted(keys::hint("⌘O", "Ctrl+O"))),
-        );
+        let open = if self.index == 0 && !self.project().chat().note.is_empty() {
+            "Move draft…"
+        } else {
+            "Open project"
+        };
+        let pick = Command::Chats(chats::Command::Pick);
+        let open = ("open", open, Icon::Folder);
+        let shortcut = keys::hint("⌘O", "Ctrl+O");
+        top = top.child(entry(open, shortcut, pick, room, window, cx));
         let reading = self
             .folders_here()
             .iter()
@@ -141,11 +146,12 @@ impl Axio {
         if let Some(field) = self.input {
             top = top.child(
                 column()
-                    .key_context("ChatField")
+                    .key_context("ChatControls")
                     .mt(px(6.))
                     .gap(px(4.))
                     .child(
                         div()
+                            .key_context("ChatField")
                             .w_full()
                             .h(px(35.))
                             .p(px(1.))
@@ -157,6 +163,7 @@ impl Axio {
                     )
                     .child(
                         row()
+                            .flex_wrap()
                             .justify_end()
                             .child(named_button(
                                 "cancel",
@@ -228,55 +235,48 @@ impl Axio {
                 );
             }
         } else if self.projects.iter().any(|p| !p.root.as_os_str().is_empty()) {
-            top = top.child(
-                button(
-                    "find",
-                    "Search chats",
-                    Icon::Search,
-                    Command::Chats(chats::Command::Search),
-                    cx,
-                )
-                .child(div().flex_1())
-                .child(muted(keys::hint("⌘K", "Ctrl+K"))),
-            );
+            top = top.child(entry(
+                ("find", "Search chats", Icon::Search),
+                keys::hint("⌘K", "Ctrl+K"),
+                Command::Chats(chats::Command::Search),
+                room,
+                window,
+                cx,
+            ));
         }
         if self.index != 0 && self.input.is_none() {
-            top = top.child(
-                button(
-                    "quick-open",
-                    "Quick open",
-                    Icon::File,
-                    Command::Files(files::Command::QuickOpen),
-                    cx,
-                )
-                .child(div().flex_1())
-                .child(muted(keys::hint("⌘P", "Ctrl+P"))),
-            );
+            top = top.child(entry(
+                ("quick-open", "Quick open", Icon::File),
+                keys::hint("⌘P", "Ctrl+P"),
+                Command::Files(files::Command::QuickOpen),
+                room,
+                window,
+                cx,
+            ));
         }
         let states = state::tally(self.chats());
+        // A list over the page leaves it on screen.
+        let lists = self.lists_activity()
+            || matches!(&self.page, Some(open) if matches!(open.page, crate::page::Page::Activity));
         let open = self.projects.iter().any(|p| !p.root.as_os_str().is_empty());
         if self.input.is_none() && (open || !self.returned.is_empty()) {
+            let list = Command::Activity(crate::activity::Command::List);
+            let row = match states.first().cloned() {
+                Some((label, state)) => {
+                    named_button("activity", "Activity", "Activity", Icon::History, list, cx)
+                        .child(div().flex_1())
+                        .child(parts::marked(state, label))
+                }
+                None => {
+                    let what = ("activity", "Activity", Icon::History);
+                    let shortcut = keys::hint("⇧⌘A", "Ctrl+Shift+A");
+                    entry(what, shortcut, list, room, window, cx)
+                }
+            };
             top = top.child(
-                named_button(
-                    "activity",
-                    "Activity",
-                    "Activity",
-                    Icon::History,
-                    Command::Activity(crate::activity::Command::List),
-                    cx,
-                )
-                .aria_label(format!("Activity{}", counted(&states)))
-                .aria_toggled(if self.lists_activity() {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .when(self.lists_activity(), |s| s.bg(SURFACE_SELECTED))
-                .child(div().flex_1())
-                .child(match states.into_iter().next() {
-                    Some((label, state)) => parts::marked(state, label),
-                    None => muted(keys::hint("⇧⌘A", "Ctrl+Shift+A")),
-                }),
+                row.aria_label(format!("Activity{}", counted(&states)))
+                    .aria_toggled(if lists { Toggled::True } else { Toggled::False })
+                    .when(lists, |s| s.bg(SURFACE_SELECTED)),
             );
         }
         let scale = self.text_size.factor();
@@ -436,7 +436,7 @@ impl Axio {
                     .cursor_pointer()
                     .hover(|s| s.bg(SURFACE_HOVER))
                     .focus_visible(|s| s.border_color(FOCUS_RING))
-                    .when(selected, |s| s.bg(SURFACE_SELECTED))
+                    .when(selected, |s| s.bg(here_mark(self.page.is_some())))
                     .when(c.unread && self.archived, |r| r.child(dot(STATUS_INFO_FG)))
                     .when(c.pinned, |r| r.child(icon(Icon::Pin)))
                     .when(!c.pinned, |r| r.child(icon(Icon::Chat)))
@@ -630,6 +630,9 @@ impl Axio {
                 .mt(px(10.)),
             );
         }
+        if !found && query.is_empty() && !self.archived {
+            items.info(muted("No projects open").ml(px(10.)).mt(px(4.)));
+        }
         if query.is_empty()
             && !self.archived
             && self
@@ -703,7 +706,7 @@ impl Axio {
                                 )
                                 .when(self.index == 0, |s| s.aria_label("Scratchpad · selected"))
                                 .aria_selected(self.index == 0)
-                                .when(self.index == 0, |s| s.bg(SURFACE_SELECTED))
+                                .when(self.index == 0, |s| s.bg(here_mark(self.page.is_some())))
                                 .when(self.projects[0].dirty(), |s| s.child(dot(STATUS_INFO_FG))),
                             )
                             .child(div().flex_1())
@@ -713,16 +716,46 @@ impl Axio {
                                     .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
                                         w.prevent_default()
                                     })
-                                    .aria_toggled(if self.settings_open() {
+                                    .aria_toggled(if self.settings_page().is_some() {
                                         Toggled::True
                                     } else {
                                         Toggled::False
                                     })
-                                    .when(self.settings_open(), |s| s.bg(SURFACE_SELECTED))
+                                    .when(self.settings_page().is_some(), |s| {
+                                        s.bg(SURFACE_SELECTED)
+                                    })
                             }),
                     ),
             )
             .into_any_element()
+    }
+}
+
+/// A button of the sidebar with its keys at the other end. In a narrow sidebar
+/// they go before its name is cut, and a tip has them then.
+fn entry(
+    (id, name, glyph): (&'static str, &'static str, Icon),
+    keys: &'static str,
+    cmd: Command,
+    room: gpui::Pixels,
+    window: &Window,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    let wide = button_width(name, 13., window) + px(16.) + words_width(keys, 12., false, window);
+    if wide <= room {
+        let entry = button(id, name, glyph, cmd, cx);
+        entry.child(div().flex_1()).child(muted(keys))
+    } else {
+        named_button(id, name, name, glyph, cmd, cx)
+    }
+}
+
+/// Below a page, the chat to which closing it leads back has only a quiet mark.
+fn here_mark(below_a_page: bool) -> gpui::Rgba {
+    if below_a_page {
+        SURFACE_TINT
+    } else {
+        SURFACE_SELECTED
     }
 }
 

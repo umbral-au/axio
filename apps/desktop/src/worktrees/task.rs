@@ -22,6 +22,14 @@ impl List for Name {
         "New branch name".into()
     }
 
+    fn value_field(&self) -> bool {
+        true
+    }
+
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Review")
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (27, "New branch name")
     }

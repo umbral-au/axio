@@ -208,7 +208,7 @@ impl Lists {
         let gone = self.list(cx).is_none();
         self.expect(cx, "Return once Find in project was read", gone);
 
-        self.row("quick open file", cx);
+        self.row("Quick open", cx);
         list_key(self.handle, cx, "down");
         list_key(self.handle, cx, "enter");
         let gone = self.list(cx).is_none();
@@ -423,6 +423,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     lists.note(cx).await;
     lists.turns_into(cx).await;
     lists.filter(cx).await;
+    lists.wrong.extend(super::covered::run(handle, cx).await);
+    lists.wrong.extend(super::narrow::run(handle, cx).await);
     assert!(lists.wrong.is_empty(), "wrong: {:#?}", lists.wrong);
     eprintln!("Early keys in lists passed.");
 }

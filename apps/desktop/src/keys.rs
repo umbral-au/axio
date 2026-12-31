@@ -175,7 +175,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind(shortcut!("shift-e"), FocusFile, None),
         bind(shortcut!("1"), ShowFiles, None),
         bind(shortcut!("2"), ShowChanges, None),
-        bind("escape", CancelField, Some("ChatField")),
+        bind("escape", CancelField, Some("ChatControls")),
         bind("escape", CancelField, Some("PullRequest")),
         #[cfg(feature = "voice-local")]
         bind(shortcut!("enter"), AskAgent, Some("PullRequest")),
@@ -186,7 +186,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         #[cfg(not(feature = "voice-local"))]
         bind(shortcut!("enter"), AskAgent, Some(send_key::ELSEWHERE)),
         #[cfg(feature = "voice-local")]
-        bind(shortcut!("enter"), AskAgent, Some("ChatField")),
+        bind(shortcut!("enter"), AskAgent, Some("ChatControls")),
         #[cfg(feature = "voice-local")]
         bind(shortcut!("enter"), AskAgent, Some("AgentComposer")),
         #[cfg(feature = "voice-local")]
@@ -755,6 +755,37 @@ mod tests {
     }
 
     #[test]
+    fn a_button_beside_a_chat_name_keeps_its_return() {
+        let button = &["Axio", "ChatControls"];
+        assert_eq!(bound("enter", button), None);
+        assert_eq!(bound("escape", button), action("CancelField"));
+        assert_eq!(bound("tab", button), action("FocusNext"));
+        let name = &["Axio", "ChatControls", "ChatField"];
+        assert_eq!(bound("enter", name), action("SubmitField"));
+        assert_eq!(bound("escape", name), action("CancelField"));
+    }
+
+    #[test]
+    fn a_button_of_the_find_bar_keeps_its_return_and_leaves_with_escape() {
+        for bar in ["FindControls", "FindControls DocumentFind"] {
+            let button = &["Axio", bar];
+            assert_eq!(bound("escape", button), action("CloseFind"));
+            assert_eq!(bound("tab", button), action("FocusNext"));
+            assert_eq!(bound("shift-tab", button), action("FocusPrevious"));
+            for key in ["enter", "space"] {
+                assert_eq!(bound(key, button), None, "{key}");
+            }
+            for field in ["FindBar", "ReplaceBar"] {
+                let field = &["Axio", bar, field];
+                assert_eq!(bound("escape", field), action("CloseFind"));
+                assert_eq!(bound("tab", field), action("FocusNext"));
+            }
+        }
+        // The file has this context too, and Tab is typed there.
+        assert_eq!(bound("tab", &["Axio", "FileEditor DocumentFind"]), None);
+    }
+
+    #[test]
     fn chat_shortcuts_follow_the_usual_keys() {
         assert_eq!(bound("cmd-shift-l", &["Axio"]), action("JumpLatest"));
         assert_eq!(
@@ -857,7 +888,7 @@ mod tests {
         );
         assert_eq!(bound("cmd-shift-enter", &["Axio", "Terminal"]), None);
         assert_eq!(
-            bound("cmd-enter", &["Axio", "ChatField"]),
+            bound("cmd-enter", &["Axio", "ChatControls", "ChatField"]),
             action("AskAgent")
         );
         assert_eq!(

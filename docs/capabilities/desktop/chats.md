@@ -46,6 +46,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       when one is damaged and offer a retry when the list fails.
       Show progress for slow reads, allow a refresh and reload a page
       displaced by deletion once the outcome is known.
+      Say why a name can't be used while its field is open, and no longer.
+- **Verification for a name that can't be used in 23.** The [trial of chat
+  names](../../../apps/desktop/tests/window/chat_names.rs) tries one that is
+  too long, then saves another one, cancels, starts a search and opens
+  another chat, a new one and the scratchpad. An error about something else
+  stays.
 
 - **38.** Resume each project's saved chat without displacing new drafts.
       Identify recovered follow-ups waiting for a saved chat. Reopen
@@ -139,9 +145,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **70.** Keep what a person looks at or points at in place. A message, a
       longer prompt or a pane beside the chat moves neither the prompt's
-      buttons nor the end of the chat, and a row read further up stays on
-      screen. A file opened in Changes stays under the pointer although
-      the one above it closes. Say to the person, not to the model, why a
+      buttons nor the end of the chat, as long as there is room. In a small
+      window with a terminal or a long prompt they can still move. A row
+      read further up stays on screen. A file opened in Changes stays
+      under the pointer although the one above it closes. In an empty chat
+      show the logo whole or not at all, and no message or message box on
+      top of the greeting. Say to the person, not to the model, why a
       step was blocked, and offer to change what a **Read only** chat may
       do. Find projects, chats and settings in Commands.
 - **Verification for 70.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
@@ -159,7 +168,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   that only the pressed Copy link changes and the text stays put. The
   [interaction trial](../../../apps/desktop/tests/window/interaction.rs) measures
   the buttons with and without messages and presses the empty part of the
-  prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)
+  prompt box. The [trial of an empty
+  chat](../../../apps/desktop/tests/window/empty_chat.rs) measures the logo,
+  the title, the hint and messages at 730 × 470 and 1,024 × 720 pixels, also
+  beside a file, with text at 100 and 150 %. The [window trial](../../../apps/desktop/tests/window/changes.rs)
   opens one long file after another. [Agent tests](../../../apps/desktop/src/agent/tests.rs)
   cover blocked steps and [command tests](../../../apps/desktop/src/picker/commands.rs) what
   Commands finds.
@@ -234,7 +246,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   The keyboard then goes to the conversation, or to the window if none is on
   screen. It never goes into a shell, and into a file only if the control
   belonged to that file. A click on **Hide sidebar**, **Show sidebar**,
-  **Dismiss**, **Copy ID**, **Search saved**, **Cancel sign-in**, or
+  **Dismiss**, **Copy session ID**, **Search saved**, **Cancel sign-in**, or
   **Send next** and **Pause** of the queue leaves it where it was. The
   shortcut for Stop leaves an open list and a name in the sidebar as they
   are. Over a page they close together with it, except for a list other than
@@ -247,12 +259,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **Verification for a control that goes away.** The [trial of a lost
   keyboard](../../../apps/desktop/tests/window/lost.rs) presses Return after
   each case, with an unsent line in a shell that fills the window and with an
-  open file, and types on after a click. It only presses **Copy ID**, **Send
+  open file, and types on after a click. It only presses **Copy session ID**, **Send
   next** and **Search saved**, and lets go beside them. **Pause** and
   **Cancel sign-in** have no step of their own. It clicks **Dismiss** over
   Commands, a chat's name and Find, and chooses **Jump to changed line**
   without such a line, also in front of Settings. It lets go of Return on
-  **Run once** after a press on **Copy ID**, **Dismiss** and **Hide
+  **Run once** after a press on **Copy session ID**, **Dismiss** and **Hide
   sidebar**, which approves nothing. The [trial of
   Stop](../../../apps/desktop/tests/window/stopping.rs) presses the shortcut
   over a commit message, over a list in front of Settings, over a chat's

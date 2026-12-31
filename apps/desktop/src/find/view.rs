@@ -3,9 +3,61 @@ use super::*;
 use crate::Command;
 use crate::theme::*;
 use crate::ui::{Icon, button, muted, named_button, row, tip};
-use gpui::{Div, FontWeight, Pixels, Role, Toggled, div};
+use gpui::{Div, FocusHandle, FontWeight, Pixels, Role, Toggled, div};
+
+// Both bars are one group for Tab. Their buttons have the index 0, and so has
+// the group: another one with that index would come in between.
+const FIND_FIRST: isize = -2;
+const REPLACE_NEXT: isize = -1;
 
 impl Axio {
+    /// Whether this is a control of the bars, also with a list in front of them.
+    pub fn of_find(&self, at: &FocusHandle, window: &Window, cx: &App) -> bool {
+        // No frame has shown a field that opened just now.
+        let fields = [Some(&self.find.field), self.find.replacement.as_ref()];
+        let mut fields = fields.into_iter().flatten();
+        self.finds_in().is_some()
+            && (fields.any(|field| *at == field.view.focus_handle(cx))
+                || self.find.bars.iter().any(|bar| bar.contains(at, window)))
+    }
+
+    /// Moves the keyboard to the next control of the bars and from the last one
+    /// to Find. Does nothing if it is somewhere else.
+    pub fn step_in_find(&self, forward: bool, window: &mut Window, cx: &mut App) -> bool {
+        let Some(at) = window.focused(cx) else {
+            return false;
+        };
+        if !self.of_find(&at, window, cx) {
+            return false;
+        }
+        let first = self.find.field.view.focus_handle(cx);
+        let last = self.find.last.clone();
+        match forward {
+            true if at == last => window.focus(&first, cx),
+            true => window.focus_next(cx),
+            false if at == first => window.focus(&last, cx),
+            false => window.focus_prev(cx),
+        }
+        true
+    }
+
+    /// One of the bars, for its controls.
+    fn bar(&self, at: usize, height: Pixels, cx: &mut Context<Self>) -> Div {
+        row()
+            .h(height)
+            .flex_shrink_0()
+            .bg(SURFACE_RAISED)
+            .tab_group()
+            .track_focus(&self.find.bars[at])
+            .on_any_mouse_down(cx.listener(|app, _, window, cx| {
+                // No control took it, so it belongs to the window.
+                if !window.default_prevented() {
+                    window.prevent_default();
+                    window.focus(&app.focus, cx);
+                }
+            }))
+    }
+
     /// `area` is the width of the page and `height` that of a bar.
     pub fn find_bar(&self, area: Pixels, height: Pixels, cx: &mut Context<Self>) -> Option<Div> {
         let surface = self.finds_in()?;
@@ -22,13 +74,15 @@ impl Axio {
         let document = surface == Surface::Document;
         let short = area < px(if document { 770. } else { 560. }) * scale;
         let tight = document && area < px(430.) * scale;
-        let controls = row()
-            .h(height)
-            .flex_shrink_0()
+        let controls = self
+            .bar(0, height, cx)
             .px(px(if tight { 6. } else { 10. }))
             .gap(px(if tight { 3. } else { 6. }))
-            .bg(SURFACE_RAISED)
-            .when(document, |r| r.key_context("DocumentFind"))
+            .key_context(if document {
+                "FindControls DocumentFind"
+            } else {
+                "FindControls"
+            })
             .when(!tight, |r| r.child(muted(name)))
             .child(
                 div()
@@ -37,6 +91,8 @@ impl Axio {
                     } else {
                         "FindBar"
                     })
+                    .tab_group()
+                    .tab_index(FIND_FIRST)
                     .flex_1()
                     .min_w_0()
                     .h(px(30.))
@@ -101,6 +157,9 @@ impl Axio {
                     Command::Find(super::Command::Close),
                     cx,
                 )
+                .when(self.find.replacement.is_none(), |b| {
+                    b.track_focus(&self.find.last)
+                })
                 .when(tight, |b| b.px(px(3.))),
             );
         #[cfg(feature = "navigation-trial")]
@@ -116,15 +175,15 @@ impl Axio {
         self.finds_in()?;
         let field = self.find.replacement.as_ref()?;
         Some(
-            row()
-                .h(height)
-                .flex_shrink_0()
+            self.bar(1, height, cx)
                 .px(px(10.))
                 .gap(px(6.))
-                .bg(SURFACE_RAISED)
+                .key_context("FindControls DocumentFind")
                 .child(
                     div()
-                        .key_context("ReplaceBar DocumentFind")
+                        .key_context("ReplaceBar")
+                        .tab_group()
+                        .tab_index(REPLACE_NEXT)
                         .flex_1()
                         .min_w_0()
                         .h(px(30.))
@@ -138,13 +197,16 @@ impl Axio {
                     Command::Find(super::Command::ReplaceOne),
                     cx,
                 ))
-                .child(button(
-                    "replace-all",
-                    "Replace all",
-                    Icon::Pen,
-                    Command::Find(super::Command::ReplaceAll),
-                    cx,
-                )),
+                .child(
+                    button(
+                        "replace-all",
+                        "Replace all",
+                        Icon::Pen,
+                        Command::Find(super::Command::ReplaceAll),
+                        cx,
+                    )
+                    .track_focus(&self.find.last),
+                ),
         )
     }
 }

@@ -11,6 +11,12 @@ use gpui::{AnyElement, FontWeight, div};
 impl Axio {
     pub(crate) fn draft(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.project();
+        let start = self.index == 0
+            && self
+                .projects
+                .iter()
+                .skip(1)
+                .all(|p| p.root.as_os_str().is_empty());
         let action = if self.index == 0 {
             let label = if p.chat().note.is_empty() {
                 "Open project"
@@ -69,13 +75,21 @@ impl Axio {
                     .text_size(type_size(28.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .mt(px(18.))
-                    .mb(px(32.))
+                    .mb(px(if start { 6. } else { 32. }))
                     .child(if self.index == 0 {
                         "What should we work on?"
                     } else {
                         "What’s the next change?"
                     }),
             )
+            .when(start, |s| {
+                let hint = muted("Open a project to let Axio work in it, or write a note here.")
+                    .text_center()
+                    .mb(px(20.));
+                #[cfg(feature = "navigation-trial")]
+                let hint = hint.on_children_prepainted(crate::runner::watch("start-hint".into()));
+                s.child(hint)
+            })
             .child(
                 input(6., self.editor.focused(window, cx))
                     .w_full()

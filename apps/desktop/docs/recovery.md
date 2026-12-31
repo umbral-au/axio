@@ -77,7 +77,8 @@ Use this to keep a shortcut to one project without
 Open a folder and choose **Settings → Projects → Remember this project…**. Confirm
 the folder and, if present, the current saved chat. On the start screen,
 choose **Resume** or **All recent…**. The command palette also offers
-**Resume recent project…**. Selecting a shortcut opens the project and
+**Resume recent project…**. Type a folder name in **Search recent projects**
+to narrow the list. Selecting a shortcut opens the project and
 restores existing draft and layout copies within their original scope.
 Choose **Recover follow-ups…** separately for [queued messages](queues.md#queue-follow-ups).
 Use [Drafts + layout](#opt-in-to-project-recovery) to return to your tabs
@@ -170,7 +171,8 @@ draft. The layout expires separately after seven days without a
 layout change. Axio removes expired copies while recovery is active or on the
 next open of that project. They can remain on disk until then.
 
-Select **Recovery on** to change whether the layout is included.
+Choose **Draft recovery…** in Commands to open **Manage draft recovery**
+and change whether the layout is included.
 **Turn off and delete** removes the recovery copies and leaves your
 edits open.
 **File → Remove Project…** also discards the project’s open chats, edits,

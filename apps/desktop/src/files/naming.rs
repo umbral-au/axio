@@ -68,6 +68,10 @@ impl List for Naming {
         .into()
     }
 
+    fn value_field(&self) -> bool {
+        true
+    }
+
     fn field(&self) -> (i32, &'static str) {
         match self {
             Self::File(_) => (14, "New file path"),
@@ -97,8 +101,7 @@ impl List for Naming {
 
     fn returns(&self) -> Option<&'static str> {
         Some(match self {
-            Self::File(_) => "↵  Open",
-            Self::Folder(_) => "↵  Create",
+            Self::File(_) | Self::Folder(_) => "↵  Create",
             Self::Move(..) => "↵  Review move",
         })
     }

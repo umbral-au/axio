@@ -385,14 +385,14 @@ impl Axio {
         let Some(at) = front.cloned().or_else(|| window.focused(cx)) else {
             return false;
         };
-        let searched = self.find.surface;
+        let searched = matches!(
+            self.find.surface,
+            Some(find::Surface::Conversation | find::Surface::Prompt)
+        );
         at == self.editor.view.focus_handle(cx)
             || at == self.transcript.view.focus_handle(cx)
             || self.of_card(&at, window, cx)
-            || matches!(
-                searched,
-                Some(find::Surface::Conversation | find::Surface::Prompt)
-            ) && at == self.find.field.view.focus_handle(cx)
+            || searched && self.of_find(&at, window, cx)
     }
 
     pub fn show_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
@@ -401,6 +401,7 @@ impl Axio {
             return;
         }
         self.end_message_search();
+        self.close_field();
         self.layout.sidebar = true;
         self.input = Some(field);
         let text = if field == Field::Rename {
@@ -423,7 +424,7 @@ impl Axio {
     }
     pub fn cancel_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_message_search();
-        self.input = None;
+        self.close_field();
         if self.page.is_none() && self.work().expanded {
             // The next Return would run what waits in the shell.
             window.focus(&self.focus, cx);

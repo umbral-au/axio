@@ -17,13 +17,70 @@ const OTHER: &str = "keys-other.txt";
 
 thread_local! {
     static BUTTONS: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
+    // The button itself, not what comes first in it.
+    static WHOLE: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
+    // What a list covers.
+    static BELOW: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
 }
+
+/// Tells what a list covers from what a press can get to. Both can have a part
+/// with the same name.
+pub fn below(empty: gpui::Div) -> gpui::Div {
+    use gpui::{ParentElement as _, Styled as _};
+    let from = std::rc::Rc::new(std::cell::Cell::new(0));
+    let start = from.clone();
+    let first = gpui::canvas(
+        move |_, _, _| start.set(BUTTONS.with_borrow(Vec::len)),
+        |_, _, _, _| {},
+    );
+    empty
+        .child(first.size_0())
+        .on_children_prepainted(move |_, _, _| {
+            BELOW.set(BUTTONS.with_borrow_mut(|all| all.split_off(from.get())));
+        })
+}
+
+/// Where these are, below the list that is open.
+#[cfg(feature = "window-trial")]
+pub fn drawn_below<const N: usize>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    ids: [ElementId; N],
+) -> [Option<Bounds<Pixels>>; N] {
+    BELOW.take();
+    draw(handle, cx);
+    BELOW.with_borrow(|all| ids.map(|id| all.iter().find(|(i, _)| *i == id).map(|(_, at)| *at)))
+}
+
 pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
     move |items, _, _| {
         if let Some(first) = items.first() {
             BUTTONS.with_borrow_mut(|all| all.push((id.clone(), *first)));
         }
     }
+}
+
+/// Goes last into a button and is as large as it is, with the edge of 2 px.
+pub fn whole(id: ElementId) -> impl gpui::IntoElement {
+    use gpui::Styled as _;
+    let note = move |at, _: &mut Window, _: &mut App| {
+        WHOLE.with_borrow_mut(|all| all.push((id.clone(), at)));
+    };
+    gpui::canvas(note, |_, _, _, _| {})
+        .absolute()
+        .inset(px(-2.))
+}
+
+/// Each whole button, with its edge and the space at both ends.
+#[cfg(feature = "window-trial")]
+pub fn buttons<const N: usize>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    ids: [ElementId; N],
+) -> [Option<Bounds<Pixels>>; N] {
+    WHOLE.take();
+    draw(handle, cx);
+    WHOLE.with_borrow(|all| ids.map(|id| all.iter().find(|(i, _)| *i == id).map(|(_, at)| *at)))
 }
 
 /// Watches the first children, one name for each.

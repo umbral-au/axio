@@ -167,6 +167,13 @@ impl Session {
             lines.push("New session · send a prompt to start recording".into());
         }
         lines.push("/permissions shows the active rules · /usage shows totals\n/status fields changes the footer".into());
+        // A path and the command to resume are copied, so they stay whole.
+        let copied =
+            |line: &str| line.starts_with("Workspace: ") || line.starts_with("Resume with ");
+        let cols = self.output_cols();
+        for line in lines.iter_mut().filter(|line| !copied(line)) {
+            *line = crate::wrap::words(line, cols, 0);
+        }
         let id = self.transcript.output("Session");
         self.transcript.append(id, &lines.join("\n"));
         self.transcript.finish(id, axio_term::Outcome::Done);

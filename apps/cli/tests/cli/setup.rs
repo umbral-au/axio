@@ -176,10 +176,10 @@ fn models_filters_and_writes_one_json_object_per_model() {
 }
 
 #[test]
-fn models_and_doctor_refuse_unknown_options_without_echoing_them() {
+fn models_and_doctor_refuse_unknown_options_without_echoing_values() {
     let workspace = Workspace::new();
     for args in [
-        &["models", "--sample-option"][..],
+        &["models", "--other-option=sample-value"][..],
         &["doctor", "sample-word"],
     ] {
         let output = run(&workspace, args, &[]);
@@ -379,7 +379,9 @@ fn doctor_and_models_refuse_an_unknown_provider_without_a_lookup() {
 
     let listed = run(&workspace, &["models"], &set);
     assert_eq!(listed.status.code(), Some(0), "{}", text(&listed.stderr));
-    assert_eq!(text(&listed.stderr), format!("{expected}\n"));
+    // People read of every provider; the JSON above keeps its sentence.
+    let complete = expected.replace("opencode-go: or", "opencode-go:, chatgpt: or");
+    assert_eq!(text(&listed.stderr), format!("{complete}\n"));
     let stdout = text(&listed.stdout);
     assert!(!stdout.contains("elsewhere"), "{stdout}");
     assert!(!stdout.contains("default"), "{stdout}");
@@ -497,7 +499,15 @@ fn providers_show_availability_model_count_and_default_without_secrets() {
         .collect();
     assert_eq!(
         names,
-        ["openai", "anthropic", "opencode-go", "far", "near", "open"],
+        [
+            "openai",
+            "anthropic",
+            "opencode-go",
+            "far",
+            "near",
+            "open",
+            "chatgpt"
+        ],
         "{stdout}"
     );
     let line = |name: &str| {

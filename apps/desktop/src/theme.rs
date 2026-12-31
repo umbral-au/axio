@@ -67,6 +67,10 @@ pub const SURFACE_TINT: Rgba = tint(0xffffff, 0x12);
 pub const SURFACE_HOVER: Rgba = tint(0xffffff, 0x18);
 pub const SURFACE_ACTIVE: Rgba = tint(0xffffff, 0x26);
 pub const SURFACE_SELECTED: Rgba = tint(0x8caeff, 0x38);
+/// In a list with the keyboard: the row that Return takes, and the fainter one
+/// under the pointer, which only a click takes.
+pub const SURFACE_CHOSEN: Rgba = tint(0x8caeff, 0x40);
+pub const SURFACE_POINTED: Rgba = tint(0xffffff, 0x08);
 pub const SURFACE_GRIP: Rgba = tint(0x83aaff, 0x66);
 
 pub const TEXT_PRIMARY: Rgba = solid(0xf0f2f7);
@@ -134,6 +138,20 @@ pub const DIFF_CONTEXT_BG: Rgba = solid(0x11141b);
 pub const FOCUS_RING: Rgba = solid(0xc2d5ff);
 pub const CLEAR: Rgba = tint(0, 0);
 
+/// Lies over what a question or a list covers.
+pub const DIM: Rgba = tint(0x000000, 0x90);
+
+/// How a solid colour looks below `DIM`, for a part that no layer can cover.
+pub fn dimmed(color: Rgba) -> Rgba {
+    let left = 1. - DIM.a;
+    Rgba {
+        r: color.r * left,
+        g: color.g * left,
+        b: color.b * left,
+        a: color.a,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,7 +207,24 @@ mod tests {
                 all.push((format!("{state} on {name}"), over(top, *base)));
             }
         }
+        // Only lists have these rows.
+        for (state, top) in [("chosen", SURFACE_CHOSEN), ("pointed", SURFACE_POINTED)] {
+            for (name, base) in &opaque[1..4] {
+                all.push((format!("{state} on {name}"), over(top, *base)));
+            }
+        }
         all
+    }
+
+    // Somebody who looks at a list sees at once which row Return takes, also with
+    // the pointer on another one.
+    #[test]
+    fn the_chosen_row_of_a_list_stands_out_far_more_than_the_one_under_the_pointer() {
+        for base in [SURFACE_PANEL, SURFACE_RAISED, SURFACE_SUNKEN] {
+            let shows = |fill| contrast(over(fill, base), base);
+            assert!(shows(SURFACE_CHOSEN) >= 1.6);
+            assert!(shows(SURFACE_POINTED) <= 1.1);
+        }
     }
 
     // Each filled button in every state, with the colour of its text.

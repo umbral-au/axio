@@ -152,7 +152,7 @@ fn json_escapes_every_control_and_keeps_the_text() {
 #[test]
 fn diagnostics_lose_escape_sequences_from_model_text() {
     let workspace = Workspace::new();
-    // The refusal names the call and quotes the command it refused.
+    // The refusal quotes the command it refused.
     let call = json!({
         "id": "call\u{1b}[2J-1",
         "name": "shell",
@@ -177,8 +177,8 @@ fn diagnostics_lose_escape_sequences_from_model_text() {
     assert_eq!(
         text(&output.stderr),
         format!(
-            "Refused shell (call-1): \"{part}\" matches no allow rule, so it needs \
-             approval, and a headless run cannot ask.\n"
+            "Refused shell: \"{part}\" matches no allow rule, so it needs approval, and a \
+             headless run cannot ask. To allow it, run axio in a terminal and answer there.\n"
         )
     );
 }

@@ -61,6 +61,10 @@ impl List for Commits {
         "Recent commits".into()
     }
 
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Review")
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (30, "Commit title, date or ID")
     }
