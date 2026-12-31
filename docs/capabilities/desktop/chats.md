@@ -199,3 +199,18 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   on macOS, and [writing tests](../../../apps/desktop/src/voice/writing.rs)
   what dictation makes of a line break. How AppKit hands Return to the
   text on macOS has no automatic check.
+
+- Take no Return for a list before somebody could see it for 0.7 seconds,
+  counted from the first frame that shows it. The shortcut of the list
+  itself lifts that, and so does typing or moving to a row in a list that
+  somebody asked for. Nothing lifts it for a list that comes by itself or
+  for the question before a replacement. The time starts again when the
+  open list turns into another one. A Return that comes too early changes
+  nothing and is not kept for when the rows have arrived.
+- **Verification for a list that just opened.** [Unit
+  tests](../../../apps/desktop/src/picker/early.rs) cover the time and what
+  lifts it. The [trial of lists](../../../apps/desktop/tests/window/lists.rs)
+  presses Return right after ⌘P, ⇧⌘F and ⇧⌘M, twice on a row of Commands,
+  after a button, without a key as from the menu bar, on models that came
+  after a check, on an empty note, in the preview of a replacement and
+  after another filter of Activity.
