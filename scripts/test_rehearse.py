@@ -73,14 +73,14 @@ class Rehearsal(unittest.TestCase):
         rehearse.index(self.out, self.sha, self.run_id)
         result = json.loads((self.out / "release.json").read_text())
         self.assertEqual(result["repository"], "umbral-au/axio")
-        self.assertEqual(result["tag"], "v0.1.0-alpha.3")
+        self.assertEqual(result["tag"], "v0.1.0-alpha.4")
         self.assertEqual(result["commit"], self.sha)
         self.assertEqual(result["status"], "unsigned-rehearsal")
         self.assertEqual([asset["name"] for asset in result["assets"]], [
-            "axio-0.1.0-alpha.3-aarch64-apple-darwin.tar.gz",
-            "axio-0.1.0-alpha.3-x86_64-unknown-linux-gnu.tar.gz",
-            "axio-0.1.0-alpha.3-x86_64-pc-windows-msvc.zip",
-            "axio-desktop-0.1.0-alpha.3-aarch64-apple-darwin.zip"])
+            "axio-0.1.0-alpha.4-aarch64-apple-darwin.tar.gz",
+            "axio-0.1.0-alpha.4-x86_64-unknown-linux-gnu.tar.gz",
+            "axio-0.1.0-alpha.4-x86_64-pc-windows-msvc.zip",
+            "axio-desktop-0.1.0-alpha.4-aarch64-apple-darwin.zip"])
         for line in (self.out / "SHA256SUMS").read_text().splitlines():
             digest, name = line.split()
             self.assertEqual(digest, rehearse.digest(self.out / name))
@@ -468,10 +468,10 @@ class Rehearsal(unittest.TestCase):
 
     def test_only_the_approved_version_can_be_packaged(self):
         rehearse.check_version()
-        rehearse.check_version("0.1.0-alpha.3")
-        for version in ("0.1.0-alpha.2", "0.1.0-alpha.4", "0.1.0-alpha.30", "0.1.0", ""):
+        rehearse.check_version("0.1.0-alpha.4")
+        for version in ("0.1.0-alpha.3", "0.1.0-alpha.5", "0.1.0-alpha.40", "0.1.0", ""):
             with self.subTest(version=version), \
-                    self.assertRaisesRegex(SystemExit, "may package only 0.1.0-alpha.3"):
+                    self.assertRaisesRegex(SystemExit, "may package only 0.1.0-alpha.4"):
                 rehearse.check_version(version)
 
     def test_the_command_refuses_another_version_or_checkout_before_it_builds(self):
@@ -485,7 +485,7 @@ class Rehearsal(unittest.TestCase):
         cargo = (rehearse.ROOT / "apps/cli/Cargo.toml").read_text(encoding="utf-8")
         (copy / "apps/cli").mkdir(parents=True)
         for version, sha, reason in (
-                ("0.1.0-alpha.1", head, "may package only 0.1.0-alpha.3, but Cargo says 0.1.0-alpha.1"),
+                ("0.1.0-alpha.1", head, "may package only 0.1.0-alpha.4, but Cargo says 0.1.0-alpha.1"),
                 (rehearse.CANDIDATE, "b" * 40, "not the dispatched commit")):
             (copy / "apps/cli/Cargo.toml").write_text(
                 cargo.replace(rehearse.CANDIDATE, version), encoding="utf-8")

@@ -16,7 +16,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "axio"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-agents",
  "axio-core",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "axio-agents"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-protocol",
  "serde_json",
@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "axio-anthropic"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-core",
  "axio-wire",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "axio-core"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-protocol",
  "serde_json",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "axio-engine"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-core",
  "axio-files",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "axio-files"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "libc",
  "sha2",
@@ -87,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "axio-git"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-files",
  "axio-protocol",
@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "axio-io"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-protocol",
  "http-body-util",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "axio-key-entry"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-protocol",
  "axio-term",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "axio-models"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-anthropic",
  "axio-openai",
@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "axio-openai"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-core",
  "axio-wire",
@@ -142,11 +142,11 @@ dependencies = [
 
 [[package]]
 name = "axio-protocol"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "axio-providers"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-anthropic",
  "axio-core",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "axio-runtime"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-core",
  "axio-io",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "axio-settings"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-core",
  "axio-io",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "axio-term"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "libc",
  "unicode-segmentation",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "axio-tui"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-core",
  "axio-engine",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "axio-wire"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-core",
  "serde",
@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "axio-worktrees"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-files",
  "axio-git",

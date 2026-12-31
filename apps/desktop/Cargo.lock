@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "axio-desktop"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-files",
  "axio-git",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "axio-files"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "libc",
  "sha2",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "axio-git"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-files",
  "axio-protocol",
@@ -569,11 +569,11 @@ dependencies = [
 
 [[package]]
 name = "axio-protocol"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "axio-term"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "libc",
  "unicode-segmentation",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "axio-worktrees"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "axio-files",
  "axio-git",
