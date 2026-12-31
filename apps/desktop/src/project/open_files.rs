@@ -591,7 +591,7 @@ mod tests {
         assert!(!p.share(wide, false));
         assert!(p.dock == Some(Dock::Editor));
         assert!(!p.share(narrow, true));
-        // The window's new size and the next frame both look.
+        // Each frame looks again.
         for _ in 0..3 {
             assert!(!p.share(narrow, false));
             assert!(p.dock.is_none() && p.aside == Some(Dock::Editor));

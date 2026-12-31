@@ -327,15 +327,20 @@ impl Axio {
         ui::dock_width(self.layout.dock_width, available).is_none()
     }
 
-    /// Keeps the chat on screen while somebody works in it. It runs with each
-    /// frame and not before one, because clicks go to what is on screen. Only a
-    /// dictation can't wait for that.
-    pub(crate) fn keep_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let fits = !self.compact(window);
+    /// Whether the next frame takes the pane away, because there is no room for
+    /// it beside the chat that somebody works in.
+    pub(crate) fn makes_way(&self, window: &Window, cx: &App) -> bool {
         let pane = self.project().dock.map(|dock| (self.index, dock));
         // One that opened since the last look stays in front.
-        let makes_way =
-            !fits && pane.is_some() && pane == self.layout.beside && self.in_chat(window, cx);
+        let beside = pane.is_some() && pane == self.layout.beside;
+        beside && self.compact(window) && self.in_chat(window, cx)
+    }
+
+    /// Keeps the chat on screen while somebody works in it. Only `render` calls
+    /// it, because clicks go to what is on screen until the next frame.
+    pub(crate) fn keep_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fits = !self.compact(window);
+        let makes_way = self.makes_way(window, cx);
         if makes_way {
             // What was typed in the file goes into its tab first.
             self.capture();

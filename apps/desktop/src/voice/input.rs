@@ -46,14 +46,16 @@ impl Axio {
 
     // The key edits a draft just as typing does, also in the scratchpad and
     // while an agent waits for an answer. It can't give that answer.
-    pub(crate) fn can_dictate(&self, window: &Window, _: &App) -> bool {
+    pub(crate) fn can_dictate(&self, window: &Window, cx: &App) -> bool {
         // The trial's window stays hidden, so it is never the active one.
         (window.is_window_active() || cfg!(feature = "navigation-trial"))
             && !self.decision_pending(window)
             && self.input.is_none()
             && !self.covered()
             && !self.work().expanded
-            && !(self.project().dock.is_some() && self.compact(window))
+            && (self.project().dock.is_none()
+                || !self.compact(window)
+                || self.makes_way(window, cx))
     }
 
     pub(crate) fn voice_input(
