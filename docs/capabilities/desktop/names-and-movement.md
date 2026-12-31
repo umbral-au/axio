@@ -6,7 +6,8 @@ This capability belongs to [AUT-037](README.md).
   short wait, beside the control and inside the window. Name a key only if it
   works where the keyboard is. A button with a text has this only for its keys.
   Say the same name to a screen reader. A label without a command can say more
-  in the same way, and Send says which key sends and which makes a new line.
+  in the same way, and Send says which key sends and which makes a new line in
+  the message box.
   Show nothing over a request or a question, and end with a press, scrolling or
   another chat.
 - **Movement.** Slide the sidebar within about 120 ms. Count a click at once,
@@ -21,8 +22,8 @@ This capability belongs to [AUT-037](README.md).
   comes under one, a request that has none, and clicks while the sidebar moves. [Key
   tests](../../../apps/desktop/src/keys/shown.rs) press the keys shown for every
   command in five places and check that they run it there. A [source
-  check](../../../apps/desktop/src/ui/buttons.rs) finds a button that shows only
-  a picture and has no tip. A [trial on
+  check](../../../apps/desktop/src/ui/buttons.rs) finds a button without a tip
+  that shows only a picture or whose command has a key. A [trial on
   macOS](../../../apps/desktop/tests/window/reopen.rs) reads the name and the
   keys of three buttons as a screen reader gets them. The settings for less
   motion have no automated test.

@@ -7,7 +7,7 @@ use crate::keys::{self, hint};
 use crate::runner::stand_in::{Turn, until};
 use crate::runner::{drawn, press};
 use crate::{chats, files, project::Dock, turns};
-use gpui::{Bounds, ElementId, Focusable, Pixels, PlatformInput, Point, point};
+use gpui::{Bounds, ElementId, Pixels, PlatformInput, Point, point};
 use std::time::Duration;
 
 async fn wait(cx: &mut AsyncApp, time: Duration) {
@@ -73,6 +73,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     tips(handle, cx).await;
     label(handle, cx).await;
+    #[cfg(not(axio_appkit))]
+    latest(handle, cx).await;
     under_a_question(handle, cx).await;
     under_a_request(handle, cx).await;
     movement(handle, cx).await;
@@ -147,10 +149,11 @@ async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::Chats(chats::Command::Project(0)));
     let open = hint("⌘O", "Ctrl+O");
     says(handle, cx, "choose", "Move draft to project…", Some(open)).await;
-    // Send says both keys of the box, also while there is nothing to send.
+    // Send says both keys of the box, also while there is nothing to send. On the button itself
+    // Return sends whatever it does in the box, so the tip says where they count.
     let both = hint(
-        "Return sends, Shift+Return for a new line",
-        "Enter sends, Shift+Enter for a new line",
+        "In the message box: Return sends, Shift+Return for a new line",
+        "In the message box: Enter sends, Shift+Enter for a new line",
     );
     for (chat, id) in [(0, "send-empty"), (1, "send")] {
         act(handle, cx, Command::Chats(chats::Command::Show(1, chat)));
@@ -160,6 +163,49 @@ async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| app.focus_editor(w, cx))
         .unwrap();
+    draw(handle, cx);
+    let path = hint("⇧⌘M", "Ctrl+Shift+M");
+    says(handle, cx, "insert-path", "Insert file path", Some(path)).await;
+}
+
+/// The button that comes while somebody reads further up. On a Mac the conversation gets the wheel from
+/// the system and not from here.
+#[cfg(not(axio_appkit))]
+async fn latest(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let mut turn = Turn::new(handle, "review", cx);
+    let text = "The gulls follow the boats home.\n\n".repeat(80);
+    turn.says(
+        serde_json::json!({"type":"item.completed","id":1,"stop":null,
+        "item":{"type":"message","text":text}}),
+    );
+    until(handle, cx, "the reply", |app| {
+        let last = app.project().chat().agent.history.last();
+        last.is_some_and(|answer| answer.text.contains("gulls"))
+    })
+    .await;
+    let position = place(handle, cx, "conversation").center();
+    move_to(handle, cx, position);
+    let wheel = gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(300.))),
+        ..Default::default()
+    };
+    send(handle, cx, vec![PlatformInput::Scroll(wheel)]);
+    until(handle, cx, "the place further up", |app| {
+        app.transcript.events.latest().is_some()
+    })
+    .await;
+    let keys = hint("⇧⌘L", "Ctrl+Shift+L");
+    says(
+        handle,
+        cx,
+        "latest-reply",
+        "Jump to latest reply",
+        Some(keys),
+    )
+    .await;
+    turn.leave(handle, cx);
+    eprintln!("The tip of Latest passed.");
 }
 
 /// The tip of a control, as it is written here.
@@ -186,7 +232,7 @@ async fn in_field(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     #[cfg(not(target_os = "linux"))]
     handle
         .update(cx, |app, w, cx| {
-            w.focus(&app.field.view.focus_handle(cx), cx);
+            w.focus(&gpui::Focusable::focus_handle(&app.field.view, cx), cx);
             app.field.focus_text();
             cx.notify();
         })

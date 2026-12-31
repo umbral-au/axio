@@ -279,6 +279,72 @@ mod tests {
         calls
     }
 
+    // The commands in a text, such as `("Files", "Close")`.
+    fn commands(text: &str) -> impl Iterator<Item = (&str, &str)> {
+        fn word(text: &str) -> &str {
+            let end = text.find(|c: char| !c.is_alphanumeric() && !"_:".contains(c));
+            &text[..end.unwrap_or(text.len())]
+        }
+        let all = text.match_indices("Command::");
+        let all = all.filter(|(at, _)| !text[..*at].ends_with(':'));
+        all.map(|(at, name)| {
+            let rest = &text[at + name.len()..];
+            let kind = word(rest);
+            let inner = rest[kind.len()..].strip_prefix('(').map_or("", word);
+            (kind, inner.rsplit("::").next().unwrap())
+        })
+    }
+
+    #[test]
+    fn a_button_whose_command_has_a_key_has_a_tip() {
+        let table = include_str!("../keys/shown.rs");
+        let table = table.split("Some(table! {").nth(1).unwrap();
+        let table: String = table
+            .split("})")
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        let known: Vec<_> = commands(&table).collect();
+        for command in [("Files", "QuickOpen"), ("Turns", "Stop"), ("Sidebar", "")] {
+            assert!(known.contains(&command), "{command:?}");
+        }
+        // These show the key in their text, have a tip of their own, or belong to a card or to the voice
+        // row, where no tip comes.
+        let apart = [
+            (
+                "chats/sidebar.rs",
+                vec!["commands", "new", "open", "find", "quick-open"],
+            ),
+            ("search/view.rs", vec!["project-quick-open"]),
+            ("ui/turn.rs", vec!["send"]),
+            ("turns/decline.rs", vec!["cancel-note"]),
+            (
+                "voice/controls.rs",
+                vec!["end-conversation", "silence", "fixture", "ask-text"],
+            ),
+        ];
+        found_in(&["src"], |path, text| {
+            let plain = calls(text).into_iter().filter_map(|(_, parts)| {
+                let has_key = parts
+                    .iter()
+                    .any(|it| commands(it).any(|it| known.contains(&it)));
+                let id = parts.into_iter().find(|part| part.contains('"'));
+                id.filter(|_| has_key)
+                    .map(|id| id.trim_matches('"').to_owned())
+            });
+            let expected = apart.iter().find(|(file, _)| path.ends_with(file));
+            let expected = expected.map(|(_, ids)| ids.clone()).unwrap_or_default();
+            assert_eq!(
+                plain.collect::<Vec<_>>(),
+                expected,
+                "{} has a button that keeps its key to itself",
+                path.display()
+            );
+            false
+        });
+    }
+
     #[test]
     fn a_button_that_can_be_only_a_picture_has_a_tip() {
         let pictures = |text: &str| -> Vec<String> {

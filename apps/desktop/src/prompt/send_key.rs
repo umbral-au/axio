@@ -124,6 +124,11 @@ impl Names {
         };
         format!("{sends} sends, {line} for a new line")
     }
+
+    /// On the button itself Return sends, and a shell takes these keys too.
+    fn tip(&self, new_line: bool) -> String {
+        format!("In the message box: {}", self.both(new_line))
+    }
 }
 
 /// What stands beside Send, or beside Stop while the chat runs. An empty box
@@ -378,10 +383,8 @@ impl Axio {
         beside_send(!self.return_sends(), empty, roomy, runs)
     }
 
-    /// The tip on Send. The keys are those of the message box, wherever the
-    /// keyboard is.
     pub(crate) fn send_tip(&self) -> String {
-        names().both(!self.return_sends())
+        names().tip(!self.return_sends())
     }
 
     /// The key that sends, as a screen reader says it.
@@ -595,15 +598,15 @@ mod tests {
     #[test]
     fn the_tip_on_send_names_both_keys_as_they_are_set() {
         let usual = keys::hint(
-            "Return sends, Shift+Return for a new line",
-            "Enter sends, Shift+Enter for a new line",
+            "In the message box: Return sends, Shift+Return for a new line",
+            "In the message box: Enter sends, Shift+Enter for a new line",
         );
-        assert_eq!(names().both(false), usual);
+        assert_eq!(names().tip(false), usual);
         let turned = keys::hint(
-            "⌘Return sends, Return for a new line",
-            "Ctrl+Enter sends, Enter for a new line",
+            "In the message box: ⌘Return sends, Return for a new line",
+            "In the message box: Ctrl+Enter sends, Enter for a new line",
         );
-        assert_eq!(names().both(true), turned);
+        assert_eq!(names().tip(true), turned);
     }
 
     #[test]
