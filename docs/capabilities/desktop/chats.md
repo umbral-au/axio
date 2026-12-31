@@ -145,11 +145,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **70.** Keep what a person looks at or points at in place. A message, a
       longer prompt or a pane beside the chat moves neither the prompt's
-      buttons nor the end of the chat, and a row read further up stays on
-      screen. A file opened in Changes stays under the pointer although
-      the one above it closes. In an empty chat show the logo whole or not
-      at all, and no message or message box on top of the greeting. Say to
-      the person, not to the model, why a
+      buttons nor the end of the chat, as long as there is room. In a small
+      window with a terminal or a long prompt they can still move. A row
+      read further up stays on screen. A file opened in Changes stays
+      under the pointer although the one above it closes. In an empty chat
+      show the logo whole or not at all, and no message or message box on
+      top of the greeting. Say to the person, not to the model, why a
       step was blocked, and offer to change what a **Read only** chat may
       do. Find projects, chats and settings in Commands.
 - **Verification for 70.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)

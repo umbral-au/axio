@@ -375,7 +375,7 @@ to itself until the engine exits. You can type a follow-up while waiting.
 use **Activity** to choose one.
 Click **Stop** to end that turn at once. The partial reply stays, and so
 does everything the turn has done. Axio says that the turn is stopping
-until it has stopped. A click counts once **Stop** has been
+until it has stopped or you do something else. A click counts once **Stop** has been
 there for a moment, and not if it goes on from one on **Send**. So a double
 click there does not end the turn it started. The click that brings Axio to
 the front counts too, if that turn still runs. A click on **Send** counts
