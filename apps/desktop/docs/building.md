@@ -119,8 +119,10 @@ because Cargo would otherwise build the speech engine twice.
 Run `./apps/desktop/check.sh --window` in a graphical session for editor
 interaction tests. [One script](../tests/window/trials.py) starts the app
 for each and fails unless it says that the trial passed. If the app times
-out, the log shows its output so far. The navigation trial prints the
-elapsed time as each step begins. Name one or more
+out, the log shows its output so far. The other trials still run after a
+failure, up to three, and the last line names each one, the first one
+first. Later ones can fail because of it, since they share folders. The
+navigation trial prints the elapsed time as each step begins. Name one or more
 to run only those, as in `./apps/desktop/check.sh --window agents history`. A
 wrong name lists the right ones. They dispatch
 keyboard and pointer events to hidden GPUI windows with disposable
