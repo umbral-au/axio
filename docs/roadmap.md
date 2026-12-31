@@ -16,7 +16,11 @@ adds a signed Mac app
 [`v0.1.0-alpha.3`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.3),
 adds dictation, pictures, web search, notifications and opening pull
 requests to that app. Its command runs on older Linux systems
-([decision 36](decisions.md#36--the-third-alpha)).
+([decision 36](decisions.md#36--the-third-alpha)). The fourth,
+[`v0.1.0-alpha.4`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.4),
+sends with Return, removes and sets up worktrees, and corrects faults in
+which a key or a click did something nobody meant
+([decision 37](decisions.md#37--the-fourth-alpha)).
 
 | Work | Implemented | Still open |
 | --- | --- | --- |

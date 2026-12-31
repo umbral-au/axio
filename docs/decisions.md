@@ -52,6 +52,7 @@ history as the evidence behind them.
 | 34 | [Worktrees under one heading](#34--worktrees-under-one-heading) | Decided | Showing a project and its worktrees |
 | 35 | [Checks that match the change](#35--checks-that-match-the-change) | Decided | Shorter waits on pull requests, Desktop checks on `main` and before a release |
 | 36 | [The third alpha](#36--the-third-alpha) | Decided | `v0.1.0-alpha.3` |
+| 37 | [The fourth alpha](#37--the-fourth-alpha) | Decided | `v0.1.0-alpha.4` |
 
 ## 1 · Foundation dependencies and size budget
 
@@ -810,6 +811,34 @@ place beside earlier releases stay as that decision says.
   commit. Its jobs make the rehearsal's checks, so every one of them, also
   Desktop's, is green on exactly that commit before anything is signed. A
   rehearsal before that is a choice.
+- **Approval.** Running the release, signing, sending files to Apple and
+  publishing each need the owner's explicit approval, as before.
+
+**Changes.** The [alpha guide](alpha.md) describes the steps, and the
+[changelog](../CHANGELOG.md) lists what is new.
+
+## 37 · The fourth alpha
+
+Recorded 31 December 2026.
+
+**Decision.** `v0.1.0-alpha.4` has the same downloads as
+[decision 36](#36--the-third-alpha): the command for macOS, Linux and
+Windows, and Axio Desktop for Mac. Signing, checksums, licences, the oldest
+Linux systems and the place beside earlier releases stay as they were.
+
+- **Faults as the reason to update.** In the app of `0.1.0-alpha.3` a key or
+  a click could do something nobody meant, such as run a line in the
+  terminal, pick from a list that had just opened or answer a question. The
+  release page says so first, in plain words.
+- **Return sends.** In the message box Return now sends, and ⇧Return makes a
+  new line. The release page says so near the top and names the setting that
+  brings the old way back.
+- **Other coding agents stay switched off.** This version has inner parts
+  for turns of Codex and Claude Code, but nobody can choose one for a chat
+  yet. The release page says that and promises nothing.
+- **No rehearsal of its own.** As with the third alpha, the release run's
+  jobs make the rehearsal's checks on exactly the commit that is released.
+  All of them must be green before anything is signed.
 - **Approval.** Running the release, signing, sending files to Apple and
   publishing each need the owner's explicit approval, as before.
 

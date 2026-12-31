@@ -252,10 +252,11 @@ see [target architecture](../target-architecture.md#distribution).
   Debian 13 ran in the official x86-64 images of Ubuntu 22.04 and 24.04 and
   Debian 12 and 13: a scripted task with an edit and a command, a continued
   session, the terminal and HTTPS to a local server. The Debian 12 image
-  has no OpenSSL, so `libssl3` was installed there first. A file from the
-  hosted runner has not been tried yet. The second alpha needs glibc 2.39
-  and does not start on Ubuntu 22.04 or Debian 12. Linux arm64 and Intel macOS still need
-  verification. · **Docs.** [Baseline](../performance.md#baseline--12-december-2026-utc)
+  has no OpenSSL, so `libssl3` was installed there first. The file that the
+  hosted runner built for `0.1.0-alpha.3` started in the same four images on
+  that day. Only `axio --version` was tried with it. The second alpha needs
+  glibc 2.39 and does not start on Ubuntu 22.04 or Debian 12. Linux arm64 and
+  Intel macOS still need verification. · **Docs.** [Baseline](../performance.md#baseline--12-december-2026-utc)
 
 ## DST-012 · Native Windows
 
@@ -393,8 +394,7 @@ see [target architecture](../target-architecture.md#distribution).
   `test_an_app_that_cannot_record_or_may_do_more_is_never_ready` in
   `scripts/test_sign.py`. These use stand-in tools, apart from checks
   that this system's `codesign` refuses a local signature and says what a
-  program may do. No release
-  has been signed with it yet. · **Docs.** [Roadmap stage 12](../roadmap.md#12--distribution)
+  program may do. The Mac files of `0.1.0-alpha.3` were signed with it. · **Docs.** [Roadmap stage 12](../roadmap.md#12--distribution)
 
 ## DST-019 · Releases from a changelog
 
