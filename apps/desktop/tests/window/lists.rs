@@ -10,7 +10,7 @@ use crate::models::choice::Choice;
 use crate::question::READ;
 use crate::runner::stand_in::{Turn, act, ready, until};
 use crate::runner::{down, press, up};
-use crate::{activity, files, search, turns};
+use crate::{activity, files, prompt, search, turns};
 use gpui::AnyWindowHandle;
 use serde_json::json;
 use std::time::Duration;
@@ -60,9 +60,10 @@ impl Lists {
         })
     }
 
-    fn expect(&mut self, what: &str, right: bool) {
+    fn expect(&mut self, cx: &AsyncApp, what: &str, right: bool) {
         eprintln!("{what}: {right}");
         if !right {
+            eprintln!("{:?}", self.kept(cx));
             self.wrong.push(what.into());
         }
     }
@@ -76,7 +77,7 @@ impl Lists {
         self.loaded(cx).await;
         let after = self.kept(cx);
         eprintln!("{before:?}\n{at_once:?}\n{after:?}");
-        self.expect(what, at_once == before && after == before);
+        self.expect(cx, what, at_once == before && after == before);
     }
 
     async fn loaded(&self, cx: &mut AsyncApp) {
@@ -130,7 +131,8 @@ impl Lists {
                 chat.note = words.into();
                 chat.cursor = words.encode_utf16().count();
                 app.display_chat(w, cx);
-                app.focus_editor(w, cx);
+                // In a narrow window a file covers the chat.
+                app.act(Command::Prompt(prompt::Command::Draft), w, cx);
             })
             .unwrap();
         draw(self.handle, cx);
@@ -159,7 +161,11 @@ impl Lists {
             assert_eq!(loads, !loaded);
             list_key(self.handle, cx, "enter");
             let back = self.kept(cx).file.as_deref() == Some("one.txt");
-            self.expect(&format!("Quick open, then Return, loaded: {loaded}"), back);
+            self.expect(
+                cx,
+                &format!("Quick open, then Return, loaded: {loaded}"),
+                back,
+            );
         }
 
         self.close(cx);
@@ -175,7 +181,7 @@ impl Lists {
         self.loaded(cx).await;
         let now = self.kept(cx);
         let there = now.list.is_none() && now.file.as_deref() == Some("one.txt");
-        self.expect("Find in project, then Return", there);
+        self.expect(cx, "Find in project, then Return", there);
 
         self.close(cx);
         self.draft("Read @mai", cx);
@@ -183,7 +189,7 @@ impl Lists {
         list_key(self.handle, cx, "enter");
         self.loaded(cx).await;
         let there = self.kept(cx).draft == "Read `main.rs`";
-        self.expect("Insert file path, then Return", there);
+        self.expect(cx, "Insert file path, then Return", there);
         self.draft("", cx);
     }
 
@@ -195,13 +201,13 @@ impl Lists {
         self.seen(cx).await;
         list_key(self.handle, cx, "enter");
         let gone = self.list(cx).is_none();
-        self.expect("Return once Find in project was read", gone);
+        self.expect(cx, "Return once Find in project was read", gone);
 
         self.row("quick open file", cx);
         list_key(self.handle, cx, "down");
         list_key(self.handle, cx, "enter");
         let gone = self.list(cx).is_none();
-        self.expect("An arrow, then Return", gone);
+        self.expect(cx, "An arrow, then Return", gone);
 
         self.row("quick open file", cx);
         for key in ["o", "n", "e"] {
@@ -210,7 +216,7 @@ impl Lists {
         self.loaded(cx).await;
         list_key(self.handle, cx, "enter");
         let there = self.kept(cx).file.as_deref() == Some("one.txt");
-        self.expect("Letters, then Return", there);
+        self.expect(cx, "Letters, then Return", there);
 
         // A key that opens nothing, and one that repeats, are over before the
         // button and the row open a list.
@@ -274,7 +280,7 @@ impl Lists {
         self.seen(cx).await;
         list_key(self.handle, cx, "enter");
         let gone = self.list(cx).is_none();
-        self.expect("Return once the models were read", gone);
+        self.expect(cx, "Return once the models were read", gone);
         self.handle
             .update(cx, |app, w, cx| {
                 app.project_mut().chat_mut().agent.choice = Choice::default();
@@ -370,7 +376,7 @@ impl Lists {
         assert!(!self.changed(cx));
         list_key(self.handle, cx, "enter");
         let applied = self.changed(cx);
-        self.expect(what, applied == wanted);
+        self.expect(cx, what, applied == wanted);
         if applied {
             self.undo(cx);
         }
