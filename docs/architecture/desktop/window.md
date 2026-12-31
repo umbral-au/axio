@@ -58,6 +58,24 @@ nothing and can report the window first, and then the press counts. On
 Wayland GPUI also marks the first press after somebody came back with the
 keyboard, until the pointer moves, so that one is ignored too.
 
+A window that changed takes clicks in its new places at once, while whoever
+clicks still aims at the old ones. So a click on a button whose command
+`acts` counts only if the button had been under that point for 300 ms when
+the press began. `acts` stands in the [rules](#how-a-command-runs) and names
+what the command is about: the chat, the open file, or something that it
+holds, such as one picture. [aim.rs](../../../apps/desktop/src/ui/aim.rs)
+notes while a frame is drawn where the button is and what it means. GPUI
+drops that note with the first frame without the button. The time starts
+again with another meaning. If the button only moves, each point keeps the
+time since when it has been on the button without a break. `button_in` asks
+the note at each press and click, so every button made there follows the
+rule. A press that can make no click, also one of another mouse button,
+gives the keyboard to the conversation instead of the button. A key makes a
+click without a press of the mouse and is not asked. A screen reader is,
+because GPUI makes a press of the mouse out of what it does. Time counts
+here and not frames, since nothing tells when a frame is on the screen, and
+a hidden window may get none.
+
 ## How a command runs
 
 Keys, menus, buttons and the rows of a list send a `Command` to `act` in

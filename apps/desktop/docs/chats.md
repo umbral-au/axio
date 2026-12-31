@@ -69,6 +69,26 @@ list of models, and shows no number before that or if the look fails.
 It only shows what the provider or the agent reported. Without a count
 or the size of the model’s window, it leaves the label out.
 
+### Click a button that has just appeared
+
+A click on **Send** counts if the button had been under that point for 0.3
+seconds when you pressed. So if a file closes and **Send** appears where
+you were about to click, your draft stays and Axio says "Click Send
+again." These buttons need the same time, but say nothing: **Send next**,
+**Resume**, **Save**, **Save all**, **Replace**, **Replace all**,
+**Archive**, **Decline**, the one that removes a picture, and **Interrupt**
+and **Restart** in the terminal.
+
+The time starts again when a button comes to mean something else, for
+example another chat, file or picture. It goes on when the button moves a
+little and the point you click was on it all along. A click that comes too
+early is not kept for later. After one, or after a click with another
+mouse button, the keyboard is in the conversation, where Space and Return
+do none of these things. If you press the right button while you hold the
+left one, neither of them counts. What a screen reader presses is a click
+too. Keys don’t need the 0.3 seconds, and neither does **Stop**, which has
+[a time of its own](#choose-what-the-agent-may-do).
+
 ### Choose what Return does
 
 Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
