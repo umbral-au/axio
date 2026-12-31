@@ -22,9 +22,22 @@ impl Axio {
         }
     }
 
+    /// Notes the pane that has the keyboard, at the start of a frame. Once a
+    /// control is gone, nothing tells any more where it was.
+    pub(crate) fn note_pane(&mut self, window: &Window, cx: &App) {
+        // The bar of Find belongs to the file below it.
+        let mut contexts = window.context_stack().into_iter();
+        let inside = contexts.any(|it| it.contains("DocumentFind"))
+            || self.dock_focus.contains_focused(window, cx);
+        self.layout.typed_in = self.layout.drawn.filter(|_| inside);
+        self.layout.drawn = self.project().dock.map(|dock| (self.index, dock));
+    }
+
     // A click focuses a control, and what it does can remove that control.
     // Shortcuts and menus start from the focused element, so with nothing
     // drawn there none of them would reach the app. GPUI calls this only then.
+    // Nobody chose the next place, so it is never a shell, and a file only if
+    // the control belonged to it. Return could run or change something there.
     pub(crate) fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(picker) = &mut self.picker {
             // A Return that still waits for its results counts only while the
@@ -33,7 +46,15 @@ impl Axio {
             window.focus(&self.field.view.focus_handle(cx), cx);
             self.field.focus_text();
         } else if !self.lost_card(window, cx) {
-            self.focus_surface(window, cx);
+            let here = self.layout.drawn.filter(|_| !self.work().expanded);
+            let pane = here.filter(|_| here == self.layout.typed_in);
+            if self.page.is_some() || pane.is_some() && self.project().editing() {
+                self.focus_surface(window, cx);
+            } else if pane.is_some() {
+                window.focus(&self.dock_focus, cx);
+            } else {
+                self.focus_conversation(window, cx);
+            }
         }
         if !self.focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);

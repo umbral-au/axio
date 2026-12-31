@@ -91,6 +91,7 @@ impl Axio {
 impl Render for Axio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_chat(window, cx);
+        self.note_pane(window, cx);
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
