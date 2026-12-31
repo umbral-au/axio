@@ -1,6 +1,6 @@
 //! How the window is divided. It belongs to no area.
 
-use crate::{Axio, Command, drafts, theme, ui};
+use crate::{Axio, Command, drafts, project::Dock, theme, ui};
 use gpui::{Pixels, Task, Window, px};
 
 /// How the window shares its room. Without a size somebody dragged, each has
@@ -14,8 +14,8 @@ pub struct Sizes {
     pub sidebar_chosen: bool,
     pub sidebar_width: Pixels,
     pub terminal_height: Option<Pixels>,
-    /// Whether the chat and a pane had room beside each other at the last look.
-    pub fits: bool,
+    /// The project and its pane that were beside the chat at the last look.
+    pub beside: Option<(usize, Dock)>,
     /// Reads a pane again soon after it came back.
     pub refresh: Option<Task<()>>,
 }
@@ -28,7 +28,7 @@ impl Default for Sizes {
             sidebar_chosen: true,
             sidebar_width: px(242.),
             terminal_height: None,
-            fits: false,
+            beside: None,
             refresh: None,
         }
     }

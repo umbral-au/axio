@@ -332,15 +332,19 @@ impl Axio {
     /// second time.
     pub(crate) fn keep_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fits = !self.compact(window);
-        let fitted = std::mem::replace(&mut self.layout.fits, fits);
+        let pane = self.project().dock.map(|dock| (self.index, dock));
+        // One that opened since the last look stays in front.
         let makes_way =
-            fitted && !fits && self.project().dock.is_some() && self.in_chat(window, cx);
+            !fits && pane.is_some() && pane == self.layout.beside && self.in_chat(window, cx);
         if makes_way {
             // What was typed in the file goes into its tab first.
             self.capture();
             self.layout.refresh = None;
         }
-        if self.project_mut().share(fits, makes_way) {
+        let back = self.project_mut().share(fits, makes_way);
+        let pane = self.project().dock.map(|dock| (self.index, dock));
+        self.layout.beside = pane.filter(|_| fits);
+        if back {
             // Before anything else. With the editor as the pane, `capture` writes
             // what that shows into this project's tab, and after a switch it can
             // still show another project's file.
