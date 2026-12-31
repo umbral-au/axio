@@ -1,5 +1,5 @@
 1411 apps/cli/src/ask.rs
-1063 apps/desktop/src/TextView.m
+1044 apps/desktop/src/TextView.m
 1096 apps/desktop/src/changes/pull_request/control.rs
 1170 apps/desktop/src/main.rs
 1064 apps/desktop/src/terminal/session.rs

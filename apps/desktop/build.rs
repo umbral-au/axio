@@ -31,6 +31,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/Gutter.h");
     println!("cargo:rerun-if-changed=src/Match.h");
     println!("cargo:rerun-if-changed=src/Pasteboard.h");
+    println!("cargo:rerun-if-changed=src/ShortField.h");
     println!("cargo:rerun-if-changed=src/TextScale.h");
     for name in [
         "TextView",

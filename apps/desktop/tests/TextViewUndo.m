@@ -154,34 +154,42 @@ static void expectMiddle(void *view, const char *name, const char *when) {
     CGFloat height = pane.bounds.size.height;
     CGFloat line = [text.layoutManager defaultLineHeightForFont:text.font];
     CGFloat off = lineTop(view) + line / 2 - height / 2;
-    if (fabs(off) > 1) {
-        fprintf(stderr, "TextViewUndo: %s, %s: the line is %.1f points %s the middle of %g\n",
+    // The inset rounds down to whole points, so a line stands up to one point
+    // too high and never too low.
+    if (off > 0 || off <= -1) {
+        fprintf(stderr, "TextViewUndo: %s, %s: the line is %.2f points %s the middle of %g\n",
             name, when, fabs(off), off > 0 ? "below" : "above", height);
         exit(1);
     }
 }
 
+// The steps of TextSize in theme.rs.
+static const double scales[] = {.85, .9, 1, 1.1, 1.2, 1.3, 1.4, 1.5};
+
+// Only the title of a pull request grows with the text: type_size(42) without
+// its border and padding, on the half points of a Retina display.
+static CGFloat titleHeight(double scale) { return round((42 * scale - 12) * 2) / 2; }
+
 // Each kind of short field with the height the app gives it, at every text size.
 static void checkFields(void) {
-    static const struct { int mode; const char *name; CGFloat top, height, large; BOOL scaleFirst; } fields[] = {
-        {15, "Search settings", 16, 32, 32, NO},
-        {8, "Search commands", 82, 32, 32, NO},
-        {5, "Chat name", 120, 29, 29, NO},
-        {6, "Find", 60, 30, 30, NO},
-        {11, "Replace with", 96, 30, 30, YES},
-        {25, "Note for the agent", 400, 32, 32, NO},
-        {36, "Your own words", 600, 30, 30, NO},
-        {32, "Pull request title", 200, 30, 51, YES},
+    static const struct { int mode; const char *name; CGFloat top, height; BOOL scaleFirst; } fields[] = {
+        {15, "Search settings", 16, 32, NO},
+        {8, "Search commands", 82, 32, NO},
+        {5, "Chat name", 120, 29, NO},
+        {6, "Find", 60, 30, NO},
+        {11, "Replace with", 96, 30, YES},
+        {25, "Note for the agent", 400, 32, NO},
+        {36, "Your own words", 600, 30, NO},
+        {32, "Pull request title", 200, 0, YES},
         // A list that scrolls can move a field under the title bar.
-        {32, "Pull request title", -10, 30, 51, YES},
+        {32, "Pull request title", -10, 0, YES},
     };
-    static const double scales[] = {.85, 1, 1.25, 1.5};
     NSWindow *window = appWindow();
     for (int i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
         for (int size = 0; size < sizeof(scales) / sizeof(scales[0]); size++) {
             const char *name = fields[i].name;
             double scale = scales[size];
-            CGFloat height = fields[i].height + (fields[i].large - fields[i].height) * MAX(0, (scale - 1) * 2);
+            CGFloat height = fields[i].height ?: titleHeight(scale);
             NSPoint rows[2];
             for (int filled = 0; filled < 2; filled++) {
                 void *view = axio_text_create(NULL);
@@ -209,6 +217,89 @@ static void checkFields(void) {
             expect(rows[0].x >= 0 && fabs(rows[0].x - rows[1].x) <= .5 && fabs(rows[0].y - rows[1].y) <= .5,
                    "the words of an empty field stand elsewhere than typed ones");
         }
+}
+
+// Every line of the text is whole at once, and stays there when the run loop
+// has ended this event.
+static void expectWhole(void *view, double scale, const char *when) {
+    CGFloat height = ((__bridge NSView *)view).bounds.size.height;
+    CGFloat before = lineTop(view);
+    for (int turn = 0; turn < 2; turn++) {
+        double line = 0, used = axio_text_height(view, &line);
+        CGFloat top = lineTop(view), bottom = top + used;
+        if (used != 2 * line || top != before || top < 0 || bottom > height || top > floor((32 - line) / 2)) {
+            fprintf(stderr, "TextViewUndo: a title at %.0f%%, %s: %g lines from %g to %g in %g points, turn %d\n",
+                scale * 100, when, used / line, top, bottom, height, turn);
+            exit(1);
+        }
+        [(__bridge NSView *)view display];
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
+    }
+}
+
+// A title that wraps shows both lines where two fit, however it came to wrap.
+static void checkWraps(void) {
+    NSString *first = @"Keep the words of every short field", *rest = @" in the middle of a Mac";
+    const char *whole = [first stringByAppendingString:rest].UTF8String, *name = "Pull request title";
+    NSWindow *window = appWindow();
+    [(TestApplication *)NSApp setTestWindow:window];
+    for (int size = 3; size < sizeof(scales) / sizeof(scales[0]); size++) {
+        double scale = scales[size];
+        NSSize wide = NSMakeSize(366, titleHeight(scale));
+        void *view = axio_text_create(NULL);
+        AxioTextView *text = textView(view);
+        NSView *box = attach(view, window);
+        axio_text_scale(view, scale);
+        axio_text_set(view, whole, strlen(whole), 32, name, strlen(name), strlen(whole), "");
+        place(view, box, 200, wide);
+        expectWhole(view, scale, "first frame");
+        axio_text_focus(view);
+        expectWhole(view, scale, "with the keyboard");
+        place(view, box, 200, NSMakeSize(720, wide.height));
+        expectMiddle(view, name, "on one line in a wide window");
+        text.selectedRange = NSMakeRange(5, 9);
+        place(view, box, 200, wide);
+        expectWhole(view, scale, "in a narrow window again");
+        axio_text_scale(view, .85);
+        place(view, box, 200, NSMakeSize(366, titleHeight(.85)));
+        expectMiddle(view, name, "on one line in small text");
+        axio_text_scale(view, scale);
+        place(view, box, 200, wide);
+        expectWhole(view, scale, "in large text again");
+        expect(NSEqualRanges(text.selectedRange, NSMakeRange(5, 9)) && !text.undoManager.canUndo,
+               "placing the lines changed the selection or undo");
+
+        axio_text_set(view, first.UTF8String, strlen(first.UTF8String), 32, name, strlen(name), first.length, "");
+        expectMiddle(view, name, "before typing");
+        [text insertText:rest replacementRange:NSMakeRange(NSNotFound, 0)];
+        expectWhole(view, scale, "typed");
+        undo(view);
+        expect(shows(view, first), "placing the lines took a step of undo");
+        expectMiddle(view, name, "after undo");
+        redo(view);
+        expectWhole(view, scale, "after redo");
+        expect(text.selectedRange.location == text.string.length, "placing the lines moved the caret");
+        CGFloat top = lineTop(view);
+        [text insertText:@" window at each text size there is" replacementRange:NSMakeRange(NSNotFound, 0)];
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
+        undo(view);
+        expectWhole(view, scale, "after a third line");
+        expect(lineTop(view) == top, "two lines came back to another place");
+        undo(view);
+
+        text.selectedRange = NSMakeRange(first.length, 0);
+        NSString *word = @"ほげほげほげほげほげほげほげほげ";
+        [text setMarkedText:word selectedRange:NSMakeRange(3, 2) replacementRange:NSMakeRange(NSNotFound, 0)];
+        expectWhole(view, scale, "while a word is composed");
+        expect(NSEqualRanges(text.markedRange, NSMakeRange(first.length, word.length)) &&
+               NSEqualRanges(text.selectedRange, NSMakeRange(first.length + 3, 2)), "placing the lines disturbed a composed word");
+        [text setMarkedText:@"" selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        expect(shows(view, first), "the composed word did not go");
+        expectMiddle(view, name, "after a composed word was given up");
+        [window makeFirstResponder:nil];
+        [box removeFromSuperview];
+        axio_text_release(view);
+    }
 }
 
 static CGFloat scrolled(void *view) {
@@ -252,6 +343,7 @@ int main(void) {
         [TestApplication sharedApplication];
         checkNames();
         checkFields();
+        checkWraps();
         checkScroll();
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 400)
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];

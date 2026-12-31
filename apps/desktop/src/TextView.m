@@ -1,6 +1,7 @@
 #import "Gutter.h"
 #import "Match.h"
 #import "Pasteboard.h"
+#import "ShortField.h"
 #import "TextScale.h"
 #import <objc/runtime.h>
 
@@ -181,6 +182,7 @@ extern void axio_text_changed(void *context, bool edited);
     _stamp++;
     _revision++;
     [super didChangeText];
+    if (_field) placeLines(self);
     if (!_draft) [self.enclosingScrollView.verticalRulerView setNeedsDisplay:YES];
     if (_context) axio_text_changed(_context, true);
     [self setNeedsDisplay:YES];
@@ -512,21 +514,12 @@ static void watchWorkspace(NSWindow *window) {
     workspaceWindow = window;
 }
 
-// The app gives each short field its own height.
-static void centreLine(AxioTextView *text) {
-    if (!text.field) return;
-    CGFloat line=ceil(text.font.ascender-text.font.descender);
-    CGFloat height=text.enclosingScrollView.contentSize.height;
-    text.textContainerInset=NSMakeSize(4,MAX(1,floor((height-line)/2)));
-    [text sizeToFit];
-}
-
 @interface AxioScroll : NSScrollView
 @end
 @implementation AxioScroll
 - (void)setFrameSize:(NSSize)size {
     [super setFrameSize:size];
-    if ([self.documentView isKindOfClass:AxioTextView.class]) centreLine(self.documentView);
+    if (((AxioTextView *)self.documentView).field) placeLines(self.documentView);
 }
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
@@ -615,19 +608,7 @@ void axio_text_focus(void *view) {
     AxioTextView *text=textView(view);
     if (text.window && text.window.firstResponder!=text) [text.window makeFirstResponder:text];
 }
-// Measure wrapped lines in the real container. An empty final line lives
-// outside usedRect, including the caret just after a trailing newline.
-double axio_text_height(void *view, double *line) {
-    AxioTextView *text=textView(view);
-    NSLayoutManager *layout=text.layoutManager;
-    *line=ceil([layout defaultLineHeightForFont:text.font]);
-    NSRect visible=NSMakeRect(0, 0, text.textContainer.containerSize.width, 8 * *line);
-    [layout ensureLayoutForBoundingRect:visible inTextContainer:text.textContainer];
-    CGFloat used=NSMaxY([layout usedRectForTextContainer:text.textContainer]);
-    if (layout.extraLineFragmentTextContainer==text.textContainer)
-        used=MAX(used, NSMaxY(layout.extraLineFragmentRect));
-    return ceil(MAX(*line, used));
-}
+double axio_text_height(void *view, double *line) { return linesHeight(textView(view), line); }
 
 // A file panel takes focus. Only a change of buffer or content invalidates
 // recovery, unlike dictation which also depends on the insertion point.
@@ -935,7 +916,7 @@ static void applyFont(AxioTextView *text) {
     text.font=text.field?[NSFont systemFontOfSize:13*scale]:
         text.draft?[NSFont systemFontOfSize:15*scale]:
         [NSFont monospacedSystemFontOfSize:14*scale weight:NSFontWeightRegular];
-    centreLine(text);
+    if (text.field) placeLines(text);
 }
 
 void axio_text_scale(void *view,double scale) {
