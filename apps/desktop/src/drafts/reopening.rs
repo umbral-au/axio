@@ -160,9 +160,7 @@ impl Axio {
             && self.editor.text().is_empty()
         {
             self.index = slot;
-            if let Some(panes) = self.project().panes {
-                self.apply_panes(panes);
-            }
+            self.start_sizes();
             self.display(window, cx);
         }
         cx.notify();

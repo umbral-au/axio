@@ -49,6 +49,7 @@ pub struct Other {
     pub words: Vec<Word>,
     /// What came of the message itself.
     pub message: Option<Delivery>,
+    message_id: String,
     limits: Vec<Limit>,
     /// The user said no to something that may have run in part by then.
     pub(super) late_no: bool,
@@ -222,6 +223,7 @@ impl Other {
             name: agent.name.clone(),
             id: agent.id.clone(),
             kind: agent.kind.clone(),
+            message_id: agent.message.clone(),
             ..Self::default()
         }
     }
@@ -421,7 +423,10 @@ impl Answer {
                 let state = Delivery::read(&v["state"])?;
                 let other = self.other_mut();
                 match v["steer"].as_u64() {
-                    None if v["message"].is_string() => other.message = Some(state),
+                    None if !v["steer"].is_null() => return Err(()),
+                    None if v["message"] == other.message_id && other.message.is_none() => {
+                        other.message = Some(state)
+                    }
                     None => return Err(()),
                     Some(number) => match other
                         .words

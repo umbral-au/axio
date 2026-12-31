@@ -4,10 +4,10 @@ use super::interaction::{draw, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::agent::Mode;
 use crate::choice::Catalogue;
-use crate::work::queue::Flow;
-use crate::{chats, prompt, turns};
 #[cfg(unix)]
-use crate::{settings, terminal};
+use crate::terminal;
+use crate::work::queue::Flow;
+use crate::{chats, prompt, settings, turns};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -57,6 +57,13 @@ pub async fn next_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp, title:
             .await;
     }
     draw(handle, cx);
+}
+
+/// Takes every setting back to its default.
+pub async fn reset(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    super::pictures::act(handle, cx, Command::Settings(settings::Command::Reset));
+    next_question(handle, cx, "Reset settings?").await;
+    answer(handle, cx, 1).await;
 }
 
 pub async fn finish(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> &'static str {
@@ -346,6 +353,16 @@ async fn another_turn_ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the other turn", |app| !app.work().running()).await;
     std::fs::remove_file(&made).unwrap();
     std::fs::remove_file(made.with_file_name("seen.txt")).unwrap();
+    // An edit to the waiting message does not change whose rights these are.
+    handle
+        .update(cx, |app, _, _| {
+            let chat = app.project_mut().chat_mut();
+            chat.recall_next().unwrap();
+            chat.note.push_str(" here");
+            chat.queue().unwrap();
+            assert_eq!(chat.queue_state(), "Waiting to send");
+        })
+        .unwrap();
     answer(handle, cx, 1).await;
     until(handle, cx, "the queued message", |app| {
         app.project().chat().follow_ups.is_empty()
@@ -354,7 +371,9 @@ async fn another_turn_ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     finish(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
-            assert!(app.project().chat().agent.access == Some(Mode::ReadOnly));
+            let agent = &app.project().chat().agent;
+            assert!(agent.access == Some(Mode::ReadOnly));
+            assert_eq!(&*agent.history.last().unwrap().prompt, "waits for it here");
             assert_eq!(app.notice.problem, None);
         })
         .unwrap();
@@ -877,9 +896,8 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
-            app.act(Command::Settings(settings::Command::SavePreferences), w, cx);
-            app.act(Command::Terminal(terminal::Command::ToggleStartup), w, cx);
-            assert!(!app.bare_shell);
+            assert!(app.bare_shell);
+            app.bare_shell = false;
             app.load_preferences();
             assert!(app.bare_shell);
             let id = app.work().terminals.current();
@@ -892,7 +910,7 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     shows(handle, cx, "❯").await;
     handle
-        .update(cx, |app, w, cx| {
+        .update(cx, |app, _, _| {
             assert!(
                 !app.work()
                     .shell()
@@ -902,13 +920,10 @@ async fn startup(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
                     .contents()
                     .contains("reef")
             );
-            app.act(
-                Command::Settings(settings::Command::ClearPreferences),
-                w,
-                cx,
-            );
             app.close_shells();
         })
         .unwrap();
+    reset(handle, cx).await;
+    assert!(!handle.read_with(cx, |app, _| app.bare_shell).unwrap());
     eprintln!("Startup files passed.");
 }

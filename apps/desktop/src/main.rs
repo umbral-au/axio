@@ -298,6 +298,7 @@ struct Axio {
     strip_scroll: gpui::ScrollHandle,
     shelf: pictures::Shelf,
     layout: layout::Sizes,
+    choices: storage::preferences::Choices,
     unwrapped: bool,
     quiet: bool,
     // New terminals skip the startup files of the user's shell.
@@ -645,9 +646,11 @@ impl Axio {
             layout: layout::Sizes {
                 dock_width: None,
                 sidebar: true,
+                sidebar_chosen: true,
                 sidebar_width: px(242.),
                 terminal_height: None,
             },
+            choices: Default::default(),
             unwrapped: false,
             quiet: false,
             bare_shell: false,
@@ -697,9 +700,8 @@ impl Axio {
             .skip(1)
             .find(|s| !s.to_string_lossy().starts_with('-'))
             && app.open(&PathBuf::from(path), window, cx)
-            && let Some(panes) = app.project().panes
         {
-            app.apply_panes(panes);
+            app.start_sizes();
         }
         if reopen {
             app.reopen(window, cx);
@@ -734,6 +736,7 @@ impl Axio {
         // One behind another may not draw, so start again here.
         self.start_reading_again(window, cx);
         self.settings_start_again();
+        self.keep_dragged();
         if window.is_window_active() {
             self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);
@@ -916,35 +919,13 @@ impl Axio {
                     self.focus_region(next, window, cx);
                 }
             }
-            Command::LargerText | Command::SmallerText | Command::DefaultText => {
-                let size = if matches!(cmd, Command::DefaultText) {
-                    theme::TextSize::default()
-                } else {
-                    self.text_size.step(matches!(cmd, Command::LargerText))
-                };
-                self.set_text_size(size);
-                self.capture_layout();
-                #[cfg(axio_appkit)]
-                transcript::announce(&format!("Text size {} percent", size.percent()));
-                window.refresh();
-            }
-            Command::ResetLayout => {
-                self.apply_panes(drafts::Panes::default());
-                self.work_mut().expanded = false;
-                self.tell("Restored the default layout and text size.");
-            }
-            Command::Sidebar => self.layout.sidebar = !self.layout.sidebar,
-            Command::Narrower | Command::Wider => {
-                self.layout.sidebar = true;
-                let viewport = window.viewport_size().width;
-                let width = ui::sidebar_width(self.layout.sidebar_width, viewport);
-                let adjustment = if matches!(cmd, Command::Wider) {
-                    px(24.)
-                } else {
-                    px(-24.)
-                };
-                self.layout.sidebar_width = ui::sidebar_width(width + adjustment, viewport);
-            }
+            Command::LargerText
+            | Command::SmallerText
+            | Command::DefaultText
+            | Command::ResetLayout
+            | Command::Sidebar
+            | Command::Narrower
+            | Command::Wider => self.resize(&cmd, window),
             Command::Close => {
                 let terminal = self.work().panel;
                 let focused = self.terminal_focus.is_focused(window) || self.work().expanded;

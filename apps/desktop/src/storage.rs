@@ -10,7 +10,7 @@ use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) mod chats;
 pub(crate) mod dictionary;
@@ -19,7 +19,7 @@ pub(crate) mod last_choice;
 pub(crate) mod layout;
 pub(crate) mod notifications;
 pub(crate) mod place;
-mod preferences;
+pub(crate) mod preferences;
 pub(crate) mod queues;
 pub(crate) mod recent;
 pub(crate) mod setup;

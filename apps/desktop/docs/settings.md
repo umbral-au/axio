@@ -61,18 +61,40 @@ back.
   Choose **Check…** to see the current status in the dialog. Opening
   Settings alone does not read your keys.
 - **General** has keyboard shortcuts, what Return does in the message
-  box, preferences for new windows and the choice to reopen projects and
-  chats on launch.
+  box, the choice to reopen projects and chats on launch and
+  **Reset settings…**.
 
-In **General**, use **Save window, editor and dictation preferences**
-(**Save window, editor and voice preferences** in voice builds) to keep
-pane sizes, sidebar visibility, text size, wrapping, what Return does in
-the message box, background signals, terminal startup files and dictation
-choices for new windows. Voice builds
-also save mute, reply length and whether to wait through playback.
-**Clear saved preferences** returns new windows to defaults and forgets
-the last model and notification choices. Neither action changes microphone
-access, starts a conversation or saves chat text.
+## What Axio keeps
+
+Axio keeps each choice as you make it, wherever you make it, and uses it
+the next time it starts. That is so for text size, the sidebar, pane
+sizes, line wrapping, what Return does in the message box, background
+signals, terminal startup files and dictation. Voice builds also keep
+mute, reply length and whether to wait through playback. An edge that you
+drag counts once you let go. A window that is already open doesn't change
+because of another one. If you change the same setting in both, the last
+choice stays.
+
+Until your first choice, a project with a saved layout still brings its
+own text size, sidebar and pane sizes back. From then on your choices
+count in every project. When Axio shows the sidebar by itself, such as
+when you open a project, that is no choice of yours.
+
+If Axio can't read or write its data folder, it names each setting that it
+couldn't keep. Your choice then counts until you close Axio. Axio doesn't
+write it later by itself, because you may have chosen something else in
+another window since. Choose it again to keep it. Axio never changes
+settings that a newer version saved in another format. If only one value
+is unknown, Axio says at the start what it uses instead and leaves the
+value as it is until you choose again.
+
+**Reset settings…** in **General** asks first. It takes the choices above
+back to their defaults, also in the open window, and forgets the last
+model and when to notify you. Chats, drafts, keys, sign-ins, dictation
+words, names and pins stay.
+
+The Save button of 0.1.0-alpha.3 and earlier writes all of these at once
+and drops what it doesn't know, such as what Return does.
 
 Open **Keyboard shortcuts** from General, Commands or the macOS Help menu.
 Search by action, key or where the shortcut works. Try “terminal find” or

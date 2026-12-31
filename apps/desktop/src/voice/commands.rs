@@ -101,15 +101,18 @@ impl Axio {
             #[cfg(feature = "voice-local")]
             Command::ToggleInterruption => {
                 self.voice.wait_for_playback = !self.voice.wait_for_playback;
+                self.keep(&["wait"]);
             }
             #[cfg(feature = "voice-local")]
             Command::ToggleShortReplies => {
                 self.replies.short = !self.replies.short;
+                self.keep(&["short"]);
             }
             #[cfg(feature = "voice-local")]
             Command::ToggleReplies => {
                 self.replies.muted = !self.replies.muted;
                 self.replies.quiet();
+                self.keep(&["muted"]);
                 if !keep_settings {
                     self.focus_editor(window, cx);
                 }

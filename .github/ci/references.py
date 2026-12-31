@@ -16,7 +16,8 @@ DESKTOP = Path("apps/desktop")  # The app's sources. Its saved data below keeps 
 # Where Desktop keeps what it saves. Installed versions look for exactly these names.
 SAVED = (("chats", "chats.json"), ("dictionary", "words.json"), ("drafts", "drafts.json"),
          ("model", "last.json"), ("notifications", "choice.json"), ("preferences", "settings.json"),
-         ("queues", "queues.json"), ("recent", "projects.json"), ("speech", "model"),
+         ("queues", "queues.json"), ("queues", "agent-queues.json"),
+         ("recent", "projects.json"), ("speech", "model"),
          ("worktrees", "setup.json"), ("worktrees", "unfinished.json"))
 
 

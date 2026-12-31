@@ -678,3 +678,5 @@ fn recovery_handoff_does_not_delete_a_saved_item_when_drafts_are_full() {
     p.load_follow_up(None).unwrap();
     assert_eq!(p.chat().note, "queued at capacity");
 }
+
+mod agents;

@@ -227,15 +227,20 @@ impl Picker {
 type Listed = Result<Catalogue, &'static str>;
 
 /// Asks the engine for the models that apply in `root`. It can take seconds.
-pub fn listed(root: &std::path::Path, sends: bool) -> Listed {
+pub fn listed(root: &std::path::Path, send: Option<&Choice>) -> Listed {
     // The turn needs this. Wait here rather than hold up the window.
     #[cfg(unix)]
-    if sends {
+    if send.is_some_and(|c| c.agent.is_none()) {
         shell::path();
     }
-    #[cfg(windows)]
-    let _ = sends;
     let exe = work::executable().map_err(|_| "Could not find the bundled engine.")?;
+    if send.is_some_and(|choice| choice.agent.is_some()) {
+        if !agents::offered() {
+            return Err("Choose an available agent. Nothing was sent.");
+        }
+        let found = agents::look(&exe, root, agents::search_path())?;
+        return Ok(Catalogue::others(root, found));
+    }
     Catalogue::load(&exe, root)
 }
 
@@ -267,7 +272,7 @@ pub struct Check {
 
 impl Check {
     pub(crate) fn new(chat: &crate::project::Chat, purpose: Purpose) -> Self {
-        let sends = !matches!(purpose, Purpose::Choose(_));
+        let sends = matches!(purpose, Purpose::Send(_) | Purpose::Worktree(_));
         Self {
             owner: chat.queue_version.clone(),
             choice: chat.agent.choice.clone(),
@@ -275,6 +280,10 @@ impl Check {
             settings: None,
             purpose,
         }
+    }
+
+    pub(crate) fn choice(&self) -> &Choice {
+        &self.choice
     }
 
     fn sends(&self) -> bool {
@@ -298,6 +307,8 @@ impl Check {
     pub(crate) fn left(&self, chat: &crate::project::Chat) -> Option<&'static str> {
         if !self.owns(chat) {
             Some("The open chat or its queue changed")
+        } else if chat.agent.choice.agent != self.choice.agent {
+            Some("The agent changed")
         } else if chat.agent.choice != self.choice {
             Some("The model choice changed")
         } else if self
@@ -317,6 +328,14 @@ impl Check {
 // Whether a send was waiting. The list of models stays under way.
 fn end_send(checking: &mut Option<Arc<Check>>) -> bool {
     checking.take_if(|check| check.sends()).is_some()
+}
+
+// An agent check never looks at Axio's models. Its result, even a failure,
+// says nothing about the default in another chat of the same project.
+pub(crate) fn checking_default(project: &mut Project, look: &Arc<()>, send: Option<&Choice>) {
+    if send.is_none_or(|choice| choice.agent.is_none()) {
+        project.work.look = Arc::downgrade(look);
+    }
 }
 
 /// Tells a project's chats what a look at its models found. After a failed one
@@ -360,12 +379,12 @@ impl Axio {
         let check = Arc::new(check);
         self.checking = Some(check.clone());
         let root = self.project().root.clone();
+        let send = check.sends().then(|| check.choice.clone());
         let look = Arc::new(());
-        self.project_mut().work.look = Arc::downgrade(&look);
-        let sends = check.sends();
+        checking_default(self.project_mut(), &look, send.as_ref());
         let task = cx
             .background_executor()
-            .spawn(async move { listed(&root, sends) });
+            .spawn(async move { listed(&root, send.as_ref()) });
         cx.spawn_in(window, async move |this, cx| {
             let list = task.await;
             let _ = this.update_in(cx, move |app, window, cx| {
@@ -523,25 +542,41 @@ impl Axio {
         {
             return;
         }
-        let agent = &mut self.project_mut().chat_mut().agent;
-        let before = agent.choice.clone();
-        let choice = &mut agent.choice;
+        let before = self.project().chat().agent.choice.clone();
+        let mut choice = before.clone();
         let dropped = match pick {
             Pick::Agent(other) => {
                 choice.agent = Some(other);
                 None
             }
             Pick::Levels => return self.open_choice(List::Levels, None, window, cx),
-            Pick::Model(list, model) => list.select(choice, model),
+            Pick::Model(list, model) => list.select(&mut choice, model),
             Pick::Level(level) => {
                 choice.reasoning = level;
                 None
             }
         };
-        let choice = choice.clone();
         let label = choice.label();
+        self.capture_prompt();
+        let from = self.project().selected;
+        let draft = self.project().chat().draft_words();
         // The notice shows about 80 characters without scrolling.
-        let said = if agent.chose_model(&before) {
+        let changed = before.agent.as_ref().map(|a| &a.id) != choice.agent.as_ref().map(|a| &a.id);
+        let had_search = self.project().chat().agent.web_search();
+        if changed {
+            end_send(&mut self.checking);
+        }
+        let mut said = if self.project_mut().choose_for_chat(choice.clone()) {
+            let (i, to) = (self.index, self.project().selected);
+            self.editor
+                .rename(&format!("chat {i} {from}"), &format!("chat {i} {to}"));
+            self.switch_to_chat(window, cx);
+            match draft {
+                "" => format!("New chat with {label}. Nothing sent."),
+                draft => format!("New chat with {label}, and {draft} in it. Nothing sent."),
+            }
+        } else if self.project_mut().chat_mut().agent.chose_model(&before) || changed && had_search
+        {
             let ended = if choice.agent.is_some() {
                 format!("Web search is off now: Axio can’t switch it for {label}.")
             } else {
@@ -552,6 +587,9 @@ impl Axio {
             let used = || format!("This chat and new ones here use {label}. Nothing sent.");
             dropped.unwrap_or_else(used)
         };
+        if changed && !self.project().work.chats[from].follow_ups.is_empty() {
+            said.push_str(" The queue is paused.");
+        }
         match self.remember_choice(&choice) {
             Ok(()) => self.tell(said),
             Err(why) => self.fail(format!("{said} {why}")),
@@ -700,6 +738,21 @@ fn a_send_ends_when_what_the_chat_may_do_changes_either_way() {
         chat.agent.consent = Some("openai".into());
         chat
     };
+    let other = agents::Other {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+    };
+    for (before, after) in [(None, Some(other.clone())), (Some(other), None)] {
+        let mut chat = agreed(Review);
+        chat.agent.choice.agent = before;
+        let send = Check::new(&chat, Purpose::Send("reef".into()));
+        let elsewhere = Check::new(&chat, Purpose::Worktree("reef".into()));
+        chat.agent.choice.agent = after;
+        assert_eq!(send.left(&chat), Some("The agent changed"));
+        assert_eq!(elsewhere.left(&chat), Some("The agent changed"));
+        assert!(!send.repeats(&Check::new(&chat, Purpose::Send("reef".into()))));
+        assert!(!elsewhere.repeats(&Check::new(&chat, Purpose::Worktree("reef".into()))));
+    }
     let changes: [(_, fn(&mut Agent)); 7] = [
         (ReadOnly, |agent| {
             let _ = agent.agree(Alone);
@@ -737,10 +790,7 @@ fn a_send_ends_when_what_the_chat_may_do_changes_either_way() {
     let mut chat = agreed(Review);
     let check = Check::new(&chat, Purpose::Send("reef".into()));
     let elsewhere = Check::new(&chat, Purpose::Worktree("reef".into()));
-    chat.agent.choice.agent = Some(agents::Other {
-        id: "reef".into(),
-        name: "Reef".into(),
-    });
+    chat.agent.choice.model = Some("local:reef".into());
     for check in [check, elsewhere] {
         assert_eq!(check.left(&chat), Some("The model choice changed"));
     }

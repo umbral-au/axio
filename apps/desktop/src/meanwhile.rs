@@ -574,6 +574,89 @@ mod tests {
         assert_eq!(above, [&ask("is it low?")]);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_message_that_did_not_arrive_while_closing_is_labelled_on_restart() {
+        let prompt = format!(
+            "check the tide\n{}\nnear the reef",
+            "both shores ".repeat(512)
+        );
+        for (state, begun) in [
+            ("not_arrived", false),
+            ("not_arrived", true),
+            ("unknown", false),
+            ("unknown", true),
+        ] {
+            let root = project::fixture();
+            let data = root.join("data");
+            let who = harbour();
+            let start = json!({"type":"turn.started","session":"bay","version":1});
+            let starting = if begun {
+                format!("{}\n", json!({"type":"agent.starting","name":"Harbour"}))
+            } else {
+                String::new()
+            };
+            let receipt = json!({"type":"agent.delivery","message":who.message,"state":state});
+            let cmd = stand_in(
+                &root,
+                &format!(
+                    "printf '%s\\n' '{start}' '{starting}{receipt}'; echo held > \"$run/lock\"; exit 1"
+                ),
+            );
+            let mut chat = Chat::default();
+            chat.agent
+                .start_other(cmd, Mode::Review, who, prompt.as_str())
+                .unwrap();
+            chat.agent.ask(true);
+            let end = Instant::now() + Duration::from_secs(10);
+            while chat.agent.running() {
+                chat.agent.catch_up(end);
+                assert!(Instant::now() < end);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(chat.agent.undelivered, state == "not_arrived");
+            chat.agent.leave();
+            drop(chat);
+
+            let (mut found, unreadable) = find(&data).unwrap();
+            assert_eq!((found.len(), unreadable), (1, 0));
+            let mut turn = found.pop().unwrap();
+            while turn.chat.agent.running() {
+                turn.catch_up(end);
+                assert!(Instant::now() < end);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(turn.chat.take_back(), None);
+            assert!(!turn.chat.has_draft());
+            let blocks = crate::transcript::blocks(&turn.chat, true);
+            let text: Vec<_> = blocks.iter().map(|b| b.text()).collect();
+            let at = text.iter().position(|line| line == &prompt).unwrap();
+            assert_eq!(text.iter().filter(|line| **line == prompt).count(), 1);
+            let labels = text[at + 1..].join("\n");
+            if state == "not_arrived" {
+                assert_eq!(text[at + 1], "Didn’t arrive.", "{labels}");
+                assert!(
+                    !labels.contains("Incomplete reply")
+                        && !labels.contains("middle of its work")
+                        && !labels.contains("partly run")
+                        && !labels.contains("A command of this agent may still be running."),
+                    "{labels}"
+                );
+            } else {
+                assert!(
+                    labels.contains("lost touch") && labels.contains("can’t tell"),
+                    "{labels}"
+                );
+                assert!(!labels.contains("Didn’t arrive."));
+                assert_eq!(
+                    labels.contains("A command of this agent may still be running."),
+                    begun,
+                    "{labels}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped() {
         use crate::agent::tests::left_by_other;
@@ -614,7 +697,10 @@ mod tests {
                 turns: 1,
                 state: "ready",
                 modified: String::new(),
-                agent: Some("Harbour".into()),
+                agent: Some(crate::agents::Other {
+                    id: "harbour-1".into(),
+                    name: "Harbour".into(),
+                }),
             };
             let at = p.restore(row, Vec::new());
             assert_eq!(p.place_turn(turn.chat), at);

@@ -3,8 +3,8 @@
 These acceptance points belong to [AUT-037](README.md). See the [shared checks](verification.md) for points 1 to 32.
 
 - **19.** Change text size between 85% and 150% while retaining editable
-      text, undo history and search queries. Resize the shell grid and
-      recover the size when restoring a saved layout.
+      text, undo history and search queries. Resize the shell grid. Restore
+      the size of a saved layout only until somebody has chosen one.
 
 - **27.** Show settings by section, with the scope and current values.
       Search all sections and reach each setting by name from Commands.
@@ -27,9 +27,15 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       the row that takes its place, whichever way led there. Find a row whose
       choice renames it by both names.
       Show a searchable, read-only list of this build’s keyboard shortcuts.
+      Keep each choice as it is made, and an edge once it is let go. Change
+      only its own value in the file, also between two windows, and leave
+      unknown ones as they are. Once one is kept, no project's copy brings
+      its sizes back. Say so if a choice can't be written or a value isn't
+      known. An unknown one never makes Return send, runs startup files,
+      signals, speaks or listens. Ask before a reset and say what stays.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
-  check chat values, provider dialogs, permissions, zoom limits and the
-  distinction between saving and clearing. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
+  check chat values, provider dialogs, permissions, zoom limits and that
+  resetting asks first. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands and checks its spoken label.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
   focus, settings values, quick second presses, keys held since Commands, a
@@ -51,6 +57,13 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   list and a question. The [set-up trial](../../../apps/desktop/tests/window/worktree_setup.rs)
   and the [dictation trial](../../../apps/desktop/tests/window/dictation.rs)
   check that their rows show what was just chosen.
+- **Verification for keeping in 27.** [Preference tests](../../../apps/desktop/src/storage/preferences.rs)
+  cover unknown names and values, files that are damaged, unreadable or
+  newer, two windows at once and what an earlier version needs. The [choices trial](../../../apps/desktop/tests/window/choices.rs)
+  starts Axio seven times, with copies of projects that have other sizes. It
+  drags the sidebar's edge and lets go inside and outside the window. It also
+  locks the folder for the first choice, later ones and a reset, while the
+  file gets a choice from another window.
 
 - **31.** Choose the model and reasoning per chat. Distinguish retry output,
       declines, blocks, errors and stops. Show reported usage and cost.
