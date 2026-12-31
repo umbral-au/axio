@@ -136,7 +136,8 @@ static CGFloat lineTop(void *view) {
 
 // The first and last row with ink, in points from the top of the view. A row
 // counts by the brightness of its own text: the edge of a grey letter is darker
-// than the edge of a white one that stands in the same place.
+// than the edge of a white one that stands in the same place. Without any words
+// there is no such row.
 static NSPoint inkRows(void *view) {
     NSView *pane = (__bridge NSView *)view;
     NSBitmapImageRep *image = [pane bitmapImageRepForCachingDisplayInRect:pane.bounds];
@@ -153,6 +154,7 @@ static NSPoint inkRows(void *view) {
         bright = MAX(bright, most[y]);
     }
     NSPoint rows = NSMakePoint(-1, -1);
+    if (bright < .4) return rows;
     for (NSInteger y = 0; y < image.pixelsHigh; y++) {
         if (most[y] < dark + (bright - dark) * .4) continue;
         if (rows.x < 0) rows.x = y / scale;
@@ -231,7 +233,7 @@ static void checkFields(void) {
                 axio_text_release(view);
             }
             CGFloat pixel = 1 / window.backingScaleFactor;
-            expect(rows[0].x >= 0 && fabs(rows[0].x - rows[1].x) <= pixel && fabs(rows[0].y - rows[1].y) <= pixel,
+            expect(rows[0].x >= 0 && rows[1].x >= 0 && fabs(rows[0].x - rows[1].x) <= pixel && fabs(rows[0].y - rows[1].y) <= pixel,
                    "the words of an empty field stand elsewhere than typed ones");
         }
 }
