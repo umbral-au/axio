@@ -111,8 +111,8 @@ impl Render for Axio {
             self.editor.prompt_height()
         };
         let mut rows = Rows {
-            find: self.find.surface.is_some(),
-            replace: self.find.replacement.is_some(),
+            find: self.finds_in().is_some(),
+            replace: self.finds_in().is_some() && self.find.replacement.is_some(),
             tools: self.manage && self.index != 0,
             queue: self.index != 0 && !self.work().expanded && self.queue_row(),
             pictures: self.index != 0

@@ -313,6 +313,14 @@ impl Find {
 }
 
 impl Axio {
+    /// Where Find looks. In a file only while that is on screen.
+    pub fn finds_in(&self) -> Option<Surface> {
+        let file = self.project().editing();
+        self.find
+            .surface
+            .filter(|it| file || *it != Surface::Document)
+    }
+
     pub fn close_find(&mut self) {
         self.find.output = None;
         self.find.output_matches = None;
@@ -593,7 +601,7 @@ impl Axio {
             reader.set(&text, (9, "Terminal output"), usize::MAX, "", cx);
             self.find.output = Some(reader);
             self.find.surface = Some(Surface::Terminal);
-        } else if self.find.surface.is_none()
+        } else if self.finds_in().is_none()
             || (opening
                 && !self.find.field.focused(window, cx)
                 && !self.find.replacement.as_ref().is_some_and(|field| {
