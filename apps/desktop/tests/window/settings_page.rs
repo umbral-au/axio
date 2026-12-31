@@ -803,7 +803,8 @@ pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     let way = there(cx, back).unwrap();
     assert!(way.right() < sides(cx)[0].left());
-    assert_eq!(sides(cx)[1].right(), at[1].right());
+    let (old, new) = (end(at[1], 100), end(sides(cx)[1], 110));
+    assert!((old - new).abs() < gpui::px(1.), "{old:?} and {new:?}");
     click(handle, cx, way.center(), 1);
     click(handle, cx, way.center(), 2);
     assert_eq!(
@@ -835,11 +836,18 @@ pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(on(cx).as_deref(), Some(less));
 
     let mut wrong = quick_clicks(handle, cx).await;
+    wrong.extend(left_behind(handle, cx).await);
     wrong.extend(searched(handle, cx).await);
     assert!(wrong.is_empty(), "{wrong:#?}");
     super::covered::text_size(handle, cx, u64::from(text));
     super::pictures::act(handle, cx, Command::Close);
     eprintln!("Values in Settings passed.");
+}
+
+/// The right end of minus or plus. Its sign is in the middle of the button,
+/// which is 32 px wide at 100 %.
+fn end(sign: gpui::Bounds<gpui::Pixels>, percent: u64) -> gpui::Pixels {
+    sign.center().x + gpui::px(0.16 * percent as f32)
 }
 
 /// Larger text can move a button away from under the pointer. Quick clicks at
@@ -885,7 +893,7 @@ async fn quick_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<Stri
                     wrong.push(format!("{what} stopped at {now} %"));
                 }
                 // The end of the line, whatever the size.
-                if name == "Larger" && (first.right() - last.right()).abs() > px(1.) {
+                if name == "Larger" && (end(first, from) - end(last, now)).abs() > px(1.) {
                     wrong.push(format!("{what} left the end of its line"));
                 }
             }
@@ -896,6 +904,81 @@ async fn quick_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<Stri
         .unwrap();
     super::covered::text_size(handle, cx, 100);
     crate::runner::prepare_viewport(window, before, cx).await;
+    wrong
+}
+
+/// Quick clicks go on with a step only while the page is still the same. Minus
+/// has left the pointer by then, so it can't take the next one itself.
+async fn left_behind(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
+    use super::interaction::click;
+    let now = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| (app.text_size.percent(), app.unwrapped))
+            .unwrap()
+    };
+    let mut wrong = Vec::new();
+    for (name, from, clicks, way) in [
+        ("Larger", 100, 1, "another search"),
+        ("Smaller", 150, 3, "another search"),
+        ("Smaller", 150, 3, "another section"),
+        ("Smaller", 150, 3, "a list"),
+    ] {
+        let id = gpui::ElementId::from(format!("setting-{name} text"));
+        let look = settings::Command::Section("Look");
+        super::pictures::act(handle, cx, Command::Settings(look));
+        super::covered::text_size(handle, cx, from);
+        let place = crate::runner::drawn(handle, cx, &id).unwrap().center();
+        let read = crate::question::READ;
+        cx.background_executor().timer(read).await;
+        for count in 1..=clicks {
+            click(handle, cx, place, count);
+        }
+        let before = now(cx);
+        if name == "Smaller" {
+            let at = crate::runner::drawn(handle, cx, &id).unwrap();
+            let edge = at.center().x - gpui::px(0.16 * f32::from(before.0));
+            assert!(edge > place.x, "{at:?} is still under {place:?}");
+        }
+        match way {
+            "another search" => {
+                handle
+                    .update(cx, |app, w, cx| {
+                        app.focus_settings_search(w, cx);
+                        let search = &app.settings_page().unwrap().search;
+                        search.set("wrap", settings::SEARCH, 4, "", cx);
+                    })
+                    .unwrap();
+                draw(handle, cx);
+            }
+            "another section" => {
+                handle
+                    .update(cx, |app, w, cx| {
+                        w.focus(&app.settings_page().unwrap().sections.focus, cx)
+                    })
+                    .unwrap();
+                draw(handle, cx);
+                list_key(handle, cx, "down");
+                list_key(handle, cx, "enter");
+            }
+            _ => {
+                super::pictures::act(handle, cx, Command::Commands);
+                list_key(handle, cx, "escape");
+            }
+        }
+        draw(handle, cx);
+        let section = handle
+            .read_with(cx, |app, _| app.settings_page().unwrap().section)
+            .unwrap();
+        assert_eq!(section != "Look", way == "another section", "{way}");
+        click(handle, cx, place, clicks + 1);
+        eprintln!("{name}, then {way}: {before:?}, {:?}", now(cx));
+        if u64::from(before.0) == from || now(cx) != before {
+            wrong.push(format!("{name} went on after {way}"));
+        }
+    }
+    let look = settings::Command::Section("Look");
+    super::pictures::act(handle, cx, Command::Settings(look));
+    super::covered::text_size(handle, cx, 100);
     wrong
 }
 

@@ -30,9 +30,10 @@ pub(crate) struct SettingsPage {
     moved: question::Since,
     /// The same after a step of the text size, which moves most rows a little.
     shifted: question::Since,
-    /// The step that the last click took. Quick clicks after it go on with it,
-    /// for larger text can move its button away from under the pointer.
-    pub(super) stepping: Option<crate::Command>,
+    /// The step that the last click took, with the section and the search it was
+    /// in. Quick clicks after it go on with it there, for larger text can move
+    /// its button away from under the pointer.
+    stepping: Option<(crate::Command, &'static str, String)>,
     outside: Outside,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
@@ -236,20 +237,25 @@ impl Axio {
         let Some(state) = self.settings_page_mut() else {
             return;
         };
-        if event.click_count < 2 || event.button != gpui::MouseButton::Left {
-            state.stepping = None;
-        } else if let Some(cmd) = state.stepping.clone() {
-            cx.stop_propagation();
-            window.prevent_default();
-            let goes_on = match cmd {
-                crate::Command::LargerText => self.text_size.step(true) != self.text_size,
-                crate::Command::SmallerText => self.text_size.step(false) != self.text_size,
-                _ => self.layout.can(&cmd, window.viewport_size()),
-            };
-            if goes_on && !self.decision_pending(window) {
-                self.press_setting(cmd.clone(), window, cx);
-                self.stepped(&cmd, window, cx);
-            }
+        let quick = event.click_count > 1 && event.button == gpui::MouseButton::Left;
+        state.stepping.take_if(|(_, section, search)| {
+            !quick || *section != state.section || *search != state.search.text()
+        });
+        let Some((cmd, ..)) = state.stepping.clone() else {
+            return;
+        };
+        // The press itself steps. The button that is under it now gets neither
+        // the press nor its release.
+        cx.stop_propagation();
+        window.prevent_default();
+        let goes_on = match cmd {
+            crate::Command::LargerText => self.text_size.step(true) != self.text_size,
+            crate::Command::SmallerText => self.text_size.step(false) != self.text_size,
+            _ => self.layout.can(&cmd, window.viewport_size()),
+        };
+        if goes_on && !self.decision_pending(window) {
+            self.press_setting(cmd.clone(), window, cx);
+            self.stepped(&cmd, true, window, cx);
         }
     }
 
@@ -259,6 +265,7 @@ impl Axio {
     pub(super) fn stepped(
         &mut self,
         cmd: &crate::Command,
+        clicked: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -278,7 +285,8 @@ impl Axio {
             }
         }
         if let Some(state) = self.settings_page_mut() {
-            state.stepping = beside.is_none().then(|| cmd.clone());
+            state.stepping = (clicked && beside.is_none())
+                .then(|| (cmd.clone(), state.section, state.search.text()));
             if beside.is_some() {
                 state.came = question::Since::now();
             }
@@ -308,6 +316,9 @@ impl Axio {
         }) = &mut self.page
         {
             state.came.covered(under);
+            if under {
+                state.stepping = None;
+            }
         }
     }
 

@@ -210,10 +210,10 @@ fn recent(handle: WindowHandle<Axio>, cx: &AsyncApp) -> usize {
     handle.read_with(cx, |app, _| app.recent.len()).unwrap()
 }
 
-/// Remembers every open project through its row.
 /// Words that only the rows have which forget a project.
 const SHORTCUT: &str = "remove this shortcut";
 
+/// Remembers every open project through its row.
 async fn remember(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let projects = handle.read_with(cx, |app, _| app.projects.len()).unwrap();
     for project in 1..projects {

@@ -252,7 +252,7 @@ fn pressed(entry: Stateful<Div>, setting: &Row, cx: &mut Context<Axio>) -> State
                 }
                 app.press_setting(cmd.clone(), window, cx);
                 if step.is_some() {
-                    app.stepped(&cmd, window, cx);
+                    app.stepped(&cmd, !event.is_keyboard(), window, cx);
                 }
             }),
         )
