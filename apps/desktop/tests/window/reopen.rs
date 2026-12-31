@@ -1809,8 +1809,15 @@ async fn project_results(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &s
     #[cfg(target_os = "macos")]
     {
         accessible(handle, cx, "Project results · 3 of 3");
-        accessible(handle, cx, "Next project result, F4");
-        accessible(handle, cx, "Previous project result, Shift F4");
+        // What a tip shows is also said, the keys after the name.
+        for (name, keys) in [
+            ("Next project result", "F4"),
+            ("Previous project result", "Shift F4"),
+            ("Hide sidebar", "Command B"),
+        ] {
+            let said = accessible(handle, cx, name);
+            assert_eq!(said["description"], keys, "{name}");
+        }
     }
     key(cx, search);
     results(handle, cx, 3, 2).await;

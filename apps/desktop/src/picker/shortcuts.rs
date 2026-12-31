@@ -149,46 +149,6 @@ fn scope(context: &str) -> &str {
     }
 }
 
-fn stroke(key: &gpui::KeybindingKeystroke) -> (String, String) {
-    let m = key.modifiers();
-    let mut raw = if m.platform {
-        String::from("cmd-")
-    } else {
-        String::new()
-    };
-    let mut label = String::new();
-    for (active, name, mac, pc) in [
-        (m.control, "ctrl-", "⌃", "Ctrl+"),
-        (m.alt, "alt-", "⌥", "Alt+"),
-        (m.shift, "shift-", "⇧", "Shift+"),
-        (m.platform, "", "⌘", "Super+"),
-    ] {
-        if active {
-            raw.push_str(name);
-            label.push_str(keys::hint(mac, pc));
-        }
-    }
-    let key = key.key();
-    raw.push_str(key);
-    if matches!(key, "pageup" | "pagedown") {
-        label.push_str(if key == "pageup" {
-            "Page Up"
-        } else {
-            "Page Down"
-        });
-        return (label, raw);
-    }
-    if key == "-" {
-        raw.push_str(" minus");
-    }
-    let mut letters = key.chars();
-    if let Some(first) = letters.next() {
-        label.push(first.to_ascii_uppercase());
-        label.push_str(letters.as_str());
-    }
-    (label, raw)
-}
-
 impl Shortcuts {
     /// `sends` is whether Return sends from the message box.
     pub(super) fn rows(sends: bool) -> Rows {
@@ -207,7 +167,8 @@ impl Shortcuts {
             if context == prompt::send_key::CONTEXT && !sends {
                 continue;
             }
-            let (labels, raw): (Vec<_>, Vec<_>) = binding.keystrokes().iter().map(stroke).unzip();
+            let (labels, raw): (Vec<_>, Vec<_>) =
+                binding.keystrokes().iter().map(keys::stroke).unzip();
             let mut entry = Entry::new(
                 format!("{name} · {}", scope(&context)),
                 "",

@@ -23,10 +23,15 @@ impl Axio {
             .px(px(11.))
             .gap(px(4.))
             .when(!self.layout.sidebar, |h| {
-                h.pl(px(82.)).child(
-                    button("reopen", "", Icon::Sidebar, Command::Sidebar, cx)
-                        .aria_label("Show sidebar"),
-                )
+                let show = Command::Sidebar;
+                h.pl(px(82.)).child(named_button(
+                    "reopen",
+                    "",
+                    "Show sidebar",
+                    Icon::Sidebar,
+                    show,
+                    cx,
+                ))
             })
     }
 
@@ -69,9 +74,13 @@ impl Axio {
                 }
                 Page::Settings(_) => div().into_any_element(),
             })
-            .child(
-                button("page-close", "", Icon::Close, Command::Close, cx)
-                    .aria_label(format!("Close {title}")),
-            )
+            .child(named_button(
+                "page-close",
+                "",
+                format!("Close {title}"),
+                Icon::Close,
+                Command::Close,
+                cx,
+            ))
     }
 }

@@ -112,3 +112,28 @@ Lists share one frame, with a text field above the rows. The
 The files in [tests/tables](../../../apps/desktop/tests/tables/mod.rs) list the
 commands, rows, keys and lists that a person sees. They change only if a person
 should see something else.
+
+## Names and movement
+
+Two small files in [ui](../../../apps/desktop/src/ui.rs) do this for every control:
+
+- [tip.rs](../../../apps/desktop/src/ui/tip.rs) gives a control its spoken name and shows
+  that name with the command's keys after a short wait. Write
+  `tip(button(…), "Hide sidebar", &Command::Sidebar, cx)` and no `aria_label` of its own.
+  The keys come from the bindings, through `shown` in
+  [keys/shown.rs](../../../apps/desktop/src/keys/shown.rs), so no text repeats them. They are
+  the ones that run the command where the keyboard is, and none if it has none there. A new
+  command with keys needs a line in `action` there, and a test fails without it.
+  A button that shows only a picture is a `named_button("find-next", "", "Next match", …)`,
+  which adds the tip, and a test fails for a plain `button` without a text. With a text, it
+  only has a tip while its command has keys, and so does a control given to `keys_tip`.
+  For a label that runs no command, `label_tip(label, "50 of 100 pages", cx)` shows those
+  words in the same way and has them read after the label's own text. `words_tip` does that for
+  a control that has its name already, such as Send, whose tip says both keys of the message box.
+- [motion.rs](../../../apps/desktop/src/ui/motion.rs) moves what opens and closes. Use
+  `glide(name, open, still, element, draw)`, where `draw` places the element for a value
+  from 0 to 1. State changes at once and only the picture follows, so a click never waits.
+  Give the rest of the window its final size in the first frame. Otherwise the terminal
+  changes its size with every step. Nothing moves in window trials, while a request or
+  question waits, or with less movement set in the system. Linux has no such setting that
+  Axio can read, so nothing moves there.

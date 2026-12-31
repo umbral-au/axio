@@ -640,7 +640,7 @@ impl Render for Decision {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::keys;
 
@@ -679,7 +679,7 @@ mod tests {
     }
 
     // The files in which `finds` says yes. Their text comes without spaces.
-    fn found_in(
+    pub(crate) fn found_in(
         folders: &[&str],
         finds: impl Fn(&std::path::Path, &str) -> bool,
     ) -> Vec<std::path::PathBuf> {

@@ -436,6 +436,7 @@ impl Axio {
             }
         })
         .detach();
+        ui::motion::follow_system(window, cx);
         cx.observe_window_activation(window, Self::switched_window)
             .detach();
         Self::end_with_other_keys(&editor, window, cx);
@@ -643,13 +644,7 @@ impl Axio {
             tabs_scroll: gpui::ScrollHandle::default(),
             strip_scroll: gpui::ScrollHandle::default(),
             shelf: pictures::Shelf::new(cx),
-            layout: layout::Sizes {
-                dock_width: None,
-                sidebar: true,
-                sidebar_chosen: true,
-                sidebar_width: px(242.),
-                terminal_height: None,
-            },
+            layout: Default::default(),
             choices: Default::default(),
             unwrapped: false,
             quiet: false,

@@ -156,20 +156,19 @@ impl Axio {
                     } else {
                         ""
                     };
-                    s.child(
-                        button(
-                            "send-worktree",
-                            label,
-                            Icon::Branch,
-                            Command::Worktrees(worktrees::Command::Send),
-                            cx,
-                        )
-                        .aria_label("Send in a new worktree"),
-                    )
+                    s.child(named_button(
+                        "send-worktree",
+                        label,
+                        "Send in a new worktree",
+                        Icon::Branch,
+                        Command::Worktrees(worktrees::Command::Send),
+                        cx,
+                    ))
                 },
             )
             .child(if a.running() {
-                stop_button(DANGER, "stop", "Stop", cx)
+                let stop = Command::Turns(turns::Command::Stop);
+                keys_tip(stop_button(DANGER, "stop", "Stop", cx), "Stop", &stop, cx)
             } else if work.active_count() > 1 {
                 button_in(
                     RUNNING,
@@ -191,9 +190,11 @@ impl Axio {
                     cx,
                 )
             } else if p.chat().note.trim().is_empty() {
-                row()
+                let label = row();
+                #[cfg(feature = "navigation-trial")]
+                let label = label.on_children_prepainted(runner::watch("send-empty".into()));
+                let label = label
                     .id("send-empty")
-                    .role(Role::Label)
                     .aria_label("Send · type a prompt first")
                     .h(px(32.))
                     .px(px(10.))
@@ -202,9 +203,10 @@ impl Axio {
                     .bg(SURFACE_DISABLED)
                     .text_color(TEXT_MUTED)
                     .child(icon(Icon::Up))
-                    .child("Send")
+                    .child("Send");
+                label_tip(label, self.send_tip(), cx)
             } else {
-                button_in(
+                let send = button_in(
                     PRIMARY,
                     "send",
                     "Send",
@@ -223,7 +225,8 @@ impl Axio {
                         "Send for confirmation"
                     },
                     self.send_said()
-                ))
+                ));
+                words_tip(send, self.send_tip(), cx)
             });
         controls
     }

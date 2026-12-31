@@ -51,6 +51,26 @@ pub(crate) fn button(
     button_in(None, id, label, glyph, cmd, cx)
 }
 
+/// A button with a tip, if it shows only a picture or has keys that its text does not name. `name` says
+/// what it does, also to a screen reader. `label` is the text it shows, which is empty for a picture.
+pub(crate) fn named_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<String>,
+    name: impl Into<gpui::SharedString>,
+    glyph: impl Into<Option<Icon>>,
+    cmd: Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    let label = label.into();
+    let picture = label.is_empty();
+    let control = button(id, label, glyph, cmd.clone(), cx);
+    if picture {
+        tip(control, name, &cmd, cx)
+    } else {
+        keys_tip(control, name, &cmd, cx)
+    }
+}
+
 pub(crate) fn button_in(
     fill: impl Into<Option<Fill>>,
     id: impl Into<gpui::ElementId>,
@@ -188,7 +208,7 @@ pub(super) fn placed(
     }
 }
 
-// A small button inside a row that does something itself.
+// A small picture inside a row that does something itself.
 pub(super) fn row_action(
     id: &'static str,
     label: String,
@@ -196,10 +216,10 @@ pub(super) fn row_action(
     cmd: Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    row()
+    let action = cmd.clone();
+    let control = row()
         .id(id)
         .role(Role::Button)
-        .aria_label(label)
         .h(px(24.))
         .px(px(4.))
         .flex_shrink_0()
@@ -214,6 +234,118 @@ pub(super) fn row_action(
         })
         .on_click(cx.listener(move |app, _, window, cx| {
             cx.stop_propagation();
-            app.act(cmd.clone(), window, cx);
-        }))
+            app.act(action.clone(), window, cx);
+        }));
+    tip(control, label, &cmd, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::decision::tests::found_in;
+
+    // What `button`, `button_in`, `stop_button` and `face` get in each call, one text for each argument.
+    fn calls(text: &str) -> Vec<(usize, Vec<String>)> {
+        let mut calls = vec![];
+        let names = ["button", "face"].map(|name| text.match_indices(name));
+        for (at, name) in names.into_iter().flatten() {
+            let before = text[..at].strip_suffix("stop_").unwrap_or(&text[..at]);
+            let named = before.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+            let rest = &text[at + name.len()..];
+            let Some(rest) = rest.strip_prefix("_in").unwrap_or(rest).strip_prefix('(') else {
+                continue;
+            };
+            if named {
+                continue;
+            }
+            let (mut depth, mut quoted) = (0, false);
+            let mut parts = vec![String::new()];
+            for c in rest.chars() {
+                match c {
+                    '"' => quoted = !quoted,
+                    '(' | '[' | '{' if !quoted => depth += 1,
+                    ')' | ']' | '}' if !quoted && depth == 0 => break,
+                    ')' | ']' | '}' if !quoted => depth -= 1,
+                    ',' if !quoted && depth == 0 => {
+                        parts.push(String::new());
+                        continue;
+                    }
+                    _ => {}
+                }
+                parts.last_mut().unwrap().push(c);
+            }
+            calls.push((at, parts));
+        }
+        calls.sort_by_key(|(at, _)| *at);
+        calls
+    }
+
+    #[test]
+    fn a_button_that_can_be_only_a_picture_has_a_tip() {
+        let pictures = |text: &str| -> Vec<String> {
+            // The text can come from a name that is given before.
+            let given = |at: usize, part: &str| {
+                let before = text[..at].rsplit_once(&format!("let{part}="));
+                let given = before.and_then(|(_, rest)| rest.split(';').next());
+                given.is_some_and(|given| given.contains(r#"{""}"#))
+            };
+            let picture = |at: usize, part: &String| {
+                part == r#""""# || part.contains(r#"{""}"#) || given(at, part)
+            };
+            let calls = calls(text).into_iter();
+            let calls = calls.filter(|(at, parts)| parts.iter().any(|part| picture(*at, part)));
+            calls
+                .map(|(_, parts)| parts.into_iter().find(|part| part.contains('"')).unwrap())
+                .collect()
+        };
+        for (call, id) in [
+            (r#"button("a","",Icon::Up,cmd,cx)"#, Some(r#""a""#)),
+            (
+                r#"button_in(FILL,"b",ifsmall{""}else{"B"},None,cmd,cx)"#,
+                Some(r#""b""#),
+            ),
+            (
+                r#"letshort=ifsmall{""}else{"E"};button("e",short,None,cmd,cx)"#,
+                Some(r#""e""#),
+            ),
+            (r#"named_button("c","","Name",Icon::Up,cmd,cx)"#, None),
+            (r#"button("d","D,(b",Icon::Up,cmd,cx).child("")"#, None),
+        ] {
+            assert_eq!(pictures(call).first().map(String::as_str), id, "{call}");
+        }
+        // No tip lies over a request, and the voice row belongs to a conversation.
+        let apart = [
+            (
+                "ui/turn.rs",
+                vec![
+                    r#"own("allow-command")"#,
+                    r#""stop""#,
+                    r#""back-chat""#,
+                    r#"own("decline-note")"#,
+                ],
+            ),
+            ("ui/questions.rs", vec![r#""stop""#]),
+            // The examples above.
+            ("ui/buttons.rs", vec![r#""a""#, r#""b""#, r#""e""#]),
+            (
+                "voice/controls.rs",
+                vec![
+                    r#""agent-mode""#,
+                    r#""reply-voice""#,
+                    r#""silence""#,
+                    r#""ask-text""#,
+                ],
+            ),
+        ];
+        found_in(&["src"], |path, text| {
+            let known = apart.iter().find(|(file, _)| path.ends_with(file));
+            let known = known.map(|(_, ids)| ids.clone()).unwrap_or_default();
+            assert_eq!(
+                pictures(text),
+                known,
+                "{} shows only a picture",
+                path.display()
+            );
+            false
+        });
+    }
 }

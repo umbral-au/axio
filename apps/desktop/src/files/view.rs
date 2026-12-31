@@ -1,7 +1,7 @@
 use crate::*;
 use gpui::{AnyElement, Div, FontWeight, div};
 use theme::*;
-use ui::{Icon, button, button_in, column, dot, muted, row};
+use ui::{Icon, button, button_in, column, dot, keys_tip, muted, named_button, row};
 
 pub(crate) fn tab_titles(tabs: &[String]) -> Vec<String> {
     // Project paths always use '/'. Count component suffixes once for the
@@ -67,19 +67,14 @@ impl Axio {
             .px(px(7.))
             .bg(SURFACE_PANEL)
             .child(strip)
-            .child(
-                button(
-                    "close-file",
-                    "Close file",
-                    Icon::Close,
-                    Command::Files(files::Command::Close),
-                    cx,
-                )
-                .aria_label(format!(
-                    "Close file {}",
-                    p.active.as_deref().unwrap_or_default()
-                )),
-            )
+            .child(named_button(
+                "close-file",
+                "Close file",
+                format!("Close file {}", p.active.as_deref().unwrap_or_default()),
+                Icon::Close,
+                Command::Files(files::Command::Close),
+                cx,
+            ))
     }
 
     pub(crate) fn file(
@@ -117,7 +112,7 @@ impl Axio {
         // button must fit without squeezing Save outside the pane.
         let show_icons = width >= px(184. + 210. * self.text_size.factor());
         let action = |id: &'static str, label: &'static str, glyph, cmd, cx: &mut Context<Self>| {
-            button(id, label, show_icons.then_some(glyph), cmd, cx)
+            named_button(id, label, label, show_icons.then_some(glyph), cmd, cx)
                 .when(!show_icons, |s| s.px(px(4.)))
         };
         let info = if self.project().review {
@@ -243,13 +238,12 @@ impl Axio {
                     ))
                     .when(b.dirty() && b.conflict.is_none(), |s| {
                         let glyph = show_icons.then_some(Icon::Save);
+                        let save = Command::Files(files::Command::Save);
                         s.child(
-                            button_in(
-                                PRIMARY,
-                                "save",
+                            keys_tip(
+                                button_in(PRIMARY, "save", "Save", glyph, save.clone(), cx),
                                 "Save",
-                                glyph,
-                                Command::Files(files::Command::Save),
+                                &save,
                                 cx,
                             )
                             .when(!show_icons, |s| s.px(px(4.))),
@@ -331,14 +325,14 @@ impl Axio {
                         if self.project().review {
                             muted(label).into_any_element()
                         } else {
-                            button(
+                            named_button(
                                 "go-to-line",
                                 label,
+                                format!("Go to line and column, {at}"),
                                 show_icons.then_some(Icon::Location),
                                 Command::Files(files::Command::GoToLine),
                                 cx,
                             )
-                            .aria_label(format!("Go to line and column, {at}"))
                             .text_size(type_size(12.))
                             .px(px(3.))
                             .into_any_element()
