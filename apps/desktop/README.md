@@ -4,9 +4,12 @@ Ask about your project, review proposed edits and run checks in one window.
 This experimental source build includes the Axio CLI from the same checkout.
 It leaves installed commands alone. There is also a
 [Mac app to download](../../README.md#axio-desktop-on-a-mac). Its version,
-`0.1.0-alpha.4`, has no [spoken replies, voice
-conversations](docs/voice.md#local-voice-in-the-regular-app) or sample project. This
-guide describes the newest source, which can have more.
+`0.1.0-alpha.3`, has no [spoken replies, voice
+conversations](docs/voice.md#local-voice-in-the-regular-app) or sample project, and it
+can't [remove a worktree](docs/worktrees.md#remove-a-worktree) or [set up new
+ones](docs/worktrees.md#set-up-new-worktrees). In its message box Return makes a new
+line, and [Return sends](docs/chats.md#choose-what-return-does) only from
+`0.1.0-alpha.4` on. This guide describes the newest source, which can have more.
 
 | To try | Start here |
 | --- | --- |
