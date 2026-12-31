@@ -95,8 +95,12 @@ impl Axio {
                     px(-54.)
                 };
                 self.layout.terminal_height = Some(ui::clamp_height(height, current + step));
+                self.keep(&["terminal"]);
             }
-            Command::Reset => self.layout.terminal_height = None,
+            Command::Reset => {
+                self.layout.terminal_height = None;
+                self.keep(&["terminal"]);
+            }
             Command::Taller | Command::Shorter => self.tell(keys::hint(
                 "Open the terminal with ⌘J.",
                 "Open the terminal with Ctrl+J.",
@@ -131,6 +135,7 @@ impl Axio {
                 } else {
                     "New terminals will load your shell startup files."
                 });
+                self.keep(&["bare_shell"]);
             }
         }
     }

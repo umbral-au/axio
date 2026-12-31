@@ -186,22 +186,12 @@ impl Section {
         );
     }
 
-    fn keep_preferences(&mut self) {
+    fn reset(&mut self) {
         self.add(
-            if cfg!(feature = "voice-local") {
-                "Save window, editor and voice preferences"
-            } else {
-                "Save window, editor and dictation preferences"
-            },
-            "Use these preferences when you open a new window.",
-            "New windows",
-            Command::Settings(settings::Command::SavePreferences),
-        );
-        self.add(
-            "Clear saved preferences",
-            "Forget saved preferences, the last model and notification choices.",
-            "New windows",
-            Command::Settings(settings::Command::ClearPreferences),
+            "Reset settings…",
+            "Go back to the defaults. Chats, keys and drafts stay.",
+            "Asks first",
+            Command::Settings(settings::Command::Reset),
         );
     }
 
@@ -523,12 +513,12 @@ impl Axio {
         self.add_return_key(&mut |label, value, command| {
             section.add(
                 label,
-                "Choose whether it sends your message or makes a new line. Save preferences to use it in new windows.",
+                "Choose whether it sends your message or makes a new line.",
                 value,
                 command,
             );
         });
-        section.keep_preferences();
+        section.reset();
         section.add(
             "Open where I left off…",
             "Choose whether to reopen your projects and chats on launch.",

@@ -4,9 +4,9 @@ use super::*;
 fn commands_visit_settings_without_running_the_selected_action() {
     let mut commands = picker::Picker::commands(true);
     let mut section = Section::new("General");
-    section.keep_preferences();
+    section.reset();
     commands.rows.link_settings(vec![section]);
-    for name in ["Reset window layout", "Clear saved preferences"] {
+    for name in ["Reset window layout", "Reset settings…"] {
         commands.search(name);
         assert!(
             matches!(
@@ -98,22 +98,36 @@ fn settings_name_the_selected_agent_without_offering_axios_reasoning() {
 }
 
 #[test]
-fn saving_and_clearing_keep_their_own_commands() {
+fn resetting_asks_first() {
     let mut general = Section::new("General");
-    general.keep_preferences();
-    let [save, clear] = general.rows.as_slice() else {
-        panic!("expected one save and one clear action");
+    general.reset();
+    let [reset] = general.rows.as_slice() else {
+        panic!("expected one row");
     };
-    assert!(save.label.starts_with("Save window, editor and "));
+    assert_eq!(reset.label, "Reset settings…");
     assert!(matches!(
-        save.command,
-        Command::Settings(settings::Command::SavePreferences)
+        reset.command,
+        Command::Settings(settings::Command::Reset)
     ));
-    assert_eq!(clear.label, "Clear saved preferences");
-    assert!(matches!(
-        clear.command,
-        Command::Settings(settings::Command::ClearPreferences)
-    ));
+}
+
+/// The key has one name on a Mac and another one elsewhere, and a search looks
+/// at every word of a row.
+#[test]
+fn a_search_for_the_key_that_sends_finds_only_its_own_row() {
+    for key in ["Return key", "Enter key"] {
+        let [mut chat, mut look, mut accounts, mut general] =
+            ["Chat", "Look", "Sign-in and keys", "General"].map(Section::new);
+        chat.chat(&agent::Agent::default(), false);
+        look.text_size(100);
+        accounts.accounts(None);
+        general.add(key, "", "", Command::Settings(settings::Command::ReturnKey));
+        general.reset();
+        let sections = [chat, look, accounts, general];
+        let found = sections.iter().flat_map(|s| s.results("", key));
+        let labels: Vec<_> = found.map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, [key]);
+    }
 }
 
 #[test]

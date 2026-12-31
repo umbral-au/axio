@@ -20,8 +20,7 @@ Axio never sends them for you.
 | Windows | Right Ctrl | Ctrl+Space |
 | Linux | Ctrl+Space | None |
 
-Change it under **Settings → Voice → Dictation key** and save your preferences to
-keep it for new windows. macOS can use Ctrl+Space itself, often to switch
+Change it under **Settings → Voice → Dictation key**. macOS can use Ctrl+Space itself, often to switch
 the input source. Settings says so when it does. The key only works where
 you write a draft, so the built-in terminal still receives Ctrl+Space.
 
@@ -94,8 +93,7 @@ of one. It leaves out "um" and "uh" and changes nothing else you said.
 | "new line", "new paragraph" | A line break or an empty line |
 | "Fix the header, scratch that, fix the footer" | "Fix the footer". The part since the last pause goes. |
 
-Change the rest in **Settings**. Save your preferences to keep the first
-two for new windows. Your words are kept at once.
+Change the rest in **Settings**.
 
 - **Dictation style** switches from sentences to commands and code. Axio
   then writes only what you say, with symbols by name. "cargo test dash
@@ -370,5 +368,4 @@ to **Short** for about 180 characters of speech instead of the standard
 When your input supports interruption and local echo control is available,
 turn off **Speak to interrupt replies**
 to keep the microphone off during playback. **Speak now** still lets you
-cut a reply short. The next conversation uses your choice. Save preferences
-in Settings to reuse these choices in new windows.
+cut a reply short. The next conversation uses your choice.

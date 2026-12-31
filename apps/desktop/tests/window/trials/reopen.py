@@ -34,6 +34,8 @@ def run(ctx):
                         timeout=90)
         verify(run)
         if option == "--test-save":
+            # Sizes come back with the project only for somebody who never chose any.
+            (state / "desktop/preferences/local/settings.json").unlink()
             resume = run_trial([app.resolve(), "--window-trial", "-", "--test-resume"], cwd=ctx.root,
                                env=dict(os.environ, AXIO_DIR=str(state), AXIO_TEST_ENGINE=str(ctx.engine.resolve())),
                                timeout=45)

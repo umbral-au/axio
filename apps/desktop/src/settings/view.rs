@@ -216,6 +216,8 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                     || !app.settings_open()
                     || app.decision_pending(window)
                     || (event.is_keyboard() && !app.chose_a_setting(cx))
+                    // The rows can have moved since the button went down.
+                    || (!event.is_keyboard() && !app.settings_settled())
                     || (event.click_count() > 1
                         && !matches!(cmd, crate::Command::Wider | crate::Command::Narrower))
                 {
