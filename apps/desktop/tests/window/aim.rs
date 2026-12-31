@@ -4,6 +4,7 @@
 use super::keyboard::{asked, by_reader, command, enter, named, walk, withdrawn};
 use super::pictures::{paste, picture, png, waiting};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::agent::Answer;
 use crate::keys::hint;
 use crate::project::FollowUp;
 use crate::runner::stand_in::{Turn, act, ready, until};
@@ -99,6 +100,31 @@ impl Aim {
         self.draw(cx);
     }
 
+    /// Without a message the window draws no conversation, and nothing there
+    /// can have the keyboard.
+    fn answered(&self, cx: &mut AsyncApp) {
+        self.update(cx, |app, _, _| {
+            let mut answer = Answer::default();
+            (answer.prompt, answer.status) = ("Look at the tide".into(), "Complete");
+            answer.text = "It is low.".into();
+            app.project_mut().chat_mut().agent.history.push(answer);
+            app.sync_transcript();
+        });
+        self.draw(cx);
+    }
+
+    fn keyboard(&self, cx: &mut AsyncApp) -> &'static str {
+        self.update(cx, |app, w, cx| {
+            if app.transcript.focused(w, cx) {
+                "conversation"
+            } else if app.editor.focused(w, cx) {
+                "message box"
+            } else {
+                "elsewhere"
+            }
+        })
+    }
+
     async fn wait(&self, ms: u64, cx: &mut AsyncApp) {
         let timer = cx.background_executor().timer(Duration::from_millis(ms));
         timer.await;
@@ -119,6 +145,7 @@ impl Aim {
     /// The shortcut of the file closes it, and Send comes to where somebody
     /// clicks in the file. These steps wait in earnest. Says where Send is.
     async fn uncovered(&mut self, cx: &mut AsyncApp) -> Point<Pixels> {
+        self.answered(cx);
         self.draft("Low tide words", cx);
         self.cover(cx);
         list_key(self.handle, cx, CLOSE);
@@ -155,7 +182,7 @@ impl Aim {
     }
 
     /// What comes instead of a click there, or right after it.
-    fn uncovered_then(&mut self, send: Point<Pixels>, cx: &mut AsyncApp) {
+    async fn uncovered_then(&mut self, send: Point<Pixels>, cx: &mut AsyncApp) {
         self.cover(cx);
         list_key(self.handle, cx, CLOSE);
         by_reader(self.handle, cx, send);
@@ -165,10 +192,12 @@ impl Aim {
             (MouseButton::Left, true, "space"),
             (MouseButton::Left, true, "enter"),
             (MouseButton::Right, true, "space"),
-            (MouseButton::Right, false, "enter"),
+            (MouseButton::Right, true, "enter"),
+            (MouseButton::Right, false, ""),
         ] {
             self.cover(cx);
             list_key(self.handle, cx, CLOSE);
+            self.update(cx, |app, w, cx| app.focus_editor(w, cx));
             self.draw(cx);
             if !early {
                 look();
@@ -176,21 +205,28 @@ impl Aim {
             for down in [true, false] {
                 self.mouse(button, send, down, cx);
             }
-            self.draw(cx);
-            let place = self.update(cx, |app, w, cx| {
-                let conversation = app.transcript.focused(w, cx);
-                (
-                    conversation,
-                    app.editor.focused(w, cx),
-                    app.focus.is_focused(w),
-                )
-            });
-            list_key(self.handle, cx, key);
-            let draft = self.update(cx, |app, _, _| app.editor.text());
-            eprintln!("Conversation, message box, window: {place:?}, then {draft:?}");
-            let kept = !self.sent(cx) && draft == "Low tide words";
-            let what = format!("{button:?} on Send, early: {early}, then {key}");
-            self.expect(&what, kept);
+            let sent = self.sent(cx);
+            let what = format!("{button:?} on Send, early: {early}");
+            let has = self.keyboard(cx);
+            let wanted = if early { "conversation" } else { "message box" };
+            self.expect(
+                &format!("{what}: the {has} has the keyboard"),
+                has == wanted,
+            );
+            self.expect(&format!("{what}: nothing is sent"), !sent);
+            if !early {
+                continue;
+            }
+            // In the message box Return would do nothing for 0.7 seconds anyway.
+            for when in ["at once", "after a while"] {
+                if when != "at once" {
+                    self.wait(800, cx).await;
+                }
+                list_key(self.handle, cx, key);
+                let draft = self.update(cx, |app, _, _| app.editor.text());
+                let kept = !self.sent(cx) && draft == "Low tide words";
+                self.expect(&format!("{what}, then {key} {when}"), kept);
+            }
         }
         self.update(cx, |app, _, _| app.layout.sidebar = false);
         self.draw(cx);
@@ -222,7 +258,8 @@ impl Aim {
         self.expect("Send that moved by a line", sent);
     }
 
-    /// Hold the left button on Send, then press and release the right one.
+    /// Hold the left button on Send and press the right one. Neither counts if
+    /// the right one comes up first.
     fn both_buttons(&mut self, cx: &mut AsyncApp) {
         use MouseButton::{Left, Right};
         self.draft("Low tide", cx);
@@ -235,6 +272,14 @@ impl Aim {
         self.mouse(Left, at, false, cx);
         let kept = !early && !self.sent(cx);
         self.expect("Send with both buttons", kept);
+        for (button, down) in [(Left, true), (Right, true), (Left, false)] {
+            self.mouse(button, at, down, cx);
+        }
+        let sent = self.sent(cx);
+        self.expect("Send with both buttons, the left one up first", sent);
+        self.mouse(Right, at, false, cx);
+        let kept = !self.sent(cx);
+        self.expect("The right button that comes up after that", kept);
         self.click(at, cx);
         let sent = self.sent(cx);
         self.expect("Send after both buttons", sent);
@@ -246,21 +291,25 @@ impl Aim {
         self.draft("Low tide", cx);
         let first = self.update(cx, |app, _, _| chat(app));
         act(self.handle, cx, Command::Chats(chats::Command::New));
+        self.answered(cx);
         self.draft("High tide", cx);
         let second = self.update(cx, |app, _, _| chat(app));
         assert_ne!(first, second);
-        let show = |aim: &Self, (project, chat), cx: &mut AsyncApp| {
-            let show = chats::Command::Show(project, chat);
-            act(aim.handle, cx, Command::Chats(show));
+        // No frame comes without the button, which would start its time anew.
+        let show = |aim: &Self, (project, chat), manage, cx: &mut AsyncApp| {
+            let show = Command::Chats(chats::Command::Show(project, chat));
+            aim.update(cx, |app, w, cx| {
+                app.act(show, w, cx);
+                app.manage = manage;
+            });
+            aim.draw(cx);
         };
         let archived = |app: &Axio| app.projects[second.0].work.chats[second.1].archived;
         for id in ["send", "archive"] {
-            show(self, first, cx);
-            self.update(cx, |app, _, _| app.manage = id == "archive");
+            show(self, first, id == "archive", cx);
             let at = self.at(id, cx);
             look();
-            show(self, second, cx);
-            self.update(cx, |app, _, _| app.manage = id == "archive");
+            show(self, second, id == "archive", cx);
             assert_eq!(self.at(id, cx), at, "{id} is elsewhere");
             self.click(at.center(), cx);
             let sent = self.sent(cx);
@@ -533,7 +582,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     let send = aim.uncovered(cx).await;
     hold_clock();
-    aim.uncovered_then(send, cx);
+    aim.uncovered_then(send, cx).await;
     aim.moves(cx);
     aim.both_buttons(cx);
     aim.other_chat(cx);
