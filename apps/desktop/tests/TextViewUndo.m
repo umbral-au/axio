@@ -134,33 +134,93 @@ static CGFloat lineTop(void *view) {
     return [pane convertPoint:NSMakePoint(0, text.textContainerOrigin.y) fromView:text].y;
 }
 
-// The first and last row with ink, in points from the top of the view. A row
-// counts by the brightness of its own text: the edge of a grey letter is darker
-// than the edge of a white one that stands in the same place. Without any words
-// there is no such row.
-static NSPoint inkRows(void *view) {
-    NSView *pane = (__bridge NSView *)view;
+// What a picture of a view shows: the first and last row with ink, in points
+// from the top, the darkest and brightest green, and the brightest of each row.
+typedef struct {
+    NSPoint rows;
+    CGFloat scale, dark, bright;
+    NSArray<NSNumber *> *most;
+} Ink;
+
+// A row counts by the brightness of its own text: the edge of a grey letter is
+// darker than the edge of a white one that stands in the same place. Without
+// any words there is no such row.
+static Ink inkOf(NSView *pane) {
     NSBitmapImageRep *image = [pane bitmapImageRepForCachingDisplayInRect:pane.bounds];
     [pane cacheDisplayInRect:pane.bounds toBitmapImageRep:image];
     CGFloat scale = image.pixelsHigh / pane.bounds.size.height, dark = 1, bright = 0;
-    CGFloat most[image.pixelsHigh];
+    NSMutableArray<NSNumber *> *most = [NSMutableArray new];
     for (NSInteger y = 0; y < image.pixelsHigh; y++) {
-        most[y] = 0;
+        CGFloat row = 0;
         for (NSInteger x = 0; x < image.pixelsWide; x++) {
             CGFloat green = [image colorAtX:x y:y].greenComponent;
             dark = MIN(dark, green);
-            most[y] = MAX(most[y], green);
+            row = MAX(row, green);
         }
-        bright = MAX(bright, most[y]);
+        [most addObject:@(row)];
+        bright = MAX(bright, row);
     }
-    NSPoint rows = NSMakePoint(-1, -1);
-    if (bright < .4) return rows;
+    Ink ink = {NSMakePoint(-1, -1), scale, dark, bright, most};
+    if (bright < .4) return ink;
     for (NSInteger y = 0; y < image.pixelsHigh; y++) {
-        if (most[y] < dark + (bright - dark) * .4) continue;
-        if (rows.x < 0) rows.x = y / scale;
-        rows.y = y / scale;
+        if (most[y].doubleValue < dark + (bright - dark) * .4) continue;
+        if (ink.rows.x < 0) ink.rows.x = y / scale;
+        ink.rows.y = y / scale;
     }
-    return rows;
+    return ink;
+}
+
+// The words alone, in the font and colour of a field and at its place: drawn
+// like the hint, or by a layout manager like typed words.
+@interface Words : NSView
+@property(nonatomic) AxioTextView *like;
+@property(nonatomic) NSString *words;
+@property(nonatomic) BOOL laidOut;
+@end
+@implementation Words
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)rect {
+    [self.like.backgroundColor setFill];
+    NSRectFill(self.bounds);
+    NSDictionary *look = @{NSFontAttributeName: self.like.font, NSForegroundColorAttributeName: self.like.textColor};
+    NSPoint origin = self.like.textContainerOrigin;
+    if (!self.laidOut) {
+        [self.words drawAtPoint:NSMakePoint(9, origin.y) withAttributes:look];
+        return;
+    }
+    NSTextStorage *text = [[NSTextStorage alloc] initWithString:self.words attributes:look];
+    NSLayoutManager *layout = [NSLayoutManager new];
+    NSTextContainer *room = [[NSTextContainer alloc] initWithContainerSize:NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX)];
+    room.lineFragmentPadding = self.like.textContainer.lineFragmentPadding;
+    [layout addTextContainer:room];
+    [text addLayoutManager:layout];
+    [layout drawGlyphsForGlyphRange:[layout glyphRangeForTextContainer:room] atPoint:origin];
+}
+@end
+
+static Ink inkOfWords(void *view, NSString *words, BOOL laidOut) {
+    NSView *pane = (__bridge NSView *)view;
+    Words *drawn = [[Words alloc] initWithFrame:pane.frame];
+    drawn.like = textView(view);
+    drawn.words = words;
+    drawn.laidOut = laidOut;
+    [pane.superview addSubview:drawn];
+    Ink ink = inkOf(drawn);
+    [drawn removeFromSuperview];
+    return ink;
+}
+
+static BOOL sameRows(NSPoint hint, NSPoint typed, CGFloat pixel) {
+    return hint.x >= 0 && typed.x >= 0 && fabs(hint.x - typed.x) <= pixel && fabs(hint.y - typed.y) <= pixel;
+}
+
+static void printInk(const char *what, Ink ink, BOOL each) {
+    fprintf(stderr, "    %s: rows %g to %g, green %.2f to %.2f, picture scale %g\n",
+        what, ink.rows.x, ink.rows.y, ink.dark, ink.bright, ink.scale);
+    if (!each) return;
+    fprintf(stderr, "       ");
+    for (NSNumber *row in ink.most) fprintf(stderr, " %.2f", row.doubleValue);
+    fprintf(stderr, "\n");
 }
 
 static void expectMiddle(void *view, const char *name, const char *when) {
@@ -189,7 +249,9 @@ static CGFloat titleHeight(double scale, NSWindow *window) {
 }
 
 // Each kind of short field with the height the app gives it, at every text size.
-static void checkFields(void) {
+// A hint that stands elsewhere than typed words is counted, and each one is
+// written down, because another version of macOS can draw them differently.
+static void checkFields(const char *pass) {
     static const struct { int mode; const char *name; CGFloat top, height; BOOL scaleFirst; } fields[] = {
         {15, "Search settings", 16, 32, NO},
         {8, "Search commands", 82, 32, NO},
@@ -203,12 +265,15 @@ static void checkFields(void) {
         {32, "Pull request title", -10, 0, YES},
     };
     NSWindow *window = appWindow();
+    int off = 0;
     for (int i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
         for (int size = 0; size < sizeof(scales) / sizeof(scales[0]); size++) {
             const char *name = fields[i].name;
             double scale = scales[size];
             CGFloat height = fields[i].height ?: titleHeight(scale, window);
-            NSPoint rows[2];
+            CGFloat pixel = 1 / window.backingScaleFactor;
+            Ink ink[2];
+            CGFloat origin[2];
             for (int filled = 0; filled < 2; filled++) {
                 void *view = axio_text_create(NULL);
                 const char *value = filled ? name : "";
@@ -219,7 +284,21 @@ static void checkFields(void) {
                 place(view, box, fields[i].top, NSMakeSize(241, height));
                 expectMiddle(view, name, filled ? "filled, first frame" : "empty, first frame");
                 expect(textView(view).frame.size.height <= height, "a wheel can move the line of a short field");
-                rows[filled] = inkRows(view);
+                ink[filled] = inkOf((__bridge NSView *)view);
+                origin[filled] = textView(view).textContainerOrigin.y;
+                if (filled && !sameRows(ink[0].rows, ink[1].rows, pixel)) {
+                    if (!off) fprintf(stderr, "TextViewUndo: macOS %s, %s\n",
+                        NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String, pass);
+                    fprintf(stderr, "  %s at %.0f%%: window scale %g, height %g, text from %g empty and %g filled\n",
+                        name, scale * 100, window.backingScaleFactor, height, origin[0], origin[1]);
+                    printInk("hint", ink[0], !off);
+                    printInk("typed", ink[1], !off);
+                    if (!off) {
+                        printInk("the words with drawAtPoint", inkOfWords(view, @(name), NO), YES);
+                        printInk("the words with a layout manager", inkOfWords(view, @(name), YES), YES);
+                    }
+                    off++;
+                }
                 axio_text_focus(view);
                 expectMiddle(view, name, "with the keyboard");
                 place(view, box, fields[i].top, NSMakeSize(180, height));
@@ -232,10 +311,8 @@ static void checkFields(void) {
                 [box removeFromSuperview];
                 axio_text_release(view);
             }
-            CGFloat pixel = 1 / window.backingScaleFactor;
-            expect(rows[0].x >= 0 && rows[1].x >= 0 && fabs(rows[0].x - rows[1].x) <= pixel && fabs(rows[0].y - rows[1].y) <= pixel,
-                   "the words of an empty field stand elsewhere than typed ones");
         }
+    expect(!off, "the words of an empty field stand elsewhere than typed ones");
 }
 
 // Every line of the text is whole at once, and stays there when the run loop
@@ -623,8 +700,8 @@ static void checkScroll(void) {
     }
 }
 
-static void checkShortFields(void) {
-    checkFields();
+static void checkShortFields(const char *pass) {
+    checkFields(pass);
     checkWrapEnds();
     checkCaret();
     checkOpensAtEnd();
@@ -639,11 +716,11 @@ int main(void) {
     @autoreleasepool {
         [TestApplication sharedApplication];
         checkNames();
-        checkShortFields();
+        checkShortFields("at the scale of the display");
         // Again as on a display that isn't Retina, where AppKit has no half points.
         Method scale = class_getInstanceMethod(NSWindow.class, @selector(backingScaleFactor));
         IMP own = method_setImplementation(scale, (IMP)onePixel);
-        checkShortFields();
+        checkShortFields("with one pixel to a point");
         method_setImplementation(scale, own);
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 400)
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
