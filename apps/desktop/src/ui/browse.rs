@@ -116,7 +116,7 @@ impl Browser {
     }
 
     /// The button that has the keyboard, or had it before a list came.
-    #[cfg(feature = "navigation-trial")]
+    #[cfg(feature = "window-trial")]
     pub fn button(&self) -> Option<gpui::ElementId> {
         self.row.borrow().clone()
     }

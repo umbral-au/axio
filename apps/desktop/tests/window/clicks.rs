@@ -41,6 +41,7 @@ pub fn below(empty: gpui::Div) -> gpui::Div {
 }
 
 /// Where these are, below the list that is open.
+#[cfg(feature = "window-trial")]
 pub fn drawn_below<const N: usize>(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
@@ -50,6 +51,7 @@ pub fn drawn_below<const N: usize>(
     draw(handle, cx);
     BELOW.with_borrow(|all| ids.map(|id| all.iter().find(|(i, _)| *i == id).map(|(_, at)| *at)))
 }
+
 pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
     move |items, _, _| {
         if let Some(first) = items.first() {
@@ -65,6 +67,7 @@ pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut Ap
 }
 
 /// Each whole button, with its edge and the space at both ends.
+#[cfg(feature = "window-trial")]
 pub fn buttons<const N: usize>(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
