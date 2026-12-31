@@ -209,6 +209,7 @@ ctrl-/               ToggleLineComment
 ctrl-alt-f           ShowReplace
 ctrl-d               DuplicateLines
 ctrl-e               FindSelection
+ctrl-shift-m         InsertPath
 shift-tab            -
 tab                  -
 
@@ -221,6 +222,7 @@ ctrl-d               DuplicateLines
 ctrl-e               FindSelection
 ctrl-shift-b         WholeWord
 ctrl-shift-c         MatchCase
+ctrl-shift-m         InsertPath
 escape               CloseFind
 shift-tab            -
 tab                  -
