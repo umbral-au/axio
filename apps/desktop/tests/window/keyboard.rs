@@ -126,8 +126,8 @@ pub(super) fn walk(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: usize) 
 /// the terminal.
 #[derive(Debug, PartialEq)]
 pub(super) struct Kept {
-    draft: String,
-    file: Option<String>,
+    pub(super) draft: String,
+    pub(super) file: Option<String>,
     pub(super) shell: Option<String>,
 }
 

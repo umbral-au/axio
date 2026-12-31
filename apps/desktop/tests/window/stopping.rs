@@ -5,6 +5,7 @@
 use super::access::{answer, next_question};
 use super::interaction::{FRONT, click, draw, hold, wait_for_answer};
 use super::keyboard::{Kept, asked, command, named, question, settled, walk};
+use super::names::in_field;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::runner::stand_in::{Turn, act, mouse, ready, room, until};
 use crate::runner::{drawn, front::LOOKED, prepare_viewport, press};
@@ -133,14 +134,14 @@ fn to_stop(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(there.unwrap(), "Stop is not on screen");
 }
 
-fn to_box(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) fn to_box(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| app.focus_editor(w, cx))
         .unwrap();
     draw(handle, cx);
 }
 
-fn to_file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) fn to_file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             w.focus(&app.document.view.focus_handle(cx), cx)
@@ -149,7 +150,7 @@ fn to_file(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
-fn to_shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) fn to_shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| w.focus(&app.terminal_focus, cx))
         .unwrap();
@@ -228,7 +229,7 @@ fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 /// Types a command in a terminal that fills the window, and does not run it.
-async fn types(handle: WindowHandle<Axio>, cx: &mut AsyncApp, line: &str) {
+pub(super) async fn types(handle: WindowHandle<Axio>, cx: &mut AsyncApp, line: &str) {
     if is(handle, cx, |app| app.work().shell().is_none()) {
         handle
             .update(cx, |app, w, cx| app.show_terminal(w, cx))
@@ -264,7 +265,7 @@ async fn shows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, words: &str) {
 }
 
 /// Closes the file and the terminal.
-async fn shut(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) async fn shut(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, _, _| {
             app.layout.sidebar = true;
@@ -286,12 +287,21 @@ async fn shut(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     to_box(handle, cx);
 }
 
+/// What is open in front, and the text in its field or in the one of the sidebar.
+type Front = (Option<String>, bool, bool);
+
+fn front(app: &Axio) -> Front {
+    let field = app.picker.is_some() || app.input.is_some();
+    let text = field.then(|| app.field.text());
+    (text, app.input.is_some(), app.page.is_some())
+}
+
 /// All that a key could change by mistake, and where the keyboard is.
 async fn all(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
 ) -> (
-    Kept,
+    (Kept, Front),
     usize,
     Option<u64>,
     Option<u64>,
@@ -305,6 +315,7 @@ async fn all(
     let asks = |app: &Axio| app.project().chat().agent.asks().map(|(_, it)| it);
     let (queue, turn, request) = is(handle, cx, |app| (queued(app), target(app), asks(app)));
     let keyboard = AnyWindowHandle::from(handle).update(cx, |_, w, cx| w.focused(cx));
+    let kept = (kept, is(handle, cx, front));
     (kept, queue, turn, request, keyboard.unwrap())
 }
 
@@ -430,6 +441,78 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     shows(handle, cx, "ebb-tide").await;
     clean(handle, cx, Some(turn)).await;
     shut(handle, cx).await;
+}
+
+// Somebody can write in front of the chat while an agent works. The question
+// comes above that at once, and the text stays whatever the answer is.
+async fn in_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let mut lost = Vec::new();
+    for place in ["a commit message", "a list over Settings", "a chat's name"] {
+        let turn = begins(handle, cx).await;
+        writes_in(handle, cx, place).await;
+        let before = all(handle, cx).await;
+        assert!(before.0.1.0.is_some(), "{place}: nothing is open");
+        LOOKED.set(true);
+        shortcut(handle, cx, Some(false));
+        assert!(asks(handle, cx, ASKS), "{place}: it did not ask at once");
+        shortcut(handle, cx, None);
+        list_key(handle, cx, "escape");
+        wait_for_answer(handle, cx).await;
+        wait(cx, 150).await;
+        draw(handle, cx);
+        if all(handle, cx).await == before {
+            harmless(handle, cx, place).await;
+            stops(handle, cx, place).await;
+        } else {
+            lost.push(place);
+        }
+        handle
+            .update(cx, |app, w, cx| {
+                if app.picker.is_some() {
+                    app.dismiss_picker(w, cx);
+                }
+                app.close_page(w, cx);
+                app.act(Command::CancelField, w, cx);
+            })
+            .unwrap();
+        clean(handle, cx, Some(turn)).await;
+    }
+    assert!(lost.is_empty(), "the shortcut closed {lost:?}");
+}
+
+async fn writes_in(handle: WindowHandle<Axio>, cx: &mut AsyncApp, place: &str) {
+    const TEXT: &str = "Name the reefs";
+    to_box(handle, cx);
+    match place {
+        "a commit message" => handle
+            .update(cx, |app, w, cx| {
+                let back = app.leave_list(w, cx).unwrap();
+                app.show_list(crate::changes::CommitMessage::default(), "", back, w, cx);
+                let field = (28, "Commit message");
+                app.field.set(TEXT, field, TEXT.len(), "", cx);
+            })
+            .unwrap(),
+        "a list over Settings" => {
+            let settings = crate::settings::Command::Open;
+            act(handle, cx, Command::Settings(settings));
+            act(handle, cx, Command::Commands);
+            handle
+                .update(cx, |app, w, cx| {
+                    app.field.set("n", (8, "Search commands"), 1, "", cx);
+                    app.update_picker(0, w, cx);
+                })
+                .unwrap();
+        }
+        _ => {
+            act(handle, cx, Command::Chats(chats::Command::Rename));
+            in_field(handle, cx).await;
+            let set = |app: &mut Axio, _: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+                app.field.set(TEXT, (5, "Chat name"), TEXT.len(), "", cx);
+            };
+            handle.update(cx, set).unwrap();
+        }
+    }
+    draw(handle, cx);
 }
 
 fn yes(number: u64, asks: bool) -> Value {
@@ -1062,6 +1145,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     took("a file");
     shell(handle, cx).await;
     took("a terminal");
+    in_front(handle, cx).await;
+    took("what somebody writes in front");
     approval(handle, cx).await;
     took("an approval");
     held(handle, cx).await;
