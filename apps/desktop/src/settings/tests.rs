@@ -111,6 +111,25 @@ fn resetting_asks_first() {
     ));
 }
 
+/// The key has one name on a Mac and another one elsewhere, and a search looks
+/// at every word of a row.
+#[test]
+fn a_search_for_the_key_that_sends_finds_only_its_own_row() {
+    for key in ["Return key", "Enter key"] {
+        let [mut chat, mut look, mut accounts, mut general] =
+            ["Chat", "Look", "Sign-in and keys", "General"].map(Section::new);
+        chat.chat(&agent::Agent::default(), false);
+        look.text_size(100);
+        accounts.accounts(None);
+        general.add(key, "", "", Command::Settings(settings::Command::ReturnKey));
+        general.reset();
+        let sections = [chat, look, accounts, general];
+        let found = sections.iter().flat_map(|s| s.results("", key));
+        let labels: Vec<_> = found.map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, [key]);
+    }
+}
+
 #[test]
 fn the_access_row_still_opens_the_question_even_in_a_scripted_chat() {
     for scripted in [false, true] {

@@ -189,7 +189,7 @@ impl Section {
     fn reset(&mut self) {
         self.add(
             "Reset settings…",
-            "Return your settings to their defaults. Chats, keys and drafts stay.",
+            "Go back to the defaults. Chats, keys and drafts stay.",
             "Asks first",
             Command::Settings(settings::Command::Reset),
         );
