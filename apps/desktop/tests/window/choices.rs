@@ -108,12 +108,14 @@ async fn first(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         (&kept["visible"], &kept["sidebar"]),
         (&false.into(), &266.into())
     );
+    // The hand may slip off the window before it lets go.
+    drag(handle, cx, 110, -20.);
 }
 
 async fn again(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     opened(handle, cx, 3).await;
     // This project's copy came with the old sizes.
-    sizes(handle, cx, (110, 266., false));
+    sizes(handle, cx, (110, 306., false));
     act(handle, cx, Command::LargerText);
     act(handle, cx, Command::LargerText);
     // Nor do they come back when somebody takes up a project's own copy later.
@@ -127,7 +129,7 @@ async fn again(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!((copied.percent(), app.text_size.percent()), (110, 130));
         })
         .unwrap();
-    drags(handle, cx);
+    drag(handle, cx, 130, 300.);
     #[cfg(unix)]
     locked(handle, cx);
     reset(handle, cx).await;
@@ -140,8 +142,8 @@ async fn again(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
 }
 
-// An edge counts once somebody lets go of it.
-fn drags(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+// The edge of the sidebar counts once somebody lets go of it, at this height.
+fn drag(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: u8, height: f32) {
     let mouse = |cx: &mut AsyncApp, event: PlatformInput| {
         AnyWindowHandle::from(handle)
             .update(cx, |_, w, cx| {
@@ -152,7 +154,7 @@ fn drags(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     let before = on_disk()["sidebar"].as_f64().unwrap() as f32;
     // Once the sidebar is drawn, its last six pixels are the edge.
-    sizes(handle, cx, (130, before, true));
+    sizes(handle, cx, (text, before, true));
     let at = |x: f32| point(px(x), px(300.));
     mouse(
         cx,
@@ -172,12 +174,12 @@ fn drags(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             }),
         );
     }
-    sizes(handle, cx, (130, before + 40., true));
+    sizes(handle, cx, (text, before + 40., true));
     assert_eq!(on_disk()["sidebar"], before as u64);
     mouse(
         cx,
         PlatformInput::MouseUp(gpui::MouseUpEvent {
-            position: at(before + 37.),
+            position: point(px(before + 37.), px(height)),
             click_count: 1,
             ..Default::default()
         }),

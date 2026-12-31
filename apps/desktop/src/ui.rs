@@ -509,6 +509,11 @@ impl Render for Axio {
         areas::hear(question::followed(row()), cx)
             .size_full()
             .capture_any_mouse_up(cx.listener(|app, _, _, _| app.keep_dragged()))
+            // The hand may have left the window with the edge.
+            .on_mouse_up_out(
+                gpui::MouseButton::Left,
+                cx.listener(|app, _, _, _| app.keep_dragged()),
+            )
             .key_context("Axio")
             // The editor can own keyboard focus while the pointer is over the grid.
             .when_some(grid, |s, frame: std::rc::Rc<terminal::Frame>| {

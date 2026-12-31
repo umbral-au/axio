@@ -61,7 +61,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   cover unknown names and values, damaged and newer files, two windows at
   once and what an earlier version needs. The [choices trial](../../../apps/desktop/tests/window/choices.rs)
   starts Axio five times, with copies of projects that have other sizes. It
-  drags the sidebar's edge, writes to a locked folder and resets.
+  drags the sidebar's edge and lets go inside and outside the window, writes
+  to a locked folder and resets.
 
 - **31.** Choose the model and reasoning per chat. Distinguish retry output,
       declines, blocks, errors and stops. Show reported usage and cost.
