@@ -9,6 +9,13 @@ takes half of the space until you drag the divider. In a narrow window,
 choose **Back to chat** to return to the conversation. **⌘L** focuses the
 prompt and keeps the pane open when the window has room for both. **⌘W**
 closes the pane.
+
+If the window gets too narrow for both while you type in the chat, for
+example because the sidebar opens, the chat stays in front and the pane
+makes way. Files stay open with their edits, and the pane comes back once
+there is room again, unless you opened another one meanwhile. If you are
+working in the pane, that stays in front instead.
+
 **Terminal** opens below the workspace and stays with the project.
 
 Axio checks the visible file in the background when you return to
