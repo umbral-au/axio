@@ -172,7 +172,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   up, while Axio records or while words are written down. That goes on.
   The other key sends once for each press, also when it chose something
   from a list before, and not while a word is being composed or from the
-  field for an answer to an agent.
+  field for an answer to an agent. The fields for the name of a chat and
+  for searching chats have the keyboard from the moment they open. What is
+  pressed before they are drawn never reaches the message box.
 - **Verification for Return.** [Unit
   tests](../../../apps/desktop/src/prompt/send_key.rs) cover which press
   sends, what a message waits for and the hint. [Key tests](../../../apps/desktop/src/keys/names.rs)
@@ -185,7 +187,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   Windows [more presses](../../../apps/desktop/tests/window/presses.rs), in a
   trial of their own, go on from a list, from the setting itself, from a page that closed, from
   another app, from an accent that nobody saw, beside an open field for a
-  name and right after a draft was recovered or a picture was pasted. The [dictation
+  name, in the moment a field for a name or a search opens, and right
+  after a draft was recovered or a picture was pasted. The [navigation
+  trial](../../../apps/desktop/tests/window/navigation.rs) checks with both
+  text renderers that these two fields don't wait for a frame. The [dictation
   trial](../../../apps/desktop/tests/window/dictation.rs) does so with
   words, from the recording on. [Text
   tests](../../../apps/desktop/src/portable/model/tests.rs) cover the end
