@@ -283,12 +283,13 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   the press began. Start the time again when the button means something
   else at the same place, and keep it when the button moves and the point
   stays on it. Drop a click that comes too early, and say so for Send.
-  Give the keyboard to the window after a press of any mouse button that
-  comes too early, so that the next key does nothing. Leave it where it
-  was after a later press of another button than the left. Take no click if
-  the right button goes down and up while the left one is held. Count the
-  press of a screen reader at once, and Save on the scratchpad, which only
-  asks where to. Let the click that brings the window to the front do nothing else on
+  Give the keyboard to the conversation after a press of any mouse button
+  that comes too early, or to the window in a chat without messages, so
+  that the next key does not do it either. Leave it where it was after a
+  later press of another button than the left. Take no click if the right
+  button goes down and up while the left one is held. Count the press of a
+  screen reader at once, and Save on the scratchpad, which only asks where
+  to. Let the click that brings the window to the front do nothing else on
   these buttons, except on those that decline or interrupt.
 - **Verification for a button that has just appeared.** [Unit
   tests](../../../apps/desktop/src/ui/aim.rs) cover the time, small moves,
@@ -302,11 +303,6 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   It clicks Send after it moved by a line, Resume twice, Send and Archive
   of another chat, Save of another file, Replace all after its row came
   back, Remove on the picture that took the place of another, and Decline.
-  With the keyboard in the file or the shell, it clicks that Save and
-  Replace all, Save all, and Interrupt and Restart of a shell. After each it
-  looks where the keyboard is, and presses Space, Return and a letter at
-  once and again 0.8 seconds later. It clicks Interrupt and Restart once
-  more when they count.
   It holds the left button on Send and on Decline while it presses the
   right one, lets go of either first on Send, and holds Return while it
   clicks Decline with either. With Return down on **Run once** it presses
@@ -315,5 +311,5 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   in a window behind another one. It presses Send as a screen reader does
   as soon as Send is there, and the [trial of the
   keys](../../../apps/desktop/tests/window/keyboard.rs) does so with
-  Decline. No trial covers that GPUI hands the press of a screen reader to a
-  button.
+  Decline. Interrupt and Restart have only unit tests. No trial covers
+  that GPUI hands the press of a screen reader to a button.

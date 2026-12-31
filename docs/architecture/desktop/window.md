@@ -86,10 +86,10 @@ the button only moves, each point keeps the time since when it has been on the
 button without a break. `button_in` hands a button whose command `acts` to
 `follow`, which asks the note at each press, so every one made there follows
 the rule and the others get none of it. A press that comes too early, of any
-mouse button, gives the keyboard to the window's own container instead of the
-button, also from one in `leaves_keyboard`. A later one of another button than
-the left leaves the keyboard where it was. A key makes a click without a press
-of the mouse and is not asked. The press of a screen reader counts at once, since
+mouse button, gives the keyboard to the conversation instead of the button,
+also from one in `leaves_keyboard`. A later one of another button than the
+left leaves the keyboard where it was. A key makes a click without a press of
+the mouse and is not asked. The press of a screen reader counts at once, since
 `for_readers` says whose it is. `button_in` asks for the mark while the window
 is drawn, when it can't read what is open. So `acts` must not depend on that.
 The note can: Save on the scratchpad only asks where to, so there is none.
