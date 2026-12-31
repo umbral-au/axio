@@ -134,6 +134,7 @@ impl Axio {
         let hint = (without < Without::Hint)
             .then(|| self.send_hint(empty, without < Without::LongHint))
             .flatten();
+        let told = hint.is_some() && without < Without::LongHint;
         controls = controls
             .child(self.choice_controls(without < Without::LastTurn, cx))
             .child(div().flex_1())
@@ -196,7 +197,12 @@ impl Axio {
                     .text_color(TEXT_MUTED)
                     .child(icon(Icon::Up))
                     .child("Send");
-                label_tip(label, self.send_tip(), cx)
+                if told {
+                    // The words of the tip stand right beside it.
+                    label.role(Role::Label).aria_description(self.send_tip())
+                } else {
+                    label_tip(label, self.send_tip(), cx)
+                }
             } else {
                 button_in(
                     PRIMARY,
