@@ -1,7 +1,7 @@
 //! Clicks on a button that has only just come to that place, or means something
 //! else by now. They were aimed at what was there before, so nothing happens.
 //! The end lists all that went wrong.
-use super::keyboard::{command, named};
+use super::keyboard::{by_reader, command, named};
 use super::pictures::{paste, picture, png, waiting};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::keys::hint;
@@ -131,6 +131,11 @@ impl Aim {
             let how = if late { "held for longer" } else { "at once" };
             self.expect(&format!("Send that a file had covered, {how}"), kept);
         }
+        cover(self, cx);
+        list_key(self.handle, cx, CLOSE);
+        by_reader(self.handle, cx, wide);
+        let sent = self.sent(cx);
+        self.expect("Send at once, by a screen reader", sent);
         self.wait(400, cx).await;
         self.click(wide, cx);
         let sent = self.sent(cx);

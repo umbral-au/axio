@@ -81,7 +81,7 @@ fn mouse(
     sends(handle, cx, event);
 }
 
-fn by_reader(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: Point<Pixels>) {
+pub(super) fn by_reader(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: Point<Pixels>) {
     AnyWindowHandle::from(handle)
         .update(cx, |_, w, cx| crate::question::reader_click(at, w, cx))
         .unwrap();

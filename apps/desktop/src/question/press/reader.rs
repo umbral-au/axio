@@ -6,7 +6,7 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc};
 
-/// Goes on every button that answers. GPUI makes a click of the mouse out of
+/// Goes on every button that answers or acts at once. GPUI makes a click out of
 /// that of a screen reader. Whoever uses one goes on with the keyboard, so here
 /// it counts as a key.
 pub fn for_readers(button: Stateful<Div>) -> Stateful<Div> {

@@ -105,7 +105,7 @@ impl Aim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{chats, files, find, prompt, terminal, turns};
+    use crate::{chats, files, find, project::Dock, prompt, terminal, turns};
     use gpui::{point, size};
 
     fn area(top: f32) -> Bounds<Pixels> {
@@ -165,18 +165,23 @@ mod tests {
     #[test]
     fn what_acts_at_once_says_so() {
         use Command::{Chats, Files, Find, Prompt, Terminal, Turns};
+        // `button_in` asks with nothing open, and `note` with what is open then.
         let open = rules::Open {
-            settings: false,
-            row: false,
-            over: false,
-            project: 0,
-            dock: None,
-            terminal: false,
-            reader: false,
-            editing: false,
-            review: false,
+            settings: true,
+            row: true,
+            over: true,
+            project: 1,
+            dock: Some(Dock::Files),
+            terminal: true,
+            reader: true,
+            editing: true,
+            review: true,
         };
-        let marked = |cmd: Command| cmd.rules(&open).acts.is_some();
+        let marked = |cmd: Command| {
+            let mark = cmd.rules(&rules::Open::default()).acts;
+            assert!(mark == cmd.rules(&open).acts, "it depends on what is open");
+            mark.is_some()
+        };
         for cmd in [
             Turns(turns::Command::Ask),
             Turns(turns::Command::DecideAction(1, 1, false)),

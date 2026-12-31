@@ -83,6 +83,7 @@ pub enum OnField {
 }
 
 /// What is open, as far as a rule asks for it.
+#[derive(Default)]
 pub struct Open {
     pub settings: bool,
     /// The command is a row of Settings that was just pressed.
