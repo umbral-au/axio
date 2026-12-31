@@ -342,10 +342,6 @@ mod tests {
         // These show the key in their text or beside it, or belong to a card or to the voice row, where
         // no tip comes.
         let apart = [
-            (
-                "chats/sidebar.rs",
-                vec!["commands", "new", "open", "find", "quick-open"],
-            ),
             ("search/view.rs", vec!["project-quick-open"]),
             ("ui/turn.rs", vec!["send"]),
             ("turns/decline.rs", vec!["cancel-note"]),
@@ -414,7 +410,6 @@ mod tests {
                 "ui/turn.rs",
                 vec![
                     r#"own("allow-command")"#,
-                    r#""stop""#,
                     r#""back-chat""#,
                     r#"own("decline-note")"#,
                 ],

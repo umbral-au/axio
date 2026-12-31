@@ -4,9 +4,11 @@ use crate::state::{self, State};
 use crate::theme::*;
 use crate::ui::{
     Icon, browse, button, button_in, button_width, column, dot, drag, icon, leaves_keyboard, mark,
-    muted, named_button, project_label, row, tip, words_width,
+    muted, named_button, project_label, row, words_width,
 };
-use gpui::{AnyElement, Div, FontWeight, Role, Toggled, div, linear_color_stop, linear_gradient};
+use gpui::{
+    AnyElement, Div, FontWeight, Role, Stateful, Toggled, div, linear_color_stop, linear_gradient,
+};
 use ui::parts;
 
 #[cfg(test)]
@@ -72,11 +74,12 @@ impl Axio {
         } else {
             px(2. * 9. + 24. + 3. * 9.) + words_width("Axio", 19., true, window)
         };
-        let room = width - px(6. + 2. * 12.) - others;
-        let keys = button_width(shortcut, 12., window) <= room;
-        let commands = button(
+        let room = width - px(6. + 2. * 12.);
+        let keys = button_width(shortcut, 12., window) <= room - others;
+        let commands = named_button(
             "commands",
             if keys { shortcut } else { "" },
+            "Commands",
             Icon::Search,
             Command::Commands,
             cx,
@@ -84,7 +87,6 @@ impl Axio {
         .text_size(type_size(12.))
         .text_color(TEXT_SECONDARY)
         .bg(SURFACE_TINT);
-        let commands = tip(commands, "Commands", &Command::Commands, cx);
         let mut top = column().gap(px(2.)).flex_shrink_0();
         let mut bar = row().h(px(48.)).flex_shrink_0().child(drag());
         let hide = leaves_keyboard(named_button(
@@ -117,16 +119,15 @@ impl Axio {
         }
         if self.index != 0 {
             top = top.child(
-                button(
-                    "new",
-                    "",
-                    Icon::Note,
+                entry(
+                    ("new", "New chat", Icon::Note),
+                    keys::hint("⌘N", "Ctrl+N"),
                     Command::Chats(chats::Command::New),
+                    room,
+                    window,
                     cx,
                 )
-                .bg(SURFACE_TINT)
-                .aria_label("New chat")
-                .child(with_keys("New chat", keys::hint("⌘N", "Ctrl+N"))),
+                .bg(SURFACE_TINT),
             );
         }
         let open = if self.index == 0 && !self.project().chat().note.is_empty() {
@@ -135,11 +136,9 @@ impl Axio {
             "Open project"
         };
         let pick = Command::Chats(chats::Command::Pick);
-        top = top.child(
-            button("open", "", Icon::Folder, pick, cx)
-                .aria_label(open)
-                .child(with_keys(open, keys::hint("⌘O", "Ctrl+O"))),
-        );
+        let open = ("open", open, Icon::Folder);
+        let shortcut = keys::hint("⌘O", "Ctrl+O");
+        top = top.child(entry(open, shortcut, pick, room, window, cx));
         let reading = self
             .folders_here()
             .iter()
@@ -235,30 +234,24 @@ impl Axio {
                 );
             }
         } else if self.projects.iter().any(|p| !p.root.as_os_str().is_empty()) {
-            top = top.child(
-                button(
-                    "find",
-                    "",
-                    Icon::Search,
-                    Command::Chats(chats::Command::Search),
-                    cx,
-                )
-                .aria_label("Search chats")
-                .child(with_keys("Search chats", keys::hint("⌘K", "Ctrl+K"))),
-            );
+            top = top.child(entry(
+                ("find", "Search chats", Icon::Search),
+                keys::hint("⌘K", "Ctrl+K"),
+                Command::Chats(chats::Command::Search),
+                room,
+                window,
+                cx,
+            ));
         }
         if self.index != 0 && self.input.is_none() {
-            top = top.child(
-                button(
-                    "quick-open",
-                    "",
-                    Icon::File,
-                    Command::Files(files::Command::QuickOpen),
-                    cx,
-                )
-                .aria_label("Quick open")
-                .child(with_keys("Quick open", keys::hint("⌘P", "Ctrl+P"))),
-            );
+            top = top.child(entry(
+                ("quick-open", "Quick open", Icon::File),
+                keys::hint("⌘P", "Ctrl+P"),
+                Command::Files(files::Command::QuickOpen),
+                room,
+                window,
+                cx,
+            ));
         }
         let states = state::tally(self.chats());
         // A list over the page leaves it on screen.
@@ -266,25 +259,23 @@ impl Axio {
             || matches!(&self.page, Some(open) if matches!(open.page, crate::page::Page::Activity));
         let open = self.projects.iter().any(|p| !p.root.as_os_str().is_empty());
         if self.input.is_none() && (open || !self.returned.is_empty()) {
-            top = top.child(
-                named_button(
-                    "activity",
-                    "",
-                    "Activity",
-                    Icon::History,
-                    Command::Activity(crate::activity::Command::List),
-                    cx,
-                )
-                .aria_label(format!("Activity{}", counted(&states)))
-                .aria_toggled(if lists { Toggled::True } else { Toggled::False })
-                .when(lists, |s| s.bg(SURFACE_SELECTED))
-                .map(|s| match states.into_iter().next() {
-                    Some((label, state)) => s
-                        .child(div().min_w_0().truncate().child("Activity"))
+            let list = Command::Activity(crate::activity::Command::List);
+            let row = match states.first().cloned() {
+                Some((label, state)) => {
+                    named_button("activity", "Activity", "Activity", Icon::History, list, cx)
                         .child(div().flex_1())
-                        .child(parts::marked(state, label)),
-                    None => s.child(with_keys("Activity", keys::hint("⇧⌘A", "Ctrl+Shift+A"))),
-                }),
+                        .child(parts::marked(state, label))
+                }
+                None => {
+                    let what = ("activity", "Activity", Icon::History);
+                    let shortcut = keys::hint("⇧⌘A", "Ctrl+Shift+A");
+                    entry(what, shortcut, list, room, window, cx)
+                }
+            };
+            top = top.child(
+                row.aria_label(format!("Activity{}", counted(&states)))
+                    .aria_toggled(if lists { Toggled::True } else { Toggled::False })
+                    .when(lists, |s| s.bg(SURFACE_SELECTED)),
             );
         }
         let scale = self.text_size.factor();
@@ -739,20 +730,23 @@ impl Axio {
     }
 }
 
-/// The name of a button with its keys at the other end. They go to a second line,
-/// which nobody sees, before the name is cut.
-fn with_keys(name: &'static str, keys: &'static str) -> Div {
-    let line = || row().h_full().max_w_full();
-    row()
-        .flex_1()
-        .min_w_0()
-        .h(px(28.))
-        .flex_wrap()
-        .content_start()
-        .gap_x(px(8.))
-        .overflow_hidden()
-        .child(line().child(div().min_w_0().truncate().child(name)))
-        .child(line().ml_auto().flex_shrink_0().child(muted(keys)))
+/// A button of the sidebar with its keys at the other end. In a narrow sidebar
+/// they go before its name is cut, and a tip has them then.
+fn entry(
+    (id, name, glyph): (&'static str, &'static str, Icon),
+    keys: &'static str,
+    cmd: Command,
+    room: gpui::Pixels,
+    window: &Window,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    let wide = button_width(name, 13., window) + px(16.) + words_width(keys, 12., false, window);
+    if wide <= room {
+        let entry = button(id, name, glyph, cmd, cx);
+        entry.child(div().flex_1()).child(muted(keys))
+    } else {
+        named_button(id, name, name, glyph, cmd, cx)
+    }
 }
 
 /// Below a page, the chat to which closing it leads back has only a quiet mark.

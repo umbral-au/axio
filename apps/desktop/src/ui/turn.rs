@@ -253,10 +253,10 @@ impl Axio {
         } else {
             None
         };
-        let status = row().gap(px(7.)).flex_shrink_0();
+        let status = row().flex_shrink_0().child(dot(color));
         match fixed {
             Some(text) => status
-                .child(dot(color))
+                .gap(px(7.))
                 .child(muted(text).text_color(color).flex_shrink_0()),
             None => {
                 let label = agent
@@ -265,13 +265,11 @@ impl Axio {
                 status.child(
                     button(
                         "access",
-                        "",
+                        label,
                         None,
                         Command::Turns(turns::Command::Access),
                         cx,
                     )
-                    .child(dot(color))
-                    .child(label)
                     .child(icon(Icon::Down))
                     .text_size(type_size(12.))
                     .text_color(color)
