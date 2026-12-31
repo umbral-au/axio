@@ -159,7 +159,8 @@ fn unless_damaged(read: io::Result<Option<Value>>) -> io::Result<Option<Value>> 
 
 /// Keeps one choice, which is what the window has `now` under these names. The
 /// rest of the file stays as it is, also what this version doesn't know.
-fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<(), Unsaved> {
+/// Returns every name for which the file has the same as the window.
+fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<Vec<&'static str>, Unsaved> {
     let mut store = acquire(data)?;
     let now = now.json();
     let read = unless_damaged(store.contents(CAP))?;
@@ -190,16 +191,18 @@ fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<(), Unsaved>
     if read.as_ref() != Some(&doc) {
         store.replace(&doc, CAP)?;
     }
-    Ok(())
+    Ok(NAMES.into_iter().filter(|n| doc[*n] == now[*n]).collect())
 }
 
 /// What this window knows about the choices in the file.
 #[derive(Default)]
 pub(crate) struct Choices {
-    /// The sizes in the file count, and not those in a project's own copy.
+    /// Somebody chose, so a project's own copy no longer brings its sizes back.
     sizes: bool,
-    /// These could not be written. The next choice tries them again.
-    waiting: BTreeSet<&'static str>,
+    /// The file has something else for these, because writing them failed.
+    failed: BTreeSet<&'static str>,
+    /// What Axio said after a reset that did not reach every file.
+    pub reset_failed: Option<String>,
     /// The size whose edge somebody is dragging.
     pub dragged: Option<&'static str>,
 }
@@ -251,6 +254,39 @@ fn unknown_values(names: &[&str]) -> Option<String> {
         "Axio doesn’t know what is saved for {which}, so {} until you choose again in Settings.",
         list(&all)
     ))
+}
+
+/// Names each setting that the next start will have in another way.
+fn not_kept(failed: &BTreeSet<&str>) -> Option<String> {
+    let twice = failed.contains("visible") && failed.contains("sidebar");
+    let all: Vec<_> = NAMES
+        .into_iter()
+        .filter(|name| failed.contains(name) && !(twice && *name == "visible"))
+        .map(|name| match name {
+            "visible" | "sidebar" => "the sidebar",
+            "text_percent" => "the text size",
+            "dock" => "the side pane’s width",
+            "terminal" => "the terminal’s height",
+            "quiet" => "background signals",
+            "bare_shell" => "terminal startup files",
+            "unwrapped" => "line wrapping",
+            "muted" => "spoken replies",
+            "short" => "the length of spoken replies",
+            "wait" => "speaking to interrupt replies",
+            "space_key" => "the dictation key",
+            "symbols" => "the dictation style",
+            "return_new_line" => "what Return does",
+            "spelling" => "the dictation spelling",
+            _ => unreachable!("{name} is no setting"),
+        })
+        .map(str::to_owned)
+        .collect();
+    (!all.is_empty()).then(|| {
+        format!(
+            "Axio couldn’t keep {}. What you chose counts until you close Axio. Check the data folder, then choose again.",
+            list(&all)
+        )
+    })
 }
 
 impl crate::Axio {
@@ -320,18 +356,38 @@ impl crate::Axio {
     /// Keeps what somebody just chose for the next start. These are the names
     /// that the choice has in the file.
     pub(crate) fn keep(&mut self, names: &[&'static str]) {
-        self.choices.waiting.extend(names);
-        let names: Vec<_> = self.choices.waiting.iter().copied().collect();
-        let kept = data_dir()
-            .map_err(Unsaved::from)
-            .and_then(|data| change(&data, &self.current_preferences(), &names));
-        match kept {
-            Ok(()) => {
-                self.choices.waiting.clear();
-                self.choices.sizes = true;
-            }
+        match self.write_choice(names) {
+            Ok(()) => {}
             Err(Unsaved::Newer) => self.fail("A newer version of Axio saved your settings, and Axio leaves them as they are. What you choose here lasts until you close Axio."),
-            Err(Unsaved::Failed) => self.fail("Axio couldn’t keep this choice, so it counts until you close Axio. Check the data folder."),
+            Err(Unsaved::Failed) => {
+                if let Some(said) = not_kept(&self.choices.failed) {
+                    self.fail(said);
+                }
+            }
+        }
+    }
+
+    /// Writes these once. Trying again later could undo what another window
+    /// kept in the meantime.
+    fn write_choice(&mut self, names: &[&'static str]) -> Result<(), Unsaved> {
+        self.choices.sizes = true;
+        let before = not_kept(&self.choices.failed);
+        let written = data_dir()
+            .map_err(Unsaved::from)
+            .and_then(|data| change(&data, &self.current_preferences(), names));
+        match written {
+            Ok(same) => {
+                self.choices.failed.retain(|name| !same.contains(name));
+                // Until then it stays, whatever else was kept.
+                if before.is_some() && self.notice.problem == before {
+                    self.notice.problem = not_kept(&self.choices.failed);
+                }
+                Ok(())
+            }
+            Err(e) => {
+                self.choices.failed.extend(names);
+                Err(e)
+            }
         }
     }
 
@@ -362,12 +418,10 @@ impl crate::Axio {
     }
 
     /// Leaves alone what the file has for a setting that this build lacks.
-    /// Returns whether the file has the defaults too.
-    pub(crate) fn reset_preferences(&mut self) -> bool {
+    pub(crate) fn reset_preferences(&mut self) -> Result<(), Unsaved> {
         self.apply_preferences(Preferences::default());
         let here: Vec<_> = NAMES.into_iter().filter(|name| is_here(name)).collect();
-        self.keep(&here);
-        self.choices.waiting.is_empty()
+        self.write_choice(&here)
     }
 }
 
@@ -561,6 +615,41 @@ mod tests {
             (&kept["quiet"], &kept["unwrapped"]),
             (&json!(true), &json!(true))
         );
+    }
+
+    #[test]
+    fn a_choice_tells_which_names_the_file_has_like_the_window() {
+        let base = fixture();
+        let mut now = Preferences::default();
+        now.panes.sidebar = 300;
+        // The first choice writes them all.
+        assert_eq!(change(&base, &now, &["quiet"]).unwrap(), NAMES);
+        let other = Preferences {
+            new_line: true,
+            ..Default::default()
+        };
+        change(&base, &other, &["return_new_line", "sidebar"]).unwrap();
+        let same = change(&base, &now, &["unwrapped"]).unwrap();
+        let differs: Vec<_> = NAMES.into_iter().filter(|n| !same.contains(n)).collect();
+        assert_eq!(differs, ["sidebar", "return_new_line"]);
+    }
+
+    #[test]
+    fn a_failure_names_each_setting_once() {
+        let said = |names: &[&'static str]| not_kept(&names.iter().copied().collect());
+        assert_eq!(said(&[]), None);
+        assert_eq!(
+            said(&["text_percent"]).unwrap(),
+            "Axio couldn’t keep the text size. What you chose counts until you close Axio. Check the data folder, then choose again."
+        );
+        for one in [&["visible"][..], &["sidebar"], &["visible", "sidebar"]] {
+            assert!(said(one).unwrap().contains(" keep the sidebar. "));
+        }
+        assert!(said(&SIZES).unwrap().contains(
+            " keep the text size, the sidebar, the side pane’s width and the terminal’s height. "
+        ));
+        let all = said(&NAMES).unwrap();
+        assert_eq!(all.matches(',').count(), NAMES.len() - 2);
     }
 
     #[test]
