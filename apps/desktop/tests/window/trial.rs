@@ -27,6 +27,7 @@ pub mod stay;
 mod stopping;
 pub mod tables;
 pub mod traces;
+mod typing;
 #[cfg(unix)]
 mod unheard;
 mod voice_settings;
@@ -73,6 +74,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-place" => place::run(handle, cx).await,
             "--test-launch" => launch::run(handle, cx).await,
             "--test-lists" => lists::run(handle, cx).await,
+            "--test-typing" => typing::run(handle, target, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,
             "--test-stopping" => stopping::run(handle, target, cx).await,

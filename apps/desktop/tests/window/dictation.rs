@@ -282,6 +282,61 @@ async fn say(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "words", |app| app.voice.active.is_none()).await;
 }
 
+// The window gets too narrow for the chat and the file beside it. The chat stays
+// in front, so what is being said goes on into the message box.
+async fn window_shrinks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let window = AnyWindowHandle::from(handle);
+    let before = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
+    let root = handle
+        .update(cx, |app, w, cx| {
+            let root = app.project().root.clone();
+            std::fs::write(root.join("tide.txt"), "low\n").unwrap();
+            app.layout.sidebar = false;
+            let open = crate::files::Command::Open("tide.txt".into());
+            app.act(Command::Files(open), w, cx);
+            app.focus_editor(w, cx);
+            assert!(app.project().editing() && app.has_chat(w));
+            root
+        })
+        .unwrap();
+    key(handle, cx, "ctrl-space", true);
+    handle
+        .update(cx, |app, w, cx| {
+            let id = app.voice.active.unwrap().id;
+            app.start_dictation(id, w, cx);
+        })
+        .unwrap();
+    until(handle, cx, "recording", |app| app.recording).await;
+    super::prepare_viewport(window, gpui::size(px(800.), before.height), cx).await;
+    // It looks every few milliseconds whether it may go on.
+    cx.background_executor()
+        .timer(Duration::from_millis(250))
+        .await;
+    handle
+        .update(cx, |app, w, _| {
+            assert!(app.recording, "the narrow window ended the dictation");
+            assert!(app.has_chat(w), "the file covers the chat");
+        })
+        .unwrap();
+    key(handle, cx, "ctrl-space", false);
+    until(handle, cx, "words", |app| app.voice.active.is_none()).await;
+    super::prepare_viewport(window, before, cx).await;
+    handle
+        .update(cx, |app, w, cx| {
+            let text = app.editor.text();
+            assert!(text.starts_with("a draft") && text.contains("tide tables"));
+            assert_eq!(app.document.text(), "low\n");
+            assert!(app.project().editing() && app.editor.focused(w, cx));
+            app.project_mut().dock = None;
+            app.layout.sidebar = true;
+            app.editor
+                .set("a draft", (3, "Agent prompt"), 7, "hold", cx);
+            app.voice_message = None;
+        })
+        .unwrap();
+    std::fs::remove_file(root.join("tide.txt")).unwrap();
+}
+
 // X11 can report a repeat as a release and then a press. It can also lose
 // the release of Space when Control comes up with it.
 async fn repeats_come_apart(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -553,6 +608,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     first_time(handle, cx).await;
     speak(handle, cx).await;
+    window_shrinks(handle, cx).await;
     for name in ["enter", crate::keys::hint("cmd-enter", "ctrl-enter")] {
         send_while_speaking(handle, name, cx).await;
     }

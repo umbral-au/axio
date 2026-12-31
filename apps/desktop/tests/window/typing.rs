@@ -1,0 +1,462 @@
+//! Somebody types in the chat while a file is beside it, and the window gets
+//! too narrow for both. The keyboard stays in the chat, and the file comes back
+//! with the room. Every step compares what was there before and after it, and
+//! the end lists all that went wrong.
+use super::list_key;
+use super::{AsyncApp, Axio, Command, WindowHandle};
+use crate::keys::hint;
+use crate::project::Dock;
+use crate::runner::stand_in::{Turn, act, until};
+use crate::{chats, files, find, prompt, settings};
+use gpui::{AnyWindowHandle, Focusable, Pixels, Size, px, size};
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+const SIDEBAR: &str = hint("cmd-b", "ctrl-b");
+const NARROW: f32 = 800.;
+
+struct Typing {
+    handle: WindowHandle<Axio>,
+    size: Size<Pixels>,
+    wrong: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Now {
+    keyboard: &'static str,
+    chat: bool,
+    dock: &'static str,
+    draft: String,
+    answer: String,
+    find: String,
+    file: String,
+    cursor: usize,
+}
+
+impl Typing {
+    fn now(&self, cx: &mut AsyncApp) -> Now {
+        self.handle
+            .update(cx, |app, w, cx| Now {
+                keyboard: [
+                    ("message box", app.editor.focused(w, cx)),
+                    ("file", app.document.focused(w, cx)),
+                    ("conversation", app.transcript.focused(w, cx)),
+                    ("answer", app.answer.focused(w, cx)),
+                    ("find", app.find.field.focused(w, cx)),
+                    ("list", app.field.focused(w, cx)),
+                ]
+                .into_iter()
+                .find_map(|(name, focused)| focused.then_some(name))
+                .unwrap_or("elsewhere"),
+                chat: app.has_chat(w),
+                dock: match app.project().dock {
+                    Some(Dock::Editor) => "file",
+                    Some(_) => "another pane",
+                    None => "none",
+                },
+                draft: app.editor.text(),
+                answer: app.answer.text(),
+                find: app.find.field.text(),
+                file: app.document.text(),
+                cursor: app.document.cursor(),
+            })
+            .unwrap()
+    }
+
+    fn expect(&mut self, cx: &mut AsyncApp, what: &str, right: bool) {
+        eprintln!("{what}: {right}");
+        if !right {
+            eprintln!("{:?}", self.now(cx));
+            self.wrong.push(what.into());
+        }
+    }
+
+    /// The file beside the chat, the sidebar hidden, and the keyboard in an
+    /// empty message box. With the wide sidebar there is no room for both.
+    fn beside(&self, cx: &mut AsyncApp) -> Now {
+        self.handle
+            .update(cx, |app, w, cx| {
+                if app.picker.is_some() {
+                    app.dismiss_picker(w, cx);
+                }
+                app.close_page(w, cx);
+                app.close_find();
+                app.layout.sidebar = false;
+                app.layout.sidebar_width = px(420.);
+                app.act(
+                    Command::Files(files::Command::Open("one.txt".into())),
+                    w,
+                    cx,
+                );
+                let chat = app.project_mut().chat_mut();
+                (chat.note, chat.cursor) = (String::new(), 0);
+                app.display_chat(w, cx);
+                app.act(Command::Prompt(prompt::Command::Draft), w, cx);
+            })
+            .unwrap();
+        self.draw(cx);
+        let now = self.now(cx);
+        assert!(now.chat && now.dock == "file", "{now:?}");
+        assert_eq!(now.keyboard, "message box");
+        now
+    }
+
+    fn draw(&self, cx: &mut AsyncApp) {
+        super::interaction::draw(self.handle, cx);
+    }
+
+    fn key(&self, key: &'static str, cx: &mut AsyncApp) {
+        list_key(self.handle, cx, key);
+    }
+
+    // Return alone could send, so this one starts a new line. In a file it
+    // does the same.
+    fn types(&self, cx: &mut AsyncApp) {
+        for key in ["l", "o", "w", "shift-enter", "t"] {
+            self.key(key, cx);
+        }
+    }
+
+    /// Says as soon as the window has the width whether the chat is there,
+    /// before this trial draws it.
+    async fn wide(&self, width: f32, cx: &mut AsyncApp) -> bool {
+        let target = size(px(width), self.size.height);
+        let window = AnyWindowHandle::from(self.handle);
+        window.update(cx, |_, w, _| w.resize(target)).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            let look = |app: &mut Axio, w: &mut gpui::Window, _: &mut gpui::Context<Axio>| {
+                let there = (w.viewport_size().width - target.width).abs() <= px(1.);
+                there.then(|| app.has_chat(w))
+            };
+            if let Some(chat) = self.handle.update(cx, look).unwrap() {
+                return chat;
+            }
+            assert!(Instant::now() < end, "the window stays as wide as it was");
+            self.wait(2, cx).await;
+        }
+    }
+
+    async fn wait(&self, ms: u64, cx: &mut AsyncApp) {
+        cx.background_executor()
+            .timer(Duration::from_millis(ms))
+            .await;
+    }
+
+    async fn sidebar(&mut self, cx: &mut AsyncApp) {
+        let before = self.beside(cx);
+        self.key("s", cx);
+        self.key(SIDEBAR, cx);
+        self.types(cx);
+        let now = self.now(cx);
+        let kept = now.chat && now.file == before.file && now.draft == "slow\nt";
+        self.expect(cx, "Letters after the sidebar came", kept);
+        self.key(SIDEBAR, cx);
+        self.key("s", cx);
+        let now = self.now(cx);
+        let back = now.dock == "file"
+            && (&now.file, now.cursor) == (&before.file, before.cursor)
+            && (now.keyboard, &*now.draft) == ("message box", "slow\nts");
+        self.expect(cx, "The file is back when the sidebar went", back);
+    }
+
+    // The chat never goes away, not even until the next frame.
+    async fn resized(&mut self, cx: &mut AsyncApp) {
+        let before = self.beside(cx);
+        let chat = self.wide(NARROW, cx).await;
+        self.expect(cx, "The chat is there as soon as the window shrank", chat);
+        self.draw(cx);
+        self.types(cx);
+        let now = self.now(cx);
+        let kept = now.chat && now.file == before.file && now.draft == "low\nt";
+        self.expect(cx, "Letters after the window shrank", kept);
+
+        // Somebody drags the edge to and fro.
+        for width in [NARROW + 100., NARROW, NARROW + 100., NARROW] {
+            self.wide(width, cx).await;
+            self.draw(cx);
+        }
+        self.wide(self.size.width.into(), cx).await;
+        self.draw(cx);
+        let now = self.now(cx);
+        let back = now.dock == "file" && now.keyboard == "message box";
+        self.expect(cx, "The file is back when the window grew", back);
+    }
+
+    /// What changed on disk while the file was away is there soon after.
+    async fn reads_again(&mut self, cx: &mut AsyncApp) {
+        self.beside(cx);
+        act(
+            self.handle,
+            cx,
+            Command::Files(files::Command::Open("two.txt".into())),
+        );
+        self.handle
+            .update(cx, |app, w, cx| app.focus_editor(w, cx))
+            .unwrap();
+        self.draw(cx);
+        self.key(SIDEBAR, cx);
+        let root = self
+            .handle
+            .read_with(cx, |app, _| app.project().root.clone())
+            .unwrap();
+        std::fs::write(root.join("two.txt"), "reef four\n").unwrap();
+        self.key(SIDEBAR, cx);
+        for _ in 0..100 {
+            if self.now(cx).file == "reef four\n" {
+                break;
+            }
+            self.wait(20, cx).await;
+        }
+        let now = self.now(cx);
+        let fresh = now.file == "reef four\n" && now.keyboard == "message box";
+        self.expect(cx, "The file is read again when it is back", fresh);
+        std::fs::write(root.join("two.txt"), "reef two\n").unwrap();
+    }
+
+    // What is in front gives the keyboard back to where it came from.
+    async fn in_front(&mut self, cx: &mut AsyncApp) {
+        let before = self.beside(cx);
+        self.key(hint("cmd-shift-p", "ctrl-shift-p"), cx);
+        assert_eq!(self.now(cx).keyboard, "list");
+        self.wide(NARROW, cx).await;
+        self.draw(cx);
+        self.key("escape", cx);
+        self.types(cx);
+        let now = self.now(cx);
+        let kept = now.chat && now.file == before.file && now.draft == "low\nt";
+        self.expect(cx, "Letters after a list closed", kept);
+        self.wide(self.size.width.into(), cx).await;
+        self.draw(cx);
+
+        let before = self.beside(cx);
+        act(self.handle, cx, Command::Settings(settings::Command::Open));
+        self.key(SIDEBAR, cx);
+        let open = |app: &Axio| app.page.is_some();
+        assert!(self.handle.read_with(cx, |app, _| open(app)).unwrap());
+        self.key("escape", cx);
+        self.types(cx);
+        let now = self.now(cx);
+        let kept = now.chat && now.file == before.file && now.draft == "low\nt";
+        self.expect(cx, "Letters after Settings closed", kept);
+    }
+
+    async fn conversation(&mut self, cx: &mut AsyncApp) {
+        let before = self.beside(cx);
+        self.handle
+            .update(cx, |app, w, cx| {
+                w.focus(&app.transcript.view.focus_handle(cx), cx)
+            })
+            .unwrap();
+        self.draw(cx);
+        assert_eq!(self.now(cx).keyboard, "conversation");
+        self.key(SIDEBAR, cx);
+        self.key("enter", cx);
+        let now = self.now(cx);
+        let kept = now.chat && now.keyboard == "conversation" && now.file == before.file;
+        self.expect(cx, "Return in the conversation", kept);
+
+        for (from, surface) in [
+            ("message box", find::Surface::Prompt),
+            ("conversation", find::Surface::Conversation),
+        ] {
+            let before = self.beside(cx);
+            if from == "conversation" {
+                self.handle
+                    .update(cx, |app, w, cx| {
+                        w.focus(&app.transcript.view.focus_handle(cx), cx)
+                    })
+                    .unwrap();
+                self.draw(cx);
+            }
+            self.key(hint("cmd-f", "ctrl-f"), cx);
+            let is = |app: &Axio| app.find.surface == Some(surface);
+            assert!(self.handle.read_with(cx, |app, _| is(app)).unwrap());
+            self.key("t", cx);
+            self.key(SIDEBAR, cx);
+            self.key("i", cx);
+            let now = self.now(cx);
+            let kept = now.chat && now.find == "ti" && now.file == before.file;
+            self.expect(cx, &format!("Letters in Find, opened from: {from}"), kept);
+            self.key("escape", cx);
+            let now = self.now(cx);
+            self.expect(
+                cx,
+                &format!("Find leads back to: {from}"),
+                now.keyboard == from,
+            );
+        }
+    }
+
+    async fn question(&mut self, turn: &mut Turn, cx: &mut AsyncApp) {
+        turn.says(json!({"type":"desktop.question","request":1,"questions":[
+            {"text":"Which reef?","free":true,"options":[{"label":"North"},{"label":"South"}]}]}));
+        until(self.handle, cx, "the question", |app| {
+            app.project().chat().agent.questions().is_some()
+        })
+        .await;
+        let before = self.beside(cx);
+        self.handle
+            .update(cx, |app, w, cx| {
+                w.focus(&app.answer.view.focus_handle(cx), cx)
+            })
+            .unwrap();
+        self.draw(cx);
+        self.key("t", cx);
+        self.key(SIDEBAR, cx);
+        self.key("i", cx);
+        let now = self.now(cx);
+        let kept = now.chat && now.answer == "ti" && now.file == before.file;
+        self.expect(cx, "Letters in an answer", kept);
+        assert_eq!(turn.answer(1), None);
+
+        self.beside(cx);
+        self.handle
+            .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
+            .unwrap();
+        self.draw(cx);
+        self.key(SIDEBAR, cx);
+        let on = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            app.has_chat(w) && app.card.choices.contains_focused(w, cx)
+        };
+        let kept = self.handle.update(cx, on).unwrap();
+        self.expect(cx, "The choices of a question", kept);
+    }
+
+    // A simpler repair would break these.
+    async fn stays(&mut self, cx: &mut AsyncApp) {
+        self.beside(cx);
+        self.key(SIDEBAR, cx);
+        let toggle = || Command::Files(files::Command::Toggle);
+        act(self.handle, cx, toggle());
+        assert_eq!(self.now(cx).dock, "another pane");
+        act(self.handle, cx, toggle());
+        self.key(SIDEBAR, cx);
+        let none = self.now(cx).dock == "none";
+        self.expect(cx, "Nothing comes back once a pane was closed", none);
+
+        self.beside(cx);
+        let focus = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            app.focus_surface(w, cx);
+        };
+        self.handle.update(cx, focus).unwrap();
+        self.draw(cx);
+        self.key(SIDEBAR, cx);
+        let now = self.now(cx);
+        let front = !now.chat && now.keyboard == "file" && now.dock == "file";
+        self.expect(cx, "The file stays in front of the chat", front);
+
+        self.beside(cx);
+        self.key(SIDEBAR, cx);
+        act(
+            self.handle,
+            cx,
+            Command::Files(files::Command::Open("one.txt".into())),
+        );
+        let now = self.now(cx);
+        let front = !now.chat && now.keyboard == "file" && now.dock == "file";
+        self.expect(cx, "A file opened in a narrow window is in front", front);
+    }
+
+    /// Each project keeps its own file, also while that is not on screen.
+    async fn projects(&mut self, cx: &mut AsyncApp) {
+        let before = self.beside(cx);
+        let here = self.handle.read_with(cx, |app, _| app.index).unwrap();
+        self.key(SIDEBAR, cx);
+        self.handle
+            .update(cx, |app, w, cx| {
+                let other = app.project().root.join("bay");
+                assert!(app.open(&other, w, cx) && app.index != here);
+                app.act(
+                    Command::Files(files::Command::Open("sand.txt".into())),
+                    w,
+                    cx,
+                );
+            })
+            .unwrap();
+        self.draw(cx);
+        assert_eq!(self.now(cx).file, "sand\n");
+        act(
+            self.handle,
+            cx,
+            Command::Chats(chats::Command::Project(here)),
+        );
+        self.key(SIDEBAR, cx);
+        self.key("s", cx);
+        let now = self.now(cx);
+        let own = self
+            .handle
+            .read_with(cx, |app, _| {
+                app.index == here && app.project().buffers["one.txt"].text == before.file
+            })
+            .unwrap();
+        let right = own && now.dock == "file" && now.file == before.file;
+        self.expect(cx, "The file is the project's own", right);
+    }
+
+    async fn insert_path(&mut self, cx: &mut AsyncApp) {
+        for narrow in [true, false] {
+            self.beside(cx);
+            self.handle
+                .update(cx, |app, w, cx| {
+                    let words = "Read @mai";
+                    let chat = app.project_mut().chat_mut();
+                    (chat.note, chat.cursor) = (words.into(), words.len());
+                    app.display_chat(w, cx);
+                    app.focus_surface(w, cx);
+                })
+                .unwrap();
+            self.draw(cx);
+            if narrow {
+                self.key(SIDEBAR, cx);
+            }
+            let before = self.now(cx);
+            assert_eq!((before.keyboard, before.chat), ("file", !narrow));
+            let insert = hint("cmd-shift-m", "ctrl-shift-m");
+            self.key(insert, cx);
+            let listed = self.now(cx).keyboard == "list";
+            self.expect(cx, &format!("A path from a file, narrow: {narrow}"), listed);
+            if !listed {
+                continue;
+            }
+            self.key("escape", cx);
+            let now = self.now(cx);
+            self.expect(cx, "Escape leads back to the file", now == before);
+            self.key(insert, cx);
+            until(self.handle, cx, "the files", |app| {
+                app.picker.as_ref().is_none_or(|p| p.loading.is_none())
+            })
+            .await;
+            crate::runner::read_list(self.handle, cx);
+            self.key("enter", cx);
+            let now = self.now(cx);
+            let there = now.draft == "Read `main.rs`" && now.file == before.file;
+            self.expect(
+                cx,
+                "The path is in the message box",
+                there && now.chat && now.keyboard == "message box",
+            );
+        }
+    }
+}
+
+pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncApp) {
+    let mut typing = Typing {
+        handle,
+        size,
+        wrong: Vec::new(),
+    };
+    typing.sidebar(cx).await;
+    typing.resized(cx).await;
+    typing.reads_again(cx).await;
+    typing.in_front(cx).await;
+    typing.stays(cx).await;
+    typing.projects(cx).await;
+    typing.insert_path(cx).await;
+    let mut turn = Turn::new(handle, "review", cx);
+    typing.conversation(cx).await;
+    typing.question(&mut turn, cx).await;
+    turn.leave(handle, cx);
+    assert!(typing.wrong.is_empty(), "wrong: {:#?}", typing.wrong);
+    eprintln!("Typing beside a file passed.");
+}
