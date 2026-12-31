@@ -1214,7 +1214,13 @@ router is set out in
   key sources. The picker, `providers` and `doctor` distinguish key
   presence from verified access without contacting the provider.
   The JSON availability value `authenticated` means a key is present
-  or a ChatGPT account is signed in. A custom endpoint named `chatgpt`
+  or a ChatGPT account is signed in. Before that, `auth list`,
+  `providers` and `/provider` show ChatGPT as not signed in, with the
+  command to sign in, and `providers --json` leaves it out
+  (`every_way_to_use_a_model_is_listed_before_signing_in`,
+  `chatgpt_is_offered_with_its_sign_in_before_an_account_exists`). An
+  account record that cannot be read is never called signed out.
+  A custom endpoint named `chatgpt`
   is `unavailable` until renamed. See `apps/cli/tests/cli/setup.rs` and
   `apps/tui/src/models/tests.rs` for conflicts and plan labels.
   Separate readiness exit codes and token output remain open. See

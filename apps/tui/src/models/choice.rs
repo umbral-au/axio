@@ -81,6 +81,7 @@ impl Session {
             );
             return;
         }
+        let mut signed_out = false;
         let rows = provider::catalogue().map(|catalogue| {
             let mut rows = axio_engine::models::rows(
                 &catalogue.models,
@@ -91,7 +92,7 @@ impl Session {
             );
             // A provider-qualified model resolves without the catalogue.
             if browse || !rest.contains(':') {
-                axio_engine::models::add_plan(&mut rows);
+                signed_out = axio_engine::models::add_plan(&mut rows);
             }
             rows
         });
@@ -111,6 +112,9 @@ impl Session {
             let missing = self.missing_model().map(|r| r.spec());
             if let Some(spec) = &missing {
                 axio_engine::models::with_active(&mut rows, spec);
+            }
+            if signed_out && rows.iter().all(|row| row.provider != "chatgpt") {
+                rows.push(models::sign_in());
             }
             let mut picker = models::Picker::new(rows, self.current_model());
             if rest.is_empty()

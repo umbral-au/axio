@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 
 use axio_runtime::places::Places;
-use axio_settings::settings::{Settings, supported};
+use axio_settings::settings::{Settings, USER_FILE, supported};
 use serde_json::{Value, json};
 
 use crate::report;
@@ -18,14 +18,23 @@ fn applied(loaded: &Loaded) -> Settings {
     loaded.settings()
 }
 
+/// Where the user's settings file is, or would be once somebody makes it.
+pub(crate) fn user_file(places: &Places) -> Option<String> {
+    let path = places.config.as_ref()?.join(USER_FILE);
+    Some(axio_term::sanitize(&path.to_string_lossy()))
+}
+
 /// The plain report, one line each, for `axio config` and for showing
 /// the same in a session.
-pub(crate) fn lines(loaded: &Loaded) -> Vec<String> {
+pub(crate) fn lines(loaded: &Loaded, places: &Places) -> Vec<String> {
     let settings = applied(loaded);
     let mut lines = effective(&settings);
     lines.push(match &loaded.found.user {
         Some(file) => format!("User settings: {}", file.name),
-        None => "User settings: none".into(),
+        None => match user_file(places) {
+            Some(path) => format!("User settings: none. Axio looks for {path}"),
+            None => "User settings: none".into(),
+        },
     });
     let project: Vec<&str> = loaded
         .found
@@ -107,8 +116,12 @@ enum Action<'a> {
 }
 
 pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
-    const UNSUPPORTED: &str = "Unsupported arguments for axio config. Run axio config --help for \
-                               its options.";
+    let unsupported = || {
+        crate::launcher::hint(
+            "Unsupported arguments for axio config. Run axio config --help for its options.",
+        )
+        .into_owned()
+    };
     let mut json = false;
     let mut words: Vec<String> = Vec::new();
     for arg in args {
@@ -116,7 +129,10 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             Some("-h" | "--help") => return crate::print_help(crate::help::CONFIG),
             Some("--json") => json = true,
             Some(word) if word == "--user" || !word.starts_with('-') => words.push(word.to_owned()),
-            _ => return report(2, &crate::launcher::hint(UNSUPPORTED)),
+            option => {
+                let unknown = option.and_then(|option| crate::flags::unknown("config", option));
+                return report(2, &unknown.unwrap_or_else(unsupported));
+            }
         }
     }
     let words: Vec<_> = words.iter().map(String::as_str).collect();
@@ -127,7 +143,19 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             (Some(*key), Action::Write(Some(value)))
         }
         ["unset", "--user", key] => (Some(*key), Action::Write(None)),
-        _ => return report(2, &crate::launcher::hint(UNSUPPORTED)),
+        [change @ ("set" | "unset"), rest @ ..] if !rest.contains(&"--user") => {
+            let value = if *change == "set" { " VALUE" } else { "" };
+            let command = format!("{} config {change}", crate::launcher::name());
+            return report(
+                2,
+                &format!(
+                    "{command} needs --user, since it changes only your own defaults. Write \
+                     {command} --user NAME{value}, or run {} config --help.",
+                    crate::launcher::name()
+                ),
+            );
+        }
+        _ => return report(2, &unsupported()),
     };
     let key = match name {
         None => None,
@@ -195,7 +223,7 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
         }
         (None, true) => out.extend(crate::json::line(&report_json(&loaded))),
         (None, false) => {
-            for text in lines(&loaded) {
+            for text in lines(&loaded, &places) {
                 out.extend(text.into_bytes());
                 out.push(b'\n');
             }

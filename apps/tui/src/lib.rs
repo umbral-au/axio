@@ -106,6 +106,7 @@ mod updates;
 mod wording;
 mod worker;
 mod workspace;
+mod wrap;
 
 use backend::{Backend, Start, setup};
 use commands::Name;

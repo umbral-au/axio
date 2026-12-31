@@ -250,7 +250,7 @@ fn sessions_says_when_this_folder_has_none_and_refuses_bad_options() {
         &["sessions", "--limit", "x"],
         &["sessions", "--limit"],
         &["sessions", "--json", "--json"],
-        &["sessions", "--bogus-secret"],
+        &["sessions", "--bogus-option=bogus-secret"],
         &["sessions", "export", "a", "b"],
     ] {
         let output = run(&workspace, args);

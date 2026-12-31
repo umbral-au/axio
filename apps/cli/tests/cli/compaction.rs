@@ -459,7 +459,7 @@ fn a_compaction_that_leaves_the_context_over_the_threshold_is_not_repeated() {
          compact it automatically again in this turn.",
         "{error}"
     );
-    assert_eq!(text(&output.stdout), "notes.txt now says two.");
+    assert_eq!(text(&output.stdout), "notes.txt now says two.\n");
     requests(server, 3);
 }
 
@@ -480,7 +480,7 @@ fn a_failed_compaction_still_sends_the_request_and_says_why() {
         &["--model", "small-window-model", "Go"],
     );
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert_eq!(text(&output.stdout), "notes.txt now says two.");
+    assert_eq!(text(&output.stdout), "notes.txt now says two.\n");
     let error = text(&output.stderr);
     let lines: Vec<&str> = error.lines().collect();
     assert_eq!(lines[0], "Read notes.txt", "{error}");

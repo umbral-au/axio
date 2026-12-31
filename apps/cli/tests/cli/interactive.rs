@@ -547,6 +547,8 @@ mod commands;
 mod environment;
 #[path = "interactive/find.rs"]
 mod find;
+#[path = "interactive/first_steps.rs"]
+mod first_steps;
 #[path = "interactive/markdown.rs"]
 mod markdown;
 #[path = "interactive/mentions.rs"]

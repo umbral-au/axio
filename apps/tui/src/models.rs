@@ -1,7 +1,7 @@
 //! The `/model` picker and what `/model ID` accepts. `axio models` lists the
 //! same rows. The caller checks credential availability offline.
 
-use axio_engine::models::{Row, filter, order, tokens};
+use axio_engine::models::{Row, filter, order, plan_row, tokens};
 use axio_providers::credentials::PROVIDERS as BUILT_IN;
 use axio_term::{Colour, Key, KeyCode, Modifiers, Style, width as cells};
 
@@ -118,12 +118,24 @@ pub(super) fn registry_notice(named: &str) -> Option<String> {
     ))
 }
 
+/// Stands for ChatGPT in the picker while nobody is signed in. It has no
+/// id, since the models come with the account.
+fn sign_in() -> Row {
+    let note = "Not signed in. Run axio auth login chatgpt in your shell.";
+    Row {
+        key_set: false,
+        note: Some(crate::launcher::hint(note).into_owned()),
+        ..plan_row(Default::default())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Section {
     Authenticated,
     Local,
     NoKey,
     Missing,
+    SignIn,
     Unavailable,
 }
 
@@ -132,6 +144,8 @@ impl Section {
         if row.provider == "chatgpt" {
             if row.key_set {
                 Self::Authenticated
+            } else if row.id.is_empty() {
+                Self::SignIn
             } else {
                 Self::Unavailable
             }
@@ -151,6 +165,7 @@ impl Section {
             Self::Local => "Local",
             Self::NoKey => "No key required",
             Self::Missing => "Needs a key",
+            Self::SignIn => "Needs a sign-in",
             Self::Unavailable => "Unavailable",
         }
     }
@@ -161,6 +176,15 @@ struct Group {
     section: Section,
     indices: Vec<usize>,
     picked: usize,
+}
+
+impl Group {
+    fn models(&self) -> usize {
+        match self.section {
+            Section::SignIn => 0,
+            _ => self.indices.len(),
+        }
+    }
 }
 
 type Line = Vec<(String, Style)>;
@@ -460,7 +484,7 @@ impl Picker {
                 selected = lines.len();
             }
             let name = friendly(&g.name);
-            let count = g.indices.len().to_string();
+            let count = g.models().to_string();
             let padding = width.saturating_sub(cells(name) + 2 + count.len()).max(1);
             lines.push(vec![
                 (
@@ -582,11 +606,12 @@ impl Picker {
         let heading = space >= 6;
         let labels = space >= 8;
         if heading {
-            let shown: usize = self.groups.iter().map(|g| g.indices.len()).sum();
+            let shown: usize = self.groups.iter().map(Group::models).sum();
             let count = if self.query.is_empty() {
                 format!("{shown} models")
             } else {
-                format!("{shown} of {} models", self.rows.len())
+                let all = self.rows.iter().filter(|row| !row.id.is_empty()).count();
+                format!("{shown} of {all} models")
             };
             out.push(vec![
                 ("Choose a model".into(), BOLD),
@@ -607,12 +632,10 @@ impl Picker {
             .saturating_sub(height / 2)
             .min(g.indices.len().saturating_sub(height));
         if labels {
-            let label = format!(
-                "{} models · {} of {}",
-                friendly(&g.name),
-                g.picked + 1,
-                g.indices.len()
-            );
+            let label = match g.models() {
+                0 => format!("{} models", friendly(&g.name)),
+                all => format!("{} models · {} of {all}", friendly(&g.name), g.picked + 1),
+            };
             let mut line = Vec::new();
             if wide || !self.models {
                 line.push((
@@ -648,7 +671,13 @@ impl Picker {
                 let current = self.current.as_ref() == Some(&r.spec);
                 // Without the label naming the provider, a narrow row
                 // names it itself.
-                let name = if wide || labels { &r.id } else { &r.spec };
+                let name = if g.models() == 0 {
+                    "listed after signing in"
+                } else if wide || labels {
+                    &r.id
+                } else {
+                    &r.spec
+                };
                 line.push((
                     format!("{}{name}", self.marker(selected, true)),
                     self.highlight(selected, true),

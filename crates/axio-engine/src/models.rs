@@ -4,6 +4,7 @@
 //! key is missing.
 
 use axio_providers::credentials::PROVIDERS as BUILT_IN;
+use axio_providers::provider::chatgpt::Account;
 use axio_runtime::models::Model;
 use axio_runtime::reasoning::Level;
 use axio_settings::settings::Endpoint;
@@ -153,16 +154,26 @@ pub fn rows(
 
 /// Only a verified, active account supplies plan models. A failed lookup
 /// must leave API key models available and must never open a browser.
-pub fn add_plan(rows: &mut Vec<Row>) {
+/// Returns whether nobody is signed in, which a failed lookup cannot tell.
+pub fn add_plan(rows: &mut Vec<Row>) -> bool {
     if rows.iter().any(|row| row.provider == "chatgpt") {
-        return;
+        return false;
     }
-    let Ok(choices) =
-        crate::saved::chatgpt().and_then(|store| store.models().map_err(str::to_owned))
-    else {
-        return;
+    let Ok(store) = crate::saved::chatgpt() else {
+        return false;
     };
+    let Ok(choices) = store.models() else {
+        return false;
+    };
+    let signed_out = choices.is_empty() && store.accounts().is_ok_and(|all| signed_out(&all));
     rows.extend(choices.into_iter().map(plan_row));
+    signed_out
+}
+
+/// Signing out of the active account leaves the others signed in but none
+/// active, and then no models are listed either.
+fn signed_out(accounts: &[Account]) -> bool {
+    accounts.iter().all(|account| !account.signed_in)
 }
 
 pub fn plan_row((id, label): (String, String)) -> Row {
@@ -274,9 +285,14 @@ pub fn tokens(count: u64) -> String {
     }
 }
 
-/// A price in picodollars per token as dollars per million tokens.
+/// A price in picodollars per token as dollars per million tokens, whole or
+/// with at least two decimals.
 pub(crate) fn dollars(picodollars: u64) -> String {
-    format!("${}", trimmed(picodollars as f64 / 1e6, 6))
+    let price = trimmed(picodollars as f64 / 1e6, 6);
+    match price.split_once('.') {
+        Some((_, cents)) if cents.len() == 1 => format!("${price}0"),
+        _ => format!("${price}"),
+    }
 }
 
 /// `value` with at most `places` decimals and no trailing zeros.
