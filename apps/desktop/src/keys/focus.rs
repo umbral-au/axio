@@ -25,11 +25,14 @@ impl Axio {
     /// Notes the pane that has the keyboard, at the start of a frame. Once a
     /// control is gone, nothing tells any more where it was.
     pub(crate) fn note_pane(&mut self, window: &Window, cx: &App) {
-        // The bar of Find belongs to the file below it.
-        let mut contexts = window.context_stack().into_iter();
-        let inside = contexts.any(|it| it.contains("DocumentFind"))
-            || self.dock_focus.contains_focused(window, cx);
-        self.layout.typed_in = self.layout.drawn.filter(|_| inside);
+        // GPUI has no path to look at before the first frame, and no pane is
+        // noted then.
+        self.layout.typed_in = self.layout.drawn.filter(|_| {
+            // The bar of Find belongs to the file below it.
+            let mut contexts = window.context_stack().into_iter();
+            contexts.any(|it| it.contains("DocumentFind"))
+                || self.dock_focus.contains_focused(window, cx)
+        });
         self.layout.drawn = self.project().dock.map(|dock| (self.index, dock));
     }
 
