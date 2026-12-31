@@ -1,5 +1,26 @@
 #import <AppKit/AppKit.h>
 
+static void wrapLines(NSTextView *text, BOOL wrap) {
+    NSScrollView *pane=text.enclosingScrollView;
+    if (wrap==text.textContainer.widthTracksTextView) return;
+    pane.hasHorizontalScroller=!wrap;
+    text.horizontallyResizable=!wrap;
+    text.autoresizingMask=wrap?NSViewWidthSizable:NSViewNotSizable;
+    text.textContainer.widthTracksTextView=wrap;
+    if (wrap) [text setFrameSize:NSMakeSize(pane.contentSize.width,text.frame.size.height)];
+    else text.textContainer.containerSize=NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
+    [text sizeToFit];
+    [text scrollRangeToVisible:text.selectedRange];
+}
+
+// Most short fields keep one line, which moves sideways with the caret and has
+// no room for a scroll bar. The same view can show a text that wraps next.
+static void keepOneLine(NSTextView *text, BOOL one) {
+    wrapLines(text,!one);
+    text.enclosingScrollView.hasHorizontalScroller=NO;
+    text.enclosingScrollView.hasVerticalScroller=!one;
+}
+
 // Measure wrapped lines in the real container. An empty final line lives
 // outside usedRect, including the caret just after a trailing newline.
 static double linesHeight(NSTextView *text, double *line) {

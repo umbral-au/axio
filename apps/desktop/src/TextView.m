@@ -934,7 +934,10 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,
     AxioTextView *text=textView(view);
     [text setAside];
     text.agent=mode==3;
+    BOOL field=text.field;
     text.field=mode>=4 && mode!=9 && mode!=33;
+    // The title of a pull request has room for two lines.
+    if (field || text.field) keepOneLine(text,text.field && mode!=32);
     if (!text.field) text.textContainerInset=NSMakeSize(11,12);
     text.draft=mode==0||mode==33||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
@@ -1030,15 +1033,5 @@ void axio_highlight(void *view, const AxioColorRun *runs, size_t count) {
 }
 
 void axio_wrap(void *view, bool wrap) {
-    AxioTextView *text=textView(view);
-    NSScrollView *pane=text.enclosingScrollView;
-    if (wrap==text.textContainer.widthTracksTextView) return;
-    pane.hasHorizontalScroller=!wrap;
-    text.horizontallyResizable=!wrap;
-    text.autoresizingMask=wrap?NSViewWidthSizable:NSViewNotSizable;
-    text.textContainer.widthTracksTextView=wrap;
-    if (wrap) [text setFrameSize:NSMakeSize(pane.contentSize.width,text.frame.size.height)];
-    else text.textContainer.containerSize=NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
-    [text sizeToFit];
-    [text scrollRangeToVisible:text.selectedRange];
+    wrapLines(textView(view),wrap);
 }
