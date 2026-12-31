@@ -12,13 +12,12 @@ for Mac, and its Mac files are signed and approved by Apple
 ([decision 30](decisions.md#30--the-second-alpha)).
 
 [`v0.1.0-alpha.3`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.3)
-was published on 30 December 2026 from `c288839`. It has the same downloads,
-and its Linux file runs on older systems
+is the newest alpha. It was published on 30 December 2026 from `c288839`. It
+has the same downloads, and its Linux file runs on older systems
 ([decision 36](decisions.md#36--the-third-alpha)).
 
-[`v0.1.0-alpha.4`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.4)
-is the newest alpha, of 31 December 2026, with the same downloads
-([decision 37](decisions.md#37--the-fourth-alpha)).
+`v0.1.0-alpha.4` is being prepared, with the same downloads
+([decision 37](decisions.md#37--the-fourth-alpha)). It is not published yet.
 The version in Cargo implies no release. Only the owner publishes one.
 
 One manual workflow, [Alpha release](../.github/workflows/release.yml),
@@ -415,7 +414,7 @@ Each prints `OK` beside the archive and exits 0 when it matches. On
 Windows, in PowerShell, this prints `True` when it matches:
 
 ```powershell
-$name = "axio-0.1.0-alpha.4-x86_64-pc-windows-msvc.zip"
+$name = "axio-0.1.0-alpha.3-x86_64-pc-windows-msvc.zip"
 $expected = (Select-String -Path SHA256SUMS -SimpleMatch "  $name").Line.Split(" ")[0]
 (Get-FileHash $name -Algorithm SHA256).Hash -eq $expected
 ```
