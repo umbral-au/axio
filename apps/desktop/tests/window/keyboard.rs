@@ -260,6 +260,7 @@ pub async fn run(
         number = at_once(handle, cx, &mut turn, number).await;
         number = asked_again(handle, cx, &mut turn, number).await;
         number = narrow(handle, target, cx, &mut turn, number).await;
+        number = narrows(handle, target, cx, &mut turn, number).await;
         shell(handle, cx, &mut turn, number).await;
     }
     turn.leave(handle, cx);
@@ -782,8 +783,8 @@ async fn asked_again(
     number
 }
 
-// A file beside the chat covers it once the window is narrow, and with it the
-// message box. A note that is sent then cannot leave the keyboard there.
+// A file that opens in a narrow window covers the chat, and with it the message
+// box. A note that is sent then cannot leave the keyboard there.
 async fn narrow(
     handle: WindowHandle<Axio>,
     target: gpui::Size<Pixels>,
@@ -791,17 +792,20 @@ async fn narrow(
     turn: &mut Turn,
     number: u64,
 ) -> u64 {
+    // No window gets narrower than this.
+    let small = gpui::size(px(730.), target.height);
+    prepare_viewport(handle.into(), small, cx).await;
+    let open = crate::files::Command::Open("wave.txt".into());
+    act(handle, cx, Command::Files(open));
     let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
     select(handle, cx);
     turn.says(command(number));
     until(handle, cx, "the command", asked(Some(number))).await;
     write_note(handle, cx, number);
-    // No window gets narrower than this.
-    let small = gpui::size(px(730.), target.height);
-    prepare_viewport(handle.into(), small, cx).await;
     handle
         .update(cx, |app, w, cx| {
             assert!(app.project().editing() && app.compact(w));
+            assert!(!app.has_chat(w), "the file does not cover the chat");
             app.choose(w, cx);
             assert!(app.confirming);
         })
@@ -813,6 +817,68 @@ async fn narrow(
     kept.harmless(handle, cx, "a note from behind a file").await;
     prepare_viewport(handle.into(), target, cx).await;
     draw(handle, cx);
+    number + 1
+}
+
+// With room for both at first, the file makes way for the note, which belongs
+// to the chat. It comes back with the room, and without the keyboard.
+async fn narrows(
+    handle: WindowHandle<Axio>,
+    target: gpui::Size<Pixels>,
+    cx: &mut AsyncApp,
+    turn: &mut Turn,
+    number: u64,
+) -> u64 {
+    let beside = |app: &Axio, w: &gpui::Window| app.project().editing() && app.has_chat(w);
+    let both = handle.update(cx, |app, w, _| beside(app, w)).unwrap();
+    assert!(both, "the file is not beside the chat");
+    let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
+    select(handle, cx);
+    turn.says(command(number));
+    until(handle, cx, "the command", asked(Some(number))).await;
+    write_note(handle, cx, number);
+    let small = gpui::size(px(730.), target.height);
+    prepare_viewport(handle.into(), small, cx).await;
+    let writes = |cx: &mut AsyncApp, when: &str| {
+        handle
+            .update(cx, |app, w, cx| {
+                assert!(app.project().dock.is_none(), "the file stays, {when}");
+                assert!(app.has_chat(w) && app.picker.is_some(), "{when}");
+                assert_eq!(app.field.text(), "Wait for the ebb", "{when}");
+                assert!(app.field.focused(w, cx), "{when}");
+            })
+            .unwrap();
+        handle.read_with(cx, |app, _| Kept::now(app)).unwrap()
+    };
+    let away = writes(cx, "in a narrow window");
+    for answer in ["Cancel", "Decline and send"] {
+        handle
+            .update(cx, |app, w, cx| {
+                app.choose(w, cx);
+                assert!(app.confirming);
+            })
+            .unwrap();
+        choose(handle, cx, answer);
+        wait_for_answer(handle, cx).await;
+        draw(handle, cx);
+        if answer == "Cancel" {
+            assert_eq!(writes(cx, "after Cancel"), away);
+            let waits = handle.read_with(cx, |app, _| asked(Some(number))(app));
+            assert!(waits.unwrap() && turn.answer(number).is_none());
+        }
+    }
+    until(handle, cx, "the note", asked(None)).await;
+    let sent = json!({"request":number,"allow":false,"note":"Wait for the ebb"});
+    assert_eq!(turn.answer(number), Some(sent));
+    away.harmless(handle, cx, "a note after a file made way")
+        .await;
+    prepare_viewport(handle.into(), target, cx).await;
+    draw(handle, cx);
+    let both = handle.update(cx, |app, w, _| beside(app, w)).unwrap();
+    assert!(both, "the file did not come back");
+    list_key(handle, cx, "t");
+    kept.harmless(handle, cx, "a letter once the file is back")
+        .await;
     number + 1
 }
 
