@@ -2,6 +2,35 @@ use super::*;
 use crate::activity::row::activity;
 use crate::picker::{Look, Place};
 
+/// The name of a list and how much it shows. The number stands on a second line,
+/// which nobody sees, before the name is cut.
+fn named(name: String, count: String) -> Div {
+    let line = || row().h_full().max_w_full();
+    let names = row();
+    #[cfg(feature = "navigation-trial")]
+    let names = names.on_children_prepainted(runner::watch_each(&["list-name", "list-count"]));
+    gives_way(1, names)
+        .min_w(type_size(44.))
+        .h(type_size(26.))
+        .flex_wrap()
+        .content_start()
+        .gap_x(px(12.))
+        .child(
+            line()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(type_size(16.))
+                .child(div().min_w_0().truncate().child(name)),
+        )
+        .child(
+            line().flex_shrink_0().child(
+                muted(count.clone())
+                    .id("list-count")
+                    .role(Role::Label)
+                    .aria_label(count),
+            ),
+        )
+}
+
 impl Axio {
     /// The keys that work while the field of a list has the keyboard.
     pub(crate) fn picker_keys(picker: &crate::picker::Picker) -> &'static str {
@@ -200,13 +229,7 @@ impl Axio {
                     row()
                         .flex_shrink_0()
                         .gap(px(12.))
-                        .child(
-                            gives_way(2, div().child(self.picker_title(picker)))
-                                .min_w(type_size(44.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(type_size(16.)),
-                        )
-                        .child(gives_way(1, muted(count)))
+                        .child(named(self.picker_title(picker), count))
                         .child(div().flex_1())
                         .map(|r| add(Place::Title, r, cx))
                         .when(self.index != 0 && list.leads_on(), |s| {

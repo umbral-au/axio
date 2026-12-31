@@ -6,7 +6,7 @@ use crate::keys::hint;
 use crate::runner::stand_in::{Turn, act};
 use crate::runner::{drawn, drawn_below, drawn_each, press};
 use crate::theme::TextSize;
-use crate::{activity, files, settings};
+use crate::{activity, chats, files, settings};
 use gpui::{
     AnyWindowHandle, Bounds, ElementId, FocusHandle, Focusable, Pixels, PlatformInput, Point,
     ScrollDelta, ScrollEvent, point, px, size,
@@ -131,21 +131,89 @@ impl Page {
             .unwrap()
     }
 
+    /// The only button of a section that is empty without a project is a row for
+    /// the keyboard like any other.
+    fn without_a_project(&mut self, cx: &mut AsyncApp) {
+        let handle = self.handle;
+        let read = |app: &Axio, _: &gpui::App| (app.index, app.project().selected);
+        let (index, chat) = handle.read_with(cx, read).unwrap();
+        act(handle, cx, Command::Chats(chats::Command::Project(0)));
+        act(handle, cx, Command::Settings(settings::Command::Open));
+        let chat_settings = settings::Command::Section("Chat");
+        act(handle, cx, Command::Settings(chat_settings));
+        for way in ["the section", "tab", "down"] {
+            handle
+                .update(cx, |app, w, cx| match way {
+                    "tab" => w.focus(&app.settings_page().unwrap().sections.focus, cx),
+                    "down" => app.focus_settings_search(w, cx),
+                    _ => (),
+                })
+                .unwrap();
+            draw(handle, cx);
+            if way != "the section" {
+                list_key(handle, cx, way);
+            }
+            // The page can send the keyboard elsewhere when it is drawn next.
+            draw(handle, cx);
+            draw(handle, cx);
+            let on = handle
+                .update(cx, |app, w, cx| {
+                    let list = &app.page.as_ref().unwrap().list;
+                    let here = list.focused_index(w, cx).is_some();
+                    here && list.button() == Some("open-from-settings".into())
+                })
+                .unwrap();
+            self.expect(&format!("Open project has the keyboard by {way}"), on);
+        }
+        act(handle, cx, Command::Close);
+        act(
+            handle,
+            cx,
+            Command::Chats(chats::Command::Show(index, chat)),
+        );
+    }
+
     /// The cross of a list is the only one on screen, so the rest of its head
-    /// makes room for it.
+    /// makes room for it. The number goes as a whole, before the name is cut.
     async fn narrow(&mut self, cx: &mut AsyncApp) {
         let window = AnyWindowHandle::from(self.handle);
         let before = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
         let small = size(px(730.), px(470.));
+        let lists = || {
+            [
+                ("Commands", Command::Commands),
+                ("Quick open", Command::Files(files::Command::QuickOpen)),
+            ]
+        };
+        let head = ["list-name", "list-count"].map(ElementId::from);
+        let mut whole = Vec::new();
+        for percent in [100, 150] {
+            text_size(self.handle, cx, percent);
+            for (name, cmd) in lists() {
+                act(self.handle, cx, cmd);
+                let [title, count] = drawn_each(self.handle, cx, head.clone());
+                let beside = title.zip(count).is_some_and(|(a, b)| a.top() == b.top());
+                let what = format!("{name} has its number beside it at {percent} %");
+                self.expect(&what, beside);
+                whole.push(title.map(|it| it.size.width));
+                list_key(self.handle, cx, "escape");
+            }
+        }
+        let mut whole = whole.into_iter();
         crate::runner::prepare_viewport(window, small, cx).await;
         for percent in [100, 150] {
             text_size(self.handle, cx, percent);
-            for (name, cmd) in [
-                ("Commands", Command::Commands),
-                ("Quick open", Command::Files(files::Command::QuickOpen)),
-            ] {
+            for (name, cmd) in lists() {
                 act(self.handle, cx, cmd);
-                draw(self.handle, cx);
+                let [title, count] = drawn_each(self.handle, cx, head.clone());
+                eprintln!("{name} at {percent} %: {title:?} and {count:?}");
+                let uncut = title.map(|it| it.size.width) == whole.next().unwrap();
+                let gone = title.zip(count).is_some_and(|(a, b)| b.top() >= a.bottom());
+                let what = format!("{name} is cut only without its number at {percent} %");
+                self.expect(&what, uncut || gone);
+                if name == "Commands" {
+                    self.expect(&format!("{name} is whole at {percent} %"), uncut);
+                }
                 let cross = drawn(self.handle, cx, &"dismiss-picker".into()).unwrap();
                 let list = drawn(self.handle, cx, &BOX.into()).unwrap();
                 let other = drawn(self.handle, cx, &"mode".into());
@@ -286,6 +354,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
     page.tab("Activity", cx);
     act(handle, cx, Command::Close);
     turn.leave(handle, cx);
+    page.without_a_project(cx);
     page.narrow(cx).await;
     page.wrong
 }

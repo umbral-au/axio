@@ -1,2 +1,3 @@
 - In a small window with [large text](apps/desktop/docs/settings.md#find-a-setting) the
-  cross that closes a list stays in the window.
+  cross that closes a list stays in the window. The number beside the name of a list goes
+  before the name is cut.
