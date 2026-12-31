@@ -258,7 +258,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   too early, so that the next key does not do it either. Leave it where it
   was after a later press of another button than the left. Take no click
   while the left and the right button are both down. Count the press of a
-  screen reader at once.
+  screen reader at once. Let the click that brings the window to the front
+  do nothing else on these buttons, except on those that decline or
+  interrupt.
 - **Verification for a button that has just appeared.** [Unit
   tests](../../../apps/desktop/src/ui/aim.rs) cover the time, small moves,
   another meaning, and which commands need it whatever is open. The [trial
@@ -270,8 +272,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   picture that took the place of another, and Decline. It holds the left
   button on Send and on Decline while it presses the right one, and Return
   while it clicks Decline with either. It types in the file after the right
-  button on Save. It presses Send as a screen reader does as soon as Send
-  is there, and the [trial of the
+  button on Save. It clicks Archive, Save and Decline in a window behind
+  another one. It presses Send as a screen reader does as soon as Send is
+  there, and the [trial of the
   keys](../../../apps/desktop/tests/window/keyboard.rs) does so with
   Decline. Interrupt and Restart have only unit tests. No trial covers that
   GPUI hands the press of a screen reader to a button.

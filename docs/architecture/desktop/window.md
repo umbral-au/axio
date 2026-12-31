@@ -45,18 +45,19 @@ does. An answer to a question goes the same way. Behind a terminal that fills
 the window or a file that covers the chat, the keyboard goes to the window's own
 container, where Return does nothing.
 
-`brings_to_front` in [ui.rs](../../../apps/desktop/src/ui.rs) says whether a press
-only brings the window to the front. The rows of a list ignore such a press,
-and so do Axio’s own questions, the buttons that send a message or a note,
-queue or replace something and the link that lets a turn go on without
-asking. Close, Cancel and the Stop buttons take it, and so does a row whose
-command `stops` something that runs. That row has an identity of its own, so
-a press that began on it can’t run the action that takes its place. On macOS
-the text of a conversation never gets that press. Windows sends the press
-before it says that the window is in front, so both are checked. X11 marks
-nothing and can report the window first, and then the press counts. On
-Wayland GPUI also marks the first press after somebody came back with the
-keyboard, until the pointer moves, so that one is ignored too.
+`brings_to_front` in [ui.rs](../../../apps/desktop/src/ui.rs) says whether a
+press only brings the window to the front. The rows of a list ignore such a
+press, and so do Axio’s own questions, the buttons that send a message or a
+note, queue or replace something, all others whose command `acts` and the link
+that lets a turn go on without asking. Close, Cancel, Decline and the Stop
+buttons take it, and so does a button or a row whose command `stops` something
+that runs. That row has an identity of its own, so a press that began on it
+can’t run the action that takes its place. On macOS the text of a conversation
+never gets that press. Windows sends the press before it says that the window
+is in front, so both are checked. X11 marks nothing and can report the window
+first, and then the press counts. On Wayland GPUI also marks the first press
+after somebody came back with the keyboard, until the pointer moves, so that
+one is ignored too.
 
 A window that changed takes clicks in its new places at once, while whoever
 clicks still aims at the old ones. So a click on a button whose command
@@ -77,7 +78,10 @@ reader counts at once, since `for_readers` says whose it is. For that,
 `button_in` asks for the mark while the window is drawn, when it can't read
 what is open. So `acts` must not depend on that. Time counts here and not
 frames, since nothing tells when a frame is on the screen, and a hidden
-window may get none.
+window may get none. The time also runs while the window is behind another
+one, so what changed there would count as seen. That is one more reason why
+the press that brings the window to the front does nothing else on them.
+`only_shows` in the same file leaves out Decline and what `stops` something.
 
 ## How a command runs
 

@@ -85,10 +85,15 @@ little and the point you click was on it all along. A click that comes too
 early is not kept for later. After one, with any mouse button, the
 keyboard is in the conversation, where Space and Return do none of these
 things. Later on, a click with another mouse button leaves the keyboard
-where it was. If you press the right button while you hold the
-left one, neither of them counts. Keys and what a screen reader presses
-don’t need the 0.3 seconds. Neither does **Stop**, which has
+where it was. If you press the right button while you hold the left one,
+neither of them counts. Keys and what a screen reader presses don’t need
+the 0.3 seconds. Neither does **Stop**, which has
 [a time of its own](#choose-what-the-agent-may-do).
+
+A click that [brings Axio back from another app](#ask-about-a-project) does
+nothing more on these buttons, because what is under the pointer can have
+changed while Axio was behind another window. Only **Decline** and
+**Interrupt** take that click too.
 
 ### Choose what Return does
 
