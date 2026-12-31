@@ -36,7 +36,7 @@ use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
 use crate::turn::end::{SHUTDOWN_GRACE, stopped};
-use crate::turn::gate::{gate, refusal};
+use crate::turn::gate::{gate, refusal, tool_rule_allows};
 use crate::turn::wording::{self, Call};
 use crate::{context, flags, report, stdio};
 
@@ -879,7 +879,8 @@ fn answer(
             Err(stop) => return Err(batch.abandon(index, stop)),
         };
         if verdict.decision != Decision::Allow {
-            let message = host.borrow_mut().refuse(call_id, name, verdict);
+            let rule = tool_rule_allows(rules, files, &name, call.arguments);
+            let message = host.borrow_mut().refuse(call_id, name, verdict, rule);
             batch.refuse(index, message)?;
             continue;
         }
@@ -1179,15 +1180,18 @@ impl Host<'_> {
     }
 
     /// Reports a refusal to the user and returns what the model is told.
-    fn refuse(&mut self, call_id: String, tool: String, mut verdict: Verdict) -> String {
-        // The instruction belongs in the tool result only. Diagnostics and
-        // structured refusal summaries can outlive the conversation.
-        let (mut user, model) = refusal(&call_id, &tool, &verdict);
+    fn refuse(
+        &mut self,
+        call_id: String,
+        tool: String,
+        mut verdict: Verdict,
+        tool_rule: bool,
+    ) -> String {
+        let (user, model) = refusal(&tool, &verdict, tool_rule);
+        // The instruction stays in the tool result. Refusal summaries can outlive the chat.
         if self.review.is_some() && verdict.reason.starts_with(desktop::NOTED) {
             verdict.reason = desktop::DECLINED.into();
-            user = refusal(&call_id, &tool, &verdict).0;
         }
-        let reason = &verdict.reason;
         if self.json {
             let _ = self.replied();
             let _ = self.out.line(&json!({
@@ -1195,10 +1199,11 @@ impl Host<'_> {
                 "call_id": call_id,
                 "tool": tool,
                 "decision": verdict.decision.as_str(),
-                "reason": reason,
+                "reason": verdict.reason,
             }));
+        } else {
+            self.say(&user);
         }
-        stdio::diagnostic(&user);
         self.refusals.push(Refusal {
             call_id,
             tool,

@@ -98,3 +98,71 @@ fn a_redirected_answer_gets_one_line_end_and_only_if_it_has_none() {
     let none = ask(&workspace, Some(&workspace.0.join("script.json")), &["Go"]);
     assert_eq!(text(&none.stdout), "");
 }
+
+#[test]
+fn a_refusal_says_the_narrowest_way_to_allow_the_call() {
+    let workspace = Workspace::new();
+    workspace.put("work/notes.txt", "a draft\n");
+    let refusal = |call: serde_json::Value, args: &[&str]| {
+        let script = json!({ "replies": [[{ "tool_call": call }], [{ "text": "Done.\n" }]] });
+        workspace.put("script.json", &script.to_string());
+        let args: Vec<&str> = args.iter().copied().chain(["Go"]).collect();
+        let output = ask(&workspace, Some(&workspace.0.join("script.json")), &args);
+        assert_eq!(output.status.code(), Some(0));
+        let said = text(&output.stderr);
+        assert!(!said.contains("call-1"), "{said}");
+        said.lines().next().unwrap().to_owned()
+    };
+    let edit = |path: &str| {
+        json!({ "id": "call-1", "name": "edit_file", "arguments": {
+            "path": path, "old_text": "draft", "new_text": "final"
+        } })
+    };
+    let shell =
+        |line: &str| json!({ "id": "call-1", "name": "shell", "arguments": { "command": line } });
+    const ANSWER: &str = "run axio in a terminal and answer there";
+
+    assert_eq!(
+        refusal(edit("notes.txt"), &[]),
+        format!(
+            "Refused edit_file: changing files needs approval by default, and a headless run \
+             cannot ask. To allow it, add --allow edit_file or {ANSWER}."
+        )
+    );
+    // One rule for the tool would let every command run, so none is named.
+    let command = refusal(shell("rm -rf build"), &[]);
+    assert!(
+        command.ends_with(&format!("To allow it, {ANSWER}.")),
+        "{command}"
+    );
+    assert!(!command.contains("--allow"), "{command}");
+    // An allow rule cannot win over an ask rule.
+    let asked = refusal(edit("notes.txt"), &["--ask", "edit_file"]);
+    assert!(
+        asked.ends_with(&format!("To allow it, {ANSWER}.")),
+        "{asked}"
+    );
+    assert!(!asked.contains("--allow"), "{asked}");
+    // What a rule forbids, nobody is told to allow.
+    let denied = refusal(edit("notes.txt"), &["--deny", "edit_file"]);
+    assert_eq!(
+        denied,
+        "Refused edit_file: the rule deny edit_file forbids it."
+    );
+}
+
+#[test]
+fn json_leaves_refusals_to_the_events() {
+    let workspace = Workspace::new();
+    workspace.put("work/notes.txt", "a draft\n");
+    let output = ask(&workspace, Some(&fixture("task.json")), &["--json", "Go"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    let events = events(&output);
+    let refused: Vec<_> = events
+        .iter()
+        .filter(|event| event["type"] == "tool.refused")
+        .collect();
+    assert_eq!(refused.len(), 2);
+    assert_eq!(refused[0]["call_id"], "edit-1");
+}

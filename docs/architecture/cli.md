@@ -756,8 +756,13 @@ cannot ask, so it refuses those calls.
 - **Refusal.** A refused call is answered as `not_run` with the reason
   `refused` and text that tells the model why and not to retry. The user
   sees one stderr line per refusal, such as
-  `Refused edit_file (edit-1): changing files needs approval by default, and a headless run cannot ask.`
-  A refusal does not end the run. By default a completed turn exits 0.
+  `Refused edit_file: changing files needs approval by default, and a headless run cannot ask. To allow it, add --allow edit_file or run axio in a terminal and answer there.`
+  It names a rule only for one of the five file tools, and only when
+  that rule would let the call run. An `--allow shell` would let every
+  command run, so for any other tool it names the session alone, and a
+  denied call gets no advice. With `--json`, `tool.refused` and the
+  result carry the refusal and stderr has no line for it. A refusal
+  does not end the run. By default a completed turn exits 0.
 - **Protected paths.** Rules never widen the file tools' own refusals.
   Writes inside `.git`, `.hg`, `.jj` and `.svn`, to links and to
   hard-linked files fail even when a rule allows the call. So does any

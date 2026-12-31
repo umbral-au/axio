@@ -113,18 +113,48 @@ fn inside(root: &Path, folder: &str) -> bool {
             .is_ok_and(|resolved| resolved.is_dir() && resolved.starts_with(root))
 }
 
+/// Whether a rule that allows the file tool `name` would let the call run.
+/// The rule for any other tool would let every command run, or anything be
+/// typed into one, so it is never the answer.
+pub fn tool_rule_allows(rules: &Rules, files: &Files, name: &str, arguments: &str) -> bool {
+    const FILE_TOOLS: [&str; 5] = [
+        files::READ,
+        files::EDIT,
+        files::WRITE,
+        files::FIND,
+        files::SEARCH,
+    ];
+    let Ok(rule) = Rule::parse(Decision::Allow, name) else {
+        return false;
+    };
+    let rules = Rules::new(rules.rules().iter().cloned().chain([rule]).collect());
+    FILE_TOOLS.contains(&name)
+        && gate(&rules, files, name, arguments)
+            .is_ok_and(|verdict| verdict.decision == Decision::Allow)
+}
+
 /// What the user and the model are told about a call the rules refused.
-/// A call that needs approval is refused only where no one can answer.
-pub fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, String) {
+/// A call that needs approval is refused only where no one can answer. The
+/// user is told how to allow it, with the tool's own rule if `tool_rule`
+/// says that this is enough.
+pub fn refusal(tool: &str, verdict: &Verdict, tool_rule: bool) -> (String, String) {
     let reason = &verdict.reason;
     if verdict.decision == Decision::Deny {
         (
-            format!("Refused {tool} ({call_id}): {reason}."),
+            format!("Refused {tool}: {reason}."),
             format!("Refused: {reason}. {}", advice(reason)),
         )
     } else {
+        let rule = match tool_rule {
+            true => format!("add --allow {tool} or "),
+            false => String::new(),
+        };
         (
-            format!("Refused {tool} ({call_id}): {reason}, and a headless run cannot ask."),
+            format!(
+                "Refused {tool}: {reason}, and a headless run cannot ask. To allow it, {rule}run \
+                 {} in a terminal and answer there.",
+                crate::launcher::name()
+            ),
             format!(
                 "Refused: {reason}, and this run cannot ask the user. Do not try the same \
                  call again; continue without it, or say which approval the task needs."

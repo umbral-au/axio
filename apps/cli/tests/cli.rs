@@ -623,15 +623,12 @@ fn ask_refuses_actions_outside_the_rules_and_says_why() {
     // The read runs and is reported; each refusal has its own line only.
     assert_eq!(lines.len(), 3, "{error}");
     assert_eq!(lines[0], "Read notes.txt", "{error}");
-    assert!(
-        lines[1].starts_with("Refused edit_file (edit-1): "),
-        "{error}"
-    );
+    assert!(lines[1].starts_with("Refused edit_file: "), "{error}");
     assert!(
         lines[1].contains("changing files needs approval"),
         "{error}"
     );
-    assert!(lines[2].starts_with("Refused shell (shell-1): "), "{error}");
+    assert!(lines[2].starts_with("Refused shell: "), "{error}");
     assert!(lines[2].contains("cannot ask"), "{error}");
 
     let output = ask(
@@ -1511,10 +1508,7 @@ fn ask_edits_a_file_through_the_responses_provider_under_its_rules() {
     let lines: Vec<&str> = error.lines().collect();
     assert_eq!(lines.len(), 3, "{error}");
     assert_eq!(lines[0], "Read notes.txt", "{error}");
-    assert!(
-        lines[1].starts_with("Refused edit_file (call_edit): "),
-        "{error}"
-    );
+    assert!(lines[1].starts_with("Refused edit_file: "), "{error}");
     assert!(
         lines[2].ends_with(" · cost unknown · context 529 tokens (window unknown)"),
         "{error}"

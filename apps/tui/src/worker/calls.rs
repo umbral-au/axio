@@ -206,7 +206,7 @@ impl Tools {
                 }
             };
             if verdict.decision == Decision::Deny {
-                let (_, model) = gate::refusal(&call.id, &call.name, &verdict);
+                let (_, model) = gate::refusal(&call.name, &verdict, false);
                 let title = format!("Refused: {} · {}", wording::action(&call), verdict.reason);
                 let details = wording::details(&call, &model, None);
                 self.finish(key, title, false, String::new(), details);
