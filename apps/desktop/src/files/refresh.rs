@@ -2,6 +2,8 @@ use crate::*;
 
 impl Axio {
     pub fn refresh_visible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // It would only read the same again.
+        self.layout.refresh = None;
         let index = self.index;
         let p = self.project_mut();
         if p.dock == Some(Dock::Changes) {
@@ -100,6 +102,7 @@ impl Axio {
     // toggle or project removal also drops the task, so a late disk read
     // cannot reopen a collapsed branch or replace another project's list.
     pub fn refresh_files(&mut self, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.layout.refresh = None;
         if self.index == 0 || self.project().dock != Some(Dock::Files) {
             return;
         }
