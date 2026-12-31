@@ -20,7 +20,7 @@ pub(super) fn question(number: u64) -> Value {
         {"text":"Which?","options":[{"label":"High"},{"label":"Low"}]}]})
 }
 
-fn withdrawn(number: u64) -> Value {
+pub(super) fn withdrawn(number: u64) -> Value {
     json!({"type":"request.withdrawn","request":number})
 }
 
@@ -87,7 +87,7 @@ pub(super) fn by_reader(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: Point
         .unwrap();
 }
 
-fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
+pub(super) fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
     let keystroke = gpui::Keystroke::parse("enter").unwrap();
     let event = if down {
         PlatformInput::KeyDown(gpui::KeyDownEvent {

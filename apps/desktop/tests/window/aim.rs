@@ -1,7 +1,7 @@
 //! Clicks on a button that has only just come to that place, or means something
 //! else by now. They were aimed at what was there before, so nothing happens.
 //! The end lists all that went wrong.
-use super::keyboard::{by_reader, command, named};
+use super::keyboard::{asked, by_reader, command, enter, named, walk, withdrawn};
 use super::pictures::{paste, picture, png, waiting};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::keys::hint;
@@ -11,8 +11,8 @@ use crate::runner::{drawn, look};
 use crate::work::queue::Flow;
 use crate::{chats, files, find};
 use gpui::{
-    AnyWindowHandle, Bounds, Context, ElementId, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
-    PlatformInput, Point, Window, point, px,
+    AnyWindowHandle, Bounds, Context, ElementId, Focusable, MouseButton, MouseDownEvent,
+    MouseUpEvent, Pixels, PlatformInput, Point, Window, point, px,
 };
 use std::time::Duration;
 
@@ -282,18 +282,66 @@ impl Aim {
         });
     }
 
+    /// Return goes down before the click and comes up after it. How that goes on
+    /// a button that has been there is in `keyboard.rs`.
+    async fn return_held(&mut self, turn: &mut Turn, cx: &mut AsyncApp) {
+        let run = self.update(cx, |app, _, _| app.project().chat().agent.target());
+        let run = run.unwrap();
+        self.update(cx, |app, w, cx| w.focus(&app.focus, cx));
+        self.draw(cx);
+        turn.says(command(1));
+        until(self.handle, cx, "the command", asked(Some(1))).await;
+        let at = self.at(named("decline", run, 1), cx).center();
+        enter(self.handle, cx, true);
+        self.click(at, cx);
+        enter(self.handle, cx, false);
+        let kept = turn.answer(1).is_none();
+        let there = self.update(cx, |app, w, cx| app.transcript.focused(w, cx));
+        self.expect("Decline that only now came, with Return held", kept);
+        self.expect("The conversation has the keyboard then", there);
+        if kept {
+            turn.says(withdrawn(1));
+        }
+        until(self.handle, cx, "no command", asked(None)).await;
+
+        turn.says(command(2));
+        until(self.handle, cx, "the command", asked(Some(2))).await;
+        let decline = named("decline", run, 2);
+        walk(self.handle, cx, 2);
+        let before = self.at(decline.clone(), cx).center();
+        enter(self.handle, cx, true);
+        // Decline keeps the keyboard and comes to another place.
+        self.update(cx, |app, _, _| {
+            (app.layout.sidebar, app.layout.sidebar_width) = (true, px(300.));
+        });
+        self.draw(cx);
+        let at = self.at(decline, cx).center();
+        assert!((at.x - before.x).abs() > px(100.), "{before:?}, {at:?}");
+        for down in [true, false] {
+            self.mouse(MouseButton::Right, at, down, cx);
+        }
+        enter(self.handle, cx, false);
+        let kept = turn.answer(2).is_none();
+        self.expect("The right button where Decline only now came", kept);
+        if kept {
+            turn.says(withdrawn(2));
+        }
+        until(self.handle, cx, "no command", asked(None)).await;
+        self.update(cx, |app, _, _| app.layout.sidebar = false);
+        self.draw(cx);
+    }
+
     /// Decline has no wait of its own.
     async fn decline(&mut self, turn: &mut Turn, cx: &mut AsyncApp) {
         use MouseButton::{Left, Right};
         let run = self.update(cx, |app, _, _| app.project().chat().agent.target());
         let run = run.unwrap();
-        turn.says(command(1));
-        let asks = |app: &Axio| app.project().chat().agent.asks().is_some();
-        until(self.handle, cx, "the command", asks).await;
-        let decline = named("decline", run, 1);
+        turn.says(command(3));
+        until(self.handle, cx, "the command", asked(Some(3))).await;
+        let decline = named("decline", run, 3);
         let at = self.at(decline.clone(), cx).center();
         self.click(at, cx);
-        let kept = turn.answer(1).is_none();
+        let kept = turn.answer(3).is_none();
         self.expect("Decline that only now came", kept);
         ready(self.handle, cx).await;
         let at = self.at(decline, cx).center();
@@ -301,15 +349,15 @@ impl Aim {
             self.mouse(Right, at, down, cx);
         }
         list_key(self.handle, cx, "enter");
-        let kept = turn.answer(1).is_none();
+        let kept = turn.answer(3).is_none();
         self.expect("The right button on Decline, then Return", kept);
         for (button, down) in [(Left, true), (Right, true), (Right, false), (Left, false)] {
             self.mouse(button, at, down, cx);
         }
-        let kept = turn.answer(1).is_none();
+        let kept = turn.answer(3).is_none();
         self.expect("Decline with both buttons", kept);
         self.click(at, cx);
-        let declined = turn.answer(1).is_some();
+        let declined = turn.answer(3).is_some();
         self.expect("Decline", declined);
     }
 
@@ -342,6 +390,18 @@ impl Aim {
         self.expect("Another file came under Save", kept);
         self.draw(cx);
         look();
+        self.update(cx, |app, w, cx| {
+            w.focus(&app.document.view.focus_handle(cx), cx)
+        });
+        self.draw(cx);
+        let text = |aim: &Self, cx: &mut AsyncApp| aim.update(cx, |app, _, _| app.document.text());
+        let before = text(self, cx);
+        for down in [true, false] {
+            self.mouse(MouseButton::Right, at, down, cx);
+        }
+        list_key(self.handle, cx, "x");
+        let typed = text(self, cx).len() == before.len() + 1;
+        self.expect("The right button on Save, then a letter in the file", typed);
         self.click(at, cx);
         if kept {
             until(self.handle, cx, "Save", |app| !dirty(app, "two.txt")).await;
@@ -432,6 +492,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     aim.pictures(cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     aim.send_next(&turn, cx);
+    aim.return_held(&mut turn, cx).await;
     aim.decline(&mut turn, cx).await;
     turn.leave(handle, cx);
     assert!(aim.wrong.is_empty(), "wrong: {:#?}", aim.wrong);
