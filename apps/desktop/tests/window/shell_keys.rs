@@ -155,7 +155,7 @@ impl Shells {
             up(handle, cx, "enter");
         }
         self.lines += 1;
-        let words = format!("ebb-{}", self.lines);
+        let words = format!("ebb{}", self.lines);
         let line = format!("echo {words}");
         match then {
             Then::Paste => self.writes(&line, cx),

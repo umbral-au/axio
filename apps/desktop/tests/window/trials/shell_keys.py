@@ -7,7 +7,8 @@ ORDER = 21
 
 # Holds Return in the shells of two projects.
 def run(ctx):
-    shore, cove, state = (ctx.root / f"shell-keys{end}" for end in ["", "-other", "-data"])
+    # The prompt on Windows names the folder, and the line has to fit beside it.
+    shore, cove, state = (ctx.root / name for name in ["keys", "keys2", "keys-data"])
     for folder in [shore, cove, state]:
         folder.mkdir(mode=0o700)
     run = run_trial([ctx.bin_dir / app.name, "--window-trial", shore, "--test-shell-keys"], cwd=ctx.root,
