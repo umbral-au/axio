@@ -251,6 +251,11 @@ impl Session {
         }
     }
 
+    /// The cells that a line of command output has.
+    pub(super) fn output_cols(&self) -> usize {
+        usize::from(self.inline.size().cols).saturating_sub(2)
+    }
+
     /// Lists the commands in the transcript.
     fn show_help(&mut self) {
         let id = self.transcript.output("Commands");

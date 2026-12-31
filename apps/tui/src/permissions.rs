@@ -133,7 +133,8 @@ impl Session {
         let session = self.approved.rules();
         let text = listing(&self.settings, &session, &self.unapplied);
         let id = self.transcript.output("Permissions");
-        self.transcript.append(id, &text);
+        self.transcript
+            .append(id, &crate::wrap::words(&text, self.output_cols(), 0));
         self.transcript.finish(id, Outcome::Done);
     }
 }

@@ -60,3 +60,39 @@ fn an_account_that_cannot_be_read_is_not_called_signed_out() {
     session.until("the picker to close", |s| !s.contains("Choose a model"));
     close(session);
 }
+
+/// The words between two texts, row by row as the window shows them, so a
+/// word that a row's end cuts in two counts as two.
+fn words(session: &mut Session, from: &str, to: &str) -> String {
+    let rows = session.contents();
+    let start = rows.rfind(from).unwrap();
+    let end = start + rows[start..].find(to).unwrap() + to.len();
+    let words: Vec<&str> = rows[start..end].split_whitespace().collect();
+    words.join(" ")
+}
+
+#[test]
+fn permissions_and_status_wrap_at_words() {
+    let workspace = Workspace::new();
+    let mut session = session(&workspace, 47, true);
+    session.type_until(b"/permissions\r", "Without a matching rule");
+    session.until("the end of the rules", |rows| {
+        rows.split_whitespace()
+            .collect::<String>()
+            .contains("callsask.")
+    });
+    assert_eq!(
+        words(&mut session, "Without a matching rule", "ask."),
+        "Without a matching rule, reads inside the workspace run, as do task updates, saved \
+         output reads and polling or stopping background commands started here. Other calls ask."
+    );
+    session.resize(34, 24);
+    session.type_until(b"/status\r", "/status fields");
+    session.shows("footer");
+    assert_eq!(
+        words(&mut session, "/permissions shows", "footer"),
+        "/permissions shows the active rules · /usage shows totals /status fields changes the \
+         footer"
+    );
+    close(session);
+}
