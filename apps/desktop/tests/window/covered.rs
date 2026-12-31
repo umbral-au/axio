@@ -128,7 +128,7 @@ impl Page {
 
     /// The search has a text field of its own, and so has a list. However the
     /// list closes, the keyboard goes back to the search of a page that has not
-    /// moved.
+    /// moved. The command is one that leaves Settings open.
     fn search(&mut self, name: &str, cx: &mut AsyncApp) {
         let handle = self.handle;
         for way in ["Escape", "the cross", "a command"] {
@@ -169,14 +169,14 @@ impl Page {
                 }
             }
             let mut after = state(cx);
+            // Another width can leave the page less to scroll.
+            let mut here = self.scroll(cx) == scroll;
             if way == "a command" {
                 assert_ne!(after.2, before.2, "it did nothing");
-                handle
-                    .update(cx, |app, _, _| app.layout.sidebar = before.2)
-                    .unwrap();
-                after.2 = before.2;
+                act(handle, cx, Command::Sidebar);
+                (after.2, here) = (before.2, true);
             }
-            let same = !self.list(cx) && after == before && self.scroll(cx) == scroll;
+            let same = !self.list(cx) && after == before && here;
             self.expect(&format!("{name}: the search is as before {way}"), same);
         }
         list_key(self.handle, cx, "down");
