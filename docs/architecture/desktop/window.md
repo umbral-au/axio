@@ -69,8 +69,9 @@ drops that note with the first frame without the button. The time starts
 again with another meaning. If the button only moves, each point keeps the
 time since when it has been on the button without a break. `button_in` asks
 the note at each press and click, so every button made there follows the
-rule. A press that can make no click, also one of another mouse button,
-gives the keyboard to the conversation instead of the button. A key makes a
+rule. A press that comes too early, of any mouse button, gives the keyboard
+to the conversation instead of the button. A later one of another button
+than the left leaves the keyboard where it was. A key makes a
 click without a press of the mouse and is not asked. The press of a screen
 reader counts at once, since `for_readers` says whose it is. For that,
 `button_in` asks for the mark while the window is drawn, when it can't read

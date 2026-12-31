@@ -254,21 +254,24 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   press began. Start the time again when the button means something else at
   the same place, and keep it when the button moves and the point stays on
   it. Drop a click that comes too early, and say so for Send. Give the
-  keyboard to the conversation after a press that can make no click, so
-  that the next key does not do it either. Take no click while the left
-  and the right button are both down. Count the press of a screen reader at
-  once.
+  keyboard to the conversation after a press of any mouse button that comes
+  too early, so that the next key does not do it either. Leave it where it
+  was after a later press of another button than the left. Take no click
+  while the left and the right button are both down. Count the press of a
+  screen reader at once.
 - **Verification for a button that has just appeared.** [Unit
   tests](../../../apps/desktop/src/ui/aim.rs) cover the time, small moves,
-  another meaning, and which commands need it whatever is open. The [trial of
-  such clicks](../../../apps/desktop/tests/window/aim.rs) presses the mouse
-  where a file covered Send, at once, held for longer and 0.4 seconds later, then
-  Space or Return, also after the right button. It clicks Send after it
-  moved by a line, Resume twice, Send and Archive of another chat, Save of
-  another file, Replace all after its row came back, Remove on the picture
-  that took the place of another, and Decline. It holds the left button on
-  Send and on Decline while it presses the right one. It presses Send as a
-  screen reader does as soon as Send is there, and the [trial of the
-  keys](../../../apps/desktop/tests/window/keyboard.rs) does so with Decline.
-  Interrupt and Restart have only unit tests. No trial covers that GPUI hands
-  the press of a screen reader to a button.
+  another meaning, and which commands need it whatever is open. The [trial
+  of such clicks](../../../apps/desktop/tests/window/aim.rs) presses the
+  mouse where a file covered Send, at once, held for longer and 0.4 seconds
+  later, then Space or Return, also after the right button. It clicks Send
+  after it moved by a line, Resume twice, Send and Archive of another chat,
+  Save of another file, Replace all after its row came back, Remove on the
+  picture that took the place of another, and Decline. It holds the left
+  button on Send and on Decline while it presses the right one, and Return
+  while it clicks Decline with either. It types in the file after the right
+  button on Save. It presses Send as a screen reader does as soon as Send
+  is there, and the [trial of the
+  keys](../../../apps/desktop/tests/window/keyboard.rs) does so with
+  Decline. Interrupt and Restart have only unit tests. No trial covers that
+  GPUI hands the press of a screen reader to a button.
