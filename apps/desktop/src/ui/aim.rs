@@ -2,7 +2,7 @@
 //! before, and whoever aimed at that still clicks once the button has come.
 use crate::project::Added;
 use crate::rules::{self, On};
-use crate::{Axio, Command};
+use crate::{Axio, Command, question};
 use gpui::{
     App, Bounds, ClickEvent, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
     Styled, canvas, px,
@@ -84,7 +84,10 @@ impl Aim {
         };
         let left = event.button == MouseButton::Left;
         if left {
-            shown.update(cx, |shown, _| shown.pressed(event.position, now()));
+            shown.update(cx, |shown, cx| {
+                shown.pressed(event.position, now());
+                shown.aimed |= question::by_reader(cx);
+            });
         }
         left && shown.read(cx).aimed
     }

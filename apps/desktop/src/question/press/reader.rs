@@ -26,6 +26,11 @@ pub fn for_readers(button: Stateful<Div>) -> Stateful<Div> {
         })
 }
 
+/// Whether the press that goes on now is that of a screen reader.
+pub fn by_reader(cx: &App) -> bool {
+    cx.try_global::<Press>().is_some_and(|press| press.reader)
+}
+
 /// Sends the two events that GPUI would send, and says whose they are.
 pub fn reader_click(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
     let (button, click_count) = (MouseButton::Left, 1);
