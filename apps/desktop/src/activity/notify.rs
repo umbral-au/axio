@@ -656,7 +656,7 @@ impl Axio {
                 .is_some_and(|s| !s.search.text().is_empty());
         !types
             && !self.speaks()
-            && self.find.surface.is_none()
+            && self.finds_in().is_none()
             && !self.decision_pending(window)
             && !self.opening()
             && self.arrivals.is_none()

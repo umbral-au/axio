@@ -212,8 +212,8 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   loaded again if it changed on disk. Edits stay, and a file that is gone
   from the disk keeps its last text with a warning. The pane stays away if
   somebody opened another one meanwhile, or deleted its last file in Axio.
-  A dictation goes on when the window itself gets narrower. A command such
-  as opening the sidebar ends it.
+  A dictation goes on while somebody resizes the window. A command such as
+  opening the sidebar ends the recording.
 - **Verification for a window that gets narrow.** [Unit
   tests](../../../apps/desktop/src/project/open_files.rs) check that a pane
   makes way and comes back once. The [trial of
@@ -222,10 +222,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   and the choices of a question, and with Settings in front. It resizes the
   window with the keyboard in the message box and with a list in front of
   that or of an approval. It checks the file, the letters and what is on
-  screen, clicks before the next frame, and compares the text of two
-  projects after a switch. The [dictation
+  screen, runs the Save copy command before the next frame, and compares
+  the text of two projects after a switch. The [dictation
   trial](../../../apps/desktop/tests/window/dictation.rs) makes the window
-  narrow during a recording with made-up speech.
+  narrow during a recording with made-up speech, and runs that command and
+  lets the words arrive before the next frame.
 
 - Take no Return for a list before somebody could see it for 0.7 seconds,
   counted from the first frame that shows it. The shortcut of the list

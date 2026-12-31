@@ -342,7 +342,7 @@ impl Axio {
     }
 
     pub fn update_find(&mut self, step: i32) {
-        let Some(surface) = self.find.surface else {
+        let Some(surface) = self.finds_in() else {
             return;
         };
         if step != 2 {
@@ -484,7 +484,7 @@ impl Axio {
     fn switch(&mut self, case: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker.is_some() {
             self.switch_search(case, window, cx);
-        } else if self.find.surface == Some(Surface::Document) {
+        } else if self.finds_in() == Some(Surface::Document) {
             self.find.options.switch(case);
             self.update_find(4);
             cx.notify();

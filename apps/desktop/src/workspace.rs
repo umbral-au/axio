@@ -354,6 +354,7 @@ impl Axio {
             // what that shows into this project's tab, and after a switch it can
             // still show another project's file.
             self.show_file(cx);
+            self.find_in_edited_file();
             // Waits, so that dragging the edge to and fro reads it once.
             let pause = std::time::Duration::from_millis(200);
             let pause = cx.background_executor().timer(pause);

@@ -72,7 +72,7 @@ impl Axio {
                 !question
                     && transcript::latest_strip(f32::from(room - px(12.)), self.text_size.factor())
                         > 0
-                    && self.find.surface.is_none()
+                    && self.finds_in().is_none()
                     && !self.decision_pending(window)
             });
             let view = column();
