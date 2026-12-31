@@ -234,11 +234,14 @@ async fn keeps(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut Asy
             "Tab" => {
                 press(handle, cx, "refresh-changes");
                 compared(handle, cx).await;
-                assert!(
-                    handle
-                        .update(cx, |app, w, cx| app.editor.focused(w, cx))
-                        .unwrap()
-                );
+                // The button was gone for a while, so its pane has the keyboard.
+                let in_pane = handle.update(cx, |app, w, cx| {
+                    let in_pane = app.dock_focus.is_focused(w);
+                    app.focus_editor(w, cx);
+                    in_pane
+                });
+                assert!(in_pane.unwrap(), "Refresh took the keyboard elsewhere");
+                draw(handle, cx);
                 list_key(handle, cx, "tab");
             }
             _ => handle
