@@ -211,7 +211,7 @@ impl Axio {
                 } else if running {
                     self.tell("This turn is stopping already.");
                 } else if self.projects.iter().any(|p| p.work.running()) {
-                    self.tell("This chat is idle. Open Agent activity to find the running turn.");
+                    self.tell("This chat is idle. Open Activity to find the running turn.");
                 } else {
                     self.tell("No turn is running.");
                 }
