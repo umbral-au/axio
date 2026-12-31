@@ -7,7 +7,7 @@ use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::keys::hint;
 use crate::project::FollowUp;
 use crate::runner::stand_in::{Turn, act, ready, until};
-use crate::runner::{drawn, hold_clock, look};
+use crate::runner::{drawn, front::FRONT, hold_clock, look};
 use crate::work::queue::Flow;
 use crate::{chats, files, find};
 use gpui::{
@@ -68,6 +68,13 @@ impl Aim {
         AnyWindowHandle::from(self.handle)
             .update(cx, |_, w, cx| w.dispatch_event(event, cx))
             .unwrap();
+    }
+
+    /// The first click on a window behind another one.
+    fn click_to_front(&self, at: Point<Pixels>, cx: &mut AsyncApp) {
+        FRONT.set(false);
+        self.click(at, cx);
+        FRONT.set(true);
     }
 
     fn click(&self, at: Point<Pixels>, cx: &mut AsyncApp) {
@@ -260,6 +267,11 @@ impl Aim {
             let kept = !sent && !self.update(cx, |app, _, _| archived(app));
             self.expect(&format!("Another chat came under the pointer: {id}"), kept);
         }
+        let at = self.at("archive", cx).center();
+        look();
+        self.click_to_front(at, cx);
+        let kept = !self.update(cx, |app, _, _| archived(app));
+        self.expect("Archive with the click that shows the window", kept);
         self.update(cx, |app, _, _| app.manage = false);
     }
 
@@ -383,6 +395,14 @@ impl Aim {
         self.click(at, cx);
         let declined = turn.answer(3).is_some();
         self.expect("Decline", declined);
+        // Nobody has to say no twice.
+        turn.says(command(4));
+        until(self.handle, cx, "the command", asked(Some(4))).await;
+        let at = self.at(named("decline", run, 4), cx).center();
+        look();
+        self.click_to_front(at, cx);
+        let declined = turn.answer(4).is_some();
+        self.expect("Decline with the click that shows the window", declined);
     }
 
     /// Another open file is under the same Save.
@@ -426,6 +446,10 @@ impl Aim {
         list_key(self.handle, cx, "x");
         let typed = text(self, cx).len() == before.len() + 1;
         self.expect("The right button on Save, then a letter in the file", typed);
+        self.click_to_front(at, cx);
+        self.wait(150, cx).await;
+        let unsaved = self.update(cx, |app, _, _| dirty(app, "two.txt"));
+        self.expect("Save with the click that shows the window", unsaved);
         self.click(at, cx);
         if kept {
             until(self.handle, cx, "Save", |app| !dirty(app, "two.txt")).await;
