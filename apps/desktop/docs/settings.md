@@ -37,7 +37,8 @@ back to search. In **Commands**, text size, **Show sidebar** and **Hide sidebar*
 take effect immediately. **Wrap editor lines** changes wrapping directly
 when the editor is visible. Otherwise it takes you to the setting in **Look**.
 **Reset window layout** restores the default pane sizes,
-sidebar and text size immediately. **Reset settings…** takes you to Settings.
+sidebar and text size immediately. Start your search with “reset” to select
+it by default. **Reset settings…** takes you to Settings.
 Keyboard shortcuts, worktree setup, recovery, names and
 pins open there too. Other settings take you to their row.
 Return changes nothing in the first 700 milliseconds after it took you to

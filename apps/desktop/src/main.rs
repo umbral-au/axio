@@ -974,12 +974,8 @@ impl Axio {
 
     fn toggle_dock(&mut self, dock: Dock, window: &mut Window, cx: &mut Context<Self>) {
         let p = self.project_mut();
-        p.work.expanded = false;
-        p.dock = if p.dock == Some(dock) {
-            None
-        } else {
-            Some(dock)
-        };
+        let covered = std::mem::take(&mut p.work.expanded);
+        p.dock = (covered || p.dock != Some(dock)).then_some(dock);
         if p.dock == Some(Dock::Changes) {
             if p.changes.snapshot.is_none() {
                 self.compare(window, cx);

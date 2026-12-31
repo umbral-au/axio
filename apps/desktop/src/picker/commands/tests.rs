@@ -720,3 +720,45 @@ fn name_and_pin_keep_deleting_saved_names_below_other_matches() {
         }
     }
 }
+
+#[test]
+fn a_page_keeps_wrapping_in_settings() {
+    let root = project::fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.select("README.md").unwrap();
+    p.dock = Some(Dock::Editor);
+    for page in [false, true] {
+        let rows = Commands::rows(1, &p, None, true, page);
+        assert_eq!(
+            rows.entries
+                .iter()
+                .any(|e| matches!(e.command, Command::Files(files::Command::ToggleWrap))),
+            !page
+        );
+    }
+}
+
+#[test]
+fn the_layout_waits_for_its_own_verb() {
+    let mut menu = Picker::commands(true);
+    for search in [
+        "win",
+        "lay",
+        "layout",
+        "window",
+        "reset",
+        "reset window layout",
+    ] {
+        menu.search(search);
+        assert!(
+            menu.matches
+                .iter()
+                .any(|&i| matches!(menu.entries[i].command, Command::ResetLayout))
+        );
+        assert_eq!(
+            matches!(menu.choice(), Some(Command::ResetLayout)),
+            search.starts_with("reset"),
+            "{search}"
+        );
+    }
+}

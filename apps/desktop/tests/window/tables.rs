@@ -172,6 +172,25 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
                     .iter()
                     .any(|e| e.label == name)
             };
+            for (dock, command) in [
+                (Dock::Files, Command::Files(files::Command::Toggle)),
+                (Dock::Changes, Command::Changes(changes::Command::Toggle)),
+            ] {
+                for page in [false, true] {
+                    app.project_mut().dock = Some(dock);
+                    app.work_mut().panel = true;
+                    app.work_mut().expanded = true;
+                    if page {
+                        app.act(Command::Settings(settings::Command::Open), w, cx);
+                    }
+                    app.act(command.clone(), w, cx);
+                    assert!(app.page.is_none() && !app.work().expanded);
+                    assert!(app.project().dock == Some(dock), "a hidden pane must open");
+                    app.act(command.clone(), w, cx);
+                    assert!(app.project().dock.is_none(), "a visible pane must close");
+                }
+            }
+            afresh(app, w, cx);
             app.apply_panes(crate::drafts::Panes::default());
             for percent in [85, 150, 100] {
                 app.set_text_size(theme::TextSize::read(percent).unwrap());
@@ -206,10 +225,17 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
                     );
                 }
             }
+            with_files(app, w, cx);
             app.act(Command::Settings(settings::Command::Open), w, cx);
             app.act(Command::Commands, w, cx);
             assert!(!has(app, "Settings…") && !has(app, "Focus prompt"));
-            app.dismiss_picker(w, cx);
+            let menu = app.picker.as_mut().unwrap();
+            menu.search("Wrap editor lines");
+            let wrap = menu.choice().unwrap();
+            assert!(matches!(&wrap, Command::Settings(settings::Command::Visit(name)) if name == "Wrap editor lines"));
+            app.select_entry(wrap, w, cx);
+            assert!(app.settings_open() && !app.unwrapped);
+            assert_eq!(app.settings_page().unwrap().section, "Look");
             app.close_page(w, cx);
             app.act(Command::Chats(chats::Command::Project(0)), w, cx);
             app.projects[1].chat_mut().unread = true;

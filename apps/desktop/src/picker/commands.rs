@@ -96,6 +96,7 @@ impl Commands {
         let first = hits.iter().position(|&(_, i)| {
             let entry = &entries[i];
             match entry.command {
+                Command::ResetLayout => word == "reset",
                 Command::Chats(chats::Command::ChatOrganization)
                     if matches!(word, "names" | "pins") =>
                 {
@@ -511,6 +512,9 @@ impl Commands {
         }
         let entries = choices
             .into_iter()
+            .filter(|(_, _, command)| {
+                !page || !matches!(command, Command::Files(files::Command::ToggleWrap))
+            })
             .filter(|(_, _, command)| available::in_project(command, p, row))
             .map(|(label, hint, command)| Entry::new(label.to_owned(), hint, command))
             .collect();

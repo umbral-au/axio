@@ -297,9 +297,7 @@ impl Axio {
     ) {
         // Picking a zoom command closes the list. A keyboard shortcut while
         // filtering any picker keeps the field, selection and query.
-        if command.changes_text_size()
-            || self.settings_open() && matches!(command, Command::Files(files::Command::ToggleWrap))
-        {
+        if command.changes_text_size() {
             self.dismiss_picker(window, cx);
         }
     }

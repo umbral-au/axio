@@ -46,6 +46,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   be selected safely, Return waits for a selection. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
   checks a held Return, the question and cancelling it. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands and checks its spoken label.
+  It checks that Files and Changes reappear behind a full-height terminal,
+  including under Settings, and close when already visible. The
+  [worktree tests](../../../apps/desktop/src/worktrees/switch.rs) check that
+  the switcher starts on a worktree and lists removal last.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
   focus, settings values, quick second presses, keys held since Commands, a
   question or another page, a click from another window, returning to the

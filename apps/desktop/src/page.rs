@@ -129,6 +129,7 @@ impl Axio {
         let pane = match rule {
             rules::OnPage::Closes | rules::OnPage::Stays => return false,
             rules::OnPage::Ends => return true,
+            rules::OnPage::Focuses(keys::Region::Dock) if self.work().expanded => return false,
             rules::OnPage::Focuses(pane) => pane,
         };
         self.focus_region(pane, window, cx);
