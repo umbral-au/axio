@@ -146,12 +146,22 @@ fn acquire(data: &Path) -> io::Result<Store> {
     }
 }
 
+/// Text that is no document counts as nothing, because no choice can be missed
+/// in it. After any other error the file may still be good.
+fn unless_damaged(read: io::Result<Option<Value>>) -> io::Result<Option<Value>> {
+    use io::ErrorKind::{InvalidData, UnexpectedEof};
+    match read {
+        Err(e) if matches!(e.kind(), InvalidData | UnexpectedEof) => Ok(None),
+        read => read,
+    }
+}
+
 /// Keeps one choice, which is what the window has `now` under these names. The
 /// rest of the file stays as it is, also what this version doesn't know.
 fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<(), Unsaved> {
     let mut store = acquire(data)?;
     let now = now.json();
-    let read = store.contents(CAP).ok().flatten();
+    let read = unless_damaged(store.contents(CAP))?;
     let mut doc = match read.clone().filter(Value::is_object) {
         Some(doc) if doc.get("version").is_some_and(|version| *version != 1) => {
             return Err(Unsaved::Newer);
@@ -471,7 +481,7 @@ mod tests {
         change(&base, &now, &["quiet"]).unwrap();
         whole(&base);
         let good = stored(&file(&base));
-        for damaged in ["{", "[]", "7", &good[..good.len() / 2]] {
+        for damaged in ["{", "[]", "7", "tide", &good[..good.len() / 2]] {
             store(&file(&base), damaged);
             change(&base, &now, &["quiet"]).unwrap();
             whole(&base);
@@ -482,6 +492,66 @@ mod tests {
         let result = change(&base, &now, &["quiet"]);
         assert!(matches!(result, Err(Unsaved::Newer)));
         assert!(fs::read(file(&base)).unwrap() == bytes);
+    }
+
+    #[test]
+    fn only_text_that_is_no_document_counts_as_damaged() {
+        for text in ["{", "tide", ""] {
+            let read = serde_json::from_str(text).map_err(io::Error::from);
+            assert!(unless_damaged(read).unwrap().is_none(), "{text}");
+        }
+        // Such as a disk that fails in the middle of the file.
+        for e in [
+            io::Error::from_raw_os_error(5),
+            io::ErrorKind::PermissionDenied.into(),
+            io::ErrorKind::TimedOut.into(),
+            reject(),
+        ] {
+            let said = e.to_string();
+            assert!(unless_damaged(Err(e)).is_err(), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_stays_as_it_is() {
+        let base = fixture();
+        let now = Preferences::default();
+        change(&base, &now, &["quiet"]).unwrap();
+        let mut doc = on_disk(&base);
+        doc["quiet"] = json!(true);
+        let good = doc.to_string();
+        doc["theme"] = json!("reef".repeat(CAP as usize));
+        let long = store(&file(&base), &doc.to_string());
+        let refused = |base: &Path| {
+            let result = change(base, &now, &["unwrapped"]);
+            assert!(matches!(result, Err(Unsaved::Failed)));
+        };
+        refused(&base);
+        assert!(fs::read(file(&base)).unwrap() == long);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let bytes = store(&file(&base), &good);
+            let allow = |mode| {
+                fs::set_permissions(file(&base), PermissionsExt::from_mode(mode)).unwrap();
+            };
+            allow(0o000);
+            refused(&base);
+            allow(0o600);
+            assert!(fs::read(file(&base)).unwrap() == bytes);
+        }
+        // Once it can be read again, only the choice changes.
+        store(&file(&base), &good);
+        let now = Preferences {
+            unwrapped: true,
+            ..now
+        };
+        change(&base, &now, &["unwrapped"]).unwrap();
+        let kept = on_disk(&base);
+        assert_eq!(
+            (&kept["quiet"], &kept["unwrapped"]),
+            (&json!(true), &json!(true))
+        );
     }
 
     #[test]
