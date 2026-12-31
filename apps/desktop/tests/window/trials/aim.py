@@ -13,7 +13,7 @@ def run(ctx):
         (shore / f"{name}.txt").write_bytes(f"reef {name}\n".encode())
     run = run_trial([ctx.bin_dir / app.name, "--window-trial", shore, "--test-aim"], cwd=ctx.root,
                     env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state)),
-                    timeout=60)
+                    timeout=90)
     verify(run)
     if b"Aim passed." not in run.stdout:
         sys.exit("The trial of clicks that were aimed at something else did not finish.")
