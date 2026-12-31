@@ -355,6 +355,7 @@ impl Presses {
     // Down on the button and up beside it.
     fn only_focuses(&self, id: &'static str, cx: &mut AsyncApp) {
         let place = self.place(cx, &id.into());
+        crate::runner::look();
         mouse(self.handle, cx, place, true, 1);
         mouse(self.handle, cx, point(px(4.), px(4.)), false, 1);
         draw(self.handle, cx);

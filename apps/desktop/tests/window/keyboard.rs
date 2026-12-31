@@ -590,6 +590,7 @@ async fn used(
             "right click" => {
                 walk(handle, cx, 2);
                 enter(handle, cx, true);
+                crate::runner::look();
                 for down in [true, false] {
                     mouse(handle, cx, MouseButton::Right, at, down);
                 }
@@ -602,6 +603,7 @@ async fn used(
                     .unwrap();
                 draw(handle, cx);
                 enter(handle, cx, true);
+                crate::runner::look();
                 for down in [true, false] {
                     mouse(handle, cx, MouseButton::Left, at, down);
                 }
