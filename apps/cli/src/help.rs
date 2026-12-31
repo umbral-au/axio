@@ -40,7 +40,7 @@ In an interactive session (no arguments, stdin and stdout terminals):
                     session and Ctrl+S also saves it as your default
   /provider [NAME]  Browse providers, add a key or view models
   /                 List the commands as you type; /help explains each
-  Esc, Ctrl+C       Stop a command, or the turn
+  Esc, Ctrl+C       Stop the turn; while a command runs, Esc stops only it
   Ctrl+D            Exit, as does Ctrl+C twice
 
 SESSION is --continue, --session ID or --new-session ID; see axio help

@@ -421,7 +421,8 @@ as a review opens go into the draft. Backspace removes them.
 The status row shows the active model and, when available and space
 allows, context use, estimated spend and the folder. A running
 command shows its latest lines and how long it has run. Esc stops a
-running command, Ctrl+C stops the turn, Ctrl+O opens the details of a
+running command and the turn goes on. While a reply comes in, Esc stops
+the turn, as Ctrl+C does at any time. Ctrl+O opens the details of a
 finished call, including its bounded result, and Ctrl+D or Ctrl+C
 twice exits. Type `/` for local commands. `/status` shows the workspace,
 model and resume command. `/usage` shows the latest breakdown and
