@@ -14,9 +14,30 @@ impl Axio {
     }
 
     pub(crate) fn display(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let p = self.project();
         self.chat_browser.keep_place();
         self.display_chat(window, cx);
+        self.show_file(cx);
+        self.focus_surface(window, cx);
+        // Native editors may attach on the following frame. Don't take
+        // focus back if a keyboard or pointer action already moved it.
+        let original = window.focused(cx);
+        let this = cx.weak_entity();
+        window.on_next_frame(move |window, cx| {
+            let _ = this.update(cx, |app, cx| {
+                if !app.terminal_focus.is_focused(window)
+                    && original.is_some_and(|focus| focus.is_focused(window))
+                {
+                    app.focus_surface(window, cx);
+                }
+            });
+        });
+        window.set_window_edited(self.projects.iter().any(Project::dirty));
+        cx.notify();
+    }
+
+    /// Loads the file or its review, and leaves the keyboard where it is.
+    pub(crate) fn show_file(&self, cx: &mut Context<Self>) {
+        let p = self.project();
         if p.editing() {
             let buf = p.current().unwrap();
             if let Some(i) = p
@@ -42,21 +63,5 @@ impl Axio {
                 self.document.wrap(!self.unwrapped);
             }
         }
-        self.focus_surface(window, cx);
-        // Native editors may attach on the following frame. Don't take
-        // focus back if a keyboard or pointer action already moved it.
-        let original = window.focused(cx);
-        let this = cx.weak_entity();
-        window.on_next_frame(move |window, cx| {
-            let _ = this.update(cx, |app, cx| {
-                if !app.terminal_focus.is_focused(window)
-                    && original.is_some_and(|focus| focus.is_focused(window))
-                {
-                    app.focus_surface(window, cx);
-                }
-            });
-        });
-        window.set_window_edited(self.projects.iter().any(Project::dirty));
-        cx.notify();
     }
 }

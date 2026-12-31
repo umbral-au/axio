@@ -326,6 +326,52 @@ impl Axio {
             - px(16.);
         ui::dock_width(self.layout.dock_width, available).is_none()
     }
+
+    /// Keeps the chat on screen while somebody works in it. It runs before each
+    /// frame and as soon as the window has another size, and does nothing the
+    /// second time.
+    pub(crate) fn keep_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fits = !self.compact(window);
+        let fitted = std::mem::replace(&mut self.layout.fits, fits);
+        let makes_way =
+            fitted && !fits && self.project().dock.is_some() && self.in_chat(window, cx);
+        if makes_way {
+            // What was typed in the file goes into its tab first.
+            self.capture();
+            self.layout.refresh = None;
+        }
+        if self.project_mut().share(fits, makes_way) {
+            self.show_file(cx);
+            // Waits, so that dragging the edge to and fro reads it once.
+            let pause = std::time::Duration::from_millis(200);
+            let pause = cx.background_executor().timer(pause);
+            self.layout.refresh = Some(cx.spawn_in(window, async move |this, cx| {
+                pause.await;
+                let _ = this.update_in(cx, Self::refresh_visible);
+            }));
+        }
+    }
+
+    /// Whether the keyboard is in the chat, or goes back there once the page or
+    /// the list in front of it closes.
+    fn in_chat(&self, window: &Window, cx: &App) -> bool {
+        let front = match &self.page {
+            Some(page) => page.restore(),
+            None => self.picker.as_ref().and_then(|list| list.restore()),
+        };
+        let Some(at) = front.cloned().or_else(|| window.focused(cx)) else {
+            return false;
+        };
+        let searched = self.find.surface;
+        at == self.editor.view.focus_handle(cx)
+            || at == self.transcript.view.focus_handle(cx)
+            || self.of_card(&at, window, cx)
+            || matches!(
+                searched,
+                Some(find::Surface::Conversation | find::Surface::Prompt)
+            ) && at == self.find.field.view.focus_handle(cx)
+    }
+
     pub fn show_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         if self.input == Some(field) {
             self.cancel_field(window, cx);

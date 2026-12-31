@@ -642,12 +642,7 @@ impl Axio {
             tabs_scroll: gpui::ScrollHandle::default(),
             strip_scroll: gpui::ScrollHandle::default(),
             shelf: pictures::Shelf::new(cx),
-            layout: layout::Sizes {
-                dock_width: None,
-                sidebar: true,
-                sidebar_width: px(242.),
-                terminal_height: None,
-            },
+            layout: layout::Sizes::default(),
             unwrapped: false,
             quiet: false,
             bare_shell: false,
@@ -710,6 +705,7 @@ impl Axio {
         })
         .detach();
         cx.on_focus_lost(window, Self::keep_keyboard).detach();
+        cx.observe_window_bounds(window, Self::keep_chat).detach();
         app.display(window, cx);
         if app.expects_turns() {
             app.watch_work(window, cx);

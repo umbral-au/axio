@@ -117,6 +117,12 @@ impl Axio {
         window.focused(cx).filter(|_| inside)
     }
 
+    /// Whether this is a control of the card, also with something in front of it.
+    pub(crate) fn of_card(&self, at: &gpui::FocusHandle, window: &Window, cx: &App) -> bool {
+        let noted = self.card.last.on.as_ref().map(|(control, _)| control);
+        noted == Some(at) || self.on_card(window, cx).as_ref() == Some(at)
+    }
+
     /// Keeps the control that has the keyboard, and the request that it was
     /// drawn for. A whole click can come between two draws.
     pub(super) fn note_card(&mut self, window: &Window, cx: &App) {
