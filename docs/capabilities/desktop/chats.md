@@ -223,7 +223,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   window with the keyboard in the message box and with a list in front of
   that or of an approval. It checks the file, the letters and what is on
   screen, runs the Save copy command before the next frame, and compares
-  the text of two projects after a switch. The [dictation
+  the text of two projects after a switch. A notification click that waits
+  for Find must leave the chat alone, and a folder must unfold whose
+  listing is still read when its pane comes back. The [dictation
   trial](../../../apps/desktop/tests/window/dictation.rs) makes the window
   narrow during a recording with made-up speech, and runs that command and
   lets the words arrive before the next frame.
