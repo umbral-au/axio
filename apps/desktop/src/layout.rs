@@ -45,8 +45,12 @@ impl Axio {
                 self.keep(&["visible"]);
             }
             Command::Narrower | Command::Wider => {
-                self.layout.sidebar = true;
-                self.layout.sidebar_chosen = true;
+                // One that is there already may be one that nobody chose.
+                let hidden = !self.layout.sidebar;
+                if hidden {
+                    self.layout.sidebar = true;
+                    self.layout.sidebar_chosen = true;
+                }
                 let viewport = window.viewport_size().width;
                 let width = ui::sidebar_width(self.layout.sidebar_width, viewport);
                 let adjustment = if matches!(cmd, Command::Wider) {
@@ -55,7 +59,11 @@ impl Axio {
                     px(-24.)
                 };
                 self.layout.sidebar_width = ui::sidebar_width(width + adjustment, viewport);
-                self.keep(&["visible", "sidebar"]);
+                self.keep(if hidden {
+                    &["visible", "sidebar"]
+                } else {
+                    &["sidebar"]
+                });
             }
             _ => {}
         }
