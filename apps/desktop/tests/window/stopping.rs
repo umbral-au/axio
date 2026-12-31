@@ -1133,6 +1133,8 @@ async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf)
             assert_eq!(app.editor.text(), DRAFT, "{what}");
         });
     };
+    // Send has only just come up. Only the clicks on Stop may keep these away.
+    crate::runner::look();
     for count in 2..6 {
         wait(cx, 200).await;
         click(handle, cx, at, count);
@@ -1156,6 +1158,7 @@ async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf)
     click(handle, cx, at, 1);
     until(handle, cx, "the turn to stop", |app| !runs(app)).await;
     draw(handle, cx);
+    crate::runner::look();
     click(handle, cx, at, 1);
     still(cx, "a click that was for Stop");
     told(handle, cx, "Click Send again.");
