@@ -605,10 +605,9 @@ impl Axio {
             return;
         };
         if let Some(picker) = &mut self.picker
-            && let Some((_, rows)) = picker.shown_mut::<Steps>()
+            && picker.shown::<Steps>().is_some()
         {
-            *rows = set_up.panel();
-            picker.search(&self.field.text());
+            picker.show_others(set_up.panel(), &self.field.text(), self.field.revision());
         }
     }
 

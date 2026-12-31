@@ -71,6 +71,9 @@ pub fn asked_for(cx: &App) -> Lifts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Command;
+    use crate::picker::{Entry, Picker, Rows};
+    use crate::worktrees::{self, setup::Act, steps::Steps};
     use std::time::Duration;
 
     #[test]
@@ -106,37 +109,100 @@ mod tests {
         }
     }
 
-    // It can end while the list is open, and then the prompt goes out.
-    #[test]
-    fn an_arrow_to_cancel_counts_at_once_in_steps_that_came_by_themselves() {
-        use crate::Command;
-        use crate::picker::{Entry, Picker, Rows};
-        use crate::worktrees::{self, setup::Act, steps::Steps};
-        let acts = [Act::Hide, Act::Cancel, Act::Again, Act::Start, Act::Leave];
-        let row = |act: &Act| {
+    fn steps(acts: &[(&str, Act)]) -> Rows {
+        let row = |(label, act): &(&str, Act)| {
             let command = Command::Worktrees(worktrees::Command::SetUpAct(*act));
-            Entry::new(format!("{act:?}"), "", command)
+            Entry::new((*label).into(), "", command)
         };
-        let open = || {
-            let rows = Rows {
-                entries: acts.iter().map(row).collect(),
-                ..Rows::default()
-            };
-            let mut list = Picker::with(Steps, rows);
-            list.search("");
-            list.drawn();
-            list
-        };
-        let mut list = open();
-        assert!(!list.takes_return(0), "no arrow");
-        for act in &acts[1..] {
-            list.step(true);
-            let cancels = *act == Act::Cancel;
-            assert_eq!(list.takes_return(0), cancels, "an arrow to {act:?}");
+        Rows {
+            entries: acts.iter().map(row).collect(),
+            ..Rows::default()
         }
-        let mut list = open();
-        list.search("cancel");
-        assert_eq!(list.matches.len(), 1);
-        assert!(!list.takes_return(1), "letters alone");
+    }
+
+    /// As it opens by itself, with a first frame at `seen`.
+    fn open(acts: &[(&str, Act)], seen: Instant) -> Picker {
+        let mut list = Picker::with(Steps, steps(acts));
+        list.search("");
+        list.early.drawn(seen);
+        list
+    }
+
+    fn chosen(list: &Picker) -> &str {
+        &list.entries[list.matches[list.selected]].label
+    }
+
+    const WORKS: [(&str, Act); 2] = [
+        ("Go on working", Act::Hide),
+        ("Cancel the set-up", Act::Cancel),
+    ];
+    const FAILED: [(&str, Act); 4] = [
+        ("Decide later", Act::Hide),
+        ("Try again", Act::Again),
+        ("Start the agent anyway", Act::Start),
+        ("Leave it as it is", Act::Leave),
+    ];
+
+    // The set-up can end while the list is open, and then the prompt goes out.
+    #[test]
+    fn cancel_counts_as_soon_as_somebody_used_the_steps() {
+        let now = Instant::now();
+        assert!(!open(&WORKS, now).takes_return(0), "not used");
+        let mut list = open(&WORKS, now);
+        list.step(true);
+        assert_eq!(chosen(&list), "Cancel the set-up");
+        assert!(list.takes_return(0), "an arrow");
+        let mut list = open(&WORKS, now);
+        list.search("c");
+        assert_eq!(chosen(&list), "Cancel the set-up");
+        assert!(list.takes_return(1), "a letter");
+    }
+
+    #[test]
+    fn the_other_steps_wait_also_after_an_arrow_or_letters() {
+        let now = Instant::now();
+        let mut list = open(&FAILED, now);
+        for (label, _) in &FAILED[1..] {
+            list.step(true);
+            assert_eq!(chosen(&list), *label);
+            assert!(!list.takes_return(0), "an arrow to {label}");
+            let mut typed = open(&FAILED, now);
+            typed.search(label);
+            assert_eq!(chosen(&typed), *label);
+            assert!(!typed.takes_return(1), "letters for {label}");
+        }
+    }
+
+    // Copying ends and the command starts, which can still be cancelled.
+    #[test]
+    fn cancel_stays_chosen_while_the_set_up_goes_on() {
+        let now = Instant::now();
+        let mut list = open(&WORKS, now);
+        list.step(true);
+        list.show_others(steps(&WORKS), "", 0);
+        assert_eq!(chosen(&list), "Cancel the set-up");
+        assert!(list.takes_return(0), "after an arrow");
+        // The list has not heard of the letter yet.
+        let mut list = open(&WORKS, now);
+        list.show_others(steps(&WORKS), "c", 1);
+        assert_eq!(chosen(&list), "Cancel the set-up");
+        assert!(list.takes_return(1), "after a letter");
+    }
+
+    // The same letters find another row then, and that one sends the prompt.
+    #[test]
+    fn return_waits_again_when_the_chosen_step_is_gone() {
+        let long_ago = Instant::now().checked_sub(question::READ * 2).unwrap();
+        let mut list = open(&WORKS, long_ago);
+        list.search("an");
+        assert_eq!(chosen(&list), "Cancel the set-up");
+        list.show_others(steps(&FAILED), "an", 2);
+        assert_eq!(chosen(&list), "Start the agent anyway");
+        assert!(!list.takes_return(2), "it was meant for Cancel");
+        let mut list = open(&WORKS, long_ago);
+        list.step(true);
+        list.show_others(steps(&FAILED), "", 0);
+        assert_eq!(chosen(&list), "Decide later");
+        assert!(!list.takes_return(0));
     }
 }

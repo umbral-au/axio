@@ -36,6 +36,6 @@ def run(ctx):
     verify(run)
     left = sorted(p.name for p in cove.iterdir())
     if b"Worktree set-up passed." not in run.stdout or left != [
-            "chart-the-cove", "count-the-gulls", "follow-the-pilot", "main", "mend-the-nets",
-            "sound-the-horn", "watch-the-seals"]:
+            "bail-the-skiff", "chart-the-cove", "count-the-gulls", "follow-the-pilot", "furl-the-sails",
+            "grease-the-winch", "main", "mend-the-nets", "sound-the-horn", "watch-the-seals"]:
         sys.exit("The worktree set-up trial did not finish or left the wrong folders.")

@@ -194,6 +194,12 @@ impl Picker {
         self.early.read();
     }
 
+    /// Shows other rows in the same list, for the text in its field.
+    pub fn show_others(&mut self, rows: Rows, text: &str, _revision: u64) {
+        self.rows = rows;
+        self.search(text);
+    }
+
     /// Goes into every frame that shows it.
     pub fn drawn(&self) {
         self.early.drawn(Instant::now());
