@@ -337,8 +337,47 @@ impl Page {
                 list_key(self.handle, cx, "escape");
             }
         }
+        self.keys_go_first(cx).await;
         text_size(self.handle, cx, 100);
         crate::runner::prepare_viewport(window, before, cx).await;
+    }
+
+    /// The keys in the head of a list and the number beside its name both go in
+    /// a small window. At no width between do the keys stay without the number.
+    async fn keys_go_first(&mut self, cx: &mut AsyncApp) {
+        let window = AnyWindowHandle::from(self.handle);
+        let head = ["list-name", "list-count"].map(ElementId::from);
+        let mut bare = None;
+        for step in 0..=12 {
+            let width = 720. + 20. * step as f32;
+            crate::runner::prepare_viewport(window, size(px(width), px(470.)), cx).await;
+            act(self.handle, cx, Command::Files(files::Command::QuickOpen));
+            self.numbered("Quick open", cx).await;
+            self.handle
+                .update(cx, |app, _, _| {
+                    let file = |n| {
+                        let path = format!("made-up/{n}.txt");
+                        crate::picker::Entry::new(path, "", Command::Commands)
+                    };
+                    let list = app.picker.as_mut().unwrap();
+                    list.entries = (0..80).map(file).collect();
+                    list.matches = (0..80).collect();
+                    list.total = 10_000;
+                })
+                .unwrap();
+            let [title, count] = drawn_each(self.handle, cx, head.clone());
+            let [mode] = buttons(self.handle, cx, ["mode".into()]);
+            let mode = mode.unwrap().size.width;
+            // The smallest window has no room for the keys.
+            let keyed = mode > *bare.get_or_insert(mode) + px(10.);
+            let beside = title.zip(count).is_some_and(|(a, b)| b.top() < a.bottom());
+            eprintln!("Quick open at {width}: keys {keyed}, number {beside}");
+            self.expect(&format!("the keys go first at {width}"), beside || !keyed);
+            if step == 12 {
+                self.expect("a number has room in a wide window", beside);
+            }
+            list_key(self.handle, cx, "escape");
+        }
     }
 
     /// Tab from a button of a list closes it, and then goes on from the start
