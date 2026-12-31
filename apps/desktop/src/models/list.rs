@@ -255,7 +255,6 @@ pub(crate) enum Purpose {
     // Reviews this prompt for a new worktree.
     Worktree(Message),
     Choose(List),
-    Access,
 }
 
 /// One request that waits for the models that apply in a chat.

@@ -325,12 +325,12 @@ impl Axio {
         {
             return;
         }
-        let check = models::list::Check::new(self.project().chat(), models::list::Purpose::Access);
         let (asked, named) = Asked::about(self.project().chat());
         let agent = &self.project().chat().agent;
-        let now = agent
-            .access
-            .map_or("Asks when you send", agent::Mode::label);
+        // The answer still applies if the queue or the model changed. A
+        // waiting message must not start with the old rights instead.
+        let chosen = agent.choice.agent.as_ref().map(|a| a.id.clone());
+        let now = current_access(agent);
         let allowed = agent.allowed().map_or(String::new(), |allowed| {
             format!(", {allowed}. Any choice here takes that back.")
         });
@@ -355,8 +355,13 @@ impl Axio {
                     app.fail(why);
                     return cx.notify();
                 }
-                if check.left(app.project().chat()).is_some() {
-                    return;
+                let agent = &app.project().chat().agent;
+                if agent.choice.agent.as_ref().map(|a| &a.id) != chosen.as_ref() {
+                    let now = current_access(agent);
+                    app.fail(format!(
+                        "Nothing changed. The agent changed while Axio asked. Now: {now}. Choose again."
+                    ));
+                    return cx.notify();
                 }
                 app.focus_editor(window, cx);
                 let unsearched = app.project_mut().chat_mut().agent.agree(mode);
@@ -448,6 +453,12 @@ pub(super) fn access(root: &std::path::Path) -> String {
     } else {
         format!("{ACCESS}\n\n{NO_GIT}")
     }
+}
+
+fn current_access(agent: &agent::Agent) -> &'static str {
+    agent
+        .access
+        .map_or("Asks when you send", agent::Mode::label)
 }
 
 type Modes = Vec<(&'static str, agent::Mode)>;

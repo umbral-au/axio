@@ -346,6 +346,16 @@ async fn another_turn_ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     until(handle, cx, "the other turn", |app| !app.work().running()).await;
     std::fs::remove_file(&made).unwrap();
     std::fs::remove_file(made.with_file_name("seen.txt")).unwrap();
+    // An edit to the waiting message does not change whose rights these are.
+    handle
+        .update(cx, |app, _, _| {
+            let chat = app.project_mut().chat_mut();
+            chat.recall_next().unwrap();
+            chat.note.push_str(" here");
+            chat.queue().unwrap();
+            assert_eq!(chat.queue_state(), "Waiting to send");
+        })
+        .unwrap();
     answer(handle, cx, 1).await;
     until(handle, cx, "the queued message", |app| {
         app.project().chat().follow_ups.is_empty()
@@ -354,7 +364,9 @@ async fn another_turn_ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     finish(handle, cx).await;
     handle
         .read_with(cx, |app, _| {
-            assert!(app.project().chat().agent.access == Some(Mode::ReadOnly));
+            let agent = &app.project().chat().agent;
+            assert!(agent.access == Some(Mode::ReadOnly));
+            assert_eq!(&*agent.history.last().unwrap().prompt, "waits for it here");
             assert_eq!(app.notice.problem, None);
         })
         .unwrap();
