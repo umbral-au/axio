@@ -5,7 +5,7 @@ use super::pictures::act;
 use super::{AnyWindowHandle, AsyncApp, Axio, Command, WindowHandle, list_key, px};
 use crate::keys::{self, hint};
 use crate::runner::stand_in::{Turn, until};
-use crate::runner::{drawn, press};
+use crate::runner::{drawn, drawn_each, press};
 use crate::{chats, files, project::Dock, turns};
 use gpui::{Bounds, ElementId, Pixels, PlatformInput, Point, point};
 use std::time::Duration;
@@ -352,6 +352,33 @@ async fn under_a_request(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!("A request without tips passed.");
 }
 
+/// Clicks on something and says where these are in the very next frame, in which a movement begins. A slow
+/// computer can be past its end one frame later.
+fn first_frame<const N: usize>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    id: &str,
+    then: [&'static str; N],
+) -> [Option<Bounds<Pixels>>; N] {
+    let position = place(handle, cx, id).center();
+    let down = gpui::MouseDownEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = gpui::MouseUpEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    send(
+        handle,
+        cx,
+        vec![PlatformInput::MouseDown(down), PlatformInput::MouseUp(up)],
+    );
+    drawn_each(handle, cx, then.map(ElementId::from))
+}
+
 async fn movement(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
     let there = place(handle, cx, "hide");
@@ -366,11 +393,10 @@ async fn movement(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.update(|cx| cx.set_reduce_motion(false));
     draw(handle, cx);
     let page = place(handle, cx, "files");
-    press(handle, cx, "reopen");
+    let [moving, files] = first_frame(handle, cx, "reopen", ["hide", "files"]);
     assert!(open(cx));
-    let moving = place(handle, cx, "hide");
-    assert!(moving.left() < there.left(), "nothing moves");
-    assert_eq!(place(handle, cx, "files"), page, "the page moves");
+    assert!(moving.unwrap().left() < there.left(), "nothing moves");
+    assert_eq!(files, Some(page), "the page moves");
     // A press on the way counts, and once.
     press(handle, cx, "files");
     let dock = handle.read_with(cx, |app, _| app.project().dock).unwrap();
@@ -382,22 +408,15 @@ async fn movement(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(dock == Some(Dock::Files));
     // On its way out it still covers the button that brings it back.
     let slid = Duration::from_millis(400);
-    let mut tries = 0;
-    let covered = loop {
-        press(handle, cx, "hide");
-        assert!(!open(cx) && !is_drawn(handle, cx, "hide"));
-        let button = place(handle, cx, "reopen");
-        let sidebar = place(handle, cx, "sidebar-gone");
-        // The frame that was just drawn is the one that a press meets.
-        if sidebar.right() > button.right() {
-            break button.center();
-        }
-        tries += 1;
-        assert!(tries < 20, "nothing covers {button:?}: {sidebar:?}");
-        wait(cx, slid).await;
-        press(handle, cx, "reopen");
-        wait(cx, slid).await;
-    };
+    let [hide, button, sidebar] =
+        first_frame(handle, cx, "hide", ["hide", "reopen", "sidebar-gone"]);
+    assert!(!open(cx) && hide.is_none());
+    let (button, sidebar) = (button.unwrap(), sidebar.unwrap());
+    let covered = button.center();
+    assert!(
+        sidebar.right() > button.right(),
+        "{sidebar:?} leaves {button:?} free"
+    );
     interaction::click(handle, cx, covered, 1);
     assert!(!open(cx), "a press went through the sidebar");
     wait(cx, slid).await;
