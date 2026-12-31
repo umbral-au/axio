@@ -25,6 +25,19 @@ pub struct Rules {
     /// The second click of a double click does not count. Another button can be
     /// in the same place by then.
     pub once: bool,
+    /// What a click on a button for it changes at once, if it does. Such a click counts only if the
+    /// button had been there for a moment and meant the same.
+    pub acts: Option<On>,
+}
+
+/// What such a command is about.
+#[derive(Clone, PartialEq)]
+pub enum On {
+    Chat,
+    /// The open one.
+    File,
+    /// The command names it.
+    This(String),
 }
 
 #[derive(Default, PartialEq)]

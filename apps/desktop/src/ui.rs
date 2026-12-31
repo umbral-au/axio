@@ -2,6 +2,7 @@
 pub(crate) mod activity;
 pub(crate) mod browse;
 pub(crate) use browse::Browser;
+mod aim;
 mod buttons;
 mod card;
 mod changes_view;

@@ -81,7 +81,11 @@ pub(crate) fn button_in(
 ) -> Stateful<Div> {
     // Stop is not one of them. It never waits for a second click.
     let sends = prompt::send_key::sends(&cmd);
+    let aim = aim::Aim::default();
+    let press = aim.clone();
     let control = face(id, label, glyph, fill.into())
+        .child(aim.note(cmd.clone(), cx.entity()))
+        .capture_any_mouse_down(move |event, _, cx| press.pressed(event, cx))
         .when(sends, |s| s.capture_any_mouse_down(only_to_front));
     control.on_click(
         cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
@@ -95,15 +99,16 @@ pub(crate) fn button_in(
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
             }
-            // Send can be where Stop was a moment ago.
+            // Send can be where Stop was a moment ago, or something else.
+            let aimed = aim.counts(event, cx);
             if matches!(cmd, Command::Turns(turns::Command::Ask))
-                && !turns::stop::may_send(event, cx)
+                && (!turns::stop::may_send(event, cx) || !aimed)
             {
                 app.tell("Click Send again.");
                 cx.notify();
-                return;
+            } else if aimed {
+                app.use_button(event, cmd.clone(), window, cx)
             }
-            app.use_button(event, cmd.clone(), window, cx)
         }),
     )
 }

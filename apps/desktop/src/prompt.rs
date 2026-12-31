@@ -1,6 +1,6 @@
 //! The message box: text, pictures, paths, drafts and queued follow-ups.
 use super::*;
-use rules::{OnList, Rules};
+use rules::{On, OnList, Rules};
 pub mod send_key;
 mod view;
 
@@ -44,6 +44,11 @@ impl areas::Act for Command {
             },
             #[cfg(any(test, feature = "voice-local"))]
             stops_reply: matches!(self, Command::DraftRecovery | Command::FollowUpRecovery),
+            acts: match self {
+                Command::SendQueued => Some(On::Chat),
+                Command::RemovePicture(digest) => Some(On::This(digest.clone())),
+                _ => None,
+            },
             ..Rules::default()
         }
     }

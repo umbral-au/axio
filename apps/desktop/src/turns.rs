@@ -1,6 +1,6 @@
 //! A turn: ask, stop, answer what an agent wants to do.
 use super::*;
-use rules::{OnField, OnList, OnPage, Rules};
+use rules::{On, OnField, OnList, OnPage, Rules};
 
 mod decline;
 pub mod plan;
@@ -60,6 +60,8 @@ impl areas::Act for Command {
                     | Command::Stop
                     | Command::StopNow
             ),
+            acts: matches!(self, Command::Ask | Command::DecideAction(.., false))
+                .then_some(On::Chat),
             ..Rules::default()
         }
     }

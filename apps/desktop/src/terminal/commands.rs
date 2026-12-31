@@ -1,7 +1,7 @@
 //! What the commands of this part do.
 use super::Command;
 use crate::*;
-use rules::{OnList, OnPage, Rules};
+use rules::{On, OnList, OnPage, Rules};
 
 impl areas::Act for Command {
     fn rules(&self, open: &rules::Open) -> Rules {
@@ -24,6 +24,10 @@ impl areas::Act for Command {
                 self,
                 Command::New(..) | Command::Close(_) | Command::Restart(_) | Command::Interrupt(_)
             ),
+            acts: match self {
+                Command::Restart(id) | Command::Interrupt(id) => Some(On::This(id.to_string())),
+                _ => None,
+            },
             ..Rules::default()
         }
     }
