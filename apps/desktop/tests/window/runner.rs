@@ -210,6 +210,21 @@ fn returns(key: &str) -> bool {
     key.ends_with("enter")
 }
 
+thread_local! {
+    static LOOKED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// How much longer than in truth everything has been on screen for a click.
+pub fn looked() -> Duration {
+    LOOKED.get()
+}
+
+/// As if somebody had looked at what is drawn now for as long as a click on it
+/// needs. What is drawn after this starts anew.
+pub fn look() {
+    LOOKED.set(LOOKED.get() + Duration::from_millis(300));
+}
+
 pub(super) fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str) {
     as_a_person(name);
     AnyWindowHandle::from(handle)

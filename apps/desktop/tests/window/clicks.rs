@@ -77,6 +77,7 @@ pub fn press(handle: WindowHandle<Axio>, cx: &mut AsyncApp, id: impl Into<Elemen
     let size = viewport(handle, cx);
     let shown = Bounds::new(Default::default(), size).contains(&at.center());
     assert!(shown, "{id:?} at {at:?} is outside {size:?}");
+    crate::runner::look();
     click(handle, cx, at);
     draw(handle, cx);
 }

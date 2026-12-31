@@ -1,0 +1,406 @@
+//! Clicks on a button that has only just come to that place, or means something
+//! else by now. They were aimed at what was there before, so nothing happens.
+//! The end lists all that went wrong.
+use super::keyboard::{command, named};
+use super::pictures::{paste, picture, png, waiting};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::keys::hint;
+use crate::project::FollowUp;
+use crate::runner::stand_in::{Turn, act, ready, until};
+use crate::runner::{drawn, look};
+use crate::work::queue::Flow;
+use crate::{chats, files, find};
+use gpui::{
+    AnyWindowHandle, Bounds, Context, ElementId, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
+    PlatformInput, Point, Window, point, px,
+};
+use std::time::Duration;
+
+const CLOSE: &str = hint("cmd-w", "ctrl-w");
+
+struct Aim {
+    handle: WindowHandle<Axio>,
+    wrong: Vec<String>,
+}
+
+impl Aim {
+    fn expect(&mut self, what: &str, right: bool) {
+        eprintln!("{what}: {right}");
+        if !right {
+            self.wrong.push(what.into());
+        }
+    }
+
+    fn update<T>(
+        &self,
+        cx: &mut AsyncApp,
+        change: impl FnOnce(&mut Axio, &mut Window, &mut Context<Axio>) -> T,
+    ) -> T {
+        self.handle.update(cx, change).unwrap()
+    }
+
+    fn draw(&self, cx: &mut AsyncApp) {
+        super::interaction::draw(self.handle, cx);
+    }
+
+    /// The picture on the button, or its first word.
+    fn at(&self, id: impl Into<ElementId>, cx: &mut AsyncApp) -> Bounds<Pixels> {
+        let id = id.into();
+        drawn(self.handle, cx, &id).unwrap_or_else(|| panic!("{id:?} is not drawn"))
+    }
+
+    fn mouse(&self, button: MouseButton, position: Point<Pixels>, down: bool, cx: &mut AsyncApp) {
+        let event = if down {
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            })
+        } else {
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            })
+        };
+        AnyWindowHandle::from(self.handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+    }
+
+    fn click(&self, at: Point<Pixels>, cx: &mut AsyncApp) {
+        for down in [true, false] {
+            self.mouse(MouseButton::Left, at, down, cx);
+        }
+    }
+
+    /// Whether Send began to send, which is taken back at once.
+    fn sent(&self, cx: &mut AsyncApp) -> bool {
+        let sent = self.update(cx, |app, _, _| app.checking.take().is_some());
+        self.draw(cx);
+        sent
+    }
+
+    fn draft(&self, text: &str, cx: &mut AsyncApp) {
+        self.update(cx, |app, w, cx| {
+            let chat = app.project_mut().chat_mut();
+            (chat.note, chat.cursor) = (text.into(), 0);
+            app.display_chat(w, cx);
+        });
+        self.draw(cx);
+    }
+
+    async fn wait(&self, ms: u64, cx: &mut AsyncApp) {
+        let timer = cx.background_executor().timer(Duration::from_millis(ms));
+        timer.await;
+    }
+
+    /// A file covers the chat, and its shortcut closes it. Send comes to where
+    /// somebody clicks in the file. These steps wait in earnest.
+    async fn uncovered(&mut self, cx: &mut AsyncApp) {
+        self.draft("Low tide words", cx);
+        let send = self.at("send", cx).center();
+        let cover = |aim: &Self, cx: &mut AsyncApp| {
+            aim.update(cx, |app, _, _| {
+                (app.layout.sidebar, app.layout.sidebar_width) = (true, px(420.));
+            });
+            let open = files::Command::Open("one.txt".into());
+            act(aim.handle, cx, Command::Files(open));
+            let gone = drawn(aim.handle, cx, &"send".into()).is_none();
+            assert!(gone, "the file does not cover the chat");
+        };
+        cover(self, cx);
+        list_key(self.handle, cx, CLOSE);
+        let wide = self.at("send", cx).center();
+        cover(self, cx);
+        eprintln!("Send was at {send:?} and comes to {wide:?}");
+        for late in [false, true] {
+            if late {
+                cover(self, cx);
+            }
+            list_key(self.handle, cx, CLOSE);
+            self.mouse(MouseButton::Left, wide, true, cx);
+            if late {
+                self.wait(400, cx).await;
+            }
+            self.mouse(MouseButton::Left, wide, false, cx);
+            let said = self.update(cx, |app, _, _| app.notice.text.clone());
+            let kept = !self.sent(cx) && said == "Click Send again.";
+            let how = if late { "held for longer" } else { "at once" };
+            self.expect(&format!("Send that a file had covered, {how}"), kept);
+        }
+        self.wait(400, cx).await;
+        self.click(wide, cx);
+        let sent = self.sent(cx);
+        self.expect("Send after 0.4 seconds", sent);
+        self.update(cx, |app, _, _| app.layout.sidebar = false);
+        self.draw(cx);
+    }
+
+    /// The message box grows by a line, and Send moves with it.
+    fn moves(&mut self, cx: &mut AsyncApp) {
+        self.draft("Low tide", cx);
+        let before = self.at("send", cx);
+        look();
+        self.draft("Low tide\nHigh tide", cx);
+        let after = self.at("send", cx);
+        assert_ne!(before, after, "Send stays where it is");
+        let both = before.intersect(&after);
+        assert!(both.size.height > px(0.), "{before:?}, {after:?}");
+        // Send is 32 pixels high, and the picture is in its middle.
+        let edge = px(if after.top() > before.top() {
+            13.
+        } else {
+            -13.
+        });
+        let new = point(after.center().x, after.center().y + edge);
+        assert!((new.y - before.center().y).abs() > px(16.), "not new");
+        self.click(new, cx);
+        let kept = !self.sent(cx);
+        self.expect("A place that Send only now came to", kept);
+        self.click(both.center(), cx);
+        let sent = self.sent(cx);
+        self.expect("Send that moved by a line", sent);
+    }
+
+    /// Hold the left button on Send, then press and release the right one.
+    fn both_buttons(&mut self, cx: &mut AsyncApp) {
+        use MouseButton::{Left, Right};
+        self.draft("Low tide", cx);
+        let at = self.at("send", cx).center();
+        look();
+        for (button, down) in [(Left, true), (Right, true), (Right, false)] {
+            self.mouse(button, at, down, cx);
+        }
+        let early = self.sent(cx);
+        self.mouse(Left, at, false, cx);
+        let kept = !early && !self.sent(cx);
+        self.expect("Send with both buttons", kept);
+        self.click(at, cx);
+        let sent = self.sent(cx);
+        self.expect("Send after both buttons", sent);
+    }
+
+    /// Another chat has its own draft at the same place, and its own Archive.
+    fn other_chat(&mut self, cx: &mut AsyncApp) {
+        let chat = |app: &Axio| (app.index, app.project().selected);
+        self.draft("Low tide", cx);
+        let first = self.update(cx, |app, _, _| chat(app));
+        act(self.handle, cx, Command::Chats(chats::Command::New));
+        self.draft("High tide", cx);
+        let second = self.update(cx, |app, _, _| chat(app));
+        assert_ne!(first, second);
+        let show = |aim: &Self, (project, chat), cx: &mut AsyncApp| {
+            let show = chats::Command::Show(project, chat);
+            act(aim.handle, cx, Command::Chats(show));
+        };
+        for id in ["send", "archive"] {
+            show(self, first, cx);
+            self.update(cx, |app, _, _| app.manage = id == "archive");
+            let at = self.at(id, cx);
+            look();
+            show(self, second, cx);
+            self.update(cx, |app, _, _| app.manage = id == "archive");
+            assert_eq!(self.at(id, cx), at, "{id} is elsewhere");
+            let there = |app: &Axio| app.projects[second.0].work.chats[second.1].archived;
+            self.click(at.center(), cx);
+            let sent = self.sent(cx);
+            let kept = !sent && !self.update(cx, |app, _, _| there(app));
+            self.expect(&format!("Another chat came under the pointer: {id}"), kept);
+        }
+        self.update(cx, |app, _, _| app.manage = false);
+    }
+
+    /// The same button for the same chat keeps its time.
+    fn send_next(&mut self, turn: &Turn, cx: &mut AsyncApp) {
+        assert!(turn.dir.is_dir());
+        self.draft("", cx);
+        let hold = |app: &mut Axio, _: &mut Window, _: &mut Context<Axio>| {
+            app.project_mut().chat_mut().flow = Flow::Held;
+        };
+        let goes_on = |aim: &Self, cx: &mut AsyncApp| {
+            aim.update(cx, |app, _, _| {
+                matches!(app.project().chat().flow, Flow::Follows)
+            })
+        };
+        self.update(cx, |app, _, _| {
+            let chat = app.project_mut().chat_mut();
+            for text in ["low tide", "high tide"] {
+                let mut item = FollowUp::new(text, crate::drafts::now());
+                let agent = &chat.agent.choice.agent;
+                item.agent = agent.as_ref().map(|agent| agent.id.clone());
+                chat.follow_ups.push_back(item);
+            }
+        });
+        self.update(cx, hold);
+        let at = self.at("send-queued", cx).center();
+        self.click(at, cx);
+        let kept = !goes_on(self, cx);
+        self.expect("A queue that only now can go on", kept);
+        look();
+        for time in ["first", "second"] {
+            self.click(at, cx);
+            let went = goes_on(self, cx);
+            self.expect(&format!("The {time} click on the same button"), went);
+            // The queue is held again before a frame shows anything else.
+            self.update(cx, hold);
+            self.draw(cx);
+        }
+        self.update(cx, |app, _, _| {
+            let chat = app.project_mut().chat_mut();
+            chat.follow_ups.clear();
+            chat.flow = Flow::Follows;
+        });
+    }
+
+    /// Decline has no wait of its own.
+    async fn decline(&mut self, turn: &mut Turn, cx: &mut AsyncApp) {
+        use MouseButton::{Left, Right};
+        let run = self.update(cx, |app, _, _| app.project().chat().agent.target());
+        let run = run.unwrap();
+        turn.says(command(1));
+        let asks = |app: &Axio| app.project().chat().agent.asks().is_some();
+        until(self.handle, cx, "the command", asks).await;
+        let decline = named("decline", run, 1);
+        let at = self.at(decline.clone(), cx).center();
+        self.click(at, cx);
+        let kept = turn.answer(1).is_none();
+        self.expect("Decline that only now came", kept);
+        ready(self.handle, cx).await;
+        let at = self.at(decline, cx).center();
+        for (button, down) in [(Left, true), (Right, true), (Right, false), (Left, false)] {
+            self.mouse(button, at, down, cx);
+        }
+        let kept = turn.answer(1).is_none();
+        self.expect("Decline with both buttons", kept);
+        self.click(at, cx);
+        let declined = turn.answer(1).is_some();
+        self.expect("Decline", declined);
+    }
+
+    /// Another open file is under the same Save.
+    async fn save(&mut self, cx: &mut AsyncApp) {
+        for name in ["one.txt", "two.txt"] {
+            let open = files::Command::Open(name.into());
+            act(self.handle, cx, Command::Files(open));
+            self.update(cx, |app, _, _| {
+                let text = app.document.text() + "shell\n";
+                assert!(app.document.recover(app.document.revision(), &text));
+                app.capture();
+            });
+        }
+        let dirty = |app: &Axio, name: &str| app.project().buffers[name].dirty();
+        for (name, wanted) in [("one.txt", false), ("two.txt", true)] {
+            let open = files::Command::Open(name.into());
+            act(self.handle, cx, Command::Files(open));
+            if !wanted {
+                self.at("save", cx);
+                look();
+            }
+        }
+        let at = self.at("save", cx).center();
+        self.click(at, cx);
+        self.wait(150, cx).await;
+        let kept = self.update(cx, |app, _, _| {
+            dirty(app, "one.txt") && dirty(app, "two.txt")
+        });
+        self.expect("Another file came under Save", kept);
+        self.draw(cx);
+        look();
+        self.click(at, cx);
+        if kept {
+            until(self.handle, cx, "Save", |app| !dirty(app, "two.txt")).await;
+        }
+    }
+
+    /// Replace all goes with its row, and comes back with it.
+    fn replace_all(&mut self, cx: &mut AsyncApp) {
+        let text = |aim: &Self, cx: &mut AsyncApp| aim.update(cx, |app, _, _| app.document.text());
+        let show = |aim: &Self, cx: &mut AsyncApp| {
+            act(aim.handle, cx, Command::Find(find::Command::ShowReplace));
+            aim.update(cx, |app, _, cx| {
+                app.find.field.set("reef", (6, "Find"), 4, "", cx);
+                let field = app.find.replacement.as_ref().unwrap();
+                field.set("bay", (7, "Replace with"), 3, "", cx);
+                app.update_find(0);
+            });
+            aim.at("replace-all", cx).center()
+        };
+        let before = text(self, cx);
+        assert!(before.contains("reef"), "{before:?}");
+        let at = show(self, cx);
+        look();
+        act(self.handle, cx, Command::Find(find::Command::Close));
+        assert_eq!(show(self, cx), at);
+        self.click(at, cx);
+        let kept = text(self, cx) == before;
+        self.expect("Replace all that came back", kept);
+        self.draw(cx);
+        look();
+        self.click(at, cx);
+        let replaced = !text(self, cx).contains("reef");
+        self.expect("Replace all", replaced);
+        // Unsaved edits would make Axio ask about them.
+        for name in ["one.txt", "two.txt"] {
+            let open = files::Command::Open(name.into());
+            act(self.handle, cx, Command::Files(open));
+            self.update(cx, |app, _, _| {
+                let saved = app.project().current().unwrap().original.clone();
+                assert!(app.document.recover(app.document.revision(), &saved));
+                app.capture();
+                assert!(!app.project().current().unwrap().dirty());
+            });
+        }
+        self.update(cx, |app, _, _| app.project_mut().dock = None);
+        self.draw(cx);
+    }
+
+    /// The next picture takes the place of the one that went.
+    async fn pictures(&mut self, cx: &mut AsyncApp) {
+        paste(self.handle, cx, vec![picture(png(64, 32))]);
+        waiting(self.handle, cx, 1).await;
+        paste(self.handle, cx, vec![picture(png(62, 31))]);
+        waiting(self.handle, cx, 2).await;
+        let at = self.at(("remove-picture", 0_usize), cx).center();
+        look();
+        let left = |aim: &Self, cx: &mut AsyncApp| {
+            aim.draw(cx);
+            aim.update(cx, |app, _, _| app.project().chat().pictures.len())
+        };
+        self.click(at, cx);
+        let went = left(self, cx) == 1;
+        self.expect("Remove on a picture", went);
+        let next = self.at(("remove-picture", 0_usize), cx);
+        assert!(next.contains(&at), "{next:?} is not at {at:?}");
+        self.click(at, cx);
+        let kept = left(self, cx) == 1;
+        self.expect("The next picture came under Remove", kept);
+        look();
+        self.click(at, cx);
+        let went = left(self, cx) == 0;
+        self.expect("Remove on the next picture", went);
+    }
+}
+
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    super::history::wait_loaded(handle, cx).await;
+    let mut aim = Aim {
+        handle,
+        wrong: Vec::new(),
+    };
+    aim.uncovered(cx).await;
+    aim.moves(cx);
+    aim.both_buttons(cx);
+    aim.other_chat(cx);
+    aim.save(cx).await;
+    aim.replace_all(cx);
+    aim.pictures(cx).await;
+    let mut turn = Turn::new(handle, "review", cx);
+    aim.send_next(&turn, cx);
+    aim.decline(&mut turn, cx).await;
+    turn.leave(handle, cx);
+    assert!(aim.wrong.is_empty(), "wrong: {:#?}", aim.wrong);
+    eprintln!("Aim passed.");
+}
