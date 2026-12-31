@@ -1,7 +1,7 @@
 use axio_runtime::models::Catalogue;
 
 use super::sample::{CATALOGUE, sample};
-use super::{dollars, filter, rows, tokens, with_active};
+use super::{Account, dollars, filter, rows, signed_out, tokens, with_active};
 
 #[test]
 fn rows_list_endpoints_then_the_registry_with_what_is_known() {
@@ -153,4 +153,18 @@ fn a_plan_model_reads_pictures_where_the_api_model_of_that_name_does() {
     ] {
         assert!(!reads(unknown), "{unknown}");
     }
+}
+
+#[test]
+fn nobody_is_signed_in_only_when_no_account_is() {
+    let account = |active, signed_in| Account {
+        number: 1,
+        active,
+        signed_in,
+    };
+    assert!(signed_out(&[]));
+    assert!(signed_out(&[account(false, false), account(false, false)]));
+    // After signing out of the account in use, the other is not active yet.
+    assert!(!signed_out(&[account(false, false), account(false, true)]));
+    assert!(!signed_out(&[account(true, true)]));
 }
