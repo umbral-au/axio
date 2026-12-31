@@ -85,8 +85,8 @@ little and the point you click was on it all along. A click that comes too
 early is not kept for later. After one, or after a click with another
 mouse button, the keyboard is in the conversation, where Space and Return
 do none of these things. If you press the right button while you hold the
-left one, neither of them counts. What a screen reader presses is a click
-too. Keys don’t need the 0.3 seconds, and neither does **Stop**, which has
+left one, neither of them counts. Keys and what a screen reader presses
+don’t need the 0.3 seconds. Neither does **Stop**, which has
 [a time of its own](#choose-what-the-agent-may-do).
 
 ### Choose what Return does

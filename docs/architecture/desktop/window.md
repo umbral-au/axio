@@ -38,8 +38,8 @@ answer, so a click on Cancel, on Stop or on a button that only opens the request
 does not count. The button itself tells whether it was a click or a key. A mouse
 that only comes up somewhere is no click, and a click while Return or Space is
 down counts as a key. So does that of a screen reader, out of which GPUI makes
-one of the mouse. `for_readers` on each button that answers sends the same
-events itself and says whose they are. `leave_card` also tells `send_key` that the message box
+one of the mouse. `for_readers` on each button that answers or `acts` sends the
+same events itself and says whose they are. `leave_card` also tells `send_key` that the message box
 has the keyboard only from now on, since the next Return can come before a frame
 does. An answer to a question goes the same way. Behind a terminal that fills
 the window or a file that covers the chat, the keyboard goes to the window's own
@@ -71,10 +71,12 @@ time since when it has been on the button without a break. `button_in` asks
 the note at each press and click, so every button made there follows the
 rule. A press that can make no click, also one of another mouse button,
 gives the keyboard to the conversation instead of the button. A key makes a
-click without a press of the mouse and is not asked. A screen reader is,
-because GPUI makes a press of the mouse out of what it does. Time counts
-here and not frames, since nothing tells when a frame is on the screen, and
-a hidden window may get none.
+click without a press of the mouse and is not asked. The press of a screen
+reader counts at once, since `for_readers` says whose it is. For that,
+`button_in` asks for the mark while the window is drawn, when it can't read
+what is open. So `acts` must not depend on that. Time counts here and not
+frames, since nothing tells when a frame is on the screen, and a hidden
+window may get none.
 
 ## How a command runs
 
