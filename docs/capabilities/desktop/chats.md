@@ -230,6 +230,24 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   narrow during a recording with made-up speech, and runs that command and
   lets the words arrive before the next frame.
 
+- Keep the next key harmless when the control with the keyboard goes away.
+  The keyboard then goes to the conversation, or to the window if none is on
+  screen. It never goes into a shell, and into a file only if the control
+  belonged to that file. A click on **Hide sidebar**, **Show sidebar**,
+  **Dismiss**, **Copy ID**, **Search saved**, **Cancel sign-in**, or
+  **Send next** and **Pause** of the queue leaves it where it was. The
+  shortcut for Stop leaves an open list, a page behind it and a name in the
+  sidebar as they are.
+- **Verification for a control that goes away.** The [trial of a lost
+  keyboard](../../../apps/desktop/tests/window/lost.rs) presses Return after
+  each case, with an unsent line in a shell that fills the window and with an
+  open file, and types on after a click. It only presses **Copy ID**, **Send
+  next** and **Search saved**, and lets go beside them. **Pause** and
+  **Cancel sign-in** have no step of their own. The [trial of
+  Stop](../../../apps/desktop/tests/window/stopping.rs) presses the shortcut
+  over a commit message, over a list in front of Settings and over a chat's
+  name.
+
 - Take no Return for a list before somebody could see it for 0.7 seconds,
   counted from the first frame that shows it. The shortcut of the list
   itself lifts that, and so does typing or moving to a row in a list that

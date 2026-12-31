@@ -349,7 +349,9 @@ once **Stop** has been gone for a moment, and Axio tells you if it did not.
 If you click on after the turn has stopped, that presses no other button.
 ⌘. or Ctrl+., the menu, and Space or Return on the button ask first. Press
 ⌘. or Ctrl+. once more to stop the turn, or choose **Stop turn**. Return and
-Escape let it go on. Holding the keys down stops nothing.
+Escape let it go on. Holding the keys down stops nothing. An open list and a
+name you are typing in the sidebar stay as they are, so a commit message or a
+note is still there afterwards.
 An action that you or Axio allowed at the same moment then does not run and
 shows **Skipped**. One that was already running is ended.
 The prompt grows to fit up to eight lines, including wrapped text. It
