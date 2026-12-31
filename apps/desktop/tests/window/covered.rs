@@ -284,6 +284,10 @@ pub(super) fn text_size(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: 
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
     let section = |name| Command::Settings(settings::Command::Section(name));
+    // Low enough for something to scroll.
+    let window = AnyWindowHandle::from(handle);
+    let whole = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
+    crate::runner::prepare_viewport(window, size(whole.width, px(560.)), cx).await;
     text_size(handle, cx, 150);
     act(handle, cx, Command::Settings(settings::Command::Open));
     act(handle, cx, section("Look"));
@@ -340,6 +344,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
     page.expect("A click on the section", now == Some("Notifications"));
     text_size(handle, cx, 100);
     act(handle, cx, Command::Close);
+    crate::runner::prepare_viewport(window, whole, cx).await;
 
     let turn = Turn::new(handle, "review", cx);
     act(handle, cx, Command::Activity(activity::Command::List));
