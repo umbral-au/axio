@@ -1,5 +1,6 @@
 #import "../src/TextView.m"
 #import "window/FileDrag.h"
+#import <objc/runtime.h>
 
 // Route menu actions to the test window without bringing it on screen.
 @interface TestApplication : NSApplication
@@ -133,20 +134,30 @@ static CGFloat lineTop(void *view) {
     return [pane convertPoint:NSMakePoint(0, text.textContainerOrigin.y) fromView:text].y;
 }
 
-// The first and last row with ink, in points from the top of the view.
+// The first and last row with ink, in points from the top of the view. A row
+// counts by the brightness of its own text: the edge of a grey letter is darker
+// than the edge of a white one that stands in the same place.
 static NSPoint inkRows(void *view) {
     NSView *pane = (__bridge NSView *)view;
     NSBitmapImageRep *image = [pane bitmapImageRepForCachingDisplayInRect:pane.bounds];
     [pane cacheDisplayInRect:pane.bounds toBitmapImageRep:image];
-    CGFloat scale = image.pixelsHigh / pane.bounds.size.height;
-    NSPoint rows = NSMakePoint(-1, -1);
-    for (NSInteger y = 0; y < image.pixelsHigh; y++)
+    CGFloat scale = image.pixelsHigh / pane.bounds.size.height, dark = 1, bright = 0;
+    CGFloat most[image.pixelsHigh];
+    for (NSInteger y = 0; y < image.pixelsHigh; y++) {
+        most[y] = 0;
         for (NSInteger x = 0; x < image.pixelsWide; x++) {
-            if ([image colorAtX:x y:y].greenComponent < .4) continue;
-            if (rows.x < 0) rows.x = y / scale;
-            rows.y = y / scale;
-            break;
+            CGFloat green = [image colorAtX:x y:y].greenComponent;
+            dark = MIN(dark, green);
+            most[y] = MAX(most[y], green);
         }
+        bright = MAX(bright, most[y]);
+    }
+    NSPoint rows = NSMakePoint(-1, -1);
+    for (NSInteger y = 0; y < image.pixelsHigh; y++) {
+        if (most[y] < dark + (bright - dark) * .4) continue;
+        if (rows.x < 0) rows.x = y / scale;
+        rows.y = y / scale;
+    }
     return rows;
 }
 
@@ -169,8 +180,11 @@ static void expectMiddle(void *view, const char *name, const char *when) {
 static const double scales[] = {.85, .9, 1, 1.1, 1.2, 1.3, 1.4, 1.5};
 
 // Only the title of a pull request grows with the text: type_size(42) without
-// its border and padding, on the half points of a Retina display.
-static CGFloat titleHeight(double scale) { return round((42 * scale - 12) * 2) / 2; }
+// its border and padding, on whole pixels.
+static CGFloat titleHeight(double scale, NSWindow *window) {
+    CGFloat pixels = window.backingScaleFactor;
+    return round((42 * scale - 12) * pixels) / pixels;
+}
 
 // Each kind of short field with the height the app gives it, at every text size.
 static void checkFields(void) {
@@ -191,7 +205,7 @@ static void checkFields(void) {
         for (int size = 0; size < sizeof(scales) / sizeof(scales[0]); size++) {
             const char *name = fields[i].name;
             double scale = scales[size];
-            CGFloat height = fields[i].height ?: titleHeight(scale);
+            CGFloat height = fields[i].height ?: titleHeight(scale, window);
             NSPoint rows[2];
             for (int filled = 0; filled < 2; filled++) {
                 void *view = axio_text_create(NULL);
@@ -216,7 +230,8 @@ static void checkFields(void) {
                 [box removeFromSuperview];
                 axio_text_release(view);
             }
-            expect(rows[0].x >= 0 && fabs(rows[0].x - rows[1].x) <= .5 && fabs(rows[0].y - rows[1].y) <= .5,
+            CGFloat pixel = 1 / window.backingScaleFactor;
+            expect(rows[0].x >= 0 && fabs(rows[0].x - rows[1].x) <= pixel && fabs(rows[0].y - rows[1].y) <= pixel,
                    "the words of an empty field stand elsewhere than typed ones");
         }
 }
@@ -300,7 +315,7 @@ static void checkCaret(void) {
                     char when[120];
                     snprintf(when, sizeof(when), "%s, text %d, caret %d of 2, step %d", name, t + 1, part, step);
                     axio_text_scale(view, scale);
-                    CGFloat height = fields[i].height ?: titleHeight(scale);
+                    CGFloat height = fields[i].height ?: titleHeight(scale, window);
                     place(view, box, 200, NSMakeSize(366, height));
                     expectCaret(view, scale, when);
                     place(view, box, 200, NSMakeSize(241, height));
@@ -514,7 +529,7 @@ static void checkWraps(void) {
     [(TestApplication *)NSApp setTestWindow:window];
     for (int size = 3; size < sizeof(scales) / sizeof(scales[0]); size++) {
         double scale = scales[size];
-        NSSize wide = NSMakeSize(366, titleHeight(scale));
+        NSSize wide = NSMakeSize(366, titleHeight(scale, window));
         void *view = axio_text_create(NULL);
         AxioTextView *text = textView(view);
         NSView *box = attach(view, window);
@@ -530,7 +545,7 @@ static void checkWraps(void) {
         place(view, box, 200, wide);
         expectWhole(view, scale, "in a narrow window again");
         axio_text_scale(view, .85);
-        place(view, box, 200, NSMakeSize(366, titleHeight(.85)));
+        place(view, box, 200, NSMakeSize(366, titleHeight(.85, window)));
         expectMiddle(view, name, "on one line in small text");
         axio_text_scale(view, scale);
         place(view, box, 200, wide);
@@ -606,17 +621,28 @@ static void checkScroll(void) {
     }
 }
 
+static void checkShortFields(void) {
+    checkFields();
+    checkWrapEnds();
+    checkCaret();
+    checkOpensAtEnd();
+    checkOneLine();
+    checkWraps();
+    checkScroll();
+}
+
+static CGFloat onePixel(id window, SEL name) { return 1; }
+
 int main(void) {
     @autoreleasepool {
         [TestApplication sharedApplication];
         checkNames();
-        checkFields();
-        checkWrapEnds();
-        checkCaret();
-        checkOpensAtEnd();
-        checkOneLine();
-        checkWraps();
-        checkScroll();
+        checkShortFields();
+        // Again as on a display that isn't Retina, where AppKit has no half points.
+        Method scale = class_getInstanceMethod(NSWindow.class, @selector(backingScaleFactor));
+        IMP own = method_setImplementation(scale, (IMP)onePixel);
+        checkShortFields();
+        method_setImplementation(scale, own);
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 400)
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         [(TestApplication *)NSApp setTestWindow:window];
