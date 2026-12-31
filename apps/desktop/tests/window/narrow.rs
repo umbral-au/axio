@@ -28,10 +28,14 @@ fn apart(all: &[Bounds<Pixels>], left: Pixels, right: Pixels) -> bool {
 /// A command that can be allowed in this chat. Without its folder it can't, and
 /// has a button less.
 fn repeated(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> serde_json::Value {
-    let root = handle.read_with(cx, |app, _| app.project().root.clone());
+    // As the turn's process names it.
+    let folder = |app: &Axio, _: &gpui::App| {
+        let root = app.project().root.canonicalize().unwrap();
+        axio_files::names::without_prefix(root.to_str().unwrap())
+    };
     let mut asks = command(1);
     asks["repeat"] = true.into();
-    asks["folder"] = root.unwrap().to_str().unwrap().into();
+    asks["folder"] = handle.read_with(cx, folder).unwrap().into();
     asks
 }
 
