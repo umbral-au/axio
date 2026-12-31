@@ -1,0 +1,244 @@
+
+use super::*;
+
+#[test]
+fn a_fresh_project_offers_no_commands_that_need_a_draft_queue_or_editor() {
+    let picker = Picker::commands(true);
+    let unavailable: Vec<_> = picker
+        .entries
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.command,
+                Command::Prompt(
+                    prompt::Command::SaveDraft
+                        | prompt::Command::QueueFollowUp
+                        | prompt::Command::NextFollowUp
+                        | prompt::Command::SendQueued
+                        | prompt::Command::AddSelection
+                        | prompt::Command::Recover
+                ) | Command::Files(
+                    files::Command::SaveAll
+                        | files::Command::CloseOtherSaved
+                        | files::Command::Next
+                        | files::Command::Previous
+                        | files::Command::Close
+                        | files::Command::Focus
+                        | files::Command::Reopen
+                        | files::Command::GoToLine
+                        | files::Command::ToggleWrap
+                        | files::Command::LocationBack
+                        | files::Command::LocationForward
+                        | files::Command::Move
+                        | files::Command::Delete
+                ) | Command::Find(find::Command::ShowReplace)
+                    | Command::ProjectSearch(
+                        crate::search::Command::Next | crate::search::Command::Previous
+                    )
+                    | Command::Chats(chats::Command::Delete | chats::Command::Latest)
+            )
+        })
+        .map(|e| &e.label)
+        .collect();
+    assert!(unavailable.is_empty(), "{unavailable:?}");
+    assert!(
+        picker
+            .entries
+            .iter()
+            .any(|e| matches!(e.command, Command::Prompt(prompt::Command::FollowUps)))
+    );
+    assert!(
+        !Picker::commands(false)
+            .entries
+            .iter()
+            .any(|e| matches!(e.command, Command::Terminal(_)))
+    );
+}
+
+#[test]
+fn commands_follow_the_open_file_draft_queue_and_saved_chat() {
+    let root = project::fixture();
+    let mut p = Project::open(&root).unwrap();
+    let has = |p: &Project, name: &str| {
+        Commands::rows(1, p, None)
+            .entries
+            .iter()
+            .any(|e| e.label == name)
+    };
+    assert!(has(&p, "Recover draft…"));
+    p.chat_mut().note = "check tide".into();
+    assert!(!has(&p, "Recover draft…"));
+    assert!(has(&p, "Save draft copy…"));
+    assert!(has(&p, "Queue follow-up in this chat"));
+    p.chat_mut().queue().unwrap();
+    assert!(has(&p, "Load next follow-up for review"));
+    assert!(has(&p, "Send next queued follow-up"));
+    p.chat_mut().note = "another draft".into();
+    assert!(!has(&p, "Load next follow-up for review"));
+    p.chat_mut().agent.session = Some("saved".into());
+    assert!(has(&p, "Delete chat…"));
+    p.history.loading = true;
+    assert!(!has(&p, "Delete chat…"));
+    assert!(!has(&p, "Refresh history"));
+
+    p.select("README.md").unwrap();
+    p.dock = Some(Dock::Editor);
+    assert!(has(&p, "Go to line and column…"));
+    assert!(has(&p, "Find and replace in file"));
+    assert!(!has(&p, "Next File"));
+    assert!(has(&p, "Recover File Edits…"));
+    assert!(!has(&p, "Save All Files"));
+    p.edit("changed".into());
+    assert!(!has(&p, "Recover File Edits…"));
+    assert!(has(&p, "Save All Files"));
+    p.review = true;
+    assert!(!has(&p, "Find and replace in file"));
+    p.review = false;
+    p.dock = Some(Dock::Files);
+    assert!(!has(&p, "Go to line and column…"));
+    assert!(has(&p, "Focus file"));
+    let rows = Commands::rows(1, &p, Some(&("src".into(), true)));
+    assert!(!rows.entries.iter().any(|e| matches!(
+        e.command,
+        Command::Files(files::Command::Move | files::Command::Delete)
+    )));
+}
+
+#[test]
+fn lines_can_only_move_past_another_source_line() {
+    for (anchor, caret, want) in [
+        (0, 0, [false, true, true]),
+        (3, 0, [false, true, true]),
+        (3, 3, [true, false, true]),
+        (0, 4, [false, false, true]),
+        (6, 6, [false; 3]),
+    ] {
+        let at = project::Selection { anchor, caret };
+        assert_eq!(available::line_actions("a\r\nb\r\n", at), want);
+    }
+}
+
+#[test]
+fn commands_find_projects_and_chats_by_name_after_the_commands() {
+    let root = project::fixture();
+    let mut projects = Vec::new();
+    for name in ["", "shore-files", "reef"] {
+        let mut p = Project::default();
+        if !name.is_empty() {
+            p.root = root.join(name);
+        }
+        projects.push(p);
+    }
+    for title in ["Count the waves", "", "Files of the reef"] {
+        let chat = project::Chat {
+            data: crate::chats::ChatData {
+                custom_title: title.into(),
+                note: "an unsent draft".into(),
+                archived: title.starts_with("Files"),
+                ..Default::default()
+            },
+
+            ..Default::default()
+        };
+        projects[2].work.chats.push(chat);
+    }
+    let mut menu = Picker::commands(true);
+    menu.add_places(&projects, &[]);
+    let mut found = |query: &str| -> Vec<String> {
+        menu.search(query);
+        let entries = menu.matches.iter().map(|&i| &menu.entries[i]);
+        entries.map(|e| e.label.clone()).collect()
+    };
+    assert_eq!(found("reef")[..2], ["reef", "reef · Count the waves"]);
+    assert_eq!(found("count the")[0], "reef · Count the waves");
+    let all = found("");
+    assert!(
+        !all.iter()
+            .any(|label| label.contains("draft") && label.contains('·'))
+    );
+    assert!(
+        !all.iter().any(|label| label.contains("Files of")),
+        "archived"
+    );
+    // A command with the same word stays above a project.
+    let files = found("files");
+    let at = |label: &str| files.iter().position(|l| l == label).unwrap();
+    assert!(at("Toggle files") < at("shore-files"));
+    menu.search("waves");
+    assert!(matches!(
+        menu.choice(),
+        Some(Command::Chats(chats::Command::Show(2, _)))
+    ));
+    menu.search("reef");
+    assert!(matches!(
+        menu.choice(),
+        Some(Command::Chats(chats::Command::Project(2)))
+    ));
+}
+
+#[test]
+fn refresh_history_is_for_the_project_on_screen() {
+    let mut picker = Picker::commands(true);
+    picker.search("Refresh history");
+    assert!(matches!(
+        picker.choice(),
+        Some(Command::Chats(chats::Command::LoadSaved(1)))
+    ));
+    let mut scratch = Picker::commands(false);
+    scratch.search("Refresh history");
+    assert!(!matches!(
+        scratch.choice(),
+        Some(Command::Chats(chats::Command::LoadSaved(_)))
+    ));
+}
+
+#[test]
+fn branch_actions_are_separate_project_commands() {
+    for active in [true, false] {
+        let mut picker = Picker::commands(active);
+        for label in ["New task worktree…", "Compare with branch…"] {
+            picker.search(label.trim_end_matches('…'));
+            assert_eq!(
+                picker
+                    .matches
+                    .iter()
+                    .filter(|&&i| picker.entries[i].label == label)
+                    .count(),
+                usize::from(active),
+                "{label}",
+            );
+        }
+    }
+}
+
+#[test]
+fn worktree_switching_is_discoverable_only_in_a_project() {
+    for active in [true, false] {
+        let mut menu = Picker::commands(active);
+        menu.search("worktree");
+        assert_eq!(menu.total, 4 * usize::from(active));
+        let count = |wanted: fn(&Command) -> bool| {
+            let entries = menu.matches.iter().map(|&i| &menu.entries[i].command);
+            entries.filter(|command| wanted(command)).count()
+        };
+        let switch = count(|command| {
+            matches!(
+                command,
+                Command::Worktrees(crate::worktrees::Command::Switch)
+            )
+        });
+        let remove = count(|command| {
+            matches!(
+                command,
+                Command::Worktrees(crate::worktrees::Command::Remove)
+            )
+        });
+        let setup = count(|command| {
+            matches!(
+                command,
+                Command::Worktrees(crate::worktrees::Command::SetUp)
+            )
+        });
+        assert_eq!([switch, remove, setup], [usize::from(active); 3]);
+    }
+}

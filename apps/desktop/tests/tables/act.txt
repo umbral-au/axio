@@ -15,7 +15,7 @@ InsertPath: list=2 from “chart.txt”, keyboard=Picker DraftPicker
 ProjectSearch: list=empty, keyboard=Picker ProjectFind
 NextResult: list=empty, keyboard=Picker ProjectFind
 PreviousResult: list=empty, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Picker
+Commands: list=80 from “Review queued follow-ups…”, keyboard=Picker
 Settings: page=Settings, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Picker
 RecentProjects: list=empty, keyboard=Picker
@@ -149,7 +149,7 @@ Reload: message=“Reloaded from disk”
 ToggleStartup: message=“New terminals will skip your shell startup files.”  @unix
 
 [Commands is open]
-before: list=80 from “Save All Files”, page=closed, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Picker
+before: list=80 from “Review queued follow-ups…”, page=closed, find=none, reader=closed, field=none, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=Picker
 ResetSettings: list=none, question=“Reset settings?”, keyboard=elsewhere
 RememberProject: list=none, question=“Remember this project?”, keyboard=elsewhere
 KeepPlace: list=none, question=“Open where you left off?”, keyboard=elsewhere
@@ -303,7 +303,7 @@ InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicke
 ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
 NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Page > Picker
+Commands: list=80 from “Review queued follow-ups…”, keyboard=Page > Picker
 Settings: nothing
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
@@ -447,7 +447,7 @@ InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicke
 ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
 NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Page > Picker
+Commands: list=80 from “Review queued follow-ups…”, keyboard=Page > Picker
 Settings: page=Settings, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
@@ -591,7 +591,7 @@ InsertPath: list=2 from “chart.txt”, page=closed, keyboard=Picker DraftPicke
 ProjectSearch: list=empty, keyboard=Page > Picker ProjectFind
 NextResult: list=empty, page=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, page=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, keyboard=Page > Picker
+Commands: list=80 from “Review queued follow-ups…”, keyboard=Page > Picker
 Settings: nothing
 Shortcuts: list=112 from “Activate link · Transcript”, keyboard=Page > Picker
 RecentProjects: list=empty, keyboard=Page > Picker
@@ -735,7 +735,7 @@ InsertPath: list=2 from “chart.txt”, find=none, keyboard=Picker DraftPicker
 ProjectSearch: list=empty, find=none, keyboard=Picker ProjectFind
 NextResult: list=empty, find=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, find=none, keyboard=Picker
+Commands: list=80 from “Review queued follow-ups…”, find=none, keyboard=Picker
 Settings: page=Settings, find=none, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, find=none, keyboard=Picker
 RecentProjects: list=empty, find=none, keyboard=Picker
@@ -879,7 +879,7 @@ InsertPath: list=2 from “chart.txt”, find=none, reader=closed, keyboard=Pick
 ProjectSearch: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 NextResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
 PreviousResult: list=empty, find=none, reader=closed, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, find=none, reader=closed, keyboard=Picker
+Commands: list=80 from “Review queued follow-ups…”, find=none, reader=closed, keyboard=Picker
 Settings: page=Settings, find=none, reader=closed, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, find=none, reader=closed, keyboard=Picker
 RecentProjects: list=empty, find=none, reader=closed, keyboard=Picker
@@ -1023,7 +1023,7 @@ InsertPath: list=2 from “chart.txt”, field=none, keyboard=Picker DraftPicker
 ProjectSearch: list=empty, field=none, keyboard=Picker ProjectFind
 NextResult: list=empty, field=none, keyboard=Picker ProjectFind
 PreviousResult: list=empty, field=none, keyboard=Picker ProjectFind
-Commands: list=80 from “Save All Files”, field=none, keyboard=Picker
+Commands: list=80 from “Review queued follow-ups…”, field=none, keyboard=Picker
 Settings: page=Settings, field=none, keyboard=Page > SettingsSearch
 Shortcuts: list=112 from “Activate link · Transcript”, field=none, keyboard=Picker
 RecentProjects: list=empty, field=none, keyboard=Picker

@@ -181,7 +181,7 @@ impl Axio {
                 cx,
             );
         }
-        let rows = self.command_rows();
+        let rows = self.command_rows(&back, window, cx);
         self.show_rows(Commands, rows, "", back, window, cx);
     }
 

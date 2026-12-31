@@ -172,7 +172,11 @@ fn zoom_limits_keep_both_rows_in_place_and_explain_the_limit() {
 
 #[test]
 fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
-    let mut commands = picker::Picker::commands(true);
+    let root = project::fixture();
+    let mut project = Project::open(&root).unwrap();
+    project.select("README.md").unwrap();
+    project.dock = Some(Dock::Editor);
+    let mut commands = picker::Picker::commands_for(1, &project);
     let mut section = Section::new("Look");
     section.add("Widen sidebar", "", "", Command::Wider);
     section.add("Narrow sidebar", "", "", Command::Narrower);

@@ -1,4 +1,5 @@
 //! Everything Axio can do now, then projects and chats by name.
+mod available;
 use super::*;
 use activity::Filter;
 use std::borrow::Cow;
@@ -26,7 +27,7 @@ impl List for Commands {
 
 impl Commands {
     /// Those that are always there, and those for any open project.
-    fn rows(project: usize) -> Rows {
+    fn rows(project: usize, p: &Project, row: Option<&(String, bool)>) -> Rows {
         let mut choices = vec![
             ("Keyboard shortcuts…", "", Command::Shortcuts),
             (
@@ -115,7 +116,6 @@ impl Commands {
                 keys::hint("⌘B", "Ctrl+B"),
                 Command::Sidebar,
             ),
-            terminal::TOGGLE,
             (
                 "Focus prompt",
                 keys::hint("⌘L", "Ctrl+L"),
@@ -123,6 +123,7 @@ impl Commands {
             ),
         ];
         if project != 0 {
+            choices.push(terminal::TOGGLE);
             choices.splice(
                 0..0,
                 [
@@ -363,6 +364,7 @@ impl Commands {
         }
         let entries = choices
             .into_iter()
+            .filter(|(_, _, command)| available::in_project(command, p, row))
             .map(|(label, hint, command)| Entry::new(label.to_owned(), hint, command))
             .collect();
         Rows {
@@ -373,8 +375,8 @@ impl Commands {
 }
 
 impl Axio {
-    pub(super) fn command_rows(&self) -> Rows {
-        let mut rows = Commands::rows(self.index);
+    pub(super) fn command_rows(&self, back: &Back, window: &Window, cx: &App) -> Rows {
+        let mut rows = Commands::rows(self.index, self.project(), back.row.as_ref());
         // New chat starts in the project's main folder.
         if group::branch(&self.projects, self.index).is_some() {
             rows.entries.push(Entry::new(
@@ -458,13 +460,26 @@ impl Axio {
                 ));
             }
             use project::lines::Action::*;
-            for (name, hint, action) in [
-                ("Move lines up", keys::hint("⌃⌘↑", "Alt+↑"), Up),
-                ("Move lines down", keys::hint("⌃⌘↓", "Alt+↓"), Down),
-                ("Duplicate lines", keys::hint("⌘D", "Ctrl+D"), Duplicate),
-                ("Toggle line comment", keys::hint("⌘/", "Ctrl+/"), Comment),
+            let [up, down, duplicate] =
+                available::line_actions(&self.project().current().unwrap().text, target.selection);
+            let comment = project::lines::marker(&target.path).is_some();
+            for (name, hint, action, offered) in [
+                ("Move lines up", keys::hint("⌃⌘↑", "Alt+↑"), Up, up),
+                ("Move lines down", keys::hint("⌃⌘↓", "Alt+↓"), Down, down),
+                (
+                    "Duplicate lines",
+                    keys::hint("⌘D", "Ctrl+D"),
+                    Duplicate,
+                    duplicate,
+                ),
+                (
+                    "Toggle line comment",
+                    keys::hint("⌘/", "Ctrl+/"),
+                    Comment,
+                    comment,
+                ),
             ] {
-                if action != Comment || project::lines::marker(&target.path).is_some() {
+                if offered {
                     rows.entries.push(Entry::new(
                         name.into(),
                         hint,
@@ -511,8 +526,7 @@ impl Axio {
                 Command::Chats(chats::Command::RecentProjects),
             ));
         }
-        // Choosing it says why, if these files cannot be committed.
-        if self.project().can_commit() || self.project().commit_refusal().is_some() {
+        if self.project().can_commit() && self.project().commit_refusal().is_none() {
             rows.entries.push(Entry::new(
                 "Commit staged changes…".into(),
                 "Local",
@@ -558,6 +572,7 @@ impl Axio {
             ));
         }
         rows.link_settings(self.setting_sections());
+        rows.entries.retain(|e| self.offers(&e.command, window, cx));
         rows.add_places(&self.projects, &self.recent);
         rows
     }
@@ -567,6 +582,14 @@ impl Rows {
     pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
         for section in sections {
             for setting in section.rows {
+                if matches!(setting.command, Command::Files(files::Command::ToggleWrap))
+                    && !self
+                        .entries
+                        .iter()
+                        .any(|e| matches!(e.command, Command::Files(files::Command::ToggleWrap)))
+                {
+                    continue;
+                }
                 if self.entries.iter().any(|e| e.label == setting.label) {
                     continue;
                 }
@@ -584,138 +607,15 @@ impl Rows {
 #[cfg(test)]
 impl Picker {
     pub(crate) fn commands(project: bool) -> Self {
-        let mut picker = Self::with(Commands, Commands::rows(usize::from(project)));
+        Self::commands_for(usize::from(project), &Project::default())
+    }
+
+    pub(crate) fn commands_for(index: usize, project: &Project) -> Self {
+        let mut picker = Self::with(Commands, Commands::rows(index, project, None));
         picker.search("");
         picker
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn commands_find_projects_and_chats_by_name_after_the_commands() {
-        let root = project::fixture();
-        let mut projects = Vec::new();
-        for name in ["", "shore-files", "reef"] {
-            let mut p = Project::default();
-            if !name.is_empty() {
-                p.root = root.join(name);
-            }
-            projects.push(p);
-        }
-        for title in ["Count the waves", "", "Files of the reef"] {
-            let chat = project::Chat {
-                data: crate::chats::ChatData {
-                    custom_title: title.into(),
-                    note: "an unsent draft".into(),
-                    archived: title.starts_with("Files"),
-                    ..Default::default()
-                },
-
-                ..Default::default()
-            };
-            projects[2].work.chats.push(chat);
-        }
-        let mut menu = Picker::commands(true);
-        menu.add_places(&projects, &[]);
-        let mut found = |query: &str| -> Vec<String> {
-            menu.search(query);
-            let entries = menu.matches.iter().map(|&i| &menu.entries[i]);
-            entries.map(|e| e.label.clone()).collect()
-        };
-        assert_eq!(found("reef")[..2], ["reef", "reef · Count the waves"]);
-        assert_eq!(found("count the")[0], "reef · Count the waves");
-        let all = found("");
-        assert!(
-            !all.iter()
-                .any(|label| label.contains("draft") && label.contains('·'))
-        );
-        assert!(
-            !all.iter().any(|label| label.contains("Files of")),
-            "archived"
-        );
-        // A command with the same word stays above a project.
-        let files = found("files");
-        let at = |label: &str| files.iter().position(|l| l == label).unwrap();
-        assert!(at("Toggle files") < at("shore-files"));
-        menu.search("waves");
-        assert!(matches!(
-            menu.choice(),
-            Some(Command::Chats(chats::Command::Show(2, _)))
-        ));
-        menu.search("reef");
-        assert!(matches!(
-            menu.choice(),
-            Some(Command::Chats(chats::Command::Project(2)))
-        ));
-    }
-
-    #[test]
-    fn refresh_history_is_for_the_project_on_screen() {
-        let mut picker = Picker::commands(true);
-        picker.search("Refresh history");
-        assert!(matches!(
-            picker.choice(),
-            Some(Command::Chats(chats::Command::LoadSaved(1)))
-        ));
-        let mut scratch = Picker::commands(false);
-        scratch.search("Refresh history");
-        assert!(!matches!(
-            scratch.choice(),
-            Some(Command::Chats(chats::Command::LoadSaved(_)))
-        ));
-    }
-
-    #[test]
-    fn branch_actions_are_separate_project_commands() {
-        for active in [true, false] {
-            let mut picker = Picker::commands(active);
-            for label in ["New task worktree…", "Compare with branch…"] {
-                picker.search(label.trim_end_matches('…'));
-                assert_eq!(
-                    picker
-                        .matches
-                        .iter()
-                        .filter(|&&i| picker.entries[i].label == label)
-                        .count(),
-                    usize::from(active),
-                    "{label}",
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn worktree_switching_is_discoverable_only_in_a_project() {
-        for active in [true, false] {
-            let mut menu = Picker::commands(active);
-            menu.search("worktree");
-            assert_eq!(menu.total, 4 * usize::from(active));
-            let count = |wanted: fn(&Command) -> bool| {
-                let entries = menu.matches.iter().map(|&i| &menu.entries[i].command);
-                entries.filter(|command| wanted(command)).count()
-            };
-            let switch = count(|command| {
-                matches!(
-                    command,
-                    Command::Worktrees(crate::worktrees::Command::Switch)
-                )
-            });
-            let remove = count(|command| {
-                matches!(
-                    command,
-                    Command::Worktrees(crate::worktrees::Command::Remove)
-                )
-            });
-            let setup = count(|command| {
-                matches!(
-                    command,
-                    Command::Worktrees(crate::worktrees::Command::SetUp)
-                )
-            });
-            assert_eq!([switch, remove, setup], [usize::from(active); 3]);
-        }
-    }
-}
+mod tests;

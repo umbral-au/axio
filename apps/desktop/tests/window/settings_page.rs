@@ -25,7 +25,20 @@ pub(super) fn check_links(app: &Axio) {
                     ),
                 }
             });
-            assert_eq!(links.count(), 1, "Commands link for {}", row.label);
+            let offered = match row.command {
+                Command::DefaultText => app.text_size.percent() != 100,
+                Command::LargerText | Command::SmallerText => row.enabled,
+                Command::Files(crate::files::Command::ToggleWrap) => {
+                    app.project().editing() && !app.project().review && !app.work().expanded
+                }
+                _ => true,
+            };
+            assert_eq!(
+                links.count(),
+                usize::from(offered),
+                "Commands link for {}",
+                row.label
+            );
             let found = sections
                 .iter()
                 .flat_map(|s| s.results("", &row.label))

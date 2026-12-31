@@ -161,6 +161,57 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
         draw(handle, cx);
         rows
     };
+    handle
+        .update(cx, |app, w, cx| {
+            afresh(app, w, cx);
+            let has = |app: &Axio, name: &str| {
+                app.picker
+                    .as_ref()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .any(|e| e.label == name)
+            };
+            for percent in [85, 150, 100] {
+                app.set_text_size(theme::TextSize::read(percent).unwrap());
+                app.act(Command::Commands, w, cx);
+                assert_eq!(has(app, "Larger text"), percent < 150);
+                assert_eq!(has(app, "Smaller text"), percent > 85);
+                assert_eq!(has(app, "Actual size (100%)"), percent != 100);
+                for absent in [
+                    "Focus prompt",
+                    "Next unread reply",
+                    "Next chat that needs you",
+                    "Delete chat…",
+                    "Save draft copy…",
+                    "Add file selection to draft",
+                ] {
+                    assert!(!has(app, absent), "{absent}");
+                }
+                app.dismiss_picker(w, cx);
+            }
+            app.act(Command::Settings(settings::Command::Open), w, cx);
+            app.act(Command::Commands, w, cx);
+            assert!(!has(app, "Settings…") && !has(app, "Focus prompt"));
+            app.dismiss_picker(w, cx);
+            app.close_page(w, cx);
+            app.act(Command::Chats(chats::Command::Project(0)), w, cx);
+            app.projects[1].chat_mut().unread = true;
+            app.act(Command::Commands, w, cx);
+            assert!(has(app, "Next unread reply"));
+            assert!(
+                !app.picker
+                    .as_ref()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .any(|e| matches!(e.command, Command::Terminal(_)))
+            );
+            app.dismiss_picker(w, cx);
+            app.projects[1].chat_mut().unread = false;
+        })
+        .unwrap();
+    settle(handle, cx, "Commands").await;
     let full = open(cx, |app, w, cx| {
         with_files(app, w, cx);
         app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
@@ -168,6 +219,18 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
         app.act(Command::Terminal(terminal::Command::New(1, first)), w, cx);
         assert_eq!(app.work().terminals.list().count(), 2);
         app.act(Command::Commands, w, cx);
+        assert!(
+            !app.picker
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| matches!(
+                    e.command,
+                    Command::Files(files::Command::EditLines(project::lines::Action::Up, _))
+                )),
+            "already at the first line"
+        );
     });
     let mut out = "\
 # The rows of Commands and Settings, in order: the words, the hint beside them
