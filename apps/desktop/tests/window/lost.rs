@@ -10,6 +10,7 @@ use crate::keys::hint;
 use crate::project::{Dock, FollowUp};
 use crate::runner::stand_in::{act, mouse, until};
 use crate::runner::{drawn, press};
+use crate::saved::Part;
 use crate::work::queue::Flow;
 use crate::{changes, chats, decision, files, find};
 use gpui::{Context, Window, point, px};
@@ -188,20 +189,18 @@ impl Lost {
         }
     }
 
-    /// A control that no frame ever had belongs to no pane.
-    async fn never_drawn(&mut self, cx: &mut AsyncApp) {
+    /// A control that no frame ever had belongs to no pane. A chat without
+    /// messages has no conversation that could take the keyboard.
+    async fn never_drawn(&mut self, talks: bool, cx: &mut AsyncApp) {
         self.surface(false, cx).await;
         self.update(cx, |app, _, _| app.layout.sidebar = false);
         let nowhere = cx.update(|cx| cx.focus_handle());
         self.update(cx, |_, w, cx| w.focus(&nowhere, cx));
+        let right = if talks { "conversation" } else { "window" };
+        let what = format!("a control without a frame, messages {talks}");
         let place = self.place(cx);
-        self.expect(
-            "After a control without a frame".into(),
-            place,
-            "conversation",
-        );
-        self.harmless(cx, "a control without a frame", &["enter"])
-            .await;
+        self.expect(format!("After {what}"), place, right);
+        self.harmless(cx, &what, &["enter"]).await;
     }
 
     /// The field in the sidebar gives the keyboard back itself.
@@ -397,7 +396,13 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // The files are as they were for these two.
     lost.in_changes(cx).await;
     lost.in_the_file(cx).await;
-    lost.never_drawn(cx).await;
+    lost.never_drawn(false, cx).await;
+    lost.update(cx, |app, w, cx| {
+        let said = vec![Part::Question("Which tide is it?".into())];
+        app.project_mut().chat_mut().transcript = Some(said);
+        app.display_chat(w, cx);
+    });
+    lost.never_drawn(true, cx).await;
     lost.with_the_sidebar(cx).await;
     lost.no_way_back(cx).await;
     lost.from_the_field(cx).await;
