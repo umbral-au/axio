@@ -90,7 +90,7 @@ impl Aim {
             .capture_any_mouse_down(cx.listener(move |app, event, window, cx| {
                 // On the button, the next key could still do what this press can't.
                 match press.early(event, cx) {
-                    Some(true) => app.focus_conversation(window, cx),
+                    Some(true) => window.focus(&app.focus, cx),
                     Some(false) if event.button != MouseButton::Left => {}
                     _ => return,
                 }

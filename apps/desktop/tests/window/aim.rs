@@ -1,8 +1,9 @@
 //! Clicks on a button that has only just come to that place, or means something
 //! else by now. They were aimed at what was there before, so nothing happens.
 //! The end lists all that went wrong.
-use super::keyboard::{asked, by_reader, command, enter, named, walk, withdrawn};
+use super::keyboard::{Kept, asked, by_reader, command, enter, named, settled, walk, withdrawn};
 use super::pictures::{paste, picture, png, waiting};
+use super::stopping::{to_file, to_shell, types};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::agent::Answer;
 use crate::keys::hint;
@@ -10,10 +11,10 @@ use crate::project::FollowUp;
 use crate::runner::stand_in::{Turn, act, ready, until};
 use crate::runner::{drawn, front::FRONT, hold_clock, look};
 use crate::work::queue::Flow;
-use crate::{chats, files, find};
+use crate::{changes, chats, files, find, terminal};
 use gpui::{
-    AnyWindowHandle, Bounds, Context, ElementId, Focusable, MouseButton, MouseDownEvent,
-    MouseUpEvent, Pixels, PlatformInput, Point, Window, point, px,
+    AnyWindowHandle, Bounds, Context, ElementId, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
+    PlatformInput, Point, Window, point, px,
 };
 use std::time::{Duration, Instant};
 
@@ -121,10 +122,45 @@ impl Aim {
                 "message box"
             } else if app.focus.is_focused(w) {
                 "window"
+            } else if app.terminal_focus.is_focused(w) {
+                "shell"
+            } else if app.document.focused(w, cx) {
+                "file"
             } else {
                 "elsewhere"
             }
         })
+    }
+
+    /// Presses too early on a button of a shell or a file. Whoever works there
+    /// goes on typing, and that must not get into them or into a message.
+    async fn early(&mut self, what: &str, at: Point<Pixels>, cx: &mut AsyncApp) {
+        let chat = self.update(cx, |app, w, _| app.has_chat(w));
+        assert!(chat, "{what}: there is no conversation it could go to");
+        let now = |app: &Axio| {
+            let unsaved = app.project().buffers.values().filter(|b| b.dirty()).count();
+            let shells = &app.work().terminals;
+            let runs = app.work().shell().is_some_and(|shell| shell.running());
+            (Kept::now(app), unsaved, shells.current(), runs)
+        };
+        let before = self.update(cx, |app, _, _| now(app));
+        self.click(at, cx);
+        self.draw(cx);
+        let has = self.keyboard(cx);
+        self.expect(
+            &format!("{what}: the {has} has the keyboard"),
+            has == "window",
+        );
+        for (when, then) in [("at once", 800), ("after a while", 200)] {
+            for key in ["space", "enter", "x"] {
+                list_key(self.handle, cx, key);
+            }
+            // A shell answers and a file is written a moment later.
+            self.wait(then, cx).await;
+            let same = self.update(cx, |app, _, _| now(app)) == before;
+            let kept = !self.sent(cx) && same;
+            self.expect(&format!("{what}, then three keys {when}"), kept);
+        }
     }
 
     async fn wait(&self, ms: u64, cx: &mut AsyncApp) {
@@ -210,7 +246,7 @@ impl Aim {
             let sent = self.sent(cx);
             let what = format!("{button:?} on Send, early: {early}");
             let has = self.keyboard(cx);
-            let wanted = if early { "conversation" } else { "message box" };
+            let wanted = if early { "window" } else { "message box" };
             self.expect(
                 &format!("{what}: the {has} has the keyboard"),
                 has == wanted,
@@ -328,8 +364,8 @@ impl Aim {
         self.update(cx, |app, _, _| app.manage = false);
     }
 
-    /// Without a message no conversation is drawn that could take the keyboard,
-    /// and the message box would send with the next Return.
+    /// The message box had the keyboard and must not keep it, or the next Return
+    /// would send. Without a message no conversation could take it.
     async fn empty_chat(&mut self, cx: &mut AsyncApp) {
         act(self.handle, cx, Command::Chats(chats::Command::New));
         self.draft("Low tide", cx);
@@ -419,9 +455,12 @@ impl Aim {
         self.click(at, cx);
         enter(self.handle, cx, false);
         let kept = turn.answer(1).is_none();
-        let there = self.update(cx, |app, w, cx| app.transcript.focused(w, cx));
+        let has = self.keyboard(cx);
         self.expect("Decline that only now came, with Return held", kept);
-        self.expect("The conversation has the keyboard then", there);
+        self.expect(
+            &format!("After Decline that only now came the {has} has the keyboard"),
+            has == "window",
+        );
         if kept {
             turn.says(withdrawn(1));
         }
@@ -536,6 +575,7 @@ impl Aim {
 
     /// Another open file is under the same Save.
     async fn save(&mut self, cx: &mut AsyncApp) {
+        self.answered(cx);
         for name in ["one.txt", "two.txt"] {
             let open = files::Command::Open(name.into());
             act(self.handle, cx, Command::Files(open));
@@ -555,18 +595,20 @@ impl Aim {
             }
         }
         let at = self.at("save", cx).center();
-        self.click(at, cx);
-        self.wait(150, cx).await;
+        to_file(self.handle, cx);
+        self.early("Save of another file", at, cx).await;
         let kept = self.update(cx, |app, _, _| {
             dirty(app, "one.txt") && dirty(app, "two.txt")
         });
         self.expect("Another file came under Save", kept);
+        act(self.handle, cx, Command::Changes(changes::Command::Toggle));
+        let all = self.at("save-all", cx).center();
+        self.early("Save all that only now came", all, cx).await;
+        let open = files::Command::Open("two.txt".into());
+        act(self.handle, cx, Command::Files(open));
         self.draw(cx);
         look();
-        self.update(cx, |app, w, cx| {
-            w.focus(&app.document.view.focus_handle(cx), cx)
-        });
-        self.draw(cx);
+        to_file(self.handle, cx);
         let text = |aim: &Self, cx: &mut AsyncApp| aim.update(cx, |app, _, _| app.document.text());
         let before = text(self, cx);
         for down in [true, false] {
@@ -586,7 +628,7 @@ impl Aim {
     }
 
     /// Replace all goes with its row, and comes back with it.
-    fn replace_all(&mut self, cx: &mut AsyncApp) {
+    async fn replace_all(&mut self, cx: &mut AsyncApp) {
         let text = |aim: &Self, cx: &mut AsyncApp| aim.update(cx, |app, _, _| app.document.text());
         let show = |aim: &Self, cx: &mut AsyncApp| {
             act(aim.handle, cx, Command::Find(find::Command::ShowReplace));
@@ -604,10 +646,9 @@ impl Aim {
         look();
         act(self.handle, cx, Command::Find(find::Command::Close));
         assert_eq!(show(self, cx), at);
-        self.click(at, cx);
+        self.early("Replace all that came back", at, cx).await;
         let kept = text(self, cx) == before;
         self.expect("Replace all that came back", kept);
-        self.draw(cx);
         look();
         self.click(at, cx);
         let replaced = !text(self, cx).contains("reef");
@@ -625,6 +666,46 @@ impl Aim {
         }
         self.update(cx, |app, _, _| app.project_mut().dock = None);
         self.draw(cx);
+    }
+
+    /// Interrupt comes with the shell, and Restart takes its place once the
+    /// shell has ended.
+    async fn shell(&mut self, cx: &mut AsyncApp) {
+        const LINE: &str = "echo ebb-tide";
+        types(self.handle, cx, LINE).await;
+        let expand = Command::Terminal(terminal::Command::Expand);
+        act(self.handle, cx, expand);
+        // The shell writes the line again at its new height.
+        until(self.handle, cx, "the line", |app| {
+            let shell = Kept::now(app).shell.unwrap();
+            shell.trim_end().ends_with(LINE)
+        })
+        .await;
+        settled(self.handle, cx).await;
+        let at = self.at("int", cx).center();
+        self.early("Interrupt that only now came", at, cx).await;
+        look();
+        self.click(at, cx);
+        let gone = |app: &Axio| !Kept::now(app).shell.unwrap().trim_end().ends_with(LINE);
+        until(self.handle, cx, "Interrupt", gone).await;
+        settled(self.handle, cx).await;
+        let shell = |app: &Axio| {
+            let runs = app.work().shell().unwrap().running();
+            (app.work().terminals.current(), runs)
+        };
+        let first = self.update(cx, |app, w, cx| {
+            app.send_keys(b"exit\r", w, cx);
+            shell(app).0
+        });
+        until(self.handle, cx, "the end of the shell", |app| !shell(app).1).await;
+        settled(self.handle, cx).await;
+        to_shell(self.handle, cx);
+        let at = self.at("newsh", cx).center();
+        self.early("Restart that only now came", at, cx).await;
+        look();
+        self.click(at, cx);
+        let (next, runs) = self.update(cx, |app, _, _| shell(app));
+        self.expect("Restart", next != first && runs);
     }
 
     /// The next picture takes the place of the one that went.
@@ -668,7 +749,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     aim.moves(cx);
     aim.empty_chat(cx).await;
     aim.save(cx).await;
-    aim.replace_all(cx);
+    aim.replace_all(cx).await;
     aim.pictures(cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     aim.send_next(&turn, cx);
@@ -676,6 +757,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     aim.decline(&mut turn, cx).await;
     aim.run_once(&mut turn, cx).await;
     turn.leave(handle, cx);
+    aim.shell(cx).await;
     assert!(aim.wrong.is_empty(), "wrong: {:#?}", aim.wrong);
     eprintln!("Aim passed.");
 }

@@ -1,3 +1,4 @@
+import os
 import sys
 from voice_trials import app, run_trial, verify
 
@@ -12,7 +13,8 @@ def run(ctx):
     for name in ["one", "two"]:
         (shore / f"{name}.txt").write_bytes(f"reef {name}\n".encode())
     run = run_trial([ctx.bin_dir / app.name, "--window-trial", shore, "--test-aim"], cwd=ctx.root,
-                    env=dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state)),
+                    # The terminal needs the shell of whoever runs this.
+                    env=dict(os.environ, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state)),
                     timeout=90)
     verify(run)
     if b"Aim passed." not in run.stdout:
