@@ -845,11 +845,11 @@ pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!("Values in Settings passed.");
 }
 
-/// Both ends of minus or plus. Its sign is in the middle, with 9 px on each
-/// side, and the button is at least 32 px wide at 100 %.
+/// Both ends of minus or plus. Its sign is in the middle, with an edge of 2 px
+/// on each side, and the button is at least 32 px wide at 100 %.
 fn ends(sign: gpui::Bounds<gpui::Pixels>, percent: u64) -> (gpui::Pixels, gpui::Pixels) {
     let least = gpui::px(0.32 * percent as f32);
-    let half = (sign.size.width + gpui::px(18.)).max(least) / 2.;
+    let half = (sign.size.width + gpui::px(4.)).max(least) / 2.;
     (sign.center().x - half, sign.center().x + half)
 }
 

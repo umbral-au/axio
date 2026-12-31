@@ -4,16 +4,20 @@ use crate::picker::{Beside, Look, Place};
 
 /// The least room for what a list says. "Looking…" fits into it.
 const SAYS: f32 = 60.;
+/// The room for a number before the keys may stand beside it. The widest usual
+/// one is "Showing 80 of 10000", 121 px on a Mac and 127 px in a wide font.
+const NUMBER: f32 = 128.;
 
 /// Whether the head of a list has room for the keys of the button that leads on.
-/// They go before anything else, whatever stands beside the name.
+/// They go before anything else. That doesn't depend on what the list says now,
+/// so nothing in the head moves once its rows are there.
 fn keys_fit(name: &str, other: &str, keys: &str, page: gpui::Pixels, window: &Window) -> bool {
     let name = words_width(name, 16., true, window);
-    let says = type_size(SAYS).to_pixels(window.rem_size());
+    let number = type_size(NUMBER).to_pixels(window.rem_size());
     let keys = words_width(keys, 12., false, window);
     // The gaps between the four, the one before the keys and the cross.
     let rest = px(4. * 12. + 8. + 36.);
-    name + says + button_width(other, 13., window) + keys + rest <= (page - px(36.)).min(px(640.))
+    name + number + button_width(other, 13., window) + keys + rest <= (page - px(36.)).min(px(640.))
 }
 
 /// The name of a list and what stands beside it. A number stands on a second
