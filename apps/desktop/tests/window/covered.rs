@@ -8,8 +8,8 @@ use crate::runner::{drawn, drawn_below, drawn_each, press};
 use crate::theme::TextSize;
 use crate::{activity, settings};
 use gpui::{
-    AnyWindowHandle, Bounds, ElementId, FocusHandle, Pixels, PlatformInput, Point, ScrollDelta,
-    ScrollEvent, point, px,
+    AnyWindowHandle, Bounds, ElementId, FocusHandle, Focusable, Pixels, PlatformInput, Point,
+    ScrollDelta, ScrollEvent, point, px,
 };
 
 const BOX: &str = "list-box";
@@ -150,12 +150,22 @@ impl Page {
                 .unwrap()
         };
         let before = self.focused(cx);
+        // The last button of the window goes away with the list. Then the page
+        // gives the keyboard to its search, if it has one.
+        let own = self
+            .handle
+            .read_with(cx, |app, cx| {
+                let settings = app.settings_page()?;
+                Some(settings.search.view.focus_handle(cx))
+            })
+            .unwrap()
+            .or(before.clone());
         let first = away(cx, true);
         AnyWindowHandle::from(self.handle)
             .update(cx, |_, w, cx| w.focus(before.as_ref().unwrap(), cx))
             .unwrap();
         draw(self.handle, cx);
-        for (key, wanted) in [("tab", first), ("shift-tab", before)] {
+        for (key, wanted) in [("tab", first), ("shift-tab", own)] {
             act(self.handle, cx, Command::Commands);
             draw(self.handle, cx);
             away(cx, false);

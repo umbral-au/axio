@@ -307,6 +307,12 @@ impl<S: System> TellMe<S> {
         Some(if *polls > POLLS { LATE } else { POLL })
     }
 
+    /// Whether it tells somebody, or will as soon as the system has answered.
+    pub fn on(&self, kind: Kind) -> bool {
+        self.choice.on[kind as usize]
+            && !matches!(self.now, Permission::Unavailable | Permission::Denied)
+    }
+
     /// How a row in Settings stands.
     pub fn hint(&self, kind: Kind) -> &'static str {
         let (on, wanted) = (self.choice.on[kind as usize], self.wanted[kind as usize]);

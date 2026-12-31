@@ -48,11 +48,11 @@ impl Axio {
                         Toggled::False
                     })
                     .aria_selected(picker.selected == n)
-                    .when(picker.selected == n, |s| s.bg(SURFACE_SELECTED))
+                    .when(picker.selected == n, |s| s.bg(SURFACE_CHOSEN))
                     .when(!panel.confirming(), |s| {
                         s.capture_any_mouse_down(only_to_front)
                             .cursor_pointer()
-                            .hover(|s| s.bg(SURFACE_HOVER))
+                            .when(picker.selected != n, |s| s.hover(|s| s.bg(SURFACE_POINTED)))
                             .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                             .on_click(cx.listener(move |app, _, w, cx| app.act(cmd.clone(), w, cx)))
                     })

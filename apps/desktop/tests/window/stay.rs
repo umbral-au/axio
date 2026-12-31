@@ -292,7 +292,7 @@ pub async fn rows(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, _, _| app.work_mut().panel = false)
         .unwrap();
 
-    for name in ["Project recovery…", "Follow-up recovery…"] {
+    for name in ["Draft recovery…", "Follow-up recovery…"] {
         let before = go(handle, cx, name).await;
         list_key(handle, cx, "enter");
         until(handle, cx, name, |app| app.confirming).await;

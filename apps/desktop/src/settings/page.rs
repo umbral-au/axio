@@ -91,7 +91,7 @@ impl SettingsPage {
             })
         });
         Self {
-            section: list::SECTIONS[0].0,
+            section: app.first_section(),
             sections: ui::Browser::new(cx),
             file_row: app.focused_row(window, cx),
             search,

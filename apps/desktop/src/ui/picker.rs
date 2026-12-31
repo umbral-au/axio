@@ -120,7 +120,7 @@ impl Axio {
                 })
                 .aria_label(heard.unwrap_or_else(|| format!("{} {}", e.label, hint)))
                 .aria_selected(selected)
-                .when(selected, |s| s.bg(SURFACE_SELECTED))
+                .when(selected, |s| s.bg(SURFACE_CHOSEN))
                 .child(icon(glyph))
                 .child(
                     div()
@@ -154,7 +154,7 @@ impl Axio {
                 .when(returns.is_some(), |s| {
                     s.when(!stops, |s| s.capture_any_mouse_down(only_to_front))
                         .cursor_pointer()
-                        .hover(|s| s.bg(SURFACE_HOVER))
+                        .when(!selected, |s| s.hover(|s| s.bg(SURFACE_POINTED)))
                         .when(selected, |s| s.child(muted("↵").text_color(STATUS_INFO_FG)))
                         .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                             // The first click of two can open this list

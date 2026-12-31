@@ -1,15 +1,15 @@
 //! Narrow windows put sections above the results and values below their labels.
 use super::{
     Command, SettingsPage,
-    list::{Row, Section},
+    list::{Form, Row, Section},
     page::SEARCH,
 };
 use crate::{
     theme::*,
-    ui::{Icon, browse, column, icon, muted, only_to_front, parts, row},
+    ui::{Icon, browse, button, column, icon, muted, only_to_front, parts, row},
     *,
 };
-use gpui::{AnyElement, Div, FontWeight, Pixels, Role, Stateful, div};
+use gpui::{AnyElement, Div, FontWeight, Pixels, Role, Stateful, Toggled, div};
 
 impl SettingsPage {
     pub(crate) fn search_box(&self, window: &Window, cx: &App) -> Div {
@@ -118,7 +118,7 @@ fn heading(id: String, title: String) -> Stateful<Div> {
         .child(title)
 }
 
-fn note_card(text: &'static str) -> Stateful<Div> {
+fn note(text: &'static str) -> Stateful<Div> {
     let note = muted(text);
     #[cfg(feature = "navigation-trial")]
     let note = note.on_children_prepainted(runner::watch(text.into()));
@@ -126,34 +126,69 @@ fn note_card(text: &'static str) -> Stateful<Div> {
         .role(Role::Status)
         .aria_label(text)
         .flex_shrink_0()
-        .p(px(12.))
-        .rounded(px(9.))
-        .bg(STATUS_INFO_BG)
+        .px(px(9.))
+        .py(px(4.))
+}
+
+/// Its place and its fill both say whether it is on.
+fn switch(on: bool, enabled: bool) -> Div {
+    let (track, edge, knob) = match (enabled, on) {
+        (true, true) => (ACTION_PRIMARY, ACTION_PRIMARY, ACTION_PRIMARY_TEXT),
+        (true, false) => (SURFACE_RAISED, BORDER_STRONG, TEXT_MUTED),
+        (false, _) => (SURFACE_DISABLED, SURFACE_DISABLED, BORDER_STRONG),
+    };
+    row()
+        .flex_shrink_0()
+        .w(type_size(34.))
+        .h(type_size(20.))
+        .p(type_size(3.))
         .border_1()
-        .border_color(STATUS_INFO_FG)
-        .text_color(TEXT_PRIMARY)
+        .border_color(edge)
+        .rounded_full()
+        .bg(track)
+        .when(on, |s| s.justify_end())
+        .child(div().h_full().w(type_size(12.)).rounded_full().bg(knob))
+}
+
+/// What shows that a press changes the value here, or that it leads elsewhere.
+fn control(setting: &Row) -> Div {
+    let enabled = setting.enabled;
+    let words = |text: &str| {
+        div()
+            .min_w_0()
+            .text_size(type_size(12.))
+            .line_height(type_size(17.))
+            .when(!enabled, |s| s.text_color(TEXT_MUTED))
+            .child(text.to_owned())
+    };
+    let control = row().gap(px(6.)).flex_shrink_0();
+    match (setting.form(), setting.on) {
+        (Form::Switch, Some(on)) => control
+            .gap(px(9.))
+            .children(setting.words().map(words))
+            .child(switch(on, enabled)),
+        (form, _) => control
+            .rounded(px(7.))
+            .bg(if enabled {
+                SURFACE_RAISED
+            } else {
+                SURFACE_DISABLED
+            })
+            .px(px(9.))
+            .py(px(5.))
+            .child(words(&setting.value))
+            .when(form == Form::Door && enabled, |s| {
+                s.child(icon(Icon::Right))
+            }),
+    }
 }
 
 fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful<Div> {
     let cmd = setting.command.clone();
     let enabled = setting.enabled;
-    let value = row()
-        .gap(px(6.))
-        .flex_shrink_0()
+    let value = control(setting)
         .when(!stacked, |s| s.max_w(gpui::relative(0.44)))
-        .when(stacked, |s| s.max_w_full())
-        .rounded(px(7.))
-        .bg(SURFACE_RAISED)
-        .px(px(9.))
-        .py(px(5.))
-        .child(
-            div()
-                .min_w_0()
-                .text_size(type_size(12.))
-                .line_height(type_size(17.))
-                .child(setting.value.clone()),
-        )
-        .when(enabled, |s| s.child(icon(Icon::Right)));
+        .when(stacked, |s| s.max_w_full());
     let words = column()
         .gap(px(3.))
         .when(!stacked, |s| s.flex_1())
@@ -162,7 +197,8 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(type_size(13.))
                 .line_height(type_size(18.))
-                .child(setting.label.clone()),
+                .when(!enabled, |s| s.text_color(TEXT_MUTED))
+                .child(setting.title().to_owned()),
         )
         .child(muted(setting.note).line_height(type_size(17.)));
     let body = if stacked {
@@ -170,13 +206,16 @@ fn setting_row(setting: &Row, stacked: bool, cx: &mut Context<Axio>) -> Stateful
     } else {
         row().gap(px(14.))
     };
-    let control = column();
+    let entry = column();
     #[cfg(feature = "navigation-trial")]
-    let control = control.on_children_prepainted(runner::watch(setting.id().into()));
-    control
+    let entry = entry.on_children_prepainted(runner::watch(setting.id().into()));
+    entry
         .id(setting.id())
-        .role(Role::Button)
+        .role(setting.form().role())
         .aria_label(setting.spoken())
+        .when_some(setting.on, |s, on| {
+            s.aria_toggled(if on { Toggled::True } else { Toggled::False })
+        })
         .focusable()
         .tab_stop(true)
         .flex_shrink_0()
@@ -256,7 +295,13 @@ impl Axio {
             let title = section.scope.as_deref().unwrap_or(section.title);
             items.info(heading(format!("settings-{}", section.title), title.into()));
             if !searching && let Some(message) = section.message {
-                items.info(note_card(message));
+                items.info(note(message));
+                if self.index == 0 {
+                    let open = crate::Command::Chats(chats::Command::Pick);
+                    let button =
+                        button("open-from-settings", "Open project", Icon::Folder, open, cx);
+                    items.info(row().px(px(2.)).py(px(4.)).child(button.bg(SURFACE_RAISED)));
+                }
             }
             let mut recent = false;
             for setting in rows {
@@ -276,7 +321,7 @@ impl Axio {
             }
         }
         if searching && count == 0 {
-            items.info(note_card(
+            items.info(note(
                 "No settings found. Try a shorter search or clear the field.",
             ));
         }

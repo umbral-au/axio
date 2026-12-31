@@ -254,6 +254,9 @@ impl Axio {
             );
         }
         let states = state::tally(self.chats());
+        // A list over the page leaves it on screen.
+        let lists = self.lists_activity()
+            || matches!(&self.page, Some(open) if matches!(open.page, crate::page::Page::Activity));
         let open = self.projects.iter().any(|p| !p.root.as_os_str().is_empty());
         if self.input.is_none() && (open || !self.returned.is_empty()) {
             top = top.child(
@@ -266,12 +269,8 @@ impl Axio {
                     cx,
                 )
                 .aria_label(format!("Activity{}", counted(&states)))
-                .aria_toggled(if self.lists_activity() {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .when(self.lists_activity(), |s| s.bg(SURFACE_SELECTED))
+                .aria_toggled(if lists { Toggled::True } else { Toggled::False })
+                .when(lists, |s| s.bg(SURFACE_SELECTED))
                 .child(div().flex_1())
                 .child(match states.into_iter().next() {
                     Some((label, state)) => parts::marked(state, label),
@@ -436,7 +435,7 @@ impl Axio {
                     .cursor_pointer()
                     .hover(|s| s.bg(SURFACE_HOVER))
                     .focus_visible(|s| s.border_color(FOCUS_RING))
-                    .when(selected, |s| s.bg(SURFACE_SELECTED))
+                    .when(selected, |s| s.bg(here_mark(self.page.is_some())))
                     .when(c.unread && self.archived, |r| r.child(dot(STATUS_INFO_FG)))
                     .when(c.pinned, |r| r.child(icon(Icon::Pin)))
                     .when(!c.pinned, |r| r.child(icon(Icon::Chat)))
@@ -703,7 +702,7 @@ impl Axio {
                                 )
                                 .when(self.index == 0, |s| s.aria_label("Scratchpad · selected"))
                                 .aria_selected(self.index == 0)
-                                .when(self.index == 0, |s| s.bg(SURFACE_SELECTED))
+                                .when(self.index == 0, |s| s.bg(here_mark(self.page.is_some())))
                                 .when(self.projects[0].dirty(), |s| s.child(dot(STATUS_INFO_FG))),
                             )
                             .child(div().flex_1())
@@ -713,16 +712,27 @@ impl Axio {
                                     .on_mouse_down(gpui::MouseButton::Left, |_, w, _| {
                                         w.prevent_default()
                                     })
-                                    .aria_toggled(if self.settings_open() {
+                                    .aria_toggled(if self.settings_page().is_some() {
                                         Toggled::True
                                     } else {
                                         Toggled::False
                                     })
-                                    .when(self.settings_open(), |s| s.bg(SURFACE_SELECTED))
+                                    .when(self.settings_page().is_some(), |s| {
+                                        s.bg(SURFACE_SELECTED)
+                                    })
                             }),
                     ),
             )
             .into_any_element()
+    }
+}
+
+/// Below a page, the chat to which closing it leads back has only a quiet mark.
+fn here_mark(below_a_page: bool) -> gpui::Rgba {
+    if below_a_page {
+        SURFACE_TINT
+    } else {
+        SURFACE_SELECTED
     }
 }
 

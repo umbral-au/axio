@@ -1,5 +1,6 @@
 use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::settings::Form;
 use crate::{activity, chats, prompt, settings, tables::labels::label, voice, worktrees};
 
 pub(super) fn check_links(app: &Axio) {
@@ -18,7 +19,9 @@ pub(super) fn check_links(app: &Axio) {
                     Command::Shortcuts |
                     Command::Worktrees(worktrees::Command::SetUp) |
                     Command::Chats(chats::Command::ChatOrganization) |
-                    Command::Prompt(prompt::Command::FollowUpRecovery) =>
+                    Command::Prompt(
+                        prompt::Command::DraftRecovery | prompt::Command::FollowUpRecovery
+                    ) =>
                         label(&e.command) == label(&row.command),
                     _ => matches!(
                         &e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label
@@ -32,9 +35,18 @@ pub(super) fn check_links(app: &Axio) {
                 .filter(|r| r.label == row.label);
             assert_eq!(found.count(), 1, "search for {}", row.label);
             assert!(!row.value.is_empty() && !row.note.is_empty());
-            for part in [row.label.as_str(), &row.value, row.note] {
+            for part in [row.title(), &row.value, row.note] {
                 assert!(row.spoken().contains(part));
             }
+            // A row looks like what its press does, and its name says it too.
+            assert_eq!(
+                row.on.is_some(),
+                row.form() == Form::Switch,
+                "{}",
+                row.label
+            );
+            let leads = row.label.ends_with('…') || row.label.starts_with("Resume ");
+            assert_eq!(leads, row.form() == Form::Door, "{}", row.label);
         }
     }
 }
@@ -50,7 +62,16 @@ pub(super) fn rows(app: &Axio) -> Vec<String> {
                 | Command::Worktrees(worktrees::Command::SetUp) => "…",
                 _ => &row.value,
             };
-            out.push(format!("{} ({value}) = {}", row.label, label(&row.command)));
+            let form = match row.form() {
+                Form::Switch => ", switch",
+                Form::Value => "",
+                Form::Door => ", opens",
+            };
+            out.push(format!(
+                "{} ({value}) = {}{form}",
+                row.label,
+                label(&row.command)
+            ));
         }
     }
     out

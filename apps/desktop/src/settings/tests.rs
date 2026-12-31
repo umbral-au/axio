@@ -235,3 +235,94 @@ fn a_search_finds_a_row_by_each_name_that_it_can_have() {
         }
     }
 }
+
+/// Every command that a row of Settings can have, and what its press does.
+#[test]
+fn the_command_of_a_row_decides_whether_it_is_a_switch_a_value_or_a_door() {
+    let entry = drafts::recent::Entry::sample();
+    let mut rows = vec![
+        (Command::Sidebar, Form::Switch),
+        (Command::Files(files::Command::ToggleWrap), Form::Switch),
+        (
+            Command::Activity(activity::Command::ToggleAttention),
+            Form::Switch,
+        ),
+        (
+            Command::Terminal(terminal::Command::ToggleStartup),
+            Form::Switch,
+        ),
+        (Command::LargerText, Form::Value),
+        (Command::SmallerText, Form::Value),
+        (Command::DefaultText, Form::Value),
+        (Command::Wider, Form::Value),
+        (Command::Narrower, Form::Value),
+        (Command::ResetLayout, Form::Value),
+        (Command::Terminal(terminal::Command::Taller), Form::Value),
+        (Command::Terminal(terminal::Command::Shorter), Form::Value),
+        (Command::Voice(voice::Command::ToggleKey), Form::Value),
+        (Command::Voice(voice::Command::ToggleStyle), Form::Value),
+        (Command::Voice(voice::Command::NextSpelling), Form::Value),
+        (Command::Settings(settings::Command::ReturnKey), Form::Value),
+        (
+            Command::Chats(chats::Command::ForgetRecent(entry.clone())),
+            Form::Value,
+        ),
+        (Command::Chats(chats::Command::Resume(entry)), Form::Door),
+        (Command::Models(models::Command::Open), Form::Door),
+        (
+            Command::Models(models::Command::Choose(choice::Pick::Levels)),
+            Form::Door,
+        ),
+        (Command::Turns(turns::Command::Access), Form::Door),
+        (Command::Turns(turns::Command::WebSearch), Form::Door),
+        (Command::Voice(voice::Command::Words), Form::Door),
+        (Command::Voice(voice::Command::Model), Form::Door),
+        (Command::Prompt(prompt::Command::DraftRecovery), Form::Door),
+        (
+            Command::Chats(chats::Command::RememberProject(1)),
+            Form::Door,
+        ),
+        (Command::Chats(chats::Command::ChatOrganization), Form::Door),
+        (
+            Command::Prompt(prompt::Command::FollowUpRecovery),
+            Form::Door,
+        ),
+        (Command::Worktrees(worktrees::Command::SetUp), Form::Door),
+        (Command::Settings(settings::Command::SignIn), Form::Door),
+        (Command::Shortcuts, Form::Door),
+        (Command::Settings(settings::Command::Reset), Form::Door),
+        (Command::Settings(settings::Command::KeepPlace), Form::Door),
+    ];
+    let keys = api_key::PROVIDERS.into_iter();
+    rows.extend(keys.map(|it| {
+        let key = Command::Settings(settings::Command::ApiKey(it));
+        (key, Form::Door)
+    }));
+    rows.extend(notify::KINDS.into_iter().map(|kind| {
+        let tell = Command::Activity(activity::Command::Notify(kind));
+        (tell, Form::Switch)
+    }));
+    for (command, form) in rows {
+        let name = tables::labels::label(&command);
+        assert_eq!(Form::of(&command), form, "{name}");
+        let switch = form.role() == gpui::Role::Switch;
+        assert_eq!(switch, form == Form::Switch, "{name}");
+    }
+}
+
+#[test]
+fn a_switch_says_in_words_only_what_it_does_not_show() {
+    let mut section = Section::new("Any");
+    for more in [None, Some("On"), Some("On until Axio closes")] {
+        section.switch("Tide", "A note.", true, more, Command::Sidebar);
+    }
+    section.switch("Tide", "A note.", false, None, Command::Sidebar);
+    let words: Vec<_> = section.rows.iter().map(Row::words).collect();
+    assert_eq!(words, [None, None, Some("On until Axio closes"), None]);
+    // Whoever hears the row gets the word too.
+    let last = section.rows.last().unwrap();
+    assert_eq!(
+        (last.on, &*last.spoken()),
+        (Some(false), "Sidebar. A note. Off")
+    );
+}
