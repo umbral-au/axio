@@ -7,10 +7,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       the size of a saved layout only until somebody has chosen one.
 
 - **27.** Show settings by section, with the scope and current values.
-      Search all sections and reach each setting by name from Commands.
-      In Commands, change text size, the sidebar and line wrapping
-      directly, and open shortcuts, worktree setup, recovery, names and
-      pins there.
+      Search all sections. Offer one row per available action in Commands,
+      using the state when the list opens. Start with opening a project on
+      the scratchpad and a new chat in a project. Keep shortcuts available.
+      Change text size, toggle the sidebar or line wrapping and reset the
+      window layout directly. Open shortcuts, worktree setup, recovery, names
+      and pins there. Stop a running turn with the menu’s question.
       Keep the search and keyboard on a switch as its value changes.
       Ask the system and the disk for values when the page opens, when the
       window comes back and after a change, not while drawing.
@@ -35,7 +37,11 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       signals, speaks or listens. Ask before a reset and say what stays.
 - **Verification for 27.** [Row tests](../../../apps/desktop/src/settings/tests.rs)
   check chat values, provider dialogs, permissions, zoom limits and that
-  resetting asks first. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
+  resetting settings asks first. [Command tests](../../../apps/desktop/src/picker/commands/tests.rs)
+  check names, icons, availability and search results with and without a
+  running turn and queued messages. A search for another action cannot
+  select a send, deletion or removal by default. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
+  checks a held Return, the question and cancelling it. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands and checks its spoken label.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
   focus, settings values, quick second presses, keys held since Commands, a

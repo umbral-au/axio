@@ -4,10 +4,19 @@ For the full list of key bindings, see [Shortcuts](terminal.md#shortcuts).
 
 ## Navigate from the keyboard
 
-Press ⇧⌘P to search common workspace commands. Use ↑ and ↓ to select
-a result, Return to open it or Escape to go back. Tab and ⇧Tab also
+Press ⇧⌘P on Mac or Ctrl+Shift+P on Windows and Linux to open **Commands**.
+The first row is **Open project…** on the scratchpad and **New chat**
+in a project. Type to search all commands, including those beyond the first
+80 results. Use ↑ and ↓ to select a result, Return to run it or Escape to
+go back. Tab and ⇧Tab also
 step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.
+
+The list shows what you can do when you open it. For example, **Save all files**
+appears when you have unsaved edits and **Actual size (100%)** appears
+when you change the text size. A shortcut still works when its row is
+hidden. Older names such as “Toggle sidebar” still find the new row.
+
 A click on a result that brings Axio back from another app only shows the
 window. Click it once more to run it. A result that stops something, such as
 **Stop pull request work**, runs at once. While a turn runs, choose

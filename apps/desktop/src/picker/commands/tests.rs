@@ -514,3 +514,22 @@ fn another_actions_name_never_selects_a_send_delete_or_removal() {
         }
     }
 }
+
+#[test]
+fn a_lone_fuzzy_match_cannot_make_return_send_a_follow_up() {
+    let mut menu = Picker::commands(true);
+    menu.entries.clear();
+    menu.entries.push(Entry::new(
+        "Send next queued follow-up".into(),
+        "",
+        Command::Prompt(prompt::Command::SendQueued),
+    ));
+    menu.search("stop");
+    assert!(menu.matches.is_empty());
+    assert!(menu.choice().is_none());
+    menu.search("send");
+    assert!(matches!(
+        menu.choice(),
+        Some(Command::Prompt(prompt::Command::SendQueued))
+    ));
+}
