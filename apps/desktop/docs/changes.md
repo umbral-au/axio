@@ -19,8 +19,8 @@ working in the pane, that stays in front instead.
 **Terminal** opens below the workspace and stays with the project.
 
 Axio checks the visible file in the background when you return to
-the window or project, reveal the editor, finish an agent turn or
-submit a terminal command. If you have no edits, Axio reloads changed
+the window or project, close another project, reveal the editor, finish
+an agent turn or submit a terminal command. If you have no edits, Axio reloads changed
 text with a notice. The visible row and cursor follow unchanged text when
 lines move. The cursor also follows changes when you return to another tab.
 If an edit spans the cursor, Axio uses the nearest available line and
