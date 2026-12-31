@@ -1,6 +1,15 @@
 use crate::*;
 
 impl Axio {
+    /// Reads what is on screen again when nobody asked for it. A listing that is
+    /// still being read stays, because only that knows which folder it unfolds.
+    pub fn look_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = self.project();
+        if p.dock != Some(Dock::Files) || p.file_scan.is_none() {
+            self.refresh_visible(window, cx);
+        }
+    }
+
     pub fn refresh_visible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // It would only read the same again.
         self.layout.refresh = None;

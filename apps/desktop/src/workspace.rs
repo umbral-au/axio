@@ -368,7 +368,7 @@ impl Axio {
                 let _ = this.update_in(cx, |app, window, cx| {
                     // Whatever is there instead was read when it opened.
                     if shown(app) == back {
-                        app.refresh_visible(window, cx);
+                        app.look_again(window, cx);
                     }
                 });
             }));
