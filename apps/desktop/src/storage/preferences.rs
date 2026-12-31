@@ -170,7 +170,8 @@ fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<Vec<&'static
         }
         Some(doc) if doc["version"] == 1 && doc["project"] == store.id() => doc,
         // Nothing is there, or it is damaged. Earlier versions need each name,
-        // and the window has what it read at its start.
+        // and the window has what it read at its start. That may include a
+        // choice that failed before, but the file has nobody else's to lose.
         _ => {
             let mut doc = now.clone();
             doc["project"] = json!(store.id());
@@ -179,6 +180,7 @@ fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<Vec<&'static
         }
     };
     if doc[MARK] != true {
+        // The first choice takes every size as it is on screen.
         let (_, unknown) = known(&doc);
         for name in SIZES.into_iter().filter(|name| !unknown.contains(name)) {
             doc[name] = now[name].clone();
@@ -368,7 +370,8 @@ impl crate::Axio {
     }
 
     /// Writes these once. Trying again later could undo what another window
-    /// kept in the meantime.
+    /// kept in the meantime. Only a new or damaged file gets everything that
+    /// the window has.
     fn write_choice(&mut self, names: &[&'static str]) -> Result<(), Unsaved> {
         self.choices.sizes = true;
         let before = not_kept(&self.choices.failed);

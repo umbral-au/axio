@@ -329,12 +329,14 @@ async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     now["quiet"] = true.into();
     assert_eq!(on_disk(), now);
     problem(cx, "Axio couldn’t reset your settings for its next start. ");
-    // This window has the defaults already, and the file gets them now. This
+    // This window has every default, and only the file still differs. This
     // build has no spoken replies, so they stay muted.
+    act(handle, cx, signals());
+    now["quiet"] = false.into();
+    assert_eq!(on_disk(), now);
     reset(handle, cx).await;
     problem(cx, "");
     now["text_percent"] = 100.into();
-    now["quiet"] = false.into();
     now["return_new_line"] = false.into();
     assert_eq!(on_disk(), now);
 }

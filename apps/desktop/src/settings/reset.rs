@@ -49,7 +49,7 @@ fn stays_for_the_next_start(
     let mut said = Vec::new();
     if !failed.is_empty() {
         said.push(format!(
-            "Axio couldn’t reset {} for its next start. Check the data folder.",
+            "Axio couldn’t reset {} for its next start. Check the data folder, then reset again.",
             list(&failed)
         ));
     }
@@ -62,7 +62,7 @@ fn stays_for_the_next_start(
     if said.is_empty() {
         return None;
     }
-    said.push("This window has the defaults until you close Axio.".into());
+    said.push("This window went back to the defaults.".into());
     Some(said.join(" "))
 }
 
@@ -130,15 +130,15 @@ mod tests {
         assert_eq!(said(Ok(()), true, Ok(())), "");
         assert_eq!(
             said(Err(Failed), false, Err(Failed)),
-            "Axio couldn’t reset your settings, the last model and when to notify you for its next start. Check the data folder. This window has the defaults until you close Axio."
+            "Axio couldn’t reset your settings, the last model and when to notify you for its next start. Check the data folder, then reset again. This window went back to the defaults."
         );
         assert_eq!(
             said(Err(Newer), false, Ok(())),
-            "Axio couldn’t reset the last model for its next start. Check the data folder. A newer version of Axio saved your settings, and Axio leaves that as it is. This window has the defaults until you close Axio."
+            "Axio couldn’t reset the last model for its next start. Check the data folder, then reset again. A newer version of Axio saved your settings, and Axio leaves that as it is. This window went back to the defaults."
         );
         assert_eq!(
             said(Err(Newer), true, Err(Newer)),
-            "A newer version of Axio saved your settings and when to notify you, and Axio leaves that as it is. This window has the defaults until you close Axio."
+            "A newer version of Axio saved your settings and when to notify you, and Axio leaves that as it is. This window went back to the defaults."
         );
     }
 
