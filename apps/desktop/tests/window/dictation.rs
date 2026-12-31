@@ -441,6 +441,11 @@ async fn allowed_before_a_frame(
 async fn window_shrinks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let window = AnyWindowHandle::from(handle);
     let before = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
+    // On Windows the first new size makes even a hidden window the active one,
+    // and GPUI then tells that no Control is down. That would end the hold.
+    for width in [px(800.), before.width] {
+        super::prepare_viewport(window, gpui::size(width, before.height), cx).await;
+    }
     let root = handle
         .update(cx, |app, w, cx| {
             let root = app.project().root.clone();
