@@ -99,8 +99,9 @@ fn title(name: &str) -> String {
         "PickPageDown" => "Next page of results",
         "PrioritizeFollowUp" => "Move to front of queue",
         "RemoveFollowUp" => "Remove queued follow-up…",
-        "ActivityList" => "Agent activity",
-        "DefaultText" => "Actual text size",
+        "ActivityList" => "Activity",
+        "FindChat" => "Search chats",
+        "DefaultText" => "Actual size (100%)",
         "LocationBack" => "Go back in editor",
         "LocationForward" => "Go forward in editor",
         _ => {
@@ -178,6 +179,12 @@ impl Shortcuts {
             entry.hint = labels.join(" ");
             entry.searchable =
                 format!("{} {} {}", entry.label, entry.hint, raw.join(" ")).to_lowercase();
+            entry.searchable.push_str(match name.as_str() {
+                "Activity" => " agent activity",
+                "Search chats" => " find chat search chats and prompts",
+                "Actual size (100%)" => " actual text size",
+                _ => "",
+            });
             rows.entries.push(entry);
         }
         rows.entries.sort_by(|a, b| a.label.cmp(&b.label));

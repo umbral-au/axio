@@ -20,7 +20,7 @@ linked files and occupied destinations. Moving and deleting folders are
 unavailable.
 
 Return to **Files** from the editor to reveal the active file, including
-one opened with Quick Open. If the tree cannot show an active file or
+one opened with Quick open. If the tree cannot show an active file or
 an unsaved edit, it stays available above the folders by its full
 project path. Collapsing a folder leaves tabs and edits alone.
 
@@ -45,19 +45,19 @@ Exact paths and filenames come first, then close matches in the filename.
 Use a folder name to narrow the results. Type words in order, such as
 `voice controller`, to match both `VoiceController.swift` and
 `voice_controller.rs`. A name with a literal space still takes priority.
-If you press Return while Quick Open is scanning, it waits for the
+If you press Return while Quick open is scanning, it waits for the
 ranked list. Choose an open tab with the arrow keys to open it right
 away. Editing the query, moving the selection or closing the list
 cancels a pending Return.
 Press Return without typing to switch back to the previous open tab. That
 works right after ⌘P. If you opened the list in another way, Return waits
 [a moment](chats.md#return-in-a-list-that-just-opened).
-Repeat to switch between two files. Quick Open remembers up to 32
+Repeat to switch between two files. Quick open remembers up to 32
 recently visited tabs per project in this window. Visiting a file leaves
 the tab order unchanged.
 
 Type `src/clock.rs:42` to place the caret on line 42, or
-`src/clock.rs:42:8` to jump to column 8 on that line. Quick Open also
+`src/clock.rs:42:8` to jump to column 8 on that line. Quick open also
 accepts backslashes in project paths. Use `:42` or `:42:8` for the
 current file. Adding a line or column keeps the file you chose with
 the arrow keys. You can paste a trailing colon from a diagnostic.
@@ -110,7 +110,7 @@ and restores its cursor or selection if the text is unchanged. Missing
 or unreadable files stay available to retry while the shortcut tries older
 tabs. Each project remembers up to 32 closed paths in this window.
 Hide the pane with ⌘W to keep all its tabs and edits.
-**Close Other Saved Tabs** leaves the current file, unsaved edits and
+**Close other saved tabs** leaves the current file, unsaved edits and
 conflicting or unavailable files open.
 
 Choose **Settings → Look → Wrap editor lines** to switch between soft wrapping
@@ -169,7 +169,7 @@ unknown file types.
 
 ### Save all files and resolve conflicts
 
-Press ⌥⌘S or Ctrl+Alt+S, or choose **Save all** in Changes. Axio checks
+Press ⌥⌘S or Ctrl+Alt+S, or choose **Save all files** in Changes. Axio checks
 every edited file in this project before writing. A known conflict stops
 the batch. Each replacement is separate. A later error reports how many
 files were saved and leaves the remaining edits open. Prompts are excluded.
@@ -204,11 +204,11 @@ your previous selection as well as your text. If another editor saves
 exactly your current draft, Axio recognizes the match on its next disk
 check and leaves that file in place.
 
-Quick Open scans names in the background, skipping hidden paths, links
+Quick open scans names in the background, skipping hidden paths, links
 and folders named `build`, `dist`, `node_modules` or `target`. It inspects
 up to 20,000 entries and displays up to 80 matches. If you move the
 selection before the scan finishes, the same file stays selected.
 **Partial list** means the scan hit its limit or could not read part of
 the tree. Browse
-**Files** to reach a folder Quick Open skipped. The usual file checks
+**Files** to reach a folder Quick open skipped. The usual file checks
 apply when you open a result.

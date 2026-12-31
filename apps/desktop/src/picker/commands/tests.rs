@@ -1,4 +1,3 @@
-
 use super::*;
 
 #[test]
@@ -60,7 +59,7 @@ fn commands_follow_the_open_file_draft_queue_and_saved_chat() {
     let root = project::fixture();
     let mut p = Project::open(&root).unwrap();
     let has = |p: &Project, name: &str| {
-        Commands::rows(1, p, None)
+        Commands::rows(1, p, None, true, false)
             .entries
             .iter()
             .any(|e| e.label == name)
@@ -85,19 +84,19 @@ fn commands_follow_the_open_file_draft_queue_and_saved_chat() {
     p.dock = Some(Dock::Editor);
     assert!(has(&p, "Go to line and column…"));
     assert!(has(&p, "Find and replace in file"));
-    assert!(!has(&p, "Next File"));
-    assert!(has(&p, "Recover File Edits…"));
-    assert!(!has(&p, "Save All Files"));
+    assert!(!has(&p, "Next file"));
+    assert!(has(&p, "Recover file edits…"));
+    assert!(!has(&p, "Save all files"));
     p.edit("changed".into());
-    assert!(!has(&p, "Recover File Edits…"));
-    assert!(has(&p, "Save All Files"));
+    assert!(!has(&p, "Recover file edits…"));
+    assert!(has(&p, "Save all files"));
     p.review = true;
     assert!(!has(&p, "Find and replace in file"));
     p.review = false;
     p.dock = Some(Dock::Files);
     assert!(!has(&p, "Go to line and column…"));
     assert!(has(&p, "Focus file"));
-    let rows = Commands::rows(1, &p, Some(&("src".into(), true)));
+    let rows = Commands::rows(1, &p, Some(&("src".into(), true)), true, false);
     assert!(!rows.entries.iter().any(|e| matches!(
         e.command,
         Command::Files(files::Command::Move | files::Command::Delete)
@@ -163,7 +162,7 @@ fn commands_find_projects_and_chats_by_name_after_the_commands() {
     // A command with the same word stays above a project.
     let files = found("files");
     let at = |label: &str| files.iter().position(|l| l == label).unwrap();
-    assert!(at("Toggle files") < at("shore-files"));
+    assert!(at("Show files") < at("shore-files"));
     menu.search("waves");
     assert!(matches!(
         menu.choice(),
@@ -240,5 +239,83 @@ fn worktree_switching_is_discoverable_only_in_a_project() {
             )
         });
         assert_eq!([switch, remove, setup], [usize::from(active); 3]);
+    }
+}
+
+#[test]
+fn old_words_find_one_current_command() {
+    let root = project::fixture();
+    let mut p = Project::open(&root).unwrap();
+    p.select("README.md").unwrap();
+    p.dock = Some(Dock::Editor);
+    let mut list = Picker::commands_for(1, &p);
+    for (old, now) in [
+        ("toggle sidebar", "Hide sidebar"),
+        ("toggle terminal", "Show terminal"),
+        ("toggle files", "Show files"),
+        ("toggle changes", "Show changes"),
+        ("quick open file", "Quick open"),
+        ("find chat", "Search chats"),
+        ("search chats and prompts", "Search chats"),
+        ("agent activity", "Activity"),
+        ("activity: search", "Search activity"),
+        ("toggle line wrapping", "Wrap editor lines"),
+        ("word wrap", "Wrap editor lines"),
+        ("project recovery", "Draft recovery…"),
+    ] {
+        list.search(old);
+        assert_eq!(
+            list.matches
+                .first()
+                .map(|&i| list.entries[i].label.as_str()),
+            Some(now),
+            "{old}"
+        );
+        assert_eq!(list.entries.iter().filter(|e| e.label == now).count(), 1);
+    }
+}
+
+#[test]
+fn commands_run_the_selection_and_shortcuts_use_the_same_words() {
+    assert_eq!(Commands.returns(), Some("↵  Run"));
+    let rows = crate::picker::Shortcuts::rows(true);
+    for name in [
+        "Quick open",
+        "Activity",
+        "Search chats",
+        "Actual size (100%)",
+        "Save all files",
+    ] {
+        assert!(
+            rows.entries
+                .iter()
+                .any(|e| e.label.split_once(" · ").unwrap().0 == name),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn each_toggle_says_what_it_will_do() {
+    let mut p = Project::default();
+    p.work.panel = true;
+    for (dock, visible, hidden) in [
+        (Dock::Files, "Hide files", "Show changes"),
+        (Dock::Changes, "Hide changes", "Show files"),
+    ] {
+        p.dock = Some(dock);
+        let rows = Commands::rows(1, &p, None, false, false);
+        for name in ["Show sidebar", "Hide terminal", visible, hidden] {
+            assert_eq!(rows.entries.iter().filter(|e| e.label == name).count(), 1);
+        }
+        let over = Commands::rows(1, &p, None, true, true);
+        for name in [
+            "Hide sidebar",
+            "Show terminal",
+            "Show files",
+            "Show changes",
+        ] {
+            assert_eq!(over.entries.iter().filter(|e| e.label == name).count(), 1);
+        }
     }
 }

@@ -75,7 +75,7 @@ A click on **Send** counts if the button had been under that point for 0.3
 seconds when you pressed. So if a file closes and **Send** appears where
 you were about to click, your draft stays and Axio says "Click Send
 again." These buttons need the same time, but say nothing: **Send next**,
-**Resume**, **Save**, **Save all**, **Replace**, **Replace all**,
+**Resume**, **Save**, **Save all files**, **Replace**, **Replace all**,
 **Archive**, **Decline**, the one that removes a picture, and **Interrupt**
 and **Restart** in the terminal.
 
@@ -442,7 +442,7 @@ credential, the whole drop is refused. Folders and files under
 node_modules, target, build and dist are excluded. If your file manager
 does not deliver a drop, use the picker instead.
 
-The picker uses Quick Open’s list and filters likely credential names.
+The picker uses Quick open’s list and filters likely credential names.
 Untracked and Git-ignored files may appear. Check the name before
 sending. The path is editable text and stays as written if the file
 moves. Inserting it does not read the file contents, attach unsaved
@@ -711,7 +711,7 @@ After that, preserve your drafts and reopen the project to refresh
 the saved history. Chats in use, damaged logs and
 newer formats cannot be opened here. Loading history sends no prompt.
 
-To continue in the CLI, choose **Copy ID** from the title menu and use
+To continue in the CLI, choose **Copy session ID** from the title menu and use
 `axio --session ID` in the same folder. The CLI uses its own permission
 settings when you resume there.
 

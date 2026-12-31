@@ -101,11 +101,19 @@ impl Picker {
         if self.query.as_ref() == Some(&query) {
             return;
         }
+        let commands = self.shown::<Commands>().is_some();
         let mut hits: Vec<_> = self
             .entries
             .iter()
             .enumerate()
-            .filter_map(|(i, e)| Some((rank(&e.searchable, &query)?, i)))
+            .filter_map(|(i, e)| {
+                let score = if commands {
+                    Commands::rank(e, &query)
+                } else {
+                    rank(&e.searchable, &query)
+                };
+                Some((score?, i))
+            })
             .collect();
         hits.sort_unstable();
         let total = hits.len();
@@ -282,7 +290,9 @@ impl Axio {
     ) {
         // Picking a zoom command closes the list. A keyboard shortcut while
         // filtering any picker keeps the field, selection and query.
-        if command.changes_text_size() {
+        if command.changes_text_size()
+            || self.settings_open() && matches!(command, Command::Files(files::Command::ToggleWrap))
+        {
             self.dismiss_picker(window, cx);
         }
     }

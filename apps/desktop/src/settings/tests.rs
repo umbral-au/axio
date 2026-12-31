@@ -239,3 +239,28 @@ fn a_search_finds_a_row_by_each_name_that_it_can_have() {
         }
     }
 }
+
+#[test]
+fn renamed_settings_do_not_add_a_second_way_to_run_a_command() {
+    let mut menu = picker::Picker::commands(true);
+    let mut section = Section::new("Look");
+    for (label, cmd) in [
+        ("Text size", Command::DefaultText),
+        ("Sidebar", Command::Sidebar),
+        ("Sidebar width", Command::Wider),
+        ("Keyboard help", Command::Shortcuts),
+        (
+            "Editor wrapping",
+            Command::Files(files::Command::ToggleWrap),
+        ),
+        (
+            "Remember drafts",
+            Command::Prompt(prompt::Command::DraftRecovery),
+        ),
+    ] {
+        section.add(label, "", "", cmd);
+    }
+    let before = menu.entries.len();
+    menu.rows.link_settings(vec![section]);
+    assert_eq!(menu.entries.len(), before);
+}

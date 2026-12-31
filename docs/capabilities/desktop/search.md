@@ -12,7 +12,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 
 - **10.** Find text across visible files and unsaved edits. Step across
       matching lines, resume the search per project and refresh stale
-      results before switching files. Quick Open revisits recent tabs
+      results before switching files. Quick open revisits recent tabs
       and preserves a keyboard selection through the background scan.
       Show logical line numbers, indent
       selected lines and continue the current indentation on Return.
@@ -24,7 +24,7 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   runs with both the portable editor and native macOS text views.
   It checks Return during a scan, cancelling by editing or moving focus,
   mouse clicks on old rows, replacement across files, Undo and page keys.
-  [Quick Open tests](../../../apps/desktop/src/files/open.rs) check positions and ranking.
+  [Quick open tests](../../../apps/desktop/src/files/open.rs) check positions and ranking.
   [Project search tests](../../../apps/desktop/src/search/scan.rs) check the
   retained buffer after Undo, and [step tests](../../../apps/desktop/src/search/results.rs)
   the next match after an edit.

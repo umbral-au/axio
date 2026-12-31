@@ -4,11 +4,17 @@ use super::*;
 use picker::{Entry, List, Rows, list::Fill};
 use std::borrow::Cow;
 
-pub const TOGGLE: areas::Row = (
-    "Toggle terminal",
-    keys::hint("⌘J", "Ctrl+J"),
-    crate::Command::Terminal(Command::Toggle),
-);
+pub fn toggle(visible: bool) -> areas::Row {
+    (
+        if visible {
+            "Hide terminal"
+        } else {
+            "Show terminal"
+        },
+        keys::hint("⌘J", "Ctrl+J"),
+        crate::Command::Terminal(Command::Toggle),
+    )
+}
 
 /// The field for the name of this tab.
 struct Name(u64);

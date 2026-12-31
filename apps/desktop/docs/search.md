@@ -27,7 +27,7 @@ starts a new scan. Escape closes the search.
 - If a result's file has changed or disappeared, Axio keeps the current
   editor open and refreshes the list. Choose a new result to continue.
 
-Results show up to 80 matching lines. The scan uses Quick Open’s
+Results show up to 80 matching lines. The scan uses Quick open’s
 exclusions, skips likely credential filenames, hard links and binary
 files, and reads up to 32 MiB of UTF-8 text, at most 1 MiB per file.
 It can include untracked and Git-ignored files. Results stay in the

@@ -397,7 +397,7 @@ impl Render for Axio {
             .child(div().flex_1())
             .when(p.chat().agent.session.is_some(), |s| {
                 let copy = Command::Chats(chats::Command::CopySession);
-                let id = button("copy-id", "Copy ID", Icon::Copy, copy.clone(), cx);
+                let id = button("copy-id", "Copy session ID", Icon::Copy, copy.clone(), cx);
                 s.child(leaves_keyboard(tip(id, "Copy session ID", &copy, cx)))
             })
             .when(p.chat().agent.session.is_none(), |s| {

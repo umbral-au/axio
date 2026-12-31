@@ -153,8 +153,8 @@ These checks cover several [AUT-037 acceptance points](README.md) together.
   and the native undo test cover edited text, Unicode, file boundaries,
   indentation, rendering and undo. The [window trial](../../../apps/desktop/tests/window/reopen.rs)
   steps through results across tabs, checks stale clicks and deleted
-  files, switches projects and exercises Quick Open during a scan.
-  [Quick Open tests](../../../apps/desktop/src/files/open.rs) check late matches beyond
+  files, switches projects and exercises Quick open during a scan.
+  [Quick open tests](../../../apps/desktop/src/files/open.rs) check late matches beyond
   the display limit. For 11, [recovery tests](../../../apps/desktop/src/drafts/tests.rs)
   cover reopening after process exit, conflicting edits, expiry, unsafe
   stores, late writes and project removal. For 12, run

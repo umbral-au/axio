@@ -184,7 +184,7 @@ composed input reaches the shell once. A quit and reopen test checks that
 the last edit survives in recovery without writing the file. A separate process
 checks that recovery waits for a choice, restores the layout and drafts,
 then browses 100 chats and more than 100 files. It checks pointer
-and keyboard folder navigation, Quick Open, refresh during a collapse
+and keyboard folder navigation, Quick open, refresh during a collapse
 and a removed row. It switches between open tabs, preserves a manual
 selection during a scan, steps through project results, discards stale
 clicks and checks search isolation across projects. It follows jumps

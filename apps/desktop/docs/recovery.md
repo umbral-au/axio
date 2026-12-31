@@ -170,7 +170,8 @@ draft. The layout expires separately after seven days without a
 layout change. Axio removes expired copies while recovery is active or on the
 next open of that project. They can remain on disk until then.
 
-Select **Recovery on** to change whether the layout is included.
+Choose **Draft recovery…** in Commands to open **Manage draft recovery**
+and change whether the layout is included.
 **Turn off and delete** removes the recovery copies and leaves your
 edits open.
 **File → Remove Project…** also discards the project’s open chats, edits,

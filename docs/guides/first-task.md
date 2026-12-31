@@ -157,7 +157,7 @@ Choose **Include saved replies** to search replies as well for this
 request. Results can show excerpts of sensitive text.
 Within a long chat, open Find and press Return to include replies on
 other pages. Shift-Return goes back. A restored chat keeps its session
-ID. Choose **Copy ID** in the title menu and use `axio --session ID`
+ID. Choose **Copy session ID** in the title menu and use `axio --session ID`
 in the same folder to continue in the CLI.
 
 Use `/resume` to choose another or `/branch`

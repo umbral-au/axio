@@ -195,44 +195,44 @@ count: 1 of 2
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, with no turn yet]
-title: Agent activity
+title: Activity
 keys: Picker
-field: Search agent activity, one line
+field: Search activity, one line
 count: No matches / No agent turns in this window yet.
 qq: No matches / No agent turns in this window yet.
 
 [Activity, with one queued]
-title: Agent activity
+title: Activity
 keys: Picker
-field: Search agent activity, one line
+field: Search activity, one line
 count: 1 of 1
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, running]
-title: Agent activity
+title: Activity
 keys: Picker
-field: Search agent activity, one line
+field: Search activity, one line
 count: No matches / No agents are running.
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, to review]
-title: Agent activity
+title: Activity
 keys: Picker
-field: Search agent activity, one line
+field: Search activity, one line
 count: No matches / Nothing needs you.
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, unread]
-title: Agent activity
+title: Activity
 keys: Picker
-field: Search agent activity, one line
+field: Search activity, one line
 count: No matches / All replies have been read.
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, failed]
-title: Agent activity
+title: Activity
 keys: Picker
-field: Search agent activity, one line
+field: Search activity, one line
 count: No matches / No failed or blocked turns.
 qq: No matches / Try a shorter search or clear the field.
 

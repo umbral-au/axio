@@ -20,14 +20,46 @@ impl List for Commands {
         (8, "Search commands")
     }
 
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Run")
+    }
+
     fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
         "Try a shorter search or clear the field."
     }
 }
 
 impl Commands {
+    pub(super) fn rank(entry: &Entry, query: &str) -> Option<u8> {
+        let old: &[&str] = match entry.command {
+            Command::Sidebar => &["toggle sidebar"],
+            Command::Terminal(terminal::Command::Toggle) => &["toggle terminal"],
+            Command::Files(files::Command::Toggle) => &["toggle files"],
+            Command::Changes(changes::Command::Toggle) => &["toggle changes"],
+            Command::Files(files::Command::QuickOpen) => &["quick open file"],
+            Command::Files(files::Command::ToggleWrap) => &["toggle line wrapping", "word wrap"],
+            Command::Chats(chats::Command::Search) => &["find chat", "search chats and prompts"],
+            Command::Activity(activity::Command::List) => &["agent activity"],
+            Command::Activity(activity::Command::Filter(Filter::All)) => &["activity: search"],
+            Command::DefaultText => &["actual text size"],
+            Command::Prompt(prompt::Command::DraftRecovery) => &["project recovery…"],
+            _ => &[],
+        };
+        std::iter::once(entry.searchable.as_str())
+            .chain(old.iter().copied())
+            .filter_map(|name| super::rank(name, query))
+            .min()
+    }
+
     /// Those that are always there, and those for any open project.
-    fn rows(project: usize, p: &Project, row: Option<&(String, bool)>) -> Rows {
+    fn rows(
+        project: usize,
+        p: &Project,
+        row: Option<&(String, bool)>,
+        sidebar: bool,
+        page: bool,
+    ) -> Rows {
+        let dock = p.dock.filter(|_| !page && !p.work.expanded);
         let mut choices = vec![
             ("Keyboard shortcuts…", "", Command::Shortcuts),
             (
@@ -67,12 +99,12 @@ impl Commands {
                 Command::Chats(chats::Command::Pick),
             ),
             (
-                "Agent activity",
+                "Activity",
                 keys::hint("⇧⌘A", "Ctrl+Shift+A"),
                 Command::Activity(activity::Command::List),
             ),
             (
-                "Activity: search",
+                "Search activity",
                 "",
                 Command::Activity(activity::Command::Filter(Filter::All)),
             ),
@@ -112,10 +144,16 @@ impl Commands {
                 Command::Prompt(prompt::Command::RecoverDraft),
             ),
             (
-                "Toggle sidebar",
+                if sidebar {
+                    "Hide sidebar"
+                } else {
+                    "Show sidebar"
+                },
                 keys::hint("⌘B", "Ctrl+B"),
                 Command::Sidebar,
             ),
+            ("Widen sidebar", "Look", Command::Wider),
+            ("Narrow sidebar", "Look", Command::Narrower),
             (
                 "Focus prompt",
                 keys::hint("⌘L", "Ctrl+L"),
@@ -123,12 +161,12 @@ impl Commands {
             ),
         ];
         if project != 0 {
-            choices.push(terminal::TOGGLE);
+            choices.push(terminal::toggle(!page && p.work.panel));
             choices.splice(
                 0..0,
                 [
                     (
-                        "Save All Files",
+                        "Save all files",
                         keys::hint("⌥⌘S", "Ctrl+Alt+S"),
                         Command::Files(files::Command::SaveAll),
                     ),
@@ -153,12 +191,12 @@ impl Commands {
                         Command::Prompt(prompt::Command::SendQueued),
                     ),
                     (
-                        "Toggle line wrapping",
+                        "Wrap editor lines",
                         "",
                         Command::Files(files::Command::ToggleWrap),
                     ),
                     (
-                        "Close Other Saved Tabs",
+                        "Close other saved tabs",
                         "",
                         Command::Files(files::Command::CloseOtherSaved),
                     ),
@@ -197,7 +235,7 @@ impl Commands {
                     ),
                     commits::OPEN,
                     (
-                        "Quick open file",
+                        "Quick open",
                         keys::hint("⌘P", "Ctrl+P"),
                         Command::Files(files::Command::QuickOpen),
                     ),
@@ -226,7 +264,7 @@ impl Commands {
                         Command::Chats(chats::Command::New),
                     ),
                     (
-                        "Search chats and prompts",
+                        "Search chats",
                         keys::hint("⌘K", "Ctrl+K"),
                         Command::Chats(chats::Command::Search),
                     ),
@@ -236,12 +274,16 @@ impl Commands {
                         Command::Chats(chats::Command::LoadSaved(project)),
                     ),
                     (
-                        "Toggle files",
+                        if dock == Some(Dock::Files) {
+                            "Hide files"
+                        } else {
+                            "Show files"
+                        },
                         keys::hint("⌘1", "Ctrl+1"),
                         Command::Files(files::Command::Toggle),
                     ),
                     (
-                        "Recover File Edits…",
+                        "Recover file edits…",
                         "",
                         Command::Prompt(prompt::Command::Recover),
                     ),
@@ -286,27 +328,31 @@ impl Commands {
                         Command::Files(files::Command::LocationForward),
                     ),
                     (
-                        "Next File",
+                        "Next file",
                         keys::hint("⇧⌘]", "Ctrl+Shift+]"),
                         Command::Files(files::Command::Next),
                     ),
                     (
-                        "Previous File",
+                        "Previous file",
                         keys::hint("⇧⌘[", "Ctrl+Shift+["),
                         Command::Files(files::Command::Previous),
                     ),
                     (
-                        "Close File",
+                        "Close file",
                         keys::hint("⌥⌘W", "Ctrl+Alt+W"),
                         Command::Files(files::Command::Close),
                     ),
                     (
-                        "Reopen Closed File",
+                        "Reopen closed file",
                         keys::hint("⇧⌘T", "Ctrl+Shift+T"),
                         Command::Files(files::Command::Reopen),
                     ),
                     (
-                        "Toggle changes",
+                        if dock == Some(Dock::Changes) {
+                            "Hide changes"
+                        } else {
+                            "Show changes"
+                        },
                         keys::hint("⌘2", "Ctrl+2"),
                         Command::Changes(changes::Command::Toggle),
                     ),
@@ -376,7 +422,13 @@ impl Commands {
 
 impl Axio {
     pub(super) fn command_rows(&self, back: &Back, window: &Window, cx: &App) -> Rows {
-        let mut rows = Commands::rows(self.index, self.project(), back.row.as_ref());
+        let mut rows = Commands::rows(
+            self.index,
+            self.project(),
+            back.row.as_ref(),
+            self.layout.sidebar,
+            self.page.is_some(),
+        );
         // New chat starts in the project's main folder.
         if group::branch(&self.projects, self.index).is_some() {
             rows.entries.push(Entry::new(
@@ -582,21 +634,27 @@ impl Rows {
     pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
         for section in sections {
             for setting in section.rows {
-                if matches!(setting.command, Command::Files(files::Command::ToggleWrap))
-                    && !self
-                        .entries
-                        .iter()
-                        .any(|e| matches!(e.command, Command::Files(files::Command::ToggleWrap)))
-                {
+                // A direct action owns its row, even when it is unavailable.
+                if matches!(
+                    setting.command,
+                    Command::Sidebar
+                        | Command::Wider
+                        | Command::Narrower
+                        | Command::LargerText
+                        | Command::SmallerText
+                        | Command::DefaultText
+                        | Command::Shortcuts
+                        | Command::ResetLayout
+                        | Command::Files(files::Command::ToggleWrap)
+                        | Command::Chats(chats::Command::ChatOrganization)
+                        | Command::Worktrees(worktrees::Command::SetUp)
+                        | Command::Prompt(
+                            prompt::Command::DraftRecovery | prompt::Command::FollowUpRecovery
+                        )
+                ) {
                     continue;
                 }
-                if self.entries.iter().any(|e| e.label == setting.label) {
-                    continue;
-                }
-                let cmd = match setting.command {
-                    Command::Sidebar | Command::Wider | Command::Narrower => setting.command,
-                    _ => visit(&setting.label),
-                };
+                let cmd = visit(&setting.label);
                 self.entries
                     .push(Entry::new(setting.label, section.title, cmd));
             }
@@ -611,7 +669,7 @@ impl Picker {
     }
 
     pub(crate) fn commands_for(index: usize, project: &Project) -> Self {
-        let mut picker = Self::with(Commands, Commands::rows(index, project, None));
+        let mut picker = Self::with(Commands, Commands::rows(index, project, None, true, false));
         picker.search("");
         picker
     }
