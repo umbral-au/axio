@@ -518,8 +518,9 @@ static void watchWorkspace(NSWindow *window) {
 @end
 @implementation AxioScroll
 - (void)setFrameSize:(NSSize)size {
+    NSSize old=self.frame.size;
     [super setFrameSize:size];
-    if (((AxioTextView *)self.documentView).field) placeLines(self.documentView);
+    if (((AxioTextView *)self.documentView).field) resizeLines(self.documentView,old);
 }
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
@@ -544,8 +545,7 @@ void *axio_text_create(void *context) {
     AxioScroll *scroll=[[AxioScroll alloc] initWithFrame:NSMakeRect(0,0,500,120)];
     scroll.hasVerticalScroller=YES;
     scroll.autohidesScrollers=YES;
-    // The app lays out its own title bar. AppKit would move the text of a view
-    // that reaches under it down by the height of the bar.
+    // AppKit would move text down that reaches under the app's own title bar.
     scroll.automaticallyAdjustsContentInsets=NO;
     scroll.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     scroll.borderType=NSNoBorder;
@@ -926,7 +926,7 @@ void axio_text_scale(void *view,double scale) {
     text.textScale=scale;
     applyFont(text);
     if (text.enclosingScrollView.rulersVisible) sizeRuler(text);
-    restoreReadingPosition(text,at);
+    if (text.field) [text scrollRangeToVisible:text.selectedRange]; else restoreReadingPosition(text,at);
 }
 
 void axio_text_set(void *view,const char *s,size_t length,int mode,

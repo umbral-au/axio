@@ -23,3 +23,11 @@ static void placeLines(NSTextView *text) {
     text.textContainerInset=NSMakeSize(4,floor(room/2));
     [text sizeToFit];
 }
+
+// Another size can leave the caret's line cut or out of sight. The app can also
+// give a field the size it has, which leaves the text where a wheel brought it.
+static void resizeLines(NSTextView *text, NSSize old) {
+    placeLines(text);
+    if (!NSEqualSizes(old,text.enclosingScrollView.frame.size))
+        [text scrollRangeToVisible:text.selectedRange];
+}
