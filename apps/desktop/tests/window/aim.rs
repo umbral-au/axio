@@ -432,8 +432,10 @@ impl Aim {
         let decline = named("decline", run, 2);
         walk(self.handle, cx, 2);
         let before = self.at(decline.clone(), cx).center();
+        look();
         enter(self.handle, cx, true);
-        // Decline keeps the keyboard and comes to another place.
+        // Decline keeps the keyboard and comes to another place. It was at the
+        // first one for long enough, and that must not count at the new one.
         self.update(cx, |app, _, _| {
             (app.layout.sidebar, app.layout.sidebar_width) = (true, px(300.));
         });
@@ -493,6 +495,28 @@ impl Aim {
         self.expect("Decline with the click that shows the window", declined);
     }
 
+    /// Presses Return on Run once, with a right click at `right` while it is
+    /// down, and says whether that answered. A longer press is no answer in any
+    /// case, so a slow try is repeated and not judged.
+    async fn answers(&self, turn: &Turn, right: Option<Point<Pixels>>, cx: &mut AsyncApp) -> bool {
+        for _ in 0..5 {
+            self.wait(800, cx).await;
+            let start = Instant::now();
+            enter(self.handle, cx, true);
+            for (at, down) in right.into_iter().flat_map(|at| [(at, true), (at, false)]) {
+                self.mouse(MouseButton::Right, at, down, cx);
+            }
+            enter(self.handle, cx, false);
+            let took = start.elapsed();
+            eprintln!("Return was down for {took:?}");
+            let answered = turn.answer(5).is_some();
+            if answered || took < Duration::from_millis(350) {
+                return answered;
+            }
+        }
+        panic!("this computer is too slow for a short press");
+    }
+
     /// Return is down on Run once, which keeps the keyboard, and would run the
     /// command when it comes up.
     async fn run_once(&mut self, turn: &mut Turn, cx: &mut AsyncApp) {
@@ -503,20 +527,10 @@ impl Aim {
         walk(self.handle, cx, 3);
         let at = self.at(named("decline", run.unwrap(), 5), cx).center();
         look();
-        let start = Instant::now();
-        enter(self.handle, cx, true);
-        for down in [true, false] {
-            self.mouse(MouseButton::Right, at, down, cx);
-        }
-        enter(self.handle, cx, false);
-        eprintln!("Return was down for {:?}", start.elapsed());
-        let kept = turn.answer(5).is_none();
+        let kept = !self.answers(turn, Some(at), cx).await;
         self.expect("The right button on Decline, with Return on Run once", kept);
-        self.wait(800, cx).await;
-        for down in [true, false] {
-            enter(self.handle, cx, down);
-        }
-        let runs = turn.answer(5).is_some_and(|answer| answer["allow"] == true);
+        let runs = self.answers(turn, None, cx).await
+            && turn.answer(5).is_some_and(|answer| answer["allow"] == true);
         self.expect("Return on Run once", runs);
     }
 
