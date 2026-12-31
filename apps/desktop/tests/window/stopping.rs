@@ -455,6 +455,7 @@ async fn approval(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             handle
                 .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
                 .unwrap();
+            ready(handle, cx).await;
             list_key(handle, cx, "2");
         }
         walk(handle, cx, if asks { 2 } else { 3 });
@@ -775,6 +776,7 @@ async fn clicks_on_a_card(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             handle
                 .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
                 .unwrap();
+            ready(handle, cx).await;
             list_key(handle, cx, "2");
         }
         ready(handle, cx).await;

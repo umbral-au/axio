@@ -473,7 +473,9 @@ async fn questions(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Tur
         .read_with(cx, |app, _| assert_eq!(app.answer.text(), "the blue one"))
         .unwrap();
     press(handle, cx, id("next-question", run, 0));
-    crate::runner::list_key(handle, cx, "1");
+    // A number would be too early here as well.
+    let choice = turns::Command::ChooseOption(run, 6, 1, 0);
+    act(handle, cx, Command::Turns(choice));
     press(handle, cx, id("send-answers", run, 1));
     assert_eq!(turn.answer(6), None, "sent before anybody read it");
     // Down on the button and up beside it only puts the keyboard there.
