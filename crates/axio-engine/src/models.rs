@@ -277,9 +277,14 @@ pub fn tokens(count: u64) -> String {
     }
 }
 
-/// A price in picodollars per token as dollars per million tokens.
+/// A price in picodollars per token as dollars per million tokens, whole or
+/// with at least two decimals.
 pub(crate) fn dollars(picodollars: u64) -> String {
-    format!("${}", trimmed(picodollars as f64 / 1e6, 6))
+    let price = trimmed(picodollars as f64 / 1e6, 6);
+    match price.split_once('.') {
+        Some((_, cents)) if cents.len() == 1 => format!("${price}0"),
+        _ => format!("${price}"),
+    }
 }
 
 /// `value` with at most `places` decimals and no trailing zeros.

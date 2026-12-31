@@ -132,7 +132,7 @@ fn list() -> u8 {
                 "unknown    could not read the saved key".to_owned()
             }
         };
-        lines.push(format!("{:<10} {state}", provider.id));
+        lines.push(format!("{:<11} {state}", provider.id));
     }
     match crate::saved::chatgpt().and_then(|s| s.accounts().map_err(str::to_owned)) {
         Ok(accounts) => {
@@ -148,12 +148,12 @@ fn list() -> u8 {
                 } else {
                     "signed out"
                 };
-                lines.push(format!("chatgpt    account {}  {state}", account.number));
+                lines.push(format!("chatgpt     account {}  {state}", account.number));
             }
         }
         Err(_) => {
             code = 1;
-            lines.push("chatgpt    unknown    could not read accounts".into());
+            lines.push("chatgpt     unknown    could not read accounts".into());
         }
     }
     match print(&lines.join("\n")) {

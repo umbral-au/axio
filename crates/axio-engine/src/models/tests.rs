@@ -49,7 +49,8 @@ fn tokens_and_prices_read_as_people_write_them() {
     assert_eq!(tokens(512), "512");
     assert_eq!(dollars(8_000_000), "$8");
     assert_eq!(dollars(1_250_000), "$1.25");
-    assert_eq!(dollars(200_000), "$0.2");
+    assert_eq!(dollars(200_000), "$0.20");
+    assert_eq!(dollars(2_500_000), "$2.50");
     assert_eq!(dollars(37_500), "$0.0375");
 }
 

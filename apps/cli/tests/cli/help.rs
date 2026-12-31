@@ -144,6 +144,10 @@ fn help_command_shows_the_help_of_a_command_or_subcommand() {
         (&["auth", "set"], &["auth", "set", "--help"]),
         (&["auth", "list"], &["auth", "list", "-h"]),
         (&["auth", "remove"], &["auth", "remove", "--help"]),
+        (&["config", "get"], &["config", "get", "--help"]),
+        (&["config", "set"], &["config", "set", "--help"]),
+        (&["config", "unset"], &["config", "unset", "--help"]),
+        (&["runs", "stop"], &["runs", "stop", "--help"]),
     ] {
         let args: Vec<&str> = std::iter::once("help")
             .chain(topic.iter().copied())

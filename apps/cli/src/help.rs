@@ -470,11 +470,11 @@ pub(crate) fn topic(words: &[&str]) -> Option<&'static str> {
         ["models"] => MODELS,
         ["providers"] => PROVIDERS,
         ["doctor"] => DOCTOR,
-        ["config"] => CONFIG,
+        ["config"] | ["config", "get" | "set" | "unset"] => CONFIG,
         ["sessions"] => SESSIONS,
         ["sessions", "export"] => EXPORT,
         ["sessions", "delete"] => DELETE,
-        ["runs"] => RUNS,
+        ["runs"] | ["runs", "stop"] => RUNS,
         _ => return None,
     })
 }
