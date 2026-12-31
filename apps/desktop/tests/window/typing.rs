@@ -400,6 +400,54 @@ impl Typing {
         self.expect(cx, "Each project has its own text", right);
     }
 
+    /// Right after a switch Axio tries the keyboard once more, one frame later.
+    /// By then the file is back, and it must not get the next letter.
+    async fn returns(&mut self, cx: &mut AsyncApp) {
+        let before = self.beside(cx);
+        let (here, chat) = self
+            .handle
+            .read_with(cx, |app, _| (app.index, app.project().selected))
+            .unwrap();
+        self.key(SIDEBAR, cx);
+        self.handle
+            .update(cx, |app, w, cx| {
+                let other = app.project().root.join("bay");
+                assert!(app.open(&other, w, cx) && app.index != here);
+            })
+            .unwrap();
+        self.draw(cx);
+        self.key(SIDEBAR, cx);
+        let show = chats::Command::Show(here, chat);
+        act(self.handle, cx, Command::Chats(show));
+        self.key("l", cx);
+        let came = self.next_frame(cx).await;
+        eprintln!("A frame came by itself: {came}");
+        self.key("o", cx);
+        let now = self.now(cx);
+        let kept = now.dock == "file" && now.file == before.file && now.draft == "lo";
+        self.expect(cx, "Letters after a switch brought the file back", kept);
+    }
+
+    /// Waits until the window has run what waits for its next frame. A hidden
+    /// one gets none on macOS and Windows.
+    async fn next_frame(&self, cx: &mut AsyncApp) -> bool {
+        let came = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mark = came.clone();
+        AnyWindowHandle::from(self.handle)
+            .update(cx, |_, w, _| {
+                w.on_next_frame(move |_, _| mark.set(true));
+                w.refresh();
+            })
+            .unwrap();
+        for _ in 0..50 {
+            if came.get() {
+                break;
+            }
+            self.wait(10, cx).await;
+        }
+        came.get()
+    }
+
     async fn insert_path(&mut self, cx: &mut AsyncApp) {
         for narrow in [true, false] {
             self.beside(cx);
@@ -458,6 +506,7 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     typing.in_front(cx).await;
     typing.stays(cx).await;
     typing.projects(cx).await;
+    typing.returns(cx).await;
     typing.insert_path(cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     typing.conversation(cx).await;
