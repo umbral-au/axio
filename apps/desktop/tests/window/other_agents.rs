@@ -63,7 +63,18 @@ async fn how_full(
             cx.notify();
         })
         .unwrap();
+    // With little room only a warning stays, in short, and it moves nothing.
+    let short = number(cx).expect("a high number is not shown");
+    assert!(short.size.width < px(80.), "{short:?}");
+    let with = beside(cx);
+    turn.says(json!({"type":"agent.usage","context":{"used":68_400,"window":200_000}}));
+    until(handle, cx, "the lower number", |app| {
+        let last = app.project().chat().agent.fullness();
+        last.is_some_and(|it| !it.high())
+    })
+    .await;
     assert!(number(cx).is_none(), "it takes the room of the controls");
+    assert_eq!(beside(cx), with, "the short number moved something");
     handle
         .update(cx, |app, _, _| app.layout.sidebar = shown)
         .unwrap();

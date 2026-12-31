@@ -151,13 +151,14 @@ impl Axio {
             (None, None) => (label, Icon::Folder, root.to_string()),
         };
         let narrow = self.narrow_prompt(window);
-        let fullness = p.chat().agent.fullness().filter(|_| {
-            context_fits(
-                width,
-                self.text_size.factor(),
-                narrow || self.local_composer(),
-            )
-        });
+        let fits = context_fits(
+            width,
+            self.text_size.factor(),
+            narrow || self.local_composer(),
+        );
+        // A warning is worth a little room everywhere.
+        let fullness = p.chat().agent.fullness();
+        let fullness = fullness.filter(|value| fits || value.high());
         let context = row()
             .gap(px(7.))
             .h(px(33.))
@@ -181,7 +182,7 @@ impl Axio {
             .child(div().flex_1())
             // First, so that nothing beside it moves when it comes or grows.
             .when_some(fullness, |s, value| {
-                let label = muted(value.label());
+                let label = muted(if fits { value.label() } else { value.short() });
                 #[cfg(feature = "navigation-trial")]
                 let label = label.on_children_prepainted(runner::watch("chat-context".into()));
                 s.child(

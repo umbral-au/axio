@@ -61,7 +61,8 @@ about a third of the space the model can work with at once. At 80% the
 label adds **High**. A screen reader gives both counts, for example
 “68,400 of 200,000 tokens”.
 
-The label makes way for the controls in a narrow chat. It keeps the last
+The label makes way for the controls in a narrow chat. From 80% on, the
+number alone stays there, such as **82%**. The label keeps the last
 number until the next turn reports its own. A new chat or a different
 model starts without one, and so does a chat you reopen. With **Default
 model**, Axio looks up which model that is when you send or open the
