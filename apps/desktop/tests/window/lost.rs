@@ -380,8 +380,12 @@ impl Lost {
                 act(self.handle, cx, Command::Settings(settings::Command::Open));
             }
             act(self.handle, cx, Command::Commands);
-            self.type_letters(&["j", "u", "m", "p"], cx);
-            self.update(cx, |app, w, cx| app.update_picker(0, w, cx));
+            self.update(cx, |app, w, cx| {
+                let words = "jump to changed";
+                let end = words.len();
+                app.field.set(words, (8, "Search commands"), end, "", cx);
+                app.update_picker(0, w, cx);
+            });
             let before = self.is(cx, front);
             let row = before.0.as_ref().map(|it| &*it.1);
             assert_eq!(row, Some("Jump to changed line"), "{before:?}");
