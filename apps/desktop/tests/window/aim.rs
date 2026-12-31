@@ -232,8 +232,10 @@ impl Aim {
         self.draw(cx);
     }
 
-    /// The message box grows by a line, and Send moves with it.
+    /// The message box grows by a line, and Send moves with it. It does so only
+    /// in a chat without messages, where the box is not at the bottom.
     fn moves(&mut self, cx: &mut AsyncApp) {
+        act(self.handle, cx, Command::Chats(chats::Command::New));
         self.draft("Low tide", cx);
         let before = self.at("send", cx);
         look();
@@ -583,9 +585,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let send = aim.uncovered(cx).await;
     hold_clock();
     aim.uncovered_then(send, cx).await;
-    aim.moves(cx);
     aim.both_buttons(cx);
     aim.other_chat(cx);
+    aim.moves(cx);
     aim.save(cx).await;
     aim.replace_all(cx);
     aim.pictures(cx).await;
