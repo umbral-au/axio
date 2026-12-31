@@ -170,17 +170,19 @@ static Ink inkOf(NSView *pane) {
     return ink;
 }
 
-// What the text of a field shows, in points from the top of the field. AppKit
-// lays a cover over a field under the window's title bar, which hides every
-// word on macOS 26, so the picture is of the text view below it.
-static Ink inkOfText(void *view) {
+// What a field shows, in points from its top. AppKit lays a cover over a field
+// that reaches above the window, under the title bar. It hides every word on
+// macOS 26, so there the picture is of the text view below it.
+static Ink inkOfField(void *view, CGFloat top) {
     NSView *pane = (__bridge NSView *)view;
+    if (top >= 0) return inkOf(pane);
     AxioTextView *text = textView(view);
+    expect(!NSIsEmptyRect(text.visibleRect), "nobody can see the text under the title bar");
     Ink ink = inkOf(text);
     if (ink.rows.x < 0) return ink;
-    CGFloat top = [pane convertPoint:NSZeroPoint fromView:text].y;
-    ink.rows.x += top;
-    ink.rows.y += top;
+    CGFloat start = [pane convertPoint:NSZeroPoint fromView:text].y;
+    ink.rows.x += start;
+    ink.rows.y += start;
     return ink;
 }
 
@@ -298,7 +300,7 @@ static void checkFields(const char *pass) {
                 place(view, box, fields[i].top, NSMakeSize(241, height));
                 expectMiddle(view, name, filled ? "filled, first frame" : "empty, first frame");
                 expect(textView(view).frame.size.height <= height, "a wheel can move the line of a short field");
-                ink[filled] = inkOfText(view);
+                ink[filled] = inkOfField(view, fields[i].top);
                 origin[filled] = textView(view).textContainerOrigin.y;
                 if (filled && !sameRows(ink[0].rows, ink[1].rows, pixel)) {
                     if (!off) fprintf(stderr, "TextViewUndo: macOS %s, %s\n",
