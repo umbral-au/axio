@@ -20,9 +20,10 @@ working in the pane, that stays in front instead.
 
 Axio checks the visible file in the background when you return to
 the window or project, close another project, reveal the editor, finish
-an agent turn or submit a terminal command. If you have no edits, Axio reloads changed
-text with a notice. The visible row and cursor follow unchanged text when
-lines move. The cursor also follows changes when you return to another tab.
+an agent turn or submit a terminal command. If you have no edits, Axio
+reloads changed text with a notice. The visible row and cursor follow
+unchanged text when lines move. The cursor also follows changes when you
+return to another tab.
 If an edit spans the cursor, Axio uses the nearest available line and
 column. A selection survives when the text changes entirely before or after it.
 These checks run on events. A background write or a long-running
