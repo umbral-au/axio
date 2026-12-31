@@ -66,11 +66,12 @@ also look up a topic with `axio help auth set`.
 
 Alphas are opt-in prereleases on the [releases page](https://github.com/umbral-au/axio/releases)
 for macOS on Apple silicon, Linux on x86-64 and Windows on x86-64. These
-steps install `0.1.0-alpha.4`. If you use the app from `0.1.0-alpha.3` or
-`0.1.0-alpha.2`, update it, because [a key or a click could do something you
-didn't mean](CHANGELOG.md) there. In `0.1.0-alpha.2`, Stop could also come
-too late. The older `0.1.0-alpha.1` has no Mac app, and its Mac command is
-unsigned.
+steps install `0.1.0-alpha.3`. If you use the app from `0.1.0-alpha.2`,
+update it, because [Stop could come too late](CHANGELOG.md) there. In the
+app of `0.1.0-alpha.3`, [a key or a click can do something you didn't
+mean](CHANGELOG.md). The next alpha, `0.1.0-alpha.4`, corrects that. It is
+not published yet. The older `0.1.0-alpha.1` has no Mac app, and its Mac
+command is unsigned.
 
 Check each download against the release's `SHA256SUMS`, which shows that
 the file is the one the release published, not who built it. From
@@ -85,7 +86,7 @@ nothing is installed: delete the files and run the steps again.
 On macOS:
 
 ```sh
-version=0.1.0-alpha.4
+version=0.1.0-alpha.3
 name="axio-$version-aarch64-apple-darwin.tar.gz"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -100,7 +101,7 @@ On Linux you need OpenSSL 3, and the file needs glibc 2.35 or later. So it
 runs on Ubuntu 22.04 and Debian 12, and on later versions of both:
 
 ```sh
-version=0.1.0-alpha.4
+version=0.1.0-alpha.3
 name="axio-$version-x86_64-unknown-linux-gnu.tar.gz"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -129,7 +130,7 @@ On Windows, in PowerShell:
 ```powershell
 & {
     $ErrorActionPreference = "Stop"
-    $version = "0.1.0-alpha.4"
+    $version = "0.1.0-alpha.3"
     $name = "axio-$version-x86_64-pc-windows-msvc.zip"
     $url = "https://github.com/umbral-au/axio/releases/download/v$version"
     Invoke-WebRequest "$url/$name" -OutFile $name
@@ -172,7 +173,7 @@ You need a Mac with Apple silicon and macOS 15 or later. Download the app
 beside the same `SHA256SUMS`, check it and unpack it:
 
 ```sh
-version=0.1.0-alpha.4
+version=0.1.0-alpha.3
 name="axio-desktop-$version-aarch64-apple-darwin.zip"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
