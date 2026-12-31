@@ -40,6 +40,7 @@ impl Axio {
         picker: &crate::picker::Picker,
         cx: &mut Context<Self>,
     ) -> Div {
+        picker.drawn();
         if let Some((note, _)) = picker.shown::<turns::Decline>() {
             return self.decline_panel(note, cx);
         }

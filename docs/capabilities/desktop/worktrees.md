@@ -116,7 +116,8 @@ These acceptance points belong to [AUT-037](README.md).
       files that Git ignores and run one command. Take neither from the
       repository, and keep names and the command but never what a file
       holds. Name all of it in the review, copy only what the review
-      showed and show each step. Stop the command and its process group
+      showed and show each step. Keep the chosen row of that list when a
+      step ends, as long as the row is still there. Stop the command and its process group
       when it ends, on a cancel and when Axio quits, and have the system
       hang up on it if Axio crashes. Send the prompt only when all of it
       worked or the user says so, and only while the folder, branch,
@@ -150,5 +151,7 @@ These acceptance points belong to [AUT-037](README.md).
   prompt after a set-up, after one that failed and from another chat, but
   not into a folder on another branch or one that took its place, which it
   doesn't open either. It keeps the prompt when the engine cannot start,
-  and cancels one set-up before and after it wrote a file. It finds the
+  and cancels one set-up before and after it wrote a file. It cancels
+  with Return right after an arrow key or letters, also when a step ends
+  in between, and starts nothing when the set-up fails there. It finds the
   mark of an unfinished one in the list.

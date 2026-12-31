@@ -92,7 +92,9 @@ in the target architecture. The user-facing behaviour is in
   `apps/desktop/tests/window/question_presses.rs`). After a click that
   was no answer when it began, the next key answers, sends and runs nothing
   (`next_key` in
-  `apps/desktop/tests/window/question_presses/keyboard.rs`). A question that
+  `apps/desktop/tests/window/question_presses/keyboard.rs`). A number chooses
+  an answer to the agent's question only after those 700 ms (`numbers` in
+  `apps/desktop/tests/window/question_presses.rs`). A question that
   gives a chat rights, or deletes a chat, a file, edits or saved copies,
   starts on the button that does nothing on every system, so a stray key does
   neither (`apps/desktop/tests/window/rights.rs`). It goes back there when the

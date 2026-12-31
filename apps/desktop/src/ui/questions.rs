@@ -144,16 +144,10 @@ impl Axio {
                     let number = key.key.parse::<usize>().ok();
                     match (&*key.key, number) {
                         (_, Some(n)) if (1..=CHOICES).contains(&n) => {
-                            app.act(
-                                Command::Turns(turns::Command::ChooseOption(
-                                    run,
-                                    request,
-                                    at,
-                                    n - 1,
-                                )),
-                                window,
-                                cx,
-                            );
+                            let choice = turns::Command::ChooseOption(run, request, at, n - 1);
+                            if app.has_read(run, request) {
+                                app.act(Command::Turns(choice), window, cx);
+                            }
                         }
                         ("down", _) => window.focus_next(cx),
                         ("up", _) => window.focus_prev(cx),

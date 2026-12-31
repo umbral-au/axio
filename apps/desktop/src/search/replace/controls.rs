@@ -1,5 +1,5 @@
 use super::*;
-use picker::{List, list::Fill};
+use picker::{Lifts, List, list::Fill};
 use std::borrow::Cow;
 
 #[derive(Clone)]
@@ -373,7 +373,7 @@ impl Axio {
                             .shown_mut::<Found>()
                             .map(|(found, _)| std::mem::take(found));
                         // The search has not closed, so its results stay.
-                        p.replace_list(Panel {
+                        let panel = Panel {
                             preview,
                             found: found.unwrap_or_default(),
                             token: Arc::new(()),
@@ -381,8 +381,8 @@ impl Axio {
                             rows: vec![],
                             error: None,
                             ready: None,
-                        });
-                        app.field.set("", (11, "Replace with"), 0, "", cx);
+                        };
+                        app.turn_into(panel, "", Lifts::Nothing, cx);
                         app.update_picker(0, window, cx);
                         window.focus(&app.field.view.focus_handle(cx), cx);
                         app.field.focus_text();
@@ -447,15 +447,8 @@ impl Axio {
             Action::Back(_) => {
                 let query = panel.preview.query.clone();
                 let found = std::mem::take(&mut panel.found);
-                picker.replace_list(found);
                 picker.query = None;
-                self.field.set(
-                    &query,
-                    (12, "Find text in project"),
-                    query.encode_utf16().count(),
-                    "",
-                    cx,
-                );
+                self.turn_into(found, &query, Lifts::Use, cx);
                 self.field.select_all();
             }
             Action::Toggle(_, row) => {
@@ -485,6 +478,9 @@ impl Axio {
                         panel.token = Arc::new(());
                         #[cfg(axio_appkit)]
                         transcript::announce(&panel.summary());
+                        // From here on Return changes the files, and the press
+                        // that led here was a Return as well.
+                        self.wait_until_seen(Lifts::Nothing);
                     }
                     Err(reason) => panel.error = Some(reason),
                 }

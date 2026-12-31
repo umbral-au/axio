@@ -363,8 +363,8 @@ async fn answers(
                     app.project().chat().agent.questions().unwrap().0
                 })
                 .unwrap();
-            list_key(handle, cx, "2");
             ready(handle, cx).await;
+            list_key(handle, cx, "2");
             if key {
                 walk(handle, cx, tabs);
                 hold(handle, cx, "enter", 0);

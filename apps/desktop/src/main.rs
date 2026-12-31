@@ -737,7 +737,7 @@ impl Axio {
         self.start_reading_again(window, cx);
         self.settings_start_again();
         self.keep_dragged();
-        if window.is_window_active() {
+        if ui::in_front(window) {
             self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);
             for i in 1..self.projects.len() {
@@ -745,8 +745,7 @@ impl Axio {
             }
         } else {
             self.left_for_another_app();
-            self.grid_link = false;
-            self.grid_press = None;
+            self.end_composition();
             cx.notify();
         }
     }
@@ -1020,7 +1019,7 @@ fn main() -> std::process::ExitCode {
             // First, as the click that started Axio comes right after this.
             notify::launch(cx);
             cx.bind_keys(keys::bindings());
-            question::follow_keys(cx);
+            keys::follow(cx);
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),

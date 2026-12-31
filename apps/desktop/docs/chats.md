@@ -75,8 +75,10 @@ Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
 On Windows and Linux that is Enter, and Shift+Enter or Alt+Enter. In an
 open list Return picks the entry, once for each press. A Return that you
 still hold from before picks nothing and follows no link in the
-conversation. While you compose a word, as in Japanese, it only finishes
-that word. Line breaks that you paste or dictate stay in the text.
+conversation. A Return that comes [right after the list
+opened](#return-in-a-list-that-just-opened) picks nothing either. While
+you compose a word, as in Japanese, it only finishes that word. Line
+breaks that you paste or dictate stay in the text.
 
 Return does nothing in an empty box and while you hold it down. It also
 does nothing in the first 0.7 seconds after the keyboard came to the
@@ -105,6 +107,22 @@ Return key**.
 while you compose a word or write an agent an answer in your own words.
 Return in other fields, files and the scratchpad stays as it is. If an earlier version of Axio saves its
 preferences, it drops this choice, and Return sends again.
+
+#### Return in a list that just opened
+
+Return does nothing in the first 0.7 seconds after a list appeared, so the
+second of two quick presses doesn’t choose an entry you haven’t seen. The
+list stays open, and you can press the key again. You don’t have to wait
+once you typed something or moved to an entry, or if you opened the list
+with its own shortcut, such as ⌘P. A list that appears by itself, for
+example the models after Axio looked them up, always takes the 0.7
+seconds. So does the question before [a
+replacement](search.md#replace-across-files). There, only an entry that
+stops something is quicker, such as **Cancel** while Axio sets up a
+worktree: once you typed or pressed an arrow key, Return takes it at
+once. If the list turns into another one or you choose another filter in
+**Activity**, the time starts again. On a Mac, the menu bar isn’t a
+shortcut here.
 
 ### Add unsaved text to your question
 

@@ -57,10 +57,11 @@ async fn preview(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     draw(handle, cx);
 }
 
-// Ctrl-Return reviews the changes. A second, distinct tap applies them.
+// Ctrl-Return reviews the changes. A Return applies them once somebody could
+// read that.
 async fn apply(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     cx.background_executor()
-        .timer(std::time::Duration::from_millis(120))
+        .timer(crate::question::READ + std::time::Duration::from_millis(20))
         .await;
     list_key(handle, cx, "enter");
 }
@@ -111,6 +112,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     std::fs::write(root.join(TWO), TEXT).unwrap();
     preview(handle, cx).await;
     list_key(handle, cx, "up");
+    crate::runner::read_list(handle, cx);
     list_key(handle, cx, "enter");
     let excluded = handle
         .read_with(cx, |app, _| {

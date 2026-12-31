@@ -272,6 +272,7 @@ An agent can ask up to four questions at once. They appear above the buttons
 in the message box. Your draft stays where it is.
 
 - Click a choice or use **1** to **8** while the choices have the keyboard.
+  A number counts once the question has been on screen for 0.7 seconds.
   Squares let you choose several options. Circles let you choose one.
 - Where the agent accepts your own words, you can write up to 4,096 bytes.
   Axio refuses likely credentials and hidden characters.

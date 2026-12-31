@@ -6,7 +6,8 @@ use super::interaction::draw;
 use super::launch::write;
 use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, stay};
-use crate::worktrees::setup::{Act, Change, Chooser};
+use crate::question::READ;
+use crate::worktrees::setup::{Act, Change, Chooser, SetUp};
 use crate::worktrees::steps::Steps;
 use crate::worktrees::switch::Worktrees;
 use crate::{activity, chats, worktrees};
@@ -495,5 +496,289 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let trash = PathBuf::from(std::env::var_os("AXIO_TRIAL_TRASH").unwrap());
     assert!(!made.exists() && trash.join("0 paint-the-buoys/wave.txt").is_file());
     kept(handle, cx, prompt);
+    EarlyKeys {
+        handle,
+        root: &root,
+        gate: root.with_file_name("gate"),
+        fails: root.with_file_name("fails"),
+        wrong: Vec::new(),
+    }
+    .run(cx)
+    .await;
     eprintln!("Worktree set-up passed.");
+}
+
+fn act_on_set_up(handle: WindowHandle<Axio>, cx: &mut AsyncApp, what: Act) {
+    let command = worktrees::Command::SetUpAct(what);
+    act(handle, cx, Command::Worktrees(command));
+}
+
+/// Keys right after the list of steps opened by itself, or right after its rows
+/// changed. A set-up ends once the gate is there, and only Cancel keeps the
+/// prompt from going out then.
+struct EarlyKeys<'a> {
+    handle: WindowHandle<Axio>,
+    root: &'a Path,
+    gate: PathBuf,
+    /// With this one there as well, it fails.
+    fails: PathBuf,
+    wrong: Vec<String>,
+}
+
+impl EarlyKeys<'_> {
+    fn read<T>(&self, cx: &AsyncApp, look: impl FnOnce(&Axio) -> T) -> T {
+        self.handle.read_with(cx, |app, _| look(app)).unwrap()
+    }
+
+    fn open(app: &Axio) -> bool {
+        let list = app.picker.as_ref();
+        list.is_some_and(|p| p.shown::<Steps>().is_some())
+    }
+
+    fn works(app: &Axio) -> bool {
+        let now = |s: &SetUp| s.steps().iter().any(|(_, word)| *word == "Now…");
+        app.setting_up.as_ref().is_some_and(now)
+    }
+
+    fn copies(app: &Axio) -> bool {
+        let step = ("Copy 1 ignored file".into(), "Now…");
+        let set_up = app.setting_up.as_ref();
+        set_up.is_some_and(|s| s.steps().contains(&step))
+    }
+
+    fn failed(app: &Axio) -> bool {
+        let stopped = |s: &SetUp| !s.running() && s.problem().is_some();
+        Self::open(app) && app.setting_up.as_ref().is_some_and(stopped)
+    }
+
+    fn chosen(&self, cx: &AsyncApp) -> String {
+        self.read(cx, |app| {
+            let list = app.picker.as_ref().unwrap();
+            list.entries[list.matches[list.selected]].label.clone()
+        })
+    }
+
+    fn keys(&self, cx: &mut AsyncApp, keys: &[&'static str]) {
+        for key in keys {
+            list_key(self.handle, cx, key);
+        }
+    }
+
+    /// Waits for new rows. No frame showed them before the time that this
+    /// returns: the last look without them, or `from`.
+    async fn since(
+        &self,
+        cx: &mut AsyncApp,
+        what: &str,
+        from: Instant,
+        done: impl Fn(&Axio) -> bool,
+    ) -> Instant {
+        let (start, mut since) = (Instant::now(), from);
+        loop {
+            let now = Instant::now();
+            if self.read(cx, &done) {
+                return since;
+            }
+            assert!(start.elapsed().as_secs() < 20, "waited too long: {what}");
+            since = now;
+            let wait = cx.background_executor().timer(Duration::from_millis(5));
+            wait.await;
+        }
+    }
+
+    /// Sends a prompt. Returns its folder, and since when the steps can be on
+    /// screen.
+    async fn send(&self, cx: &mut AsyncApp, prompt: &str) -> (PathBuf, Instant) {
+        act(self.handle, cx, Command::Chats(chats::Command::Show(1, 0)));
+        super::access::clear_draft(self.handle, cx);
+        let from = Instant::now();
+        let made = send(self.handle, cx, self.root, prompt).await;
+        let since = self.since(cx, "the steps", from, Self::open).await;
+        (made, since)
+    }
+
+    /// Only where a Return has to wait. One that comes later may count.
+    fn early(since: Instant) {
+        let took = since.elapsed();
+        assert!(took < READ, "too slow to be early: {took:?}");
+    }
+
+    /// Lets the set-up end after the keys. What they did not cancel goes on as
+    /// if nobody had pressed one.
+    async fn end(
+        &mut self,
+        cx: &mut AsyncApp,
+        what: &str,
+        (made, prompt): (&Path, &str),
+        cancels: bool,
+    ) {
+        let handle = self.handle;
+        let works = self.read(cx, Self::works);
+        eprintln!("{what}: cancelled {}", !works);
+        if works == cancels {
+            self.wrong.push(what.into());
+        }
+        std::fs::write(&self.gate, "").unwrap();
+        if works {
+            sent(handle, cx, made, prompt).await;
+        } else {
+            let over = |app: &Axio| app.setting_up.as_ref().is_none_or(|s| !s.running());
+            until(handle, cx, "the cancel", over).await;
+            says(handle, cx, "Cancelled.").await;
+            kept(handle, cx, prompt);
+            assert!(!self.read(cx, |app| app.projects.iter().any(|p| p.root == made)));
+            // It is still there if something was written into the folder.
+            act_on_set_up(handle, cx, Act::Leave);
+        }
+        std::fs::remove_file(&self.gate).unwrap();
+    }
+
+    async fn run(&mut self, cx: &mut AsyncApp) {
+        let handle = self.handle;
+        let waits = "until [ -e ../gate ]; do sleep 0.02; done; [ ! -e ../fails ]";
+        run_in_each(handle, cx, waits).await;
+
+        let prompt = "Sound the horn";
+        let (made, since) = self.send(cx, prompt).await;
+        draw(handle, cx);
+        self.keys(cx, &["enter"]);
+        Self::early(since);
+        let what = "Return right after the steps appeared";
+        if !self.read(cx, Self::open) {
+            self.wrong.push(format!("{what} closed them"));
+        }
+        self.end(cx, what, (&made, prompt), false).await;
+
+        let cases: [(&str, &[&'static str]); 2] = [
+            ("Haul the lines", &["down", "enter"]),
+            ("Stow the oars", &["c", "enter"]),
+        ];
+        for (prompt, keys) in cases {
+            let (made, since) = self.send(cx, prompt).await;
+            under_way(handle, cx).await;
+            self.keys(cx, keys);
+            let what = format!("{keys:?} after {:?}", since.elapsed());
+            self.end(cx, &what, (&made, prompt), true).await;
+        }
+        self.other_rows(cx).await;
+        self.copying_ends(cx).await;
+        self.fails_under_letters(cx).await;
+        assert!(self.wrong.is_empty(), "wrong: {:#?}", self.wrong);
+    }
+
+    /// Goes down to a row and presses Return, which has to wait.
+    fn waits(&mut self, cx: &mut AsyncApp, since: Instant, downs: usize, label: &str) -> bool {
+        draw(self.handle, cx);
+        self.keys(cx, &["down"; 2][..downs]);
+        assert_eq!(self.chosen(cx), label);
+        self.keys(cx, &["enter"]);
+        Self::early(since);
+        let waits = self.read(cx, Self::failed);
+        eprintln!("{label} right after a failure: waits {waits}");
+        if !waits {
+            self.wrong.push(format!("{label} right after a failure"));
+        }
+        waits
+    }
+
+    // A set-up that fails at once. Every failure shows new rows.
+    async fn other_rows(&mut self, cx: &mut AsyncApp) {
+        for file in [&self.fails, &self.gate] {
+            std::fs::write(file, "").unwrap();
+        }
+        let prompt = "Grease the winch";
+        let (made, from) = self.send(cx, prompt).await;
+        let since = self.since(cx, "the failure", from, Self::failed).await;
+        let from = Instant::now();
+        if self.waits(cx, since, 1, "Try again") {
+            kept(self.handle, cx, prompt);
+            act_on_set_up(self.handle, cx, Act::Again);
+        }
+        let what = "the second failure";
+        let since = self.since(cx, what, from, Self::failed).await;
+        if self.waits(cx, since, 2, "Start the agent anyway") {
+            kept(self.handle, cx, prompt);
+            act_on_set_up(self.handle, cx, Act::Leave);
+        } else {
+            sent(self.handle, cx, &made, prompt).await;
+        }
+        for file in [&self.fails, &self.gate] {
+            std::fs::remove_file(file).unwrap();
+        }
+    }
+
+    // Copying one file can be over before anybody sees it. Then this goes
+    // again. From the look at it until after the arrow nothing else runs.
+    async fn copying_ends(&mut self, cx: &mut AsyncApp) {
+        let handle = self.handle;
+        act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
+        choices(handle, cx).await;
+        let copy = Change::Copy(".env.local".into());
+        let copy = worktrees::Command::ChangeSetUp(copy);
+        act(handle, cx, Command::Worktrees(copy));
+        says(handle, cx, "get a copy of .env.local").await;
+        act(handle, cx, Command::CancelField);
+
+        for prompt in ["Furl the sails", "Coil the ropes", "Swab the deck"] {
+            let (made, _) = self.send(cx, prompt).await;
+            let copies = self.read(cx, Self::copies);
+            if copies {
+                self.keys(cx, &["down"]);
+                assert_eq!(self.chosen(cx), "Cancel the set-up");
+            }
+            under_way(handle, cx).await;
+            if copies {
+                self.keys(cx, &["enter"]);
+                let what = "Copying ends between an arrow to Cancel and Return";
+                return self.end(cx, what, (&made, prompt), true).await;
+            }
+            act_on_set_up(handle, cx, Act::Cancel);
+            let what = "Copying was over too soon, so this goes again";
+            self.end(cx, what, (&made, prompt), true).await;
+        }
+        panic!("copying was always over before the arrow");
+    }
+
+    // The letters find Cancel first, and the row that sends the prompt after
+    // that. The list has been there for long enough.
+    async fn fails_under_letters(&mut self, cx: &mut AsyncApp) {
+        let prompt = "Bail the skiff";
+        let (made, _) = self.send(cx, prompt).await;
+        under_way(self.handle, cx).await;
+        self.keys(cx, &["a", "n"]);
+        // The rows follow the letters a moment later.
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.chosen(cx) != "Cancel the set-up" {
+            assert!(
+                Instant::now() < end,
+                "the letters found {}",
+                self.chosen(cx)
+            );
+            let wait = cx.background_executor().timer(Duration::from_millis(5));
+            wait.await;
+        }
+        cx.background_executor().timer(READ).await;
+        let from = Instant::now();
+        for file in [&self.fails, &self.gate] {
+            std::fs::write(file, "").unwrap();
+        }
+        let since = self.since(cx, "the failure", from, Self::failed).await;
+        draw(self.handle, cx);
+        assert_eq!(self.chosen(cx), "Start the agent anyway");
+        self.keys(cx, &["enter"]);
+        Self::early(since);
+        let waits = self.read(cx, Self::failed);
+        eprintln!("The set-up fails between “an” and Return: waits {waits}");
+        if waits {
+            kept(self.handle, cx, prompt);
+            act_on_set_up(self.handle, cx, Act::Leave);
+        } else {
+            self.wrong
+                .push("The set-up fails between “an” and Return".into());
+            sent(self.handle, cx, &made, prompt).await;
+        }
+        for file in [&self.fails, &self.gate] {
+            std::fs::remove_file(file).unwrap();
+        }
+    }
 }

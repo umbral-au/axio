@@ -8,7 +8,9 @@ Press ⇧⌘F to search for a phrase in the current project. Axio looks
 in unsaved edits first. Use **Aa** and **Word** to [narrow the matches](#narrow-a-search).
 Use ↑ and ↓ to choose a line and Return to open it. The first matching
 occurrence on that line is selected. You can press Return before the
-search finishes. Changing either filter cancels a pending choice and
+search finishes, and right after ⇧⌘F. If you opened the search in another
+way, Return waits [a moment](chats.md#return-in-a-list-that-just-opened).
+Changing either filter cancels a pending choice and
 starts a new scan. Escape closes the search.
 
 - Use F4 and Shift+F4 or the arrows beside **Project results** to visit
@@ -42,7 +44,8 @@ path it couldn't read. A + after the count marks a partial list.
    minus and plus lines. Click a row or use ↑, ↓ and Return to exclude
    or include its entire file. **Find** takes you back to the query.
 3. Choose **Review** or press ⌘Return (Ctrl+Enter). Check the number of
-   edits and files. Press Return to apply. Escape takes you back to the
+   edits and files. Press Return to apply, which works once that has been
+   on screen for 0.7 seconds. Escape takes you back to the
    preview with your text and file choices intact. Press Escape again
    to cancel. Changing the text requires a fresh review.
 

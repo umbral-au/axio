@@ -2,7 +2,7 @@
 //! choice of a row are the same for all, in `picker.rs` and `ui/picker.rs`.
 use super::*;
 use gpui::Div;
-use std::{any::Any, borrow::Cow};
+use std::{any::Any, borrow::Cow, time::Instant};
 
 /// Where a list can add to the frame.
 #[derive(Clone, Copy, PartialEq)]
@@ -178,15 +178,49 @@ impl Picker {
             rows,
             row: None,
             restore: None,
+            early: Early::default(),
         }
     }
 
-    /// Goes on as another list, with the same rows, field and way back. The old
-    /// one has not closed. Nothing may be loading, since the answer for the old
-    /// list would reach this one.
-    pub fn replace_list(&mut self, list: impl List) {
-        debug_assert!(self.rows.loading.is_none());
-        self.list = Box::new(list);
+    /// Whether a Return that goes down now was meant for this list, with this
+    /// text in the field. What runs can end while somebody waits, so a row that
+    /// stops it only has to be theirs.
+    pub fn takes_return(&self, text: u64) -> bool {
+        let stops = || self.choice().is_some_and(|command| command.stops());
+        self.early.over(text, self.moved, Instant::now())
+            || self.early.used(text, self.moved) && stops()
+    }
+
+    /// As if somebody had read it, for trials of something else.
+    #[cfg(feature = "navigation-trial")]
+    pub fn read(&self) {
+        self.early.read();
+    }
+
+    /// Shows other rows in the same list, for the text in its field. The chosen
+    /// row stays chosen. If it is gone, Return waits again, since the next one
+    /// can still be meant for it.
+    pub fn show_others(&mut self, rows: Rows, text: &str, revision: u64) {
+        // The list can be behind its field.
+        self.search(text);
+        let label = |rows: &Rows, at: usize| {
+            let entry = *rows.matches.get(at)?;
+            Some(rows.entries[entry].label.clone())
+        };
+        let (chosen, moved) = (label(self, self.selected), self.moved);
+        self.rows = rows;
+        self.search(text);
+        let place = (0..self.matches.len()).find(|&at| label(self, at) == chosen);
+        match place {
+            Some(place) if moved => self.keep(place),
+            Some(place) => self.selected = place,
+            None => self.early = Early::new(Lifts::Nothing, revision),
+        }
+    }
+
+    /// Goes into every frame that shows it.
+    pub fn drawn(&self) {
+        self.early.drawn(Instant::now());
     }
 
     pub fn list(&self) -> &dyn List {
@@ -251,6 +285,7 @@ impl Axio {
         let end = || text.encode_utf16().count();
         self.field
             .set(text, field, caret.unwrap_or_else(end), "", cx);
+        self.wait_until_seen(early::asked_for(cx));
         self.update_picker(0, window, cx);
         if caret.is_none() && !text.is_empty() {
             self.field.select_all();
@@ -258,6 +293,37 @@ impl Axio {
         self.type_in_field(window, cx);
     }
 
+    /// Lets the open list go on as another one, with the same rows and way back.
+    /// The old one has not closed. Nothing may be loading, since the answer for
+    /// the old list would reach this one.
+    pub(crate) fn turn_into(
+        &mut self,
+        list: impl List,
+        text: &str,
+        lifts: Lifts,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        debug_assert!(picker.rows.loading.is_none());
+        let field = list.field();
+        picker.list = Box::new(list);
+        self.field
+            .set(text, field, text.encode_utf16().count(), "", cx);
+        self.wait_until_seen(lifts);
+    }
+
+    /// Starts the time before Return counts, for what the open list shows now
+    /// and the text it has.
+    pub(crate) fn wait_until_seen(&mut self, lifts: Lifts) {
+        if let Some(picker) = &mut self.picker {
+            picker.rows.moved = false;
+            picker.early = Early::new(lifts, self.field.revision());
+        }
+    }
+
+    /// For a list that comes by itself, after a check or because something ended.
     pub(crate) fn show_choice(
         &mut self,
         mut picker: Picker,
@@ -273,6 +339,7 @@ impl Axio {
         self.picker = Some(picker);
         self.field
             .set(text, field, text.encode_utf16().count(), "", cx);
+        self.wait_until_seen(Lifts::Nothing);
         window.focus(&self.field.view.focus_handle(cx), cx);
         // The native field attaches on the next frame.
         let this = cx.weak_entity();

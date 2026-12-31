@@ -223,6 +223,14 @@ pub(super) fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'st
         .unwrap();
 }
 
+/// As if the open list had been on screen for as long as Return waits for that.
+/// The trial of lists waits itself.
+pub fn read_list(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .read_with(cx, |app, _| app.picker.as_ref().unwrap().read())
+        .unwrap();
+}
+
 // A hidden Windows window defers its initial placement until shown. Size
 // the client area explicitly before testing wrapping and keyboard movement.
 pub(super) async fn prepare_viewport(
@@ -256,8 +264,9 @@ pub(super) async fn prepare_viewport(
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);
             eprintln!(
-                "Window viewport {:?}, initially {initial:?}",
-                w.viewport_size()
+                "Window viewport {:?}, initially {initial:?}, active {}",
+                w.viewport_size(),
+                w.is_window_active()
             );
         })
         .unwrap();

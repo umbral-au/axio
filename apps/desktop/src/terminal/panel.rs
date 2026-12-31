@@ -59,6 +59,8 @@ impl Axio {
     }
 
     pub fn send_keys(&mut self, input: &[u8], window: &mut Window, cx: &mut Context<Self>) {
+        // A Return that is still held must not run text that came without it.
+        self.work_mut().terminals.last_key = None;
         let submitted = outdates(Activity::Typed(input));
         self.project_mut().changes.stale |= submitted;
         if let Some(shell) = self.work_mut().shell_mut() {
@@ -109,6 +111,7 @@ impl Axio {
         self.grid_link = false;
         // Focus belongs to the window. A project switch can precede its blur event.
         for project in &mut self.projects {
+            project.work.terminals.last_key = None;
             if let Some(shell) = project.work.shell_mut() {
                 shell.selected.release();
                 shell.mark = Default::default();

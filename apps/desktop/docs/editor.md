@@ -49,7 +49,9 @@ If you press Return while Quick Open is scanning, it waits for the
 ranked list. Choose an open tab with the arrow keys to open it right
 away. Editing the query, moving the selection or closing the list
 cancels a pending Return.
-Press Return without typing to switch back to the previous open tab.
+Press Return without typing to switch back to the previous open tab. That
+works right after ⌘P. If you opened the list in another way, Return waits
+[a moment](chats.md#return-in-a-list-that-just-opened).
 Repeat to switch between two files. Quick Open remembers up to 32
 recently visited tabs per project in this window. Visiting a file leaves
 the tab order unchanged.

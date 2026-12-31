@@ -3,7 +3,9 @@
 use super::*;
 use prompt::send_key::{self, NewLine, SendMessage};
 
+mod follow;
 mod names;
+pub use follow::{follow, opens};
 pub use names::{named, said};
 
 // Tab belongs to the shell and to a file being edited. Everywhere else,

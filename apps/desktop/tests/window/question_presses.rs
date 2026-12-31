@@ -80,6 +80,7 @@ pub async fn presses(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut 
     presses.repeats(cx).await;
     presses.allows(cx).await;
     presses.chooses(cx).await;
+    presses.numbers(cx).await;
     presses.turn.leave(handle, cx);
     let wrong = presses.wrong;
     #[cfg(feature = "window-trial")]
@@ -268,13 +269,7 @@ impl Presses {
         for front in [false, true] {
             FRONT.set(front);
             self.handle
-                .update(cx, |app, w, cx| {
-                    app.switched_window(w, cx);
-                    // The trial's own window is never the active one.
-                    if front {
-                        app.back_from_another_app(w, cx);
-                    }
-                })
+                .update(cx, |app, w, cx| app.switched_window(w, cx))
                 .unwrap();
         }
         draw(self.handle, cx);
@@ -704,6 +699,35 @@ impl Presses {
         let stop = Command::Turns(turns::Command::AnswerQuestions(id, self.asked, 0, false));
         act(self.handle, cx, stop);
         self.finish("a choice", &send, cx).await;
+    }
+
+    // Nor does a number, which is a press of its own.
+    async fn numbers(&mut self, cx: &mut AsyncApp) {
+        let handle = self.handle;
+        let asked = Instant::now();
+        let send = self.ask(Kind::Question, cx).await;
+        let presses = |cx: &mut AsyncApp| {
+            tap(handle, cx, "2");
+            let second = |app: &Axio, _: &gpui::App| {
+                let (_, asked) = app.project().chat().agent.questions().unwrap();
+                asked.now().options[1].chosen
+            };
+            handle.read_with(cx, second).unwrap()
+        };
+        handle
+            .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
+            .unwrap();
+        draw(handle, cx);
+        too_early(asked);
+        let early = presses(cx);
+        ready(handle, cx).await;
+        let proper = presses(cx);
+        self.expect("A number, pressed at 500 ms", early, false);
+        self.expect("A number, then a proper press", proper, true);
+        let id = self.turn_id(cx);
+        let stop = Command::Turns(turns::Command::AnswerQuestions(id, self.asked, 0, false));
+        act(handle, cx, stop);
+        self.finish("a number", &send, cx).await;
     }
 
     fn turn_id(&self, cx: &AsyncApp) -> u64 {
