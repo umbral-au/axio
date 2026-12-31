@@ -24,6 +24,14 @@ impl List for Name {
         "Rename terminal".into()
     }
 
+    fn value_field(&self) -> bool {
+        true
+    }
+
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Rename")
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (29, "Terminal name")
     }

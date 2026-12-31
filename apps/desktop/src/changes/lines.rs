@@ -10,6 +10,10 @@ impl List for Lines {
         "Jump to changed line".into()
     }
 
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Go")
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (16, "Search changed lines")
     }

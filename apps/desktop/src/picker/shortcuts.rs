@@ -142,6 +142,9 @@ fn scope(context: &str) -> &str {
         "Page" => "Page in place of the chat",
         "FollowUps" => "Follow-up picker",
         "ChatField" => "Chat field",
+        "PullRequest" => "Pull request",
+        "AnswerField" => "Reply field",
+        "!Picker && !AnswerField" => "Outside lists and reply fields",
         "VoicePrompt" => "Voice prompt",
         "Holding" => "While holding to speak",
         "SpaceKey" => "Prompt",
@@ -226,4 +229,27 @@ fn shortcuts_cover_the_keymap_and_never_execute_a_match() {
     }
     sift(&mut list, "impossible shortcut");
     assert!(list.matches.is_empty());
+}
+
+#[test]
+fn shortcut_scopes_are_names_a_reader_knows() {
+    let rows = Shortcuts::rows(true);
+    let internal: std::collections::BTreeSet<_> = rows
+        .entries
+        .iter()
+        .map(|e| e.label.split_once(" · ").unwrap().1)
+        .filter(|scope| {
+            scope.contains(['!', '&', '|'])
+                || scope
+                    .as_bytes()
+                    .windows(2)
+                    .any(|pair| pair[0].is_ascii_lowercase() && pair[1].is_ascii_uppercase())
+        })
+        .collect();
+    assert!(internal.is_empty(), "{internal:?}");
+    assert!(
+        rows.entries
+            .iter()
+            .any(|e| e.label == "Cancel field · Pull request")
+    );
 }

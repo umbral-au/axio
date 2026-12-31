@@ -98,6 +98,10 @@ impl List for Chooser {
         "Set up new worktrees".into()
     }
 
+    fn value_field(&self) -> bool {
+        true
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (34, "What new worktrees get")
     }

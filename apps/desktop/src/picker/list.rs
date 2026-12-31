@@ -69,6 +69,10 @@ pub trait List: Any {
     fn returns(&self) -> Option<&'static str> {
         Some("↵  Open")
     }
+    /// Only for drawing the field and its keyboard hints.
+    fn value_field(&self) -> bool {
+        self.writes()
+    }
     /// Whether its text is something a person writes rather than looks for.
     /// Nothing takes the place of such a list by itself, even while it is empty,
     /// and dismissing it clears the text. Another list in its place doesn't.
@@ -223,6 +227,17 @@ impl Picker {
         self.early.drawn(Instant::now());
     }
 
+    pub(crate) fn hints(&self) -> (bool, Option<&'static str>) {
+        let value = self.list().value_field();
+        let select = self.matches.len() > usize::from(value);
+        let enter = if value || select {
+            self.list().returns()
+        } else {
+            None
+        };
+        (select, enter)
+    }
+
     pub fn list(&self) -> &dyn List {
         &*self.list
     }
@@ -366,4 +381,17 @@ impl Axio {
             });
         });
     }
+}
+
+#[test]
+fn only_a_value_field_offers_return_without_matches() {
+    let mut menu = Picker::commands(true);
+    menu.search("zzzzzz");
+    assert!(menu.matches.is_empty());
+    assert_eq!(menu.hints(), (false, None));
+    menu.search("new");
+    assert_eq!(menu.hints(), (true, Some("↵  Run")));
+    let commit = Picker::with(crate::changes::CommitMessage::default(), Rows::default());
+    assert!(commit.list().value_field());
+    assert_eq!(commit.hints(), (false, Some("↵  Review staged files")));
 }

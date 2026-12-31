@@ -7,7 +7,9 @@ For the full list of key bindings, see [Shortcuts](terminal.md#shortcuts).
 Press ⇧⌘P on Mac or Ctrl+Shift+P on Windows and Linux to open **Commands**.
 The first row is **Open project…** on the scratchpad and **New chat**
 in a project. Type to search all commands, including those beyond the first
-80 results. Use ↑ and ↓ to select a result, Return to run it or Escape to
+80 results. With no matches, Escape takes you back. Fields where you
+write a name or a message show what Return does, such as **Rename**
+or **Review staged files**. Use ↑ and ↓ to select a result, Return to run it or Escape to
 go back. Tab and ⇧Tab also
 step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.

@@ -11,8 +11,8 @@
 [Commands]
 title: Commands
 keys: Picker
-field: Search commands, one line
-count: Showing 80 of …
+field: Search commands, one line, search / ↵  Run
+count: 80 of … · Type to filter
 qq: No matches / Try a shorter search or clear the field.
 
 [Settings]
@@ -25,7 +25,7 @@ qq: 0
 [Shortcuts]
 title: Keyboard shortcuts
 keys: Picker
-field: Search keyboard shortcuts, one line
+field: Search keyboard shortcuts, one line, search / read only
 count: 1 of …
 qq: No matches / Try a shorter search or clear the field.
 
@@ -39,14 +39,14 @@ qq: 0
 [Recent projects]
 title: Recent projects
 keys: Picker
-field: Search recent projects, one line
+field: Search recent projects, one line, search / ↵  Open
 count: No matches / No recent projects yet.
 qq: No matches / No recent projects yet.
 
 [Quick open]
 title: Quick open
 keys: Picker
-field: File name or path, optional line and column, one line
+field: File name or path, optional line and column, one line, search / ↵  Open
 reading: Looking for files…
 count: 1 of 3
 qq: No matches / Try a shorter search or clear the field.
@@ -54,7 +54,7 @@ qq: No matches / Try a shorter search or clear the field.
 [A path for the prompt]
 title: Insert file path
 keys: Picker DraftPicker
-field: File name or path, optional line and column, one line
+field: File name or path, optional line and column, one line, search / ↵  Insert name only
 reading: Looking for files…
 count: 1 of 3
 qq: No matches / Try a shorter search or clear the field.
@@ -62,14 +62,14 @@ qq: No matches / Try a shorter search or clear the field.
 [Search in the project]
 title: Find in project
 keys: Picker ProjectFind
-field: Find text in project, one line
+field: Find text in project, one line, search / ↵  Open
 count: nothing / Search visible files and unsaved edits in this project.
 qq: No matches / Try another phrase on one line, up to 1 KiB.
 
 [Search in the project, with a match]
 title: Find in project
 keys: Picker ProjectFind
-field: Find text in project, one line
+field: Find text in project, one line, search / ↵  Open
 reading: Searching…
 count: 1 of 3
 qq: No matches / Try another phrase on one line, up to 1 KiB.
@@ -77,7 +77,7 @@ qq: No matches / Try another phrase on one line, up to 1 KiB.
 [Worktrees to open]
 title: Switch Git worktree
 keys: Picker
-field: Branch, folder or commit, one line
+field: Branch, folder or commit, one line, search / ↵  Open
 reading: Checking worktrees…
 count: 1 of 1
 qq: No matches / Try a shorter search or clear the field.
@@ -85,7 +85,7 @@ qq: No matches / Try a shorter search or clear the field.
 [Worktrees to remove]
 title: Remove Git worktree
 keys: Picker
-field: Branch, folder or commit, one line
+field: Branch, folder or commit, one line, search / ↵  Review
 reading: Checking worktrees…
 count: No matches / No worktree to remove. Axio never removes the main folder.
 qq: No matches / No worktree to remove. Axio never removes the main folder.
@@ -93,7 +93,7 @@ qq: No matches / No worktree to remove. Axio never removes the main folder.
 [What new worktrees get]
 title: Set up new worktrees
 keys: Picker
-field: What new worktrees get, one line
+field: What new worktrees get, one line, value / ↵  Choose
 reading: Reading choices…
 count: No matches / Git ignores no single file here. Type the path of an ignored file, or a command such as npm install.  @unix
 count: No matches / Git ignores no single file here. Type the path of an ignored file.  @windows
@@ -103,7 +103,7 @@ qq: No matches / No ignored file with this name. Type its path in the main folde
 [A new worktree: its start]
 title: Start worktree from
 keys: Picker
-field: Local branch, one line
+field: Local branch, one line, search / ↵  Choose
 reading: Reading branches…
 count: 1 of 2
 qq: No matches / Try a shorter search or clear the field.
@@ -111,14 +111,14 @@ qq: No matches / Try a shorter search or clear the field.
 [A new worktree: its name]
 title: New branch name
 keys: Picker
-field: New branch name, one line
+field: New branch name, one line, value / ↵  Review
 count: nothing / Name the new branch. Git will use the same name for a folder beside this project.
 qq: nothing
 
 [A branch to compare with]
 title: Compare with local branch
 keys: Picker
-field: Local branch, one line
+field: Local branch, one line, search / ↵  Compare
 reading: Reading branches…
 count: 1 of 1
 qq: No matches / Try a shorter search or clear the field.
@@ -126,7 +126,7 @@ qq: No matches / Try a shorter search or clear the field.
 [Commits]
 title: Recent commits
 keys: Picker
-field: Commit title, date or ID, one line
+field: Commit title, date or ID, one line, search / ↵  Review
 reading: Reading commits…
 count: 1 of 1
 qq: No matches / No match in the most recent 100 commits. Search by title, date or ID.
@@ -134,139 +134,139 @@ qq: No matches / No match in the most recent 100 commits. Search by title, date 
 [Changed lines]
 title: Jump to changed line
 keys: Picker
-field: Search changed lines, one line
+field: Search changed lines, one line, search / ↵  Go
 count: 1 of 1
 qq: No matches / Try a shorter search or clear the field.
 
 [A commit]
 title: Commit staged changes
 keys: Picker
-field: Commit message, one line
+field: Commit message, one line, value / ↵  Review staged files
 count: Local only / Enter a one-line commit message. You’ll review the files before committing.
 qq: Local only
 
 [A new file]
 title: New file
 keys: Picker
-field: New file path, one line
+field: New file path, one line, value / ↵  Create
 count: nothing / Enter a file name or a project path in an existing folder.
 qq: nothing
 
 [A new folder]
 title: New folder
 keys: Picker
-field: New folder path, one line
+field: New folder path, one line, value / ↵  Create
 count: nothing / Enter a folder name or a path inside an existing folder.
 qq: nothing
 
 [Another name for a file]
 title: Rename or move file
 keys: Picker
-field: New path for this file, one line
+field: New path for this file, one line, value / ↵  Review move
 count: nothing / Enter a new name, or a project path in an existing folder.
 qq: nothing
 
 [Dictation words]
 title: Dictation words
 keys: Picker
-field: Dictation words, many lines
+field: Dictation words, many lines, value / ↵  Apply
 count: Type a name, or what is heard = what to write / Add a name the way you write it, such as Seabreeze. If it is heard as something else, write both: sea breeze = Seabreeze.
 qq: Type a name, or what is heard = what to write
 
 [A name for a terminal]
 title: Rename terminal
 keys: Picker
-field: Terminal name, one line
+field: Terminal name, one line, value / ↵  Rename
 count: Up to 24 characters · Clear to reset
 qq: Up to 24 characters · Clear to reset
 
 [A line to go to]
 title: Go to line and column
 keys: Picker
-field: Line and optional column, one line
+field: Line and optional column, one line, value / ↵  Go
 count: nothing
 qq: nothing / Enter a line or a line and column, such as 42 or 42:8.
 
 [Symbols]
 title: Go to symbol in file
 keys: Picker
-field: Search symbols in this file, one line
+field: Search symbols in this file, one line, search / ↵  Go
 count: 1 of 2
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, with no turn yet]
 title: Activity
 keys: Picker
-field: Search activity, one line
+field: Search activity, one line, search / ↵  Open
 count: No matches / No agent turns in this window yet.
 qq: No matches / No agent turns in this window yet.
 
 [Activity, with one queued]
 title: Activity
 keys: Picker
-field: Search activity, one line
+field: Search activity, one line, search / ↵  Open
 count: 1 of 1
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, running]
 title: Activity
 keys: Picker
-field: Search activity, one line
+field: Search activity, one line, search / ↵  Open
 count: No matches / No agents are running.
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, to review]
 title: Activity
 keys: Picker
-field: Search activity, one line
+field: Search activity, one line, search / ↵  Open
 count: No matches / Nothing needs you.
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, unread]
 title: Activity
 keys: Picker
-field: Search activity, one line
+field: Search activity, one line, search / ↵  Open
 count: No matches / All replies have been read.
 qq: No matches / Try a shorter search or clear the field.
 
 [Activity, failed]
 title: Activity
 keys: Picker
-field: Search activity, one line
+field: Search activity, one line, search / ↵  Open
 count: No matches / No failed or blocked turns.
 qq: No matches / Try a shorter search or clear the field.
 
 [Chats for the draft, with one chat]
 title: Move draft to another chat
 keys: Picker DraftPicker
-field: Search chats, one line
+field: Search chats, one line, search / ↵  Move draft
 count: No matches / Open another idle chat with an empty prompt in this project.
 qq: No matches / Open another idle chat with an empty prompt in this project.
 
 [Chats for the draft, with two chats]
 title: Move draft to another chat
 keys: Picker DraftPicker
-field: Search chats, one line
+field: Search chats, one line, search / ↵  Move draft
 count: 1 of 1
 qq: No matches / Try a shorter search or clear the field.
 
 [Follow-ups, with none]
 title: Queued follow-ups
 keys: Picker FollowUps
-field: Search queued follow-ups, one line
+field: Search queued follow-ups, one line, search / ↵  Load draft
 count: No matches / No queued follow-ups in this chat.
 qq: No matches / No queued follow-ups in this chat.
 
 [Follow-ups, with one]
 title: Queued follow-ups
 keys: Picker FollowUps
-field: Search queued follow-ups, one line
+field: Search queued follow-ups, one line, search / ↵  Load draft
 count: 1 of 1
 qq: No matches / Try a shorter search or clear the field.
 
 [Models]
 title: Model for this chat
 keys: Picker
-field: Search choices for this chat, one line
+field: Search choices for this chat, one line, search / ↵  Choose
 count: 1 of …
 qq: No matches / Try a shorter search or clear the field.

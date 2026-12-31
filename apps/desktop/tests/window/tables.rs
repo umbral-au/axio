@@ -570,7 +570,16 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             if ["Commands", "Shortcuts", "Models"].contains(name)
                 && let Some(end) = count.find(" of ")
             {
-                count.replace_range(end + 4.., "…");
+                let rest = count.find(" · ").unwrap_or(count.len());
+                count.replace_range(end + 4..rest, "…");
+            }
+            let (select, enter) = list.hints();
+            if list.matches.is_empty() {
+                assert!(!select, "{name} offers to select nothing");
+                let value = list.list().value_field();
+                assert_eq!(enter.is_some(), value, "Return without rows in {name}");
+            } else {
+                assert_eq!(enter, list.list().returns(), "Return in {name}");
             }
             (list.loading.is_some(), count + &empty)
         };
@@ -589,7 +598,7 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                     .unwrap_or_else(|| panic!("no list for {name}: {}", app.notice.text));
                 let field = app.field.raw.borrow();
                 format!(
-                    "title: {}\nkeys: {}\nfield: {}, {}\n",
+                    "title: {}\nkeys: {}\nfield: {}, {}, {} / {}\n",
                     app.picker_title(list),
                     Axio::picker_keys(list),
                     field.name,
@@ -598,6 +607,12 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                     } else {
                         "many lines"
                     },
+                    if list.list().value_field() {
+                        "value"
+                    } else {
+                        "search"
+                    },
+                    list.list().returns().unwrap_or("read only"),
                 )
             })
             .unwrap();

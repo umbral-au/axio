@@ -25,6 +25,16 @@ impl Axio {
             _ if picker.pending_open.is_some() => picker.list().pending().to_owned(),
             _ if let Some(own) = &own => own.to_string(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
+            n if n > picker.matches.len()
+                && picker.shown::<crate::picker::Commands>().is_some() =>
+            {
+                let shown = picker.matches.len();
+                if self.text_size.percent() > 100 {
+                    format!("{shown} of {n}")
+                } else {
+                    format!("{shown} of {n} · Type to filter")
+                }
+            }
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
             n => format!("{} of {n}", picker.selected + 1),
@@ -50,6 +60,7 @@ impl Axio {
         let count = self.picker_count(picker);
         let list = picker.list();
         let returns = list.returns();
+        let (select, enter) = picker.hints();
         let mut results = column()
             .id("picker-results")
             .track_scroll(&picker.scroll)
@@ -95,6 +106,13 @@ impl Axio {
             let hint = own.unwrap_or(hint);
             let glyph = if commands {
                 crate::picker::Commands::icon(&e.command)
+            } else if returns.is_none() {
+                None
+            } else if list.value_field() {
+                e.command
+                    .of()
+                    .map(|own| own.icon())
+                    .filter(|icon| !matches!(icon, Icon::Search))
             } else {
                 Some(e.command.of().map_or(Icon::Search, |own| own.icon()))
             };
@@ -255,7 +273,7 @@ impl Axio {
                             .border_color(FOCUS_RING)
                             .rounded(px(9.))
                             .bg(SURFACE_INPUT)
-                            .child(icon(Icon::Search))
+                            .when(!list.value_field(), |s| s.child(icon(Icon::Search)))
                             .child(
                                 div()
                                     .flex_1()
@@ -283,15 +301,17 @@ impl Axio {
                                     .gap(px(18.))
                                     .border_t_1()
                                     .border_color(BORDER_DEFAULT)
-                                    .child(muted("↑ ↓  Select"))
-                                    .when_some(returns, |s, word| s.child(muted(word)))
-                                    .child(muted(if returns.is_some() {
+                                    .when(select, |s| s.child(muted("↑ ↓  Select")))
+                                    .when_some(enter, |s, word| s.child(muted(word)))
+                                    .child(muted(if !select && enter.is_none() {
+                                        "Esc"
+                                    } else if returns.is_some() {
                                         "Esc  Cancel"
                                     } else {
                                         "Esc  Close"
                                     }))
                                     .child(div().flex_1())
-                                    .map(|s| add(Place::Foot, s, cx))
+                                    .when(select || enter.is_some(), |s| add(Place::Foot, s, cx))
                                     .when(picker.partial, |s| {
                                         s.child(muted("Partial list").text_color(STATUS_WARNING_FG))
                                     }),

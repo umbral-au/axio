@@ -88,6 +88,13 @@ impl List for Worktrees {
         .into()
     }
 
+    fn returns(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Switch => "↵  Open",
+            Self::Remove => "↵  Review",
+        })
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (24, "Branch, folder or commit")
     }
