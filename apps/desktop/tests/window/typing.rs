@@ -276,7 +276,8 @@ impl Typing {
     /// reads.
     async fn reads_only_itself(&mut self, cx: &mut AsyncApp) {
         let toggle = || Command::Files(files::Command::Toggle);
-        for anew in [false, true] {
+        for opened in ["once", "anew", "anew before a frame"] {
+            let anew = opened != "once";
             self.beside(cx);
             if anew {
                 act(self.handle, cx, toggle());
@@ -285,10 +286,16 @@ impl Typing {
             self.key(SIDEBAR, cx);
             assert_eq!(self.now(cx).dock, "none");
             self.key(SIDEBAR, cx);
-            if anew {
+            if opened == "anew" {
                 self.open("one.txt", cx);
             }
-            act(self.handle, cx, toggle());
+            self.focus(cx, |app, w, cx| {
+                if opened == "anew before a frame" {
+                    let open = files::Command::Open("one.txt".into());
+                    app.act(Command::Files(open), w, cx);
+                }
+                app.act(toggle(), w, cx);
+            });
             assert_eq!(self.now(cx).dock, "another pane");
             let reading = Rc::new(());
             let kept = Rc::downgrade(&reading);
@@ -301,7 +308,7 @@ impl Typing {
                 .unwrap();
             self.wait(400, cx).await;
             let kept = kept.upgrade().is_some();
-            let what = format!("A pane finishes what it reads, opened anew: {anew}");
+            let what = format!("A pane finishes what it reads, opened {opened}");
             self.expect(cx, &what, kept);
             self.handle
                 .update(cx, |app, _, _| app.project_mut().file_scan = None)
@@ -324,7 +331,21 @@ impl Typing {
         assert_eq!(self.now(cx).dock, "none");
         let away = self.handle.update(cx, bars).unwrap() == (false, false);
         self.expect(cx, "Find and Replace go with the file", away);
+        // The last letters in its field can still be on their way.
+        let look = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
+            app.find.field.set("reef", (6, "Find"), 4, "", cx);
+            app.update_find(0);
+            (app.document.selection().is_none(), app.free(w))
+        };
+        let (still, free) = self.handle.update(cx, look).unwrap();
+        self.expect(cx, "Find selects nothing in a file that is away", still);
+        self.expect(cx, "It keeps no notification waiting", free);
         self.key(SIDEBAR, cx);
+        let counted = |app: &mut Axio, _: &mut Window, _: &mut Context<Axio>| {
+            app.find.count.contains('1') && app.document.selection().is_none()
+        };
+        let counted = self.handle.update(cx, counted).unwrap();
+        self.expect(cx, "Find has counted once the file is back", counted);
         let back = self.handle.update(cx, bars).unwrap() == (true, true);
         self.expect(cx, "Find and Replace come back with it", back);
 
@@ -620,6 +641,38 @@ impl Typing {
         came.get()
     }
 
+    /// The project that shows once another one is closed has what is on disk.
+    async fn closes(&mut self, cx: &mut AsyncApp) {
+        self.beside(cx);
+        self.open("two.txt", cx);
+        self.wait(300, cx).await;
+        assert_eq!(self.now(cx).file, "reef two\n");
+        let root = self
+            .handle
+            .update(cx, |app, w, cx| {
+                let root = app.project().root.clone();
+                assert!(app.open(&root.join("bay"), w, cx));
+                root
+            })
+            .unwrap();
+        self.draw(cx);
+        std::fs::write(root.join("two.txt"), "reef five\n").unwrap();
+        let close = chats::Command::CloseProject;
+        act(self.handle, cx, Command::Chats(close));
+        super::access::answer(self.handle, cx, 1).await;
+        let shown = |app: &Axio| app.project().root == root && app.project().editing();
+        until(self.handle, cx, "the first project", shown).await;
+        for _ in 0..50 {
+            if self.now(cx).file == "reef five\n" {
+                break;
+            }
+            self.wait(20, cx).await;
+        }
+        let fresh = self.now(cx).file == "reef five\n";
+        self.expect(cx, "The file is read once the other project closed", fresh);
+        std::fs::write(root.join("two.txt"), "reef two\n").unwrap();
+    }
+
     async fn insert_path(&mut self, cx: &mut AsyncApp) {
         for narrow in [true, false] {
             self.beside(cx);
@@ -684,6 +737,7 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     typing.projects(cx).await;
     typing.returns(cx).await;
     typing.insert_path(cx).await;
+    typing.closes(cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     typing.conversation(cx).await;
     typing.question(&mut turn, cx).await;

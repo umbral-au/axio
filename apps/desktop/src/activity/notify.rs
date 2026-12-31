@@ -647,7 +647,7 @@ impl Axio {
 
     // Whether another chat can open without ending anything the user does,
     // and all from the last window is there.
-    fn free(&self, window: &Window) -> bool {
+    pub(crate) fn free(&self, window: &Window) -> bool {
         let text = self.field.text();
         let types = self.picker.as_ref().is_some_and(|p| p.holds(&text))
             || (self.input.is_some() && !text.is_empty())
