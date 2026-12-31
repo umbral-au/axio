@@ -55,6 +55,9 @@ Widen the window or hide the sidebar to see both. **Unsplit terminal**
 keeps both tabs running. Opening a new tab or switching to a third
 one also leaves the split view. Closing a pane selects its partner.
 
+Holding Return to choose a terminal in Commands does not run a line that
+you pasted there. Let go and press Return again to run it.
+
 Composed text stays in the terminal input preview until committed.
 Moving focus away cancels the composition. At a Unix shell prompt,
 Ctrl or Alt with ← or → moves by word. In a foreground program,

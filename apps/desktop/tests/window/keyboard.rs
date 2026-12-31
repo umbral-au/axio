@@ -164,22 +164,41 @@ impl Kept {
                     let hidden = app.project().dock.is_some() && app.compact(w);
                     let safe = if hidden { "window" } else { "conversation" };
                     assert_eq!(place, Some(safe), "{after}, {pressed}");
-                    assert_eq!(&Self::now(app), self, "{after}");
                     assert!(!app.confirming, "{after}");
                 })
                 .unwrap();
+            self.stays(handle, cx, after, pressed).await;
         }
     }
 
+    // The shell writes its line again whenever the terminal gets another height,
+    // and the line is gone for a moment. Only that is waited for, and after Return
+    // also what a command would say late.
+    async fn stays(
+        &self,
+        handle: WindowHandle<Axio>,
+        cx: &mut AsyncApp,
+        after: &str,
+        pressed: bool,
+    ) {
+        let mut now = handle.read_with(cx, |app, _| Self::now(app)).unwrap();
+        assert_eq!(now.draft, self.draft, "{after}");
+        assert_eq!(now.file, self.file, "{after}");
+        if now.shell != self.shell || pressed && now.shell.is_some() {
+            now = settled(handle, cx).await;
+        }
+        assert_eq!(&now, self, "{after}");
+    }
+
     // Whoever clicks goes on writing.
-    fn writes_on(&self, handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
+    async fn writes_on(&self, handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: &str) {
         handle
             .update(cx, |app, w, cx| {
                 assert!(!app.document.focused(w, cx), "{after}: in the file");
                 assert!(app.editor.focused(w, cx), "{after}");
-                assert_eq!(&Self::now(app), self, "{after}");
             })
             .unwrap();
+        self.stays(handle, cx, after, false).await;
     }
 }
 
@@ -324,7 +343,7 @@ async fn answers(
         if tabs.is_some() {
             kept.harmless(handle, cx, "answered with a key").await;
         } else {
-            kept.writes_on(handle, cx, "answered with a click");
+            kept.writes_on(handle, cx, "answered with a click").await;
         }
         number += 1;
     }
@@ -360,7 +379,7 @@ async fn answers(
             if key {
                 kept.harmless(handle, cx, name).await;
             } else {
-                kept.writes_on(handle, cx, name);
+                kept.writes_on(handle, cx, name).await;
             }
             number += 1;
         }
@@ -655,7 +674,7 @@ async fn at_once(
             enter(handle, cx, down);
         }
         let after = format!("Return right after a click, a question: {asks}");
-        kept.writes_on(handle, cx, &after);
+        kept.writes_on(handle, cx, &after).await;
         until(handle, cx, "no card", asked(None)).await;
         let no = json!({"request":number,"allow":false});
         assert_eq!(turn.answer(number), Some(no));
@@ -753,7 +772,8 @@ async fn asked_again(
             kept.harmless(handle, cx, "allowed with a screen reader")
                 .await;
         } else {
-            kept.writes_on(handle, cx, "allowed with a second click");
+            kept.writes_on(handle, cx, "allowed with a second click")
+                .await;
         }
         let yes = json!({"request":number,"allow":true});
         assert_eq!(turn.answer(number), Some(yes));
@@ -899,7 +919,7 @@ async fn shell(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: &mut Turn, m
             }
             let after = format!("{how} beside a terminal");
             if how == "a click" {
-                kept.writes_on(handle, cx, &after);
+                kept.writes_on(handle, cx, &after).await;
             } else {
                 kept.harmless(handle, cx, &after).await;
             }

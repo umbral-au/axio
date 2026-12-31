@@ -611,7 +611,9 @@ impl Axio {
                     return;
                 }
                 if let Some(bytes) = app.work().shell().and_then(|t| t.key_bytes(&e.keystroke)) {
+                    let key = app.work_mut().terminals.last_key.take();
                     app.send_keys(&bytes, window, cx);
+                    app.work_mut().terminals.last_key = key;
                     cx.stop_propagation();
                 }
             }))
