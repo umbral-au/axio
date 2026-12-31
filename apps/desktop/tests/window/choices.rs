@@ -213,16 +213,37 @@ fn drag(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: u8, height: f32) {
     assert_eq!(on_disk()["sidebar"], before as u64 + 40);
 }
 
+/// Nothing can be written in this folder until it goes, also if a check fails.
+#[cfg(unix)]
+struct Locked<'a>(&'a std::path::Path);
+
+#[cfg(unix)]
+impl<'a> Locked<'a> {
+    fn new(folder: &'a std::path::Path) -> Self {
+        let locked = Self(folder);
+        locked.allow(0o500).unwrap();
+        locked
+    }
+
+    fn allow(&self, mode: u32) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(self.0, PermissionsExt::from_mode(mode))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        let _ = self.allow(0o700);
+    }
+}
+
 // Every window writes a choice once. What it could not write stays in this
 // window only, because another one may have chosen since.
 #[cfg(unix)]
 async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    use std::os::unix::fs::PermissionsExt;
     let data = data_dir().unwrap();
     let folder = data.join("desktop/preferences");
-    let allow = |folder: &std::path::Path, mode| {
-        std::fs::set_permissions(folder, PermissionsExt::from_mode(mode)).unwrap();
-    };
     let problem = |cx: &mut AsyncApp, start: &str| {
         let said = handle
             .read_with(cx, |app, _| app.notice.problem.clone())
@@ -250,7 +271,7 @@ async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         answer(handle, cx, choice).await;
     }
     std::fs::create_dir(&folder).unwrap();
-    allow(&folder, 0o500);
+    let locked = Locked::new(&folder);
     act(handle, cx, Command::LargerText);
     problem(cx, text);
     // The first choice counts in this window, although it is in no file.
@@ -261,7 +282,7 @@ async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert_eq!((copied.percent(), app.text_size.percent()), (120, 130));
         })
         .unwrap();
-    allow(&folder, 0o700);
+    drop(locked);
     // Nobody ever chose in this file, so it takes all the sizes on screen.
     act(handle, cx, signals());
     problem(cx, "");
@@ -272,7 +293,7 @@ async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     );
 
     let folder = folder.join("local");
-    allow(&folder, 0o500);
+    let locked = Locked::new(&folder);
     act(handle, cx, Command::LargerText);
     act(handle, cx, Command::LargerText);
     act(handle, cx, signals());
@@ -280,7 +301,7 @@ async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         cx,
         "Axio couldn’t keep the text size and background signals. ",
     );
-    allow(&folder, 0o700);
+    drop(locked);
     assert_eq!(on_disk(), kept);
     // Another choice is kept, and this one still isn't.
     act(handle, cx, signals());
@@ -295,9 +316,9 @@ async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert_eq!(on_disk(), now);
     problem(cx, "");
 
-    allow(&folder, 0o500);
+    let locked = Locked::new(&folder);
     reset(handle, cx).await;
-    allow(&folder, 0o700);
+    drop(locked);
     problem(cx, "Axio couldn’t reset your settings for its next start. ");
     assert_eq!(on_disk(), now);
     // Another window chooses what Return does, and another build mutes.
@@ -308,13 +329,13 @@ async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     now["quiet"] = true.into();
     assert_eq!(on_disk(), now);
     problem(cx, "Axio couldn’t reset your settings for its next start. ");
-    // This window has the defaults already, and the file gets them now.
+    // This window has the defaults already, and the file gets them now. This
+    // build has no spoken replies, so they stay muted.
     reset(handle, cx).await;
     problem(cx, "");
     now["text_percent"] = 100.into();
     now["quiet"] = false.into();
     now["return_new_line"] = false.into();
-    now["muted"] = (!cfg!(feature = "voice-local")).into();
     assert_eq!(on_disk(), now);
 }
 
