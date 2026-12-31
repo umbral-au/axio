@@ -7,7 +7,7 @@ use crate::keys::hint;
 use crate::project::Dock;
 use crate::runner::stand_in::{Turn, act, until};
 use crate::{changes, chats, files, find, prompt, settings};
-use gpui::{AnyWindowHandle, Focusable, Pixels, Size, px, size};
+use gpui::{AnyWindowHandle, Context, Focusable, Keystroke, Pixels, Size, Window, px, size};
 use serde_json::json;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -110,7 +110,7 @@ impl Typing {
     fn focus(
         &self,
         cx: &mut AsyncApp,
-        put: impl FnOnce(&mut Axio, &mut gpui::Window, &mut gpui::Context<Axio>),
+        put: impl FnOnce(&mut Axio, &mut Window, &mut Context<Axio>),
     ) {
         self.handle.update(cx, put).unwrap();
         self.draw(cx);
@@ -191,28 +191,66 @@ impl Typing {
         self.expect(cx, "The file is back when the window grew", back);
     }
 
-    /// The frame on screen takes clicks until the next one is there. "Save
-    /// copy…" beside the file must not take the draft, which is empty here and
-    /// would say so.
-    async fn clicks_too_soon(&mut self, cx: &mut AsyncApp) {
-        self.beside(cx);
-        let file = Rc::new(Cell::new(None));
-        let mark = file.clone();
-        let watch = |_: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+    /// Makes the window narrow, and does this once in the same event, before
+    /// any frame can show it.
+    async fn before_a_frame(
+        &self,
+        cx: &mut AsyncApp,
+        does: impl Fn(&mut Axio, &mut Window, &mut Context<Axio>) + 'static,
+    ) {
+        let done = Cell::new(false);
+        let watch = |_: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
             cx.observe_window_bounds(w, move |app, w, cx| {
-                if app.compact(w) && mark.get().is_none() {
-                    app.act(Command::Files(files::Command::CopyTo), w, cx);
-                    mark.set(Some(app.notice.problem.take().is_none()));
+                if app.compact(w) && !done.replace(true) {
+                    does(app, w, cx);
                 }
             })
         };
         let watch = self.handle.update(cx, watch).unwrap();
         self.wide(NARROW, cx).await;
         drop(watch);
-        let right = file.get() == Some(true);
-        self.expect(cx, "A click before the next frame gets the file", right);
+        self.draw(cx);
+    }
+
+    /// The frame on screen takes clicks and keys until the next one is there.
+    async fn too_soon(&mut self, cx: &mut AsyncApp) {
+        let before = self.beside(cx);
+        self.before_a_frame(cx, |_, w, cx| {
+            w.defer(cx, |w, cx| {
+                w.dispatch_keystroke(Keystroke::parse("t").unwrap(), cx);
+            });
+        })
+        .await;
+        let now = self.now(cx);
+        let kept = now.chat && now.draft == "t" && now.file == before.file;
+        self.expect(cx, "A letter before the next frame", kept);
         self.wide(self.size.width.into(), cx).await;
         self.draw(cx);
+
+        // "Save copy…" beside the file must not take the draft. That is empty
+        // here, and Axio would say so.
+        self.beside(cx);
+        self.focus(cx, |app, w, cx| app.focus_surface(w, cx));
+        self.key("x", cx);
+        self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
+        let before = self.now(cx);
+        let file = Rc::new(Cell::new(false));
+        let mark = file.clone();
+        self.before_a_frame(cx, move |app, w, cx| {
+            app.act(Command::Files(files::Command::CopyTo), w, cx);
+            mark.set(app.notice.problem.take().is_none());
+        })
+        .await;
+        self.expect(
+            cx,
+            "A click before the next frame gets the file",
+            file.get(),
+        );
+        self.wide(self.size.width.into(), cx).await;
+        self.draw(cx);
+        let now = self.now(cx);
+        let kept = before.file.contains('x') && now == before;
+        self.expect(cx, "Nothing is lost after that click", kept);
     }
 
     /// Nothing but the pane itself keeps what was typed right before.
@@ -263,7 +301,7 @@ impl Typing {
     /// Find and Replace for the file go away and come back with it.
     async fn finds_in_file(&mut self, cx: &mut AsyncApp) {
         self.beside(cx);
-        let bars = |app: &mut Axio, _: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+        let bars = |app: &mut Axio, _: &mut Window, cx: &mut Context<Axio>| {
             let find = app.find_bar(px(700.), px(40.), cx).is_some();
             (find, app.replace_bar(px(40.), cx).is_some())
         };
@@ -401,7 +439,7 @@ impl Typing {
         self.beside(cx);
         self.focus(cx, |app, w, cx| w.focus(&app.card.choices, cx));
         self.key(SIDEBAR, cx);
-        let on = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+        let on = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
             app.has_chat(w) && app.card.choices.contains_focused(w, cx)
         };
         let kept = self.handle.update(cx, on).unwrap();
@@ -410,7 +448,7 @@ impl Typing {
         turn.says(json!({"type":"request.withdrawn","request":1}));
         turn.says(keyboard::command(2));
         until(self.handle, cx, "the command", keyboard::asked(Some(2))).await;
-        let on = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+        let on = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
             app.has_chat(w) && app.card.buttons.contains_focused(w, cx)
         };
         // With room for both, and without.
@@ -624,7 +662,7 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     };
     typing.sidebar(cx).await;
     typing.resized(cx).await;
-    typing.clicks_too_soon(cx).await;
+    typing.too_soon(cx).await;
     typing.last_letter(cx).await;
     typing.reads_again(cx).await;
     typing.reads_only_itself(cx).await;
