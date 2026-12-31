@@ -104,8 +104,10 @@ Previous file ({⇧⌘[|Ctrl+Shift+[}) = PreviousFile, with more open
 Close file ({⌥⌘W|Ctrl+Alt+W}) = CloseFile, with more open
 lagoon-tables (Project) = Project
 Show terminal ({⌘J|Ctrl+J}) = Terminal, only in a project
+Wrap editor lines (Look) = VisitSetting, only in a project
 Recover draft… = RecoverDraft, only in a project
 Recover draft… = RecoverDraft, only in the scratchpad
+Wrap editor lines (Look) = VisitSetting, only in the scratchpad
 
 [Settings in a project, with the terminal open]
 [Chat]

@@ -10,8 +10,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       Search all sections. Offer one row per available action in Commands,
       using the state when the list opens. Start with opening a project on
       the scratchpad and a new chat in a project. Keep shortcuts available.
-      Change text size, toggle the sidebar or line wrapping and reset the
-      window layout directly. Open shortcuts, worktree setup, recovery, names
+      Change text size, toggle the sidebar and reset the window layout
+      directly. Change line wrapping in the editor or go to the setting
+      when the editor is hidden. Open shortcuts, worktree setup, recovery, names
       and pins there. Stop a running turn with the menu’s question.
       Keep the search and keyboard on a switch as its value changes.
       Ask the system and the disk for values when the page opens, when the
@@ -39,8 +40,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   check chat values, provider dialogs, permissions, zoom limits and that
   resetting settings asks first. [Command tests](../../../apps/desktop/src/picker/commands/tests.rs)
   check names, icons, availability and search results with and without a
-  running turn and queued messages. A search for another action cannot
-  select a send, deletion or removal by default. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
+  running turn and queued messages. They check each prefix of send, delete,
+  remove, names and pins. The first three letters can select that action.
+  Searching for a different action keeps those rows out of first place. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
   checks a held Return, the question and cancelling it. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands and checks its spoken label.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks

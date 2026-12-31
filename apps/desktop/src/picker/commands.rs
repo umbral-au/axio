@@ -36,9 +36,7 @@ impl Commands {
         };
         Some(match command {
             c if c.stops() => Icon::Stop,
-            Command::Shortcuts => return None,
-            Command::LargerText => Icon::Up,
-            Command::SmallerText => Icon::Down,
+            Command::Shortcuts | Command::LargerText | Command::SmallerText => return None,
             Command::DefaultText
             | Command::ResetLayout
             | Command::Chats(Chat::Refresh | Chat::LoadSaved(_)) => Icon::Reload,
@@ -87,29 +85,31 @@ impl Commands {
     }
 
     // A fuzzy match can make “stop” find “Send next queued follow-up”.
-    // Only let the action's own verb select it, even after matching an alias.
+    // Keep the best ordinary match until the first word identifies an action.
     pub(super) fn select_first(hits: &mut Vec<(u8, usize)>, entries: &[Entry], query: &str) {
-        let word = query.split_whitespace().next();
-        let safe = |&(_, i): &(u8, usize)| {
-            let entry = &entries[i];
-            match entry.command {
-                Command::Chats(chats::Command::ChatOrganization) => {
-                    matches!(word, Some("delete" | "names" | "pins"))
-                }
+        let word = query.split_whitespace().next().unwrap_or_default();
+        let mut first = None;
+        for (at, &(_, i)) in hits.iter().enumerate() {
+            let names: &[&str] = match entries[i].command {
+                Command::Chats(chats::Command::ChatOrganization) => &["delete", "names", "pins"],
                 Command::Prompt(prompt::Command::SendQueued)
-                | Command::Worktrees(
-                    worktrees::Command::Send
-                    | worktrees::Command::Remove
-                    | worktrees::Command::RemoveThis,
-                )
-                | Command::Files(files::Command::Delete)
-                | Command::Chats(chats::Command::Delete | chats::Command::RemoveProject) => {
-                    word == entry.searchable.split_whitespace().next()
+                | Command::Worktrees(worktrees::Command::Send) => &["send"],
+                Command::Worktrees(worktrees::Command::Remove | worktrees::Command::RemoveThis)
+                | Command::Chats(chats::Command::RemoveProject) => &["remove"],
+                Command::Files(files::Command::Delete) | Command::Chats(chats::Command::Delete) => {
+                    &["delete"]
                 }
-                _ => true,
+                _ => {
+                    first.get_or_insert(at);
+                    continue;
+                }
+            };
+            if word.len() >= 3 && names.iter().any(|name| name.starts_with(word)) {
+                first = Some(at);
+                break;
             }
-        };
-        if let Some(first) = hits.iter().position(safe) {
+        }
+        if let Some(first) = first {
             hits[..=first].rotate_right(1);
         } else {
             hits.clear();
@@ -117,13 +117,16 @@ impl Commands {
     }
 
     pub(super) fn rank(entry: &Entry, query: &str) -> Option<u8> {
-        let old: &[&str] = match entry.command {
+        let old: &[&str] = match &entry.command {
             Command::Sidebar => &["toggle sidebar"],
             Command::Terminal(terminal::Command::Toggle) => &["toggle terminal"],
             Command::Files(files::Command::Toggle) => &["toggle files"],
             Command::Changes(changes::Command::Toggle) => &["toggle changes"],
             Command::Files(files::Command::QuickOpen) => &["quick open file"],
             Command::Files(files::Command::ToggleWrap) => &["toggle line wrapping", "word wrap"],
+            Command::Settings(settings::Command::Visit(name)) if name == "Wrap editor lines" => {
+                &["toggle line wrapping", "word wrap"]
+            }
             Command::Chats(chats::Command::Search) => &["find chat", "search chats and prompts"],
             Command::Activity(activity::Command::List) => &["agent activity"],
             Command::Activity(activity::Command::Filter(Filter::All)) => &["activity: search"],
@@ -770,7 +773,15 @@ impl Rows {
     pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
         for section in sections {
             for setting in section.rows {
-                // A direct action owns its row, even when it is unavailable.
+                // Wrapping is still a preference when there is no editor to change.
+                if matches!(setting.command, Command::Files(files::Command::ToggleWrap))
+                    && self
+                        .entries
+                        .iter()
+                        .any(|e| matches!(e.command, Command::Files(files::Command::ToggleWrap)))
+                {
+                    continue;
+                }
                 if matches!(
                     setting.command,
                     Command::Sidebar
@@ -781,7 +792,6 @@ impl Rows {
                         | Command::DefaultText
                         | Command::Shortcuts
                         | Command::ResetLayout
-                        | Command::Files(files::Command::ToggleWrap)
                         | Command::Chats(chats::Command::ChatOrganization)
                         | Command::Worktrees(worktrees::Command::SetUp)
                         | Command::Prompt(

@@ -18,6 +18,9 @@ The list shows what you can do when you open it. For example, **Save all files**
 appears when you have unsaved edits and **Actual size (100%)** appears
 when you change the text size. A shortcut still works when its row is
 hidden. Older names such as “Toggle sidebar” still find the new row.
+To put a send, delete or remove action first, type at least the first
+three letters of its name. You can also find **Delete names and pins…**
+by typing “names” or “pins”.
 
 A click on a result that brings Axio back from another app only shows the
 window. Click it once more to run it. A result that stops something, such as
@@ -29,9 +32,10 @@ window. Click it once more to run it. A result that stops something, such as
 Press ⌘, on Mac or Ctrl+, on Windows and Linux. Type in the search field
 to look across every section. Press ↓ or Return to focus the first match,
 then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
-back to search. In **Commands**, text size, the sidebar and line wrapping
-change immediately. Search for **Wrap editor lines**, **Show sidebar** or
-**Hide sidebar**. **Reset window layout** restores the default pane sizes,
+back to search. In **Commands**, text size, **Show sidebar** and **Hide sidebar**
+take effect immediately. **Wrap editor lines** changes wrapping directly
+when the editor is visible. Otherwise it takes you to the setting in **Look**.
+**Reset window layout** restores the default pane sizes,
 sidebar and text size immediately. **Reset settings…** takes you to Settings.
 Keyboard shortcuts, worktree setup, recovery, names and
 pins open there too. Other settings take you to their row.

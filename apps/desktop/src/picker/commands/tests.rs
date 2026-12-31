@@ -343,6 +343,8 @@ fn the_magnifier_only_means_search() {
         );
     }
     assert!(Commands::icon(&Command::Shortcuts).is_none());
+    assert!(Commands::icon(&Command::LargerText).is_none());
+    assert!(Commands::icon(&Command::SmallerText).is_none());
     let edit = crate::search::replace::Action::Review(Arc::new(()));
     assert!(!matches!(
         Commands::icon(&Command::ProjectSearch(crate::search::Command::Edit(edit))),
@@ -550,4 +552,57 @@ fn a_lone_fuzzy_match_cannot_make_return_send_a_follow_up() {
         menu.choice(),
         Some(Command::Prompt(prompt::Command::SendQueued))
     ));
+}
+
+#[test]
+fn three_letters_of_an_action_select_it_but_fewer_only_show_it() {
+    let root = project::fixture();
+    for state in 0..16 {
+        let mut p = Project::open(&root).unwrap();
+        if state & 1 != 0 {
+            p.select("README.md").unwrap();
+            p.dock = Some(Dock::Editor);
+        }
+        if state & 2 != 0 {
+            p.chat_mut().agent.session = Some("saved".into());
+        }
+        if state & 4 != 0 {
+            p.chat_mut().note = "Check the harbour".into();
+            p.chat_mut().queue().unwrap();
+        }
+        p.organization_unavailable = state & 8 != 0;
+        let mut list = Picker::commands_for(1, &p);
+        for verb in ["send", "delete", "remove", "names", "pins"] {
+            let target = |e: &Entry| match verb {
+                "names" | "pins" => {
+                    matches!(e.command, Command::Chats(chats::Command::ChatOrganization))
+                }
+                _ => e.searchable.starts_with(verb),
+            };
+            let offered: Vec<_> = list
+                .entries
+                .iter()
+                .enumerate()
+                .filter_map(|(i, e)| target(e).then_some(i))
+                .collect();
+            if offered.is_empty() {
+                continue;
+            }
+            for end in 1..=verb.len() {
+                let query = &verb[..end];
+                list.search(query);
+                assert!(
+                    offered.iter().all(|i| list.matches.contains(i)),
+                    "{query} in {state}"
+                );
+                let first = &list.entries[list.matches[0]];
+                assert_eq!(
+                    target(first),
+                    end >= 3,
+                    "{query} in {state}: {}",
+                    first.label
+                );
+            }
+        }
+    }
 }

@@ -39,7 +39,11 @@ pub(super) fn check_links(app: &Axio) {
                     Command::Sidebar | Command::Wider | Command::Narrower |
                     Command::ResetLayout | Command::DefaultText | Command::LargerText | Command::SmallerText |
                     // These have an entry of their own in Commands.
-                    Command::Shortcuts | Command::Files(crate::files::Command::ToggleWrap) |
+                    Command::Files(crate::files::Command::ToggleWrap) => {
+                        label(&e.command) == label(&row.command)
+                            || matches!(&e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label)
+                    }
+                    Command::Shortcuts |
                     Command::Prompt(prompt::Command::DraftRecovery) |
                     Command::Worktrees(worktrees::Command::SetUp) |
                     Command::Chats(chats::Command::ChatOrganization) |
@@ -57,9 +61,6 @@ pub(super) fn check_links(app: &Axio) {
                     !app.project().history.loading && row.value != "None saved"
                 }
                 Command::LargerText | Command::SmallerText => row.enabled,
-                Command::Files(crate::files::Command::ToggleWrap) => {
-                    app.project().editing() && !app.project().review && !app.work().expanded
-                }
                 _ => true,
             };
             assert_eq!(

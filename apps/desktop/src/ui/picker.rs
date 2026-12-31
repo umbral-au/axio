@@ -303,9 +303,7 @@ impl Axio {
                                     .border_color(BORDER_DEFAULT)
                                     .when(select, |s| s.child(muted("↑ ↓  Select")))
                                     .when_some(enter, |s, word| s.child(muted(word)))
-                                    .child(muted(if !select && enter.is_none() {
-                                        "Esc"
-                                    } else if returns.is_some() {
+                                    .child(muted(if returns.is_some() {
                                         "Esc  Cancel"
                                     } else {
                                         "Esc  Close"

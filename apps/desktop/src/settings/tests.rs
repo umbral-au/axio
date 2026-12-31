@@ -243,7 +243,11 @@ fn a_search_finds_a_row_by_each_name_that_it_can_have() {
 
 #[test]
 fn renamed_settings_do_not_add_a_second_way_to_run_a_command() {
-    let mut menu = picker::Picker::commands(true);
+    let root = project::fixture();
+    let mut project = Project::open(&root).unwrap();
+    project.select("README.md").unwrap();
+    project.dock = Some(Dock::Editor);
+    let mut menu = picker::Picker::commands_for(1, &project);
     let mut section = Section::new("Look");
     for (label, cmd) in [
         ("Text size", Command::DefaultText),
@@ -264,4 +268,45 @@ fn renamed_settings_do_not_add_a_second_way_to_run_a_command() {
     let before = menu.entries.len();
     menu.rows.link_settings(vec![section]);
     assert_eq!(menu.entries.len(), before);
+}
+
+#[test]
+fn wrapping_visits_look_only_when_the_editor_is_unavailable() {
+    let root = project::fixture();
+    let mut project = Project::open(&root).unwrap();
+    for editor in [false, true] {
+        if editor {
+            project.select("README.md").unwrap();
+            project.dock = Some(Dock::Editor);
+        }
+        let mut menu = picker::Picker::commands_for(1, &project);
+        let mut section = Section::new("Look");
+        section.add(
+            "Wrap editor lines",
+            "",
+            "",
+            Command::Files(files::Command::ToggleWrap),
+        );
+        menu.rows.link_settings(vec![section]);
+        for query in ["wrap editor lines", "toggle line wrapping", "word wrap"] {
+            menu.search(query);
+            assert_eq!(
+                menu.entries
+                    .iter()
+                    .filter(|e| e.label == "Wrap editor lines")
+                    .count(),
+                1
+            );
+            if editor {
+                assert!(matches!(
+                    menu.choice(),
+                    Some(Command::Files(files::Command::ToggleWrap))
+                ));
+            } else {
+                assert!(
+                    matches!(menu.choice(), Some(Command::Settings(settings::Command::Visit(s))) if s == "Wrap editor lines")
+                );
+            }
+        }
+    }
 }
