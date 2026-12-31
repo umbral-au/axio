@@ -7,6 +7,10 @@ use super::commands::{self, Name, Spec};
 use super::pickers::Picker;
 use super::{Session, jobs, palette, status, undo};
 
+/// The rows of a window that a command's output cannot have: its title, the
+/// editor and the lines around it.
+const FRAME: usize = 8;
+
 /// The command menu's state beside a draft that starts with `/`.
 #[derive(Default)]
 pub(super) struct Menu {
@@ -259,13 +263,15 @@ impl Session {
     /// Lists the commands in the transcript.
     fn show_help(&mut self) {
         let id = self.transcript.output("Commands");
-        let cols = usize::from(self.inline.size().cols).saturating_sub(2);
-        self.transcript.append(id, &commands::help_within(cols));
+        let mut rows = usize::from(self.inline.size().rows).saturating_sub(FRAME);
         if matches!(self.backend, Backend::None) {
-            self.transcript.append(id, "\n\n");
+            rows = rows.saturating_sub(SETUP_HELP.lines().count() + 1);
             self.transcript
                 .append(id, &crate::launcher::hint(SETUP_HELP));
+            self.transcript.append(id, "\n\n");
         }
+        let help = commands::help_within(self.output_cols(), rows);
+        self.transcript.append(id, &help);
         self.transcript.finish(id, Outcome::Done);
     }
 }

@@ -61,6 +61,45 @@ fn an_account_that_cannot_be_read_is_not_called_signed_out() {
     close(session);
 }
 
+#[test]
+fn the_command_menu_says_how_many_commands_there_are() {
+    let workspace = Workspace::new();
+    let mut session = session(&workspace, 80, true);
+    session.type_until(b"/", " of 28 · ");
+    let first = session.visible();
+    assert!(first.contains("1–"), "{first}");
+    // The numbers follow the choice down the list.
+    session.type_until(&b"\x1b[6~".repeat(8), "–28 of 28 · ");
+    // A list that shows whole needs no numbers.
+    session.type_until(b"\x15/re", "/reasoning");
+    session.until("a short list", |s| {
+        !s.contains(" of ") && s.contains("Enter")
+    });
+    session.resize(40, 24);
+    session.type_until(b"\x15/", " of 28 · ");
+    session.shows("Esc hide");
+    session.type_until(b"\x03", "Ask Axio");
+    close(session);
+}
+
+#[test]
+fn help_leaves_the_commands_to_start_with_on_the_screen() {
+    for script in [true, false] {
+        let workspace = Workspace::new();
+        let mut session = session(&workspace, 80, script);
+        session.type_until(b"/help\r", "Close this session and return to the shell");
+        let screen = session.visible();
+        for command in ["/help", "/model [ID]", "/provider [NAME]", "/new", "/exit"] {
+            assert!(screen.contains(command), "{command} is gone:\n{screen}");
+        }
+        // Every command is still listed, above.
+        for command in ["/inspect", "/theme [NAME]", "/queue [ACTION]"] {
+            session.shows(command);
+        }
+        close(session);
+    }
+}
+
 /// The words between two texts, row by row as the window shows them, so a
 /// word that a row's end cuts in two counts as two.
 fn words(session: &mut Session, from: &str, to: &str) -> String {

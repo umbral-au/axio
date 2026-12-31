@@ -99,6 +99,22 @@ fn help_lists_every_command_with_its_arguments_and_summary() {
 }
 
 #[test]
+fn help_ends_with_the_commands_to_start_with_when_it_does_not_fit() {
+    assert_eq!(super::help_within(80, COMMANDS.len()), help());
+    let short = super::help_within(80, COMMANDS.len() - 1);
+    let words: Vec<&str> = short
+        .lines()
+        .map(|line| line.split(' ').next().unwrap())
+        .collect();
+    let core = &words[words.len() - super::CORE..];
+    assert_eq!((core[0], *core.last().unwrap()), ("/help", "/exit"));
+    // Nothing is left out, and the rest keeps its order above.
+    let mut sorted: Vec<&str> = short.lines().collect();
+    sorted.rotate_right(super::CORE);
+    assert_eq!(sorted.join("\n"), help());
+}
+
+#[test]
 fn the_documentation_names_every_command() {
     let documented = include_str!("../../../../docs/commands.txt");
     assert_eq!(documented, format!("{}\n", help()));
@@ -107,7 +123,7 @@ fn the_documentation_names_every_command() {
 #[test]
 fn narrow_help_keeps_each_word_whole_and_preserves_every_summary() {
     for cols in [32, 48, 62, 80] {
-        let lines = super::help_within(cols);
+        let lines = super::help_within(cols, 100);
         assert!(
             lines.lines().all(|line| axio_term::width(line) <= cols),
             "{lines}"

@@ -7,12 +7,18 @@ use super::{
     wording,
 };
 use axio_runtime::files::mention;
-use axio_term::{Colour, Cursor, Drawn, Span, Style, Work};
+use axio_term::{Colour, Cursor, Drawn, Span, Style, Work, width as cells};
 use std::io::{self, Write};
 use std::time::Instant;
 
 type Rows = Vec<Vec<(String, Style)>>;
-const MENU_HINT: &str = "↑ ↓ choose · Tab completes · Enter runs · Esc hides";
+/// The keys of the command menu, from the longest line to the shortest.
+const MENU_HINTS: [&str; 4] = [
+    "↑ ↓ choose · Tab completes · Enter runs · Esc hides",
+    "↑↓ pick · Enter run · Esc hide",
+    "Enter run · Esc hide",
+    "Esc hide",
+];
 
 impl Session {
     /// Lays out the footer, then draws.
@@ -576,13 +582,16 @@ impl Session {
                     (format!("  {}", spec.summary), DIM),
                 ]);
             }
-            let hint = if cols >= MENU_HINT.chars().count() {
-                MENU_HINT
-            } else {
-                "↑↓ pick · Enter run · Esc hide"
-            };
             if room_for_menu >= 2 {
-                above.push(vec![(hint.into(), DIM)]);
+                let last = specs.len().min(first + room);
+                let place = if last - first < specs.len() {
+                    format!("{}–{last} of {} · ", first + 1, specs.len())
+                } else {
+                    String::new()
+                };
+                let fits = |hint: &&str| cells(&place) + cells(hint) <= cols;
+                let hint = MENU_HINTS.into_iter().find(fits).unwrap_or("Esc hide");
+                above.push(vec![(format!("{place}{hint}"), DIM)]);
             }
         } else if room_for_menu > 0
             && let Some(value) = self.completion()

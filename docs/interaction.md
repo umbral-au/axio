@@ -222,9 +222,12 @@ editor, nothing is sent, and the closest known command is named. A first
 word with another `/`, such as `/usr/bin/env`, is an ordinary prompt.
 While a draft is `/` and the start of a name, a menu lists the matching
 commands: ↑ and ↓ choose, Tab completes, Enter runs and Esc hides it.
+When there are more than fit, the line below says so, such as `1–8 of 28`.
 Tab also fills a unique layout, saved profile, theme, composer, activity
 or appearance shortcut prefix at the end of the draft. Enter applies it.
-The [command reference](commands.txt) matches `/help`. During a turn,
+The [command reference](commands.txt) matches `/help`, which puts the
+commands to start with last when the list is longer than the window, so
+they stay in sight. During a turn,
 `/help`, `/status`, `/usage`, `/config`, `/permissions`, `/inspect`, `/jobs`, `/tasks`, `/queue` and
 `/stop` run immediately. Other commands, including `/exit`, wait in
 the editor for you to submit again.
