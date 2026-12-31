@@ -709,6 +709,32 @@ mod tests {
         assert_eq!(keys.down, Down::New);
     }
 
+    /// The other of the two went down before what it would answer. It repeats only
+    /// once the first came up, and can come up right after that.
+    #[test]
+    fn a_second_enter_that_is_still_down_answers_nothing() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = x11();
+        keys.down("enter", at(0));
+        keys.down("enter", at(300));
+        // A click opens the question.
+        keys.meets_mouse();
+        keys.up("enter", at(400));
+        assert_eq!(keys.tap, None, "the first of the two answered");
+        keys.down("enter", at(800));
+        assert_eq!(keys.down, Down::Unsure);
+        keys.up("enter", at(810));
+        assert_eq!(keys.tap, None, "a repeat of the second one answered");
+        assert!(!keys.pressed);
+        // The next press is new, and so is one with nothing before it.
+        for mut keys in [keys, x11()] {
+            keys.down("enter", at(3000));
+            keys.up("enter", at(3080));
+            assert_eq!(keys.tap, Some(at(3000)), "a new press was lost");
+        }
+    }
+
     /// X11 doesn't tell a key that was down before from a new press.
     #[test]
     fn a_return_after_the_window_came_back_waits_for_proof() {
