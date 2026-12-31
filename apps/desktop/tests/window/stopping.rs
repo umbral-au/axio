@@ -960,9 +960,18 @@ async fn words_go_with_the_turn(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     over_at_once(handle, cx, turn);
     let turn = Turn::new(handle, "review", cx);
     told(handle, cx, STOPPING);
-    wait(cx, 200).await;
-    assert!(is(handle, cx, works) && is(handle, cx, target) != first);
-    told(handle, cx, "");
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (now, said) = is(handle, cx, |app| (target(app), app.notice.text.clone()));
+        if now.is_some() && now != first && said.is_empty() {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "after 10 s: turn {now:?} follows {first:?}, and Axio says {said:?}"
+        );
+        wait(cx, 5).await;
+    }
     ends(handle, cx, turn).await;
     told(handle, cx, "");
 
