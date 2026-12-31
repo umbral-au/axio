@@ -2,6 +2,7 @@
 //! gets to it until the list closes. Then it goes on as before.
 use super::interaction::{click, draw};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::keys::hint;
 use crate::runner::stand_in::{Turn, act};
 use crate::runner::{drawn, drawn_below, drawn_each, press};
 use crate::theme::TextSize;
@@ -207,7 +208,14 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
         .unwrap();
     page.commands("Settings", cx);
 
-    super::settings_page::search(handle, cx, "sidebar");
+    list_key(handle, cx, hint("cmd-f", "ctrl-f"));
+    handle
+        .update(cx, |app, _, cx| {
+            let search = &app.settings_page().unwrap().search;
+            search.set("sidebar", settings::SEARCH, 7, "", cx);
+        })
+        .unwrap();
+    draw(handle, cx);
     page.parts = [
         SECTION.into(),
         row("Reset window layout"),
