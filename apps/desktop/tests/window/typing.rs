@@ -7,7 +7,7 @@ use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::keys::hint;
 use crate::project::Dock;
 use crate::runner::stand_in::{Turn, act, until};
-use crate::{chats, files, find, prompt, settings};
+use crate::{changes, chats, files, find, prompt, settings};
 use gpui::{AnyWindowHandle, Focusable, Pixels, Size, px, size};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -329,6 +329,20 @@ impl Typing {
         self.key(SIDEBAR, cx);
         let none = self.now(cx).dock == "none";
         self.expect(cx, "Nothing comes back once a pane was closed", none);
+
+        // Two shortcuts can come before a frame shows what the first one did.
+        self.beside(cx);
+        self.focus(cx, |app, w, cx| {
+            app.act(Command::Sidebar, w, cx);
+            app.act(Command::Changes(changes::Command::Toggle), w, cx);
+        });
+        let now = self.now(cx);
+        let front = !now.chat && now.dock == "another pane";
+        self.expect(
+            cx,
+            "A pane opened right after the sidebar is in front",
+            front,
+        );
 
         self.beside(cx);
         self.focus(cx, |app, w, cx| app.focus_surface(w, cx));
