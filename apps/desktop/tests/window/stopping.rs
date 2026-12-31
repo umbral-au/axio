@@ -792,9 +792,46 @@ async fn from_appkit(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 // Whoever gets to Stop with the keyboard, or chooses it in the menu, is asked.
+// A held Return from the read-only list must not choose Stop, even once the
+// user has found the row. A new press asks the same question as the menu.
+async fn stop_in_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    act(handle, cx, Command::Shortcuts);
+    key(handle, cx, "enter", Some(false));
+    act(handle, cx, Command::Commands);
+    handle
+        .update(cx, |app, w, cx| {
+            app.field.set("stop", (8, "Search commands"), 4, "", cx);
+            app.update_picker(0, w, cx);
+            assert!(matches!(
+                app.picker.as_ref().unwrap().choice(),
+                Some(Command::Turns(turns::Command::Stop))
+            ));
+        })
+        .unwrap();
+    draw(handle, cx);
+    crate::runner::read_list(handle, cx);
+    key(handle, cx, "enter", Some(true));
+    assert!(!asks(handle, cx, ASKS));
+    if cx.update(|cx| cx.compositor_name()) == "X11" {
+        key(handle, cx, "enter", Some(false));
+        assert!(!asks(handle, cx, ASKS));
+    }
+    key(handle, cx, "enter", None);
+    assert!(is(handle, cx, works));
+    wait(cx, 150).await;
+    list_key(handle, cx, "enter");
+    next_question(handle, cx, ASKS).await;
+    list_key(handle, cx, "escape");
+    wait_for_answer(handle, cx).await;
+    assert!(is(handle, cx, works));
+    assert_eq!(is(handle, cx, |app| app.field.text()), "stop");
+    list_key(handle, cx, "escape");
+}
+
 async fn asks_first(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     write(handle, cx, DRAFT).await;
     let turn = begins(handle, cx).await;
+    stop_in_commands(handle, cx).await;
     for way in ["enter", "space", "menu"] {
         to_stop(handle, cx);
         let before = all(handle, cx).await;

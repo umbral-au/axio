@@ -10,7 +10,8 @@ step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.
 A click on a result that brings Axio back from another app only shows the
 window. Click it once more to run it. A result that stops something, such as
-**Stop pull request work**, runs at once.
+**Stop pull request work**, runs at once. While a turn runs, choose
+**Stop turn…** to see the same question as the menu. Escape cancels.
 
 ## Find a setting
 

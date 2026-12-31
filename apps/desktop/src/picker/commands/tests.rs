@@ -359,3 +359,48 @@ fn the_magnifier_only_means_search() {
         Some(Icon::Chat)
     ));
 }
+
+fn running_project(root: &std::path::Path) -> Project {
+    let mut p = Project::open(root).unwrap();
+    // No engine. The turn stays active until Axio reads its result.
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .arg("--list")
+        .env_clear()
+        .env("AXIO_DIR", root.join("data"))
+        .current_dir(root);
+    p.chat_mut()
+        .agent
+        .start(
+            command,
+            agent::Mode::ReadOnly,
+            String::new(),
+            "Read the tide table",
+        )
+        .unwrap();
+    p
+}
+
+#[test]
+fn stop_is_the_menu_action_for_a_live_turn_only() {
+    let root = project::fixture();
+    let live = running_project(&root);
+    for (p, running) in [(&live, true), (&Project::default(), false)] {
+        let mut menu = Picker::commands_for(1, p);
+        menu.search("stop");
+        assert_eq!(
+            matches!(menu.choice(), Some(Command::Turns(turns::Command::Stop))),
+            running
+        );
+        assert_eq!(
+            menu.entries.iter().filter(|e| e.command.stops()).count(),
+            usize::from(running)
+        );
+        if running {
+            let row = &menu.entries[menu.matches[0]];
+            assert_eq!(row.label, "Stop turn…");
+            assert!(matches!(Commands::icon(&row.command), Some(ui::Icon::Stop)));
+            assert_eq!(row.hint, keys::hint("⌘.", "Ctrl+."));
+        }
+    }
+}

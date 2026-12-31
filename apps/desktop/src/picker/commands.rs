@@ -209,6 +209,13 @@ impl Commands {
             ),
         ];
         if project != 0 {
+            if p.chat().agent.target().is_some() {
+                choices.push((
+                    "Stop turn…",
+                    keys::hint("⌘.", "Ctrl+."),
+                    Command::Turns(turns::Command::Stop),
+                ));
+            }
             choices.push(terminal::toggle(!page && p.work.panel));
             choices.splice(
                 0..0,
