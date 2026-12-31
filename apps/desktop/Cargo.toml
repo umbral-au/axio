@@ -21,7 +21,7 @@ axio-protocol = { path = "../../crates/axio-protocol" }
 axio-term = { path = "../../crates/axio-term" }
 axio-worktrees = { path = "../../crates/axio-worktrees" }
 dictation = { path = "dictation" }
-libloading = { version = "0.8.9", optional = true }
+libloading = { version = "0.9.1", optional = true }
 serde_json = "1"
 sha2 = "0.11"
 # GPUI brings this version along. Only the formats that people paste or drop.
