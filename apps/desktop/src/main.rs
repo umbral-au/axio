@@ -877,10 +877,7 @@ impl Axio {
                 self.project_mut().dock = None;
                 self.focus_editor(window, cx);
             }
-            Command::Dismiss => {
-                self.notice = Notice::default();
-                self.focus_surface(window, cx);
-            }
+            Command::Dismiss => self.notice = Notice::default(),
             Command::Sample => {
                 if let Some(root) = self.sample.clone()
                     && self.open(&root, window, cx)

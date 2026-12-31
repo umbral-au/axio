@@ -3,8 +3,8 @@ use crate::Command;
 use crate::state::{self, State};
 use crate::theme::*;
 use crate::ui::{
-    Icon, browse, button, button_in, column, dot, drag, icon, mark, muted, named_button,
-    project_label, row, tip,
+    Icon, browse, button, button_in, column, dot, drag, icon, leaves_keyboard, mark, muted,
+    named_button, project_label, row, tip,
 };
 use gpui::{AnyElement, Div, FontWeight, Role, Toggled, div, linear_color_stop, linear_gradient};
 use ui::parts;
@@ -77,14 +77,14 @@ impl Axio {
         let commands = tip(commands, "Commands", &Command::Commands, cx);
         let mut top = column().gap(px(2.)).flex_shrink_0();
         let mut bar = row().h(px(48.)).flex_shrink_0().child(drag());
-        let hide = named_button(
+        let hide = leaves_keyboard(named_button(
             "hide",
             "",
             "Hide sidebar",
             Icon::Sidebar,
             Command::Sidebar,
             cx,
-        );
+        ));
         if short {
             bar = bar.child(commands).child(hide);
             top = top.child(bar);
@@ -176,13 +176,13 @@ impl Axio {
                                         s.child(muted("Reading…"))
                                     } else {
                                         s.child(
-                                            button(
+                                            leaves_keyboard(button(
                                                 "search-saved",
                                                 "Search saved",
                                                 Icon::History,
                                                 Command::Chats(chats::Command::SearchSaved),
                                                 cx,
-                                            )
+                                            ))
                                             .aria_label("Search saved prompts in this project"),
                                         )
                                     }

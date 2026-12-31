@@ -24,14 +24,14 @@ impl Axio {
             .gap(px(4.))
             .when(!self.layout.sidebar, |h| {
                 let show = Command::Sidebar;
-                h.pl(px(82.)).child(named_button(
+                h.pl(px(82.)).child(leaves_keyboard(named_button(
                     "reopen",
                     "",
                     "Show sidebar",
                     Icon::Sidebar,
                     show,
                     cx,
-                ))
+                )))
             })
     }
 
