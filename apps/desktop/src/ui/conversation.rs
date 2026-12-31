@@ -358,7 +358,7 @@ impl Axio {
                 )
             })
             .when_some(card, |s, card| {
-                s.child(self.question_card(card, question_width(width)))
+                s.child(self.question_card(card, question_width(width), cx))
             })
             .children(form.and_then(|height| self.questions_form(height, window, cx)))
             .child({

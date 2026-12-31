@@ -1,5 +1,6 @@
 //! A question from an agent, short enough to show whole above its buttons.
 use crate::agent::{Asks, Review};
+use gpui::{Bounds, Pixels};
 use std::time::{Duration, Instant};
 
 mod press;
@@ -215,13 +216,44 @@ fn spaced(line: &str) -> String {
     out
 }
 
+/// Whether a press that `began` then can answer what is on screen `since` then.
+/// Whatever starts the time again also ends each press that is down.
+pub fn counts(began: Instant, since: Instant) -> bool {
+    began.saturating_duration_since(since) >= READ
+}
+
+/// Where the text of a question and its buttons are drawn, in whole pixels.
+#[derive(Default)]
+pub struct Place([Vec<[i32; 4]>; 2]);
+
+#[derive(Clone, Copy)]
+pub enum Part {
+    Text,
+    Buttons,
+}
+
+impl Place {
+    /// Notes where a part is drawn now, and says whether that was elsewhere
+    /// before. Buttons that move can come under a pointer that clicks already.
+    pub fn moved(&mut self, part: Part, items: &[Bounds<Pixels>]) -> bool {
+        let whole = |it: &Bounds<Pixels>| {
+            let (at, size) = (it.origin, it.size);
+            [at.x, at.y, size.width, size.height].map(|side| f32::from(side).round() as i32)
+        };
+        let place = &mut self.0[part as usize];
+        let before = std::mem::replace(place, items.iter().map(whole).collect());
+        !before.is_empty() && before != *place
+    }
+}
+
 /// The request whose full text is on screen in the front window, and since when.
 pub struct Shown {
     turn: u64,
     request: u64,
     text: String,
+    place: Place,
     since: Instant,
-    /// The button that approves it takes no press until then.
+    /// The button that approves it was drawn as one that takes a press.
     pub ready: bool,
     /// Whether a Tab moved nothing since the keyboard moved last.
     pub skipped: bool,
@@ -239,11 +271,22 @@ impl Shown {
                 turn,
                 request,
                 text,
+                place: Place::default(),
                 since: at,
                 ready: false,
                 skipped: false,
             });
         }
+    }
+
+    /// Starts the time again when a part of it is drawn in another place, and
+    /// says whether the button has to be drawn again for that.
+    pub fn placed(&mut self, part: Part, items: &[Bounds<Pixels>], at: Instant) -> bool {
+        let moved = self.place.moved(part, items);
+        if moved {
+            self.since = at;
+        }
+        moved && std::mem::take(&mut self.ready)
     }
 
     /// Starts the time again, because the keyboard may not be where somebody who
@@ -259,15 +302,16 @@ impl Shown {
         self.ready && !before
     }
 
-    /// Whether this request has been on screen long enough to approve.
+    /// Whether this request had been on screen long enough to approve.
     pub fn read(&self, turn: u64, request: u64, at: Instant) -> bool {
-        (self.turn, self.request) == (turn, request) && at - self.since >= READ
+        (self.turn, self.request) == (turn, request) && counts(at, self.since)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{point, px, size};
 
     fn shown(review: &Review, columns: usize) -> Option<Card> {
         Card::new(review, "shore", columns)
@@ -485,5 +529,59 @@ mod tests {
         assert!(shown.is_none());
         Shown::note(&mut shown, text(4, 2, "reef ls -a"), start + READ * 2);
         assert!(!read(&shown, 4, 2, READ * 2 + READ / 2));
+    }
+
+    #[test]
+    fn a_question_that_moves_has_to_stand_still_again() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let button =
+            |x: f32, width: f32| Bounds::new(point(px(x), px(600.)), size(px(width), px(32.)));
+        let mut slot = None;
+        Shown::note(&mut slot, Some((1, 1, "ls".into())), start);
+        let mut shown = slot.unwrap();
+        let text = [button(20., 400.)];
+        assert!(
+            !shown.placed(Part::Text, &text, at(5)),
+            "it was nowhere before"
+        );
+        assert!(!shown.placed(Part::Buttons, &[button(300., 90.)], at(5)));
+        assert!(shown.ripens(at(700)) && shown.read(1, 1, at(700)));
+
+        // The same place, also a part of a pixel beside it, changes nothing.
+        for x in [300., 300.4, 299.6] {
+            assert!(!shown.placed(Part::Buttons, &[button(x, 90.)], at(800)));
+            assert!(!shown.placed(Part::Text, &text, at(800)));
+            assert!(shown.ready && shown.read(1, 1, at(800)), "at {x}");
+        }
+        // Another place, size or number does. A button that counted is drawn
+        // again, and a press that is down already is none for this place.
+        let changes = [
+            vec![button(301., 90.)],
+            vec![button(301., 120.)],
+            vec![button(301., 120.), button(430., 90.)],
+        ];
+        for (n, buttons) in (1u64..).zip(changes) {
+            let moved = n * 1000;
+            assert!(
+                shown.placed(Part::Buttons, &buttons, at(moved)),
+                "change {n}"
+            );
+            assert!(!shown.ready && !shown.read(1, 1, at(moved)));
+            assert!(!shown.ripens(at(moved + 699)) && !shown.read(1, 1, at(moved + 699)));
+            assert!(shown.ripens(at(moved + 700)) && shown.read(1, 1, at(moved + 700)));
+        }
+        // So does a row in the text or above it, and one that comes within the
+        // time never shortens it.
+        assert!(shown.placed(Part::Text, &[button(20., 300.)], at(4000)));
+        let again = shown.placed(Part::Text, &[button(20., 200.)], at(4500));
+        assert!(!again, "it was drawn as not ready already");
+        assert!(!shown.read(1, 1, at(4700)) && !shown.read(1, 1, at(5199)));
+        assert!(shown.read(1, 1, at(5200)));
+        // It says nothing about a Tab that moved nothing.
+        shown.count_again(true, at(6000));
+        shown.placed(Part::Text, &text, at(6500));
+        assert!(shown.skipped && !shown.read(1, 1, at(7199)));
+        assert!(shown.read(1, 1, at(7200)));
     }
 }

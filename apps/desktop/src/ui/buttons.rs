@@ -65,12 +65,8 @@ pub(crate) fn button_in(
         .when(sends, |s| s.capture_any_mouse_down(only_to_front));
     control.on_click(
         cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
-            if event.is_keyboard() {
-                // The same guard as on the button beside it, which allows less.
-                let allows = matches!(cmd, Command::Turns(turns::Command::AllowInChat(..)));
-                if allows && !question::tapped(cx) || sends && !question::pressed(cx) {
-                    return;
-                }
+            if sends && event.is_keyboard() && !question::pressed(cx) {
+                return;
             }
             // Review and Apply occupy the same space after a repaint.
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
@@ -94,6 +90,66 @@ impl Axio {
         question::used(event, cx);
         self.note_card(window, cx);
         self.act(cmd, window, cx);
+    }
+}
+
+/// What answers a request: its buttons and choices. Only a press that began once
+/// the request could be answered does. The time alone decides, not `ready`, which
+/// is only as new as the last draw.
+pub(super) fn answers(
+    mut control: Stateful<Div>,
+    ready: bool,
+    (run, request): (u64, u64),
+    answer: turns::Command,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    let id = control.interactivity().element_id.clone();
+    let id = id.expect("a control has an id");
+    let on = id.clone();
+    let control = control
+        .when(!ready, |control| control.opacity(0.6))
+        // Any button takes the keyboard along.
+        .on_any_mouse_down(cx.listener(move |app, _, window, cx| {
+            let began = question::mouse_went_down(&on, cx);
+            if !app.takes(run, request, began) {
+                window.prevent_default();
+                // The next key is meant for the answer. On it, it could give it
+                // later. Where the keyboard was, it can send or run something.
+                app.focus_conversation(window, cx);
+            }
+        }))
+        // Also while it is dimmed. GPUI forgets an old press only where a click
+        // can end.
+        .on_click(
+            cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+                let began = question::began(event, &id, cx);
+                if app.takes(run, request, began) {
+                    app.use_button(event, Command::Turns(answer.clone()), window, cx);
+                }
+            }),
+        );
+    question::for_readers(control)
+}
+
+/// Goes on the parts of a question. Its time starts again when one of them is
+/// drawn in another place.
+pub(super) fn placed(
+    part: question::Part,
+    cx: &Context<Axio>,
+) -> impl Fn(&[gpui::Bounds<gpui::Pixels>], &mut Window, &mut gpui::App) + 'static {
+    let app = cx.weak_entity();
+    move |items, window, cx| {
+        let now = std::time::Instant::now();
+        let stale = app.update(cx, |app, _| {
+            let asked = app.asked.as_mut();
+            asked.is_some_and(|asked| asked.placed(part, items, now))
+        });
+        if let Ok(true) = stale {
+            let app = app.clone();
+            window.on_next_frame(move |_, cx| {
+                let _ = app.update(cx, |_, cx| cx.notify());
+            });
+        }
     }
 }
 

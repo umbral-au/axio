@@ -1,10 +1,11 @@
 // Agents whose folder takes no new file, so that neither an answer nor a stop
 // gets to them. No engine runs: this process holds the lock that one would.
 use super::access::{answer, choose, next_question, until};
-use super::agents::{asks, continues, passes_once_closed, ready};
+use super::agents::{asks, continues, passes_once_closed};
 use super::interaction::{draw, press_approve, wait_for_answer};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::closing::{Agents, End};
+use crate::runner::stand_in::ready;
 use crate::{chats, prompt, turns};
 use serde_json::{Value, json};
 use std::fs::{File, Permissions};

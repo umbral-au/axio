@@ -1,9 +1,8 @@
 // Where the keyboard is once a question of an agent is answered or gone. The
-// turn is made up, see `other_agents`.
-use super::agents::ready;
+// turn is made up, see `stand_in`.
 use super::interaction::{answer_at, choose, draw, hold, press_approve, wait_for_answer};
-use super::other_agents::{Turn, act, room, until};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::stand_in::{Turn, act, ready, room, until};
 use crate::runner::{drawn, prepare_viewport, press};
 use crate::turns;
 use gpui::{AnyWindowHandle, ElementId, MouseButton, Pixels, PlatformInput, Point, px};

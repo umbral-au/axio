@@ -216,17 +216,19 @@ you answer, or a turn has started in it, nothing changes and Axio says so.
 Every question that Axio asks opens inside the window. The keyboard
 starts on the button that does nothing, so Return, Space or a key you
 hold down gives, sends, closes and deletes nothing. Tab moves to the
-other answers, and a short press of Space or Return chooses one. Keys and
-clicks count for them once the question has been on screen for a moment.
-Coming back to the window starts that moment again, with the keyboard
-back on the button that does nothing. A Tab that you hold down moves once.
-On Linux with X11, the first Tab after you come back can be one that you
-still hold, so it moves nothing, and neither does one within 0.1 seconds
-of the last. A Tab that moved nothing, and the next one after it, start
-the moment again, so you can see which answer has the keyboard. A double
-click chooses none, so it cannot answer two questions in a row. If a
-question opens while you type or paste, that doesn't answer it. Escape
-always cancels.
+other answers, and a short press of Space or Return chooses one. A click
+or a key counts for one of them if you press it once the question has
+been on screen for a moment. That moment starts again when the question
+moves, for example with larger text, and when you come back to the
+window, with the keyboard back on the button that does nothing. A Tab
+that you hold down moves once. On Linux with X11, the first Tab after you
+come back can be one that you still hold, so it moves nothing, and
+neither does one within 0.1 seconds of the last. A Tab that moved
+nothing, and the next one after it, start the moment again, so you can
+see which answer has the keyboard. A double click chooses none, so it
+cannot answer two questions in a row. If you press or let go of Space or
+Return during a click, neither of the two chooses one. If a question opens
+while you type or paste, that doesn't answer it. Escape always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -256,12 +258,18 @@ With **Review actions**:
   one, with `;`, `&`, `|`, a backtick, `$(`, `<(` or `>(` anywhere in it,
   or one with two spaces in a row. That includes `cargo test 2>&1` and a
   sign in quotes.
-- A click counts once the text has been on screen for a moment. Coming
-  back to the window or answering another question over it starts that
-  moment again. A double click, a key you hold down or a press that began
-  on the question before approves nothing. While a request waits, Tab
-  moves once for each press, and one that moved nothing starts the moment
-  again, as does the next.
+- A click counts if you press the button once the text has been on screen
+  for a moment. That moment starts again when you come back to the window,
+  answer another question over it or move it, for example with the terminal
+  or larger text. A double click, a key you hold down or a press that began
+  before that approves nothing, and neither does a click during which you
+  press or let go of Space or Return. The keyboard is in the conversation
+  after a click that comes too early, the second of a double click, one that
+  brings the window to the front and one with another mouse button. Space
+  and Return answer and send nothing there, and a draft stays as it is.
+  Click the message box to go on writing. While a request waits, Tab moves
+  once for each press, and one that moved nothing starts the moment again,
+  as does the next.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.
