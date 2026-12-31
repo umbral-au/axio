@@ -582,6 +582,8 @@ async fn used(
         let at = place(handle, cx, &named("decline", run, number));
         match how {
             "pulled away" => {
+                // Decline has only just come, and it must take the keyboard along.
+                crate::runner::look();
                 mouse(handle, cx, MouseButton::Left, at, true);
                 let away = gpui::point(at.x, at.y - px(150.));
                 mouse(handle, cx, MouseButton::Left, away, false);
