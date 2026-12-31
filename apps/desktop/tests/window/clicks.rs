@@ -54,7 +54,11 @@ pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut Ap
     move |items, _, _| {
         if let Some(first) = items.first() {
             BUTTONS.with_borrow_mut(|all| all.push((id.clone(), *first)));
-            let whole = items.iter().fold(*first, |all, it| all.union(it));
+            let all = items.iter().fold(*first, |all, it| all.union(it));
+            // What measures the place of a tip lies over the other parts and
+            // leaves out only the edge.
+            let covers = items.len() > 1 && items.contains(&all);
+            let whole = all.dilate(px(if covers { 2. } else { 9. }));
             WHOLE.with_borrow_mut(|all| all.push((id.clone(), whole)));
         }
     }
@@ -68,16 +72,7 @@ pub fn buttons<const N: usize>(
 ) -> [Option<Bounds<Pixels>>; N] {
     WHOLE.take();
     draw(handle, cx);
-    let whole = |at: &Bounds<Pixels>| {
-        let (left, wider) = (at.left() - px(9.), at.size.width + px(18.));
-        Bounds::new(gpui::point(left, at.top()), size(wider, at.size.height))
-    };
-    WHOLE.with_borrow(|all| {
-        ids.map(|id| {
-            let own = all.iter().find(|(i, _)| *i == id);
-            own.map(|(_, at)| whole(at))
-        })
-    })
+    WHOLE.with_borrow(|all| ids.map(|id| all.iter().find(|(i, _)| *i == id).map(|(_, at)| *at)))
 }
 
 /// Watches the first children, one name for each.
