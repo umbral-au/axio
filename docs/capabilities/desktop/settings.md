@@ -5,6 +5,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **19.** Change text size between 85% and 150% while retaining editable
       text, undo history and search queries. Resize the shell grid. Restore
       the size of a saved layout only until somebody has chosen one.
+      Keep the line of a short field in its middle at each size.
+- **Verification for fields in 19.** The [native test](../../../apps/desktop/tests/TextViewUndo.m)
+  gives short Mac fields their place in a window like the app's, also under
+  its title bar, at four sizes. It checks the first frame, empty and filled,
+  the keyboard, a narrower field and another size. Text of several lines
+  keeps its place there.
 
 - **27.** Show settings by section, with the scope and current values.
       Search all sections and reach each setting by name from Commands.
