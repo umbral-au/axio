@@ -52,7 +52,7 @@ impl Form {
             | Command::Wider
             | Command::Narrower
             | Command::ResetLayout
-            | Command::Terminal(Shell::Taller | Shell::Shorter)
+            | Command::Terminal(Shell::Taller | Shell::Shorter | Shell::Reset)
             | Command::Voice(Voice::ToggleKey | Voice::ToggleStyle | Voice::NextSpelling)
             | Command::Settings(settings::Command::ReturnKey)
             | Command::Chats(chats::Command::ForgetRecent(_)) => Self::Value,
@@ -68,6 +68,16 @@ impl Form {
     }
 }
 
+/// Which way a button changes a value that has several.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Step {
+    Less,
+    More,
+    /// To what it was at first.
+    Back,
+}
+
+#[derive(Clone)]
 pub(crate) struct Row {
     pub label: String,
     pub value: String,
@@ -89,6 +99,25 @@ impl Row {
             Command::Sidebar => "Sidebar",
             _ => &self.label,
         }
+    }
+
+    /// The one row that the page has for this value, and what this does to it.
+    pub(super) fn step(&self) -> Option<(&'static str, Step)> {
+        use terminal::Command as Shell;
+        const TEXT: &str = "Text size";
+        const SIDEBAR: &str = "Sidebar width";
+        const TERMINAL: &str = "Terminal height";
+        Some(match self.command {
+            Command::SmallerText => (TEXT, Step::Less),
+            Command::LargerText => (TEXT, Step::More),
+            Command::DefaultText => (TEXT, Step::Back),
+            Command::Narrower => (SIDEBAR, Step::Less),
+            Command::Wider => (SIDEBAR, Step::More),
+            Command::Terminal(Shell::Shorter) => (TERMINAL, Step::Less),
+            Command::Terminal(Shell::Taller) => (TERMINAL, Step::More),
+            Command::Terminal(Shell::Reset) => (TERMINAL, Step::Back),
+            _ => return None,
+        })
     }
 
     /// Its value, unless a switch shows as much.
@@ -113,6 +142,7 @@ impl Row {
         match self.command {
             Command::Sidebar => "Hide sidebar Show sidebar",
             Command::Prompt(prompt::Command::DraftRecovery) => "Project recovery",
+            Command::LargerText | Command::SmallerText | Command::DefaultText => "zoom",
             Command::Chats(chats::Command::RememberProject(_)) => {
                 "Remember this project Update recent project"
             }
@@ -182,7 +212,8 @@ impl Section {
         self.rows
             .iter()
             .filter(|r| {
-                let words = [self.title, &r.label, r.note, r.names()].join(" ");
+                let value = r.step().map_or("", |(value, _)| value);
+                let words = [self.title, &r.label, r.note, r.names(), value].join(" ");
                 let words = words.to_lowercase();
                 query.split_whitespace().all(|word| words.contains(word))
             })
@@ -337,6 +368,8 @@ impl Axio {
 
     fn look_settings(&self, section: &mut Section) {
         let panes = self.current_panes();
+        // First, so that nothing above it grows and moves its buttons away.
+        section.text_size(panes.text_size.percent());
         section.switch(
             "Wrap editor lines",
             "Fit long lines to the width of the editor.",
@@ -344,7 +377,6 @@ impl Axio {
             None,
             Command::Files(files::Command::ToggleWrap),
         );
-        section.text_size(panes.text_size.percent());
         section.switch(
             if panes.visible {
                 "Hide sidebar"
@@ -602,6 +634,14 @@ impl Axio {
                 &height,
                 Command::Terminal(terminal::Command::Shorter),
             );
+            if self.layout.terminal_height.is_some() {
+                section.add(
+                    "Automatic terminal height",
+                    "Let the size of the window decide.",
+                    &height,
+                    Command::Terminal(terminal::Command::Reset),
+                );
+            }
         }
     }
 

@@ -742,6 +742,99 @@ pub(super) fn double_click(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
 }
 
+/// One row for a value, with a button for each step and one for the way back.
+pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use super::interaction::click;
+    use crate::runner::{drawn, press};
+    let [less, more, back, wrap] = [
+        "setting-Smaller text",
+        "setting-Larger text",
+        "setting-Actual size (100%)",
+        "setting-Wrap editor lines",
+    ];
+    let size = |cx: &AsyncApp| {
+        handle
+            .read_with(cx, |app, _| app.text_size.percent())
+            .unwrap()
+    };
+    let wraps = |cx: &AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let on = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |app, w, cx| {
+                let list = &app.page.as_ref().unwrap().list;
+                list.focused_index(w, cx)?;
+                Some(list.button()?.to_string())
+            })
+            .unwrap()
+    };
+    let pause = async |cx: &mut AsyncApp| {
+        let read = crate::question::READ;
+        cx.background_executor().timer(read).await;
+    };
+    let before = wraps(cx);
+    super::pictures::act(handle, cx, Command::Settings(settings::Command::Open));
+    let look = settings::Command::Section("Look");
+    super::pictures::act(handle, cx, Command::Settings(look));
+    draw(handle, cx);
+    assert_eq!(size(cx), 100);
+    let there = |cx: &mut AsyncApp, id: &'static str| drawn(handle, cx, &id.into());
+    assert!(there(cx, back).is_none(), "a way back to where it is");
+
+    // Several quick clicks, all in the same place, go on to the limit. None gets
+    // to a row beside it, not even once the text has grown.
+    let place = there(cx, more).unwrap().center();
+    for count in 1..=7 {
+        click(handle, cx, place, count);
+    }
+    assert_eq!((size(cx), wraps(cx)), (150, before), "quick clicks on plus");
+    assert_eq!(on(cx).as_deref(), Some(more), "the limit took the keyboard");
+    pause(cx).await;
+
+    // The way back comes and goes without moving the two others.
+    press(handle, cx, back);
+    assert_eq!(size(cx), 100);
+    assert_eq!(on(cx).as_deref(), Some(less), "after the way back");
+    pause(cx).await;
+    let sides = |cx: &mut AsyncApp| [less, more].map(|id| there(cx, id).unwrap());
+    let at = sides(cx);
+    handle
+        .update(cx, |app, _, _| {
+            app.set_text_size(crate::theme::TextSize::read(110).unwrap())
+        })
+        .unwrap();
+    let way = there(cx, back).unwrap();
+    assert!(way.right() < sides(cx)[0].left());
+    assert_eq!(sides(cx)[1].right(), at[1].right());
+    click(handle, cx, way.center(), 1);
+    click(handle, cx, way.center(), 2);
+    assert_eq!(
+        (size(cx), sides(cx)),
+        (100, at),
+        "a double click on the way back"
+    );
+    pause(cx).await;
+
+    // Tab gets to each button, and the arrows go on to the next row.
+    list_key(handle, cx, "tab");
+    assert_eq!(on(cx).as_deref(), Some(more));
+    list_key(handle, cx, "enter");
+    assert_eq!(size(cx), 110);
+    draw(handle, cx);
+    list_key(handle, cx, "tab");
+    assert_eq!(on(cx).as_deref(), Some(back));
+    pause(cx).await;
+    list_key(handle, cx, "enter");
+    assert_eq!((size(cx), on(cx).as_deref()), (100, Some(less)));
+    list_key(handle, cx, "enter");
+    assert_eq!(size(cx), 100, "the second of two quick presses");
+    list_key(handle, cx, "down");
+    assert_eq!(on(cx).as_deref(), Some(wrap));
+    list_key(handle, cx, "up");
+    assert_eq!(on(cx).as_deref(), Some(less));
+    super::pictures::act(handle, cx, Command::Close);
+    eprintln!("Values in Settings passed.");
+}
+
 // With local voice the shortcut belongs to the composer. The menu can
 // still dispatch the same action while a page has the keyboard.
 pub(super) fn send_key_or_menu(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {

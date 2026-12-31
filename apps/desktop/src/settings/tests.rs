@@ -259,6 +259,7 @@ fn the_command_of_a_row_decides_whether_it_is_a_switch_a_value_or_a_door() {
         (Command::ResetLayout, Form::Value),
         (Command::Terminal(terminal::Command::Taller), Form::Value),
         (Command::Terminal(terminal::Command::Shorter), Form::Value),
+        (Command::Terminal(terminal::Command::Reset), Form::Value),
         (Command::Voice(voice::Command::ToggleKey), Form::Value),
         (Command::Voice(voice::Command::ToggleStyle), Form::Value),
         (Command::Voice(voice::Command::NextSpelling), Form::Value),
@@ -325,4 +326,30 @@ fn a_switch_says_in_words_only_what_it_does_not_show() {
         (last.on, &*last.spoken()),
         (Some(false), "Sidebar. A note. Off")
     );
+}
+
+/// The page has one row for each of these values, but the actions keep the names
+/// that they have in Commands.
+#[test]
+fn a_search_finds_a_value_by_its_name_and_by_what_changes_it() {
+    let mut look = Section::new("Look");
+    look.text_size(110);
+    look.add("Widen sidebar", "", "", Command::Wider);
+    look.add("Narrow sidebar", "", "", Command::Narrower);
+    let value = |query: &str| {
+        let rows = look.results("", query);
+        let mut found: Vec<_> = rows.iter().map(|row| row.step().unwrap().0).collect();
+        found.dedup();
+        found
+    };
+    for query in ["larger", "smaller", "zoom", "actual size", "text size"] {
+        assert_eq!(value(query), ["Text size"], "{query}");
+    }
+    for query in ["narrow", "widen", "sidebar width"] {
+        assert_eq!(value(query), ["Sidebar width"], "{query}");
+    }
+    let ways: Vec<_> = look.rows.iter().map(|row| row.step().unwrap().1).collect();
+    let text = [Step::More, Step::Less, Step::Back];
+    assert_eq!(ways[..3], text);
+    assert_eq!(ways[3..], [Step::More, Step::Less]);
 }

@@ -27,21 +27,14 @@ pub fn row(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> (String, String) {
         .update(cx, |app, w, cx| {
             assert!(app.settings_open(), "Settings are no longer there");
             let page = app.page.as_ref().unwrap();
-            let at = page.list.focused_index(w, cx).expect("no row has it");
+            page.list.focused_index(w, cx).expect("no row has it");
+            let button = page.list.button().expect("no button has it");
             let title = app.settings_page().unwrap().section;
             let sections = app.setting_sections();
             let section = sections.iter().find(|s| s.title == title).unwrap();
-            let mut shown = vec![None];
-            shown.extend(section.message.map(|_| None));
-            let mut recent = false;
-            for row in &section.rows {
-                if !recent && row.label.starts_with("Resume ") {
-                    shown.push(None);
-                    recent = true;
-                }
-                shown.push(Some((row.label.clone(), row.value.clone())));
-            }
-            shown[at].clone().expect("a heading has it")
+            let own = |row: &&settings::Row| gpui::ElementId::from(row.id()) == button;
+            let row = section.rows.iter().find(own).expect("no such row");
+            (row.label.clone(), row.value.clone())
         })
         .unwrap()
 }

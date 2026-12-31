@@ -23,6 +23,8 @@ pub(crate) struct SettingsPage {
     /// Since when each row is where it is. One that is gone leaves its place,
     /// and the pointer there, to the next.
     moved: question::Since,
+    /// The same after a step of the text size, which moves most rows a little.
+    shifted: question::Since,
     outside: Outside,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
@@ -100,6 +102,7 @@ impl SettingsPage {
             pressed: false,
             came: Default::default(),
             moved: Default::default(),
+            shifted: Default::default(),
             outside: app.read_outside(),
             _changes: watch,
             _read: read,
@@ -211,7 +214,28 @@ impl Axio {
     /// Whether a click that begins now is meant for the row under it.
     pub(super) fn settings_settled(&self) -> bool {
         self.settings_page()
-            .is_some_and(|state| state.moved.takes())
+            .is_some_and(|state| state.moved.takes() && state.shifted.takes())
+    }
+
+    /// A button of a row changed its value. The one that leads back to the first
+    /// value is gone after that, and gives the keyboard to the one beside it.
+    pub(super) fn stepped(&mut self, cmd: &crate::Command) {
+        let beside = match cmd {
+            crate::Command::DefaultText => Some("Smaller text"),
+            crate::Command::Terminal(terminal::Command::Reset) => Some("Decrease terminal height"),
+            _ => None,
+        };
+        if let (Some(name), Some(open)) = (beside, &self.page) {
+            open.list.focus_row(format!("setting-{name}"));
+        }
+        if let Some(state) = self.settings_page_mut() {
+            if beside.is_some() {
+                state.came = question::Since::now();
+            }
+            if cmd.changes_text_size() {
+                state.shifted = question::Since::now();
+            }
+        }
     }
 
     /// New worktrees of the project whose folder is `main` get something else.

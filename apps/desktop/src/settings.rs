@@ -5,9 +5,9 @@ mod list;
 mod page;
 mod reset;
 mod view;
-#[cfg(feature = "window-trial")]
-pub(crate) use list::Form;
 pub(crate) use list::Section;
+#[cfg(feature = "window-trial")]
+pub(crate) use list::{Form, Row};
 #[cfg(feature = "window-trial")]
 pub(crate) use page::SEARCH;
 pub(crate) use page::SettingsPage;

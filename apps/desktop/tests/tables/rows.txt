@@ -131,10 +131,10 @@ Chat reasoning… (Default) = Choose, opens
 What this chat may do… (Asks when you send) = Access, opens
 Search the web in this chat… (Off) = WebSearch, opens
 [Look]
-Wrap editor lines (On) = ToggleWrap, switch
 Larger text (100%) = LargerText
 Smaller text (100%) = SmallerText
 Actual size (100%) (100%) = DefaultText
+Wrap editor lines (On) = ToggleWrap, switch
 Hide sidebar (On) = Sidebar, switch
 Widen sidebar (242 px) = Wider
 Narrow sidebar (242 px) = Narrower
