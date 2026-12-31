@@ -240,8 +240,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   are. Over a page they close together with it, except for a list other than
   Commands in front of Settings, which stays with that page. A Return that
   still waits in a list opens nothing after the shortcut. **Dismiss** leaves
-  a list, the field in the sidebar and Find open. **Jump to changed line**
-  leaves Commands open when there is no such line any more.
+  a list, the field in the sidebar and Find open. **Pause** leaves a list
+  open too. The other buttons close it, which gives the keyboard back to
+  where the list was opened, also to a shell. **Jump to changed line** leaves
+  Commands open when there is no such line any more.
 - **Verification for a control that goes away.** The [trial of a lost
   keyboard](../../../apps/desktop/tests/window/lost.rs) presses Return after
   each case, with an unsent line in a shell that fills the window and with an
