@@ -1,34 +1,39 @@
 use super::*;
 use crate::activity::row::activity;
-use crate::picker::{Look, Place};
+use crate::picker::{Beside, Look, Place};
 
-/// The name of a list and how much it shows. The number stands on a second line,
-/// which nobody sees, before the name is cut.
-fn named(name: String, count: String) -> Div {
-    let line = || row().h_full().max_w_full();
+/// The name of a list and what stands beside it. A number stands on a second
+/// line, which nobody sees, before the name is cut.
+fn named(name: String, beside: Beside) -> Div {
+    let line = || row().h_full().min_w_0().max_w_full();
     let names = row();
     #[cfg(feature = "navigation-trial")]
     let names = names.on_children_prepainted(runner::watch_each(&["list-name", "list-count"]));
-    gives_way(1, names)
+    let names = gives_way(1, names)
         .min_w(type_size(44.))
         .h(type_size(26.))
-        .flex_wrap()
-        .content_start()
         .gap_x(px(12.))
         .child(
             line()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(type_size(16.))
                 .child(div().min_w_0().truncate().child(name)),
-        )
-        .child(
-            line().flex_shrink_0().child(
-                muted(count.clone())
-                    .id("list-count")
-                    .role(Role::Label)
-                    .aria_label(count),
-            ),
-        )
+        );
+    let said = |text: String| {
+        muted(text.clone())
+            .id("list-count")
+            .role(Role::Label)
+            .aria_label(text)
+    };
+    match beside {
+        Beside::Number(number) => names
+            .flex_wrap()
+            .content_start()
+            .child(line().flex_shrink_0().child(said(number))),
+        Beside::Words(words) => {
+            names.when(!words.is_empty(), |s| s.child(gives_way(1, said(words))))
+        }
+    }
 }
 
 impl Axio {
@@ -41,7 +46,7 @@ impl Axio {
         picker.list().title(self).into_owned()
     }
 
-    pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> String {
+    pub(crate) fn picker_count(&self, picker: &crate::picker::Picker) -> Beside {
         let own = picker.list().count(picker, self);
         match picker.total {
             _ if matches!(
@@ -49,14 +54,16 @@ impl Axio {
                 Some((_, crate::picker::Pending::Replace))
             ) =>
             {
-                "Preview when ready…".to_owned()
+                Beside::Words("Preview when ready…".to_owned())
             }
-            _ if picker.pending_open.is_some() => picker.list().pending().to_owned(),
-            _ if let Some(own) = &own => own.to_string(),
-            _ if picker.loading.is_some() => "Looking for files…".to_owned(),
-            n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
-            0 => "No matches".into(),
-            n => format!("{} of {n}", picker.selected + 1),
+            _ if picker.pending_open.is_some() => Beside::Words(picker.list().pending().to_owned()),
+            _ if let Some(own) = &own => Beside::Words(own.to_string()),
+            _ if picker.loading.is_some() => Beside::Words("Looking for files…".to_owned()),
+            n if n > picker.matches.len() => {
+                Beside::Number(format!("Showing {} of {n}", picker.matches.len()))
+            }
+            0 => Beside::Words("No matches".into()),
+            n => Beside::Number(format!("{} of {n}", picker.selected + 1)),
         }
     }
 

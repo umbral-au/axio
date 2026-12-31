@@ -4,7 +4,7 @@ use super::interaction::{click, draw};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::keys::hint;
 use crate::runner::stand_in::{Turn, act};
-use crate::runner::{drawn, drawn_below, drawn_each, press};
+use crate::runner::{buttons, drawn, drawn_below, drawn_each, press};
 use crate::theme::TextSize;
 use crate::{activity, chats, files, settings};
 use gpui::{
@@ -270,7 +270,8 @@ impl Page {
                 if name == "Commands" {
                     self.expect(&format!("{name} is whole at {percent} %"), uncut);
                 }
-                let cross = drawn(self.handle, cx, &"dismiss-picker".into()).unwrap();
+                let [cross] = buttons(self.handle, cx, ["dismiss-picker".into()]);
+                let cross = cross.unwrap();
                 let list = drawn(self.handle, cx, &BOX.into()).unwrap();
                 let other = drawn(self.handle, cx, &"mode".into());
                 eprintln!("{name} at {percent} %: {cross:?} and {other:?} in {list:?}");
@@ -278,6 +279,30 @@ impl Page {
                 self.expect(&what, list.contains(&cross.bottom_right()));
                 list_key(self.handle, cx, "escape");
             }
+        }
+        // What a list says while it has no rows yet stays, unlike a number.
+        text_size(self.handle, cx, 150);
+        for width in [780., 730.] {
+            crate::runner::prepare_viewport(window, size(px(width), px(470.)), cx).await;
+            act(self.handle, cx, Command::Files(files::Command::QuickOpen));
+            self.handle
+                .update(cx, |app, _, _| {
+                    let list = app.picker.as_mut().unwrap();
+                    list.loading = Some(Default::default());
+                    list.matches.clear();
+                })
+                .unwrap();
+            let [title, words] = drawn_each(self.handle, cx, head.clone());
+            let [cross] = buttons(self.handle, cx, ["dismiss-picker".into()]);
+            let cross = cross.unwrap();
+            eprintln!("Words at {width}: {title:?}, {words:?} and {cross:?}");
+            let shown = title.zip(words).is_some_and(|(a, b)| {
+                let beside = b.top() < a.bottom() && b.left() >= a.right();
+                beside && b.size.width > px(30.) && b.right() <= cross.left()
+            });
+            let what = format!("Quick open says at {width} that it still reads");
+            self.expect(&what, shown);
+            list_key(self.handle, cx, "escape");
         }
         text_size(self.handle, cx, 100);
         crate::runner::prepare_viewport(window, before, cx).await;
