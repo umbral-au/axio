@@ -25,6 +25,16 @@ impl Axio {
             _ if picker.pending_open.is_some() => picker.list().pending().to_owned(),
             _ if let Some(own) = &own => own.to_string(),
             _ if picker.loading.is_some() => "Looking for files…".to_owned(),
+            n if n > picker.matches.len()
+                && picker.shown::<crate::picker::Commands>().is_some() =>
+            {
+                let shown = picker.matches.len();
+                if self.text_size.percent() > 100 {
+                    format!("{shown} of {n}")
+                } else {
+                    format!("{shown} of {n} · Type to filter")
+                }
+            }
             n if n > picker.matches.len() => format!("Showing {} of {n}", picker.matches.len()),
             0 => "No matches".into(),
             n => format!("{} of {n}", picker.selected + 1),
@@ -50,6 +60,7 @@ impl Axio {
         let count = self.picker_count(picker);
         let list = picker.list();
         let returns = list.returns();
+        let (select, enter) = picker.hints();
         let mut results = column()
             .id("picker-results")
             .track_scroll(&picker.scroll)
@@ -93,10 +104,17 @@ impl Axio {
             let selected = picker.selected == n;
             let own = selected.then(|| list.selected_hint()).flatten();
             let hint = own.unwrap_or(hint);
-            let glyph = match e.command {
-                Command::ResetLayout => Icon::Reload,
-                Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
-                _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
+            let glyph = if commands {
+                crate::picker::Commands::icon(&e.command)
+            } else if returns.is_none() {
+                None
+            } else if list.value_field() {
+                e.command
+                    .of()
+                    .map(|own| own.icon())
+                    .filter(|icon| !matches!(icon, Icon::Search))
+            } else {
+                Some(e.command.of().map_or(Icon::Search, |own| own.icon()))
             };
             let cmd = e.command.clone();
             let stops = cmd.stops();
@@ -121,7 +139,10 @@ impl Axio {
                 .aria_label(heard.unwrap_or_else(|| format!("{} {}", e.label, hint)))
                 .aria_selected(selected)
                 .when(selected, |s| s.bg(SURFACE_SELECTED))
-                .child(icon(glyph))
+                .child(glyph.map_or_else(
+                    || div().size(px(18.)).flex_shrink_0().into_any_element(),
+                    |glyph| icon(glyph).into_any_element(),
+                ))
                 .child(
                     div()
                         .min_w_0()
@@ -219,8 +240,18 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(self.index != 0 && list.leads_on(), |s| {
                                 s.child(
-                                    button("mode", other, Icon::Search, cmd, cx)
-                                        .child(muted(shortcut)),
+                                    button(
+                                        "mode",
+                                        other,
+                                        if list.lists_files() {
+                                            Icon::Search
+                                        } else {
+                                            Icon::File
+                                        },
+                                        cmd,
+                                        cx,
+                                    )
+                                    .child(muted(shortcut)),
                                 )
                             })
                             .child(named_button(
@@ -242,7 +273,7 @@ impl Axio {
                             .border_color(FOCUS_RING)
                             .rounded(px(9.))
                             .bg(SURFACE_INPUT)
-                            .child(icon(Icon::Search))
+                            .when(!list.value_field(), |s| s.child(icon(Icon::Search)))
                             .child(
                                 div()
                                     .flex_1()
@@ -270,15 +301,15 @@ impl Axio {
                                     .gap(px(18.))
                                     .border_t_1()
                                     .border_color(BORDER_DEFAULT)
-                                    .child(muted("↑ ↓  Select"))
-                                    .when_some(returns, |s, word| s.child(muted(word)))
+                                    .when(select, |s| s.child(muted("↑ ↓  Select")))
+                                    .when_some(enter, |s, word| s.child(muted(word)))
                                     .child(muted(if returns.is_some() {
                                         "Esc  Cancel"
                                     } else {
                                         "Esc  Close"
                                     }))
                                     .child(div().flex_1())
-                                    .map(|s| add(Place::Foot, s, cx))
+                                    .when(select || enter.is_some(), |s| add(Place::Foot, s, cx))
                                     .when(picker.partial, |s| {
                                         s.child(muted("Partial list").text_color(STATUS_WARNING_FG))
                                     }),

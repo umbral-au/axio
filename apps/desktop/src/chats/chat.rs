@@ -232,7 +232,7 @@ impl Chat {
         Ok(())
     }
 
-    pub fn queue(&mut self) -> Result<(), &'static str> {
+    pub fn can_queue(&self) -> Result<(), &'static str> {
         if self.note.trim().is_empty() {
             return Err("Write a follow-up first.");
         }
@@ -244,6 +244,11 @@ impl Chat {
         if self.note.len() > 64 * 1024 || self.follow_ups.len() >= MAX_FOLLOW_UPS {
             return Err("Keep up to eight follow-ups per chat, each at most 64 KiB.");
         }
+        Ok(())
+    }
+
+    pub fn queue(&mut self) -> Result<(), &'static str> {
+        self.can_queue()?;
         let note = std::mem::take(&mut self.note);
         let end = self.follow_ups.len();
         // An edited message keeps its turn.

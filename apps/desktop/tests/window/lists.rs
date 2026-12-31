@@ -208,7 +208,7 @@ impl Lists {
         let gone = self.list(cx).is_none();
         self.expect(cx, "Return once Find in project was read", gone);
 
-        self.row("quick open file", cx);
+        self.row("Quick open", cx);
         list_key(self.handle, cx, "down");
         list_key(self.handle, cx, "enter");
         let gone = self.list(cx).is_none();

@@ -101,16 +101,31 @@ impl Picker {
         if self.query.as_ref() == Some(&query) {
             return;
         }
+        let commands = self.shown::<Commands>().is_some();
         let mut hits: Vec<_> = self
             .entries
             .iter()
             .enumerate()
-            .filter_map(|(i, e)| Some((rank(&e.searchable, &query)?, i)))
+            .filter_map(|(i, e)| {
+                let score = if commands {
+                    Commands::rank(e, &query)
+                } else {
+                    rank(&e.searchable, &query)
+                };
+                Some((score?, i))
+            })
             .collect();
         hits.sort_unstable();
+        let select = !commands
+            || query.is_empty()
+            || Commands::select_first(&mut hits, &self.entries, &query);
         let total = hits.len();
         let matches = hits.into_iter().take(ROW_LIMIT).map(|(_, i)| i).collect();
         self.show(query, matches, total);
+        if !select {
+            // One past the last row has no command. Down wraps to the first.
+            self.selected = self.matches.len();
+        }
     }
 
     pub(crate) fn step(&mut self, forward: bool) {
@@ -181,7 +196,7 @@ impl Axio {
                 cx,
             );
         }
-        let rows = self.command_rows();
+        let rows = self.command_rows(&back, window, cx);
         self.show_rows(Commands, rows, "", back, window, cx);
     }
 

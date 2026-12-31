@@ -145,7 +145,7 @@ miss secrets or refuse harmless output. The excerpt follows the same
 | Action | Shortcut |
 | --- | --- |
 | Open a project | ⌘O |
-| Quick Open or search commands | ⌘P or ⇧⌘P |
+| Quick open or search commands | ⌘P or ⇧⌘P |
 | Switch back to the previous open tab | ⌘P then Return |
 | Go to a line and optional column | ⇧⌘O |
 | Go to a symbol in the open file | ⌘R (Ctrl+R on Windows and Linux) |
@@ -216,7 +216,7 @@ the window if no conversation is showing. Shortcuts keep working there,
 and Return and Space do nothing. The same happens when something else
 with the keyboard goes away, such as a chat in the sidebar. The keyboard
 never moves into a shell that way, and into an open file only from Find
-or a button above the text. **Refresh** and **Save all** in **Changes**
+or a button above the text. **Refresh** and **Save all files** in **Changes**
 leave it in that pane.
 
 **Dismiss** also leaves an open list, a name in the sidebar and Find as

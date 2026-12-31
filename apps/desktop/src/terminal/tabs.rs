@@ -591,6 +591,18 @@ fn split_terminals_keep_identity_order_and_names_across_changes() {
     assert!(!tabs.rename(left, "wrong shell"));
     assert_eq!(tabs.pair(), Some([right, left]));
     assert_eq!(tabs.partner(), Some(left));
+    let mut menu = crate::picker::Picker::commands(true);
+    menu.entries.extend(tabs.command_rows(1));
+    let choices = menu.entries.iter().filter(
+        |e| matches!(e.command, crate::Command::Terminal(Command::Select(id)) if id == left),
+    );
+    assert_eq!(choices.count(), 1, "one command for the other pane");
+    for name in ["Switch to terminal 1", "Focus other terminal pane"] {
+        menu.search(name);
+        assert!(
+            matches!(menu.choice(), Some(crate::Command::Terminal(Command::Select(id))) if id == left)
+        );
+    }
     tabs.install(2, launch());
     let next = tabs.current().unwrap();
     assert_eq!(tabs.pair(), Some([next, left]));

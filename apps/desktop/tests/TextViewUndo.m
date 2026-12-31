@@ -23,7 +23,7 @@ static const char *const names[] = {
     [7] = "File name or path, optional line and column",
     [8] = "Search commands",
     [9] = "Terminal output",
-    [10] = "Search agent activity",
+    [10] = "Search activity",
     [11] = "Replace with",
     [12] = "Find text in project",
     [13] = "Conversation", // The transcript has its own view.
@@ -49,6 +49,8 @@ static const char *const names[] = {
     [33] = "Pull request text",
     [34] = "What new worktrees get",
     [35] = "Search choices for this set-up",
+    [36] = "Your own words",
+    [37] = "Search recent projects",
 };
 
 static void load(void *view, const char *value, int mode, const char *key) {

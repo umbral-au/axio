@@ -6,16 +6,12 @@ fn commands_visit_settings_without_running_the_selected_action() {
     let mut section = Section::new("General");
     section.reset();
     commands.rows.link_settings(vec![section]);
-    for name in ["Reset window layout", "Reset settings…"] {
-        commands.search(name);
-        assert!(
-            matches!(
-                commands.choice(),
-                Some(Command::Settings(settings::Command::Visit(_)))
-            ),
-            "{name} should go to its setting"
-        );
-    }
+    commands.search("Reset window layout");
+    assert!(matches!(commands.choice(), Some(Command::ResetLayout)));
+    commands.search("Reset settings…");
+    assert!(
+        matches!(commands.choice(), Some(Command::Settings(settings::Command::Visit(name))) if name == "Reset settings…")
+    );
 }
 
 #[test]
@@ -172,7 +168,12 @@ fn zoom_limits_keep_both_rows_in_place_and_explain_the_limit() {
 
 #[test]
 fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
-    let mut commands = picker::Picker::commands(true);
+    let root = project::fixture();
+    let mut project = Project::open(&root).unwrap();
+    project.select("README.md").unwrap();
+    project.dock = Some(Dock::Editor);
+    project.organization_unavailable = true;
+    let mut commands = picker::Picker::commands_for(1, &project);
     let mut section = Section::new("Look");
     section.add("Widen sidebar", "", "", Command::Wider);
     section.add("Narrow sidebar", "", "", Command::Narrower);
@@ -200,6 +201,10 @@ fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
         ),
         (
             "Names and pins…",
+            Command::Chats(chats::Command::ChatOrganization),
+        ),
+        (
+            "Delete names and pins…",
             Command::Chats(chats::Command::ChatOrganization),
         ),
         (
@@ -231,6 +236,76 @@ fn a_search_finds_a_row_by_each_name_that_it_can_have() {
             for query in names {
                 let query = query.trim_end_matches('…');
                 assert_eq!(section.results("", query).len(), 1, "{query} for {label}");
+            }
+        }
+    }
+}
+
+#[test]
+fn renamed_settings_do_not_add_a_second_way_to_run_a_command() {
+    let root = project::fixture();
+    let mut project = Project::open(&root).unwrap();
+    project.select("README.md").unwrap();
+    project.dock = Some(Dock::Editor);
+    let mut menu = picker::Picker::commands_for(1, &project);
+    let mut section = Section::new("Look");
+    for (label, cmd) in [
+        ("Text size", Command::DefaultText),
+        ("Sidebar", Command::Sidebar),
+        ("Sidebar width", Command::Wider),
+        ("Keyboard help", Command::Shortcuts),
+        (
+            "Editor wrapping",
+            Command::Files(files::Command::ToggleWrap),
+        ),
+        (
+            "Remember drafts",
+            Command::Prompt(prompt::Command::DraftRecovery),
+        ),
+    ] {
+        section.add(label, "", "", cmd);
+    }
+    let before = menu.entries.len();
+    menu.rows.link_settings(vec![section]);
+    assert_eq!(menu.entries.len(), before);
+}
+
+#[test]
+fn wrapping_visits_look_only_when_the_editor_is_unavailable() {
+    let root = project::fixture();
+    let mut project = Project::open(&root).unwrap();
+    for editor in [false, true] {
+        if editor {
+            project.select("README.md").unwrap();
+            project.dock = Some(Dock::Editor);
+        }
+        let mut menu = picker::Picker::commands_for(1, &project);
+        let mut section = Section::new("Look");
+        section.add(
+            "Wrap editor lines",
+            "",
+            "",
+            Command::Files(files::Command::ToggleWrap),
+        );
+        menu.rows.link_settings(vec![section]);
+        for query in ["wrap editor lines", "toggle line wrapping", "word wrap"] {
+            menu.search(query);
+            assert_eq!(
+                menu.entries
+                    .iter()
+                    .filter(|e| e.label == "Wrap editor lines")
+                    .count(),
+                1
+            );
+            if editor {
+                assert!(matches!(
+                    menu.choice(),
+                    Some(Command::Files(files::Command::ToggleWrap))
+                ));
+            } else {
+                assert!(
+                    matches!(menu.choice(), Some(Command::Settings(settings::Command::Visit(s))) if s == "Wrap editor lines")
+                );
             }
         }
     }

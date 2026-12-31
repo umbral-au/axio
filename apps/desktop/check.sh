@@ -102,6 +102,8 @@ voice_tests=(
     voice:: local:: tables:: keys::tests:: keys::shown:: shortcuts::
     chats::chat::tests::recall_and_search_only_use_questions_in_this_chat
     decision::tests::only_the_shortcut_itself_and_ctrl_say_that_it_came_up
+    picker::commands::tests::the_magnifier_only_means_search
+    picker::commands::tests::stop_is_the_menu_action_for_a_live_turn_only
     settings::reset::tests:: storage::preferences::tests::
     transcript::tests::local_dialogue_is_visible_but_never_contains_action_links_or_agent_runs
 )

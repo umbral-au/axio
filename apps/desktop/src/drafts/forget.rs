@@ -19,7 +19,7 @@ pub(super) struct Taken {
 
 impl Project {
     /// The saved session of a chat that can be deleted now, or why it cannot.
-    pub(super) fn deletable(&self, n: usize) -> Result<&str, &'static str> {
+    pub(crate) fn deletable(&self, n: usize) -> Result<&str, &'static str> {
         let chat = &self.work.chats[n];
         if chat.agent.running() {
             return Err("Stop this chat first. Nothing was deleted.");

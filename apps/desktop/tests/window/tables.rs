@@ -161,6 +161,99 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
         draw(handle, cx);
         rows
     };
+    handle
+        .update(cx, |app, w, cx| {
+            afresh(app, w, cx);
+            let has = |app: &Axio, name: &str| {
+                app.picker
+                    .as_ref()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .any(|e| e.label == name)
+            };
+            for (dock, command) in [
+                (Dock::Files, Command::Files(files::Command::Toggle)),
+                (Dock::Changes, Command::Changes(changes::Command::Toggle)),
+            ] {
+                for page in [false, true] {
+                    app.project_mut().dock = Some(dock);
+                    app.work_mut().panel = true;
+                    app.work_mut().expanded = true;
+                    if page {
+                        app.act(Command::Settings(settings::Command::Open), w, cx);
+                    }
+                    app.act(command.clone(), w, cx);
+                    assert!(app.page.is_none() && !app.work().expanded);
+                    assert!(app.project().dock == Some(dock), "a hidden pane must open");
+                    app.act(command.clone(), w, cx);
+                    assert!(app.project().dock.is_none(), "a visible pane must close");
+                }
+            }
+            afresh(app, w, cx);
+            app.apply_panes(crate::drafts::Panes::default());
+            for percent in [85, 150, 100] {
+                app.set_text_size(theme::TextSize::read(percent).unwrap());
+                app.act(Command::Commands, w, cx);
+                assert_eq!(has(app, "Larger text"), percent < 150);
+                assert_eq!(has(app, "Smaller text"), percent > 85);
+                assert_eq!(has(app, "Actual size (100%)"), percent != 100);
+                for absent in [
+                    "Focus prompt",
+                    "Next unread reply",
+                    "Next chat that needs you",
+                    "Delete chat…",
+                    "Save draft copy…",
+                    "Add file selection to draft",
+                ] {
+                    assert!(!has(app, absent), "{absent}");
+                }
+                assert_eq!(has(app, "Reset window layout"), percent != 100);
+                if percent == 100 {
+                    app.dismiss_picker(w, cx);
+                } else {
+                    let menu = app.picker.as_mut().unwrap();
+                    menu.search("Reset window layout");
+                    let action = menu.choice().unwrap();
+                    assert!(matches!(action, Command::ResetLayout));
+                    app.select_entry(action, w, cx);
+                    assert!(app.picker.is_none() && !app.settings_open());
+                    assert!(app.current_panes() == crate::drafts::Panes::default());
+                    assert_eq!(
+                        app.notice.text,
+                        "Restored the default layout and text size."
+                    );
+                }
+            }
+            with_files(app, w, cx);
+            app.act(Command::Settings(settings::Command::Open), w, cx);
+            app.act(Command::Commands, w, cx);
+            assert!(!has(app, "Settings…") && !has(app, "Focus prompt"));
+            let menu = app.picker.as_mut().unwrap();
+            menu.search("Wrap editor lines");
+            let wrap = menu.choice().unwrap();
+            assert!(matches!(&wrap, Command::Settings(settings::Command::Visit(name)) if name == "Wrap editor lines"));
+            app.select_entry(wrap, w, cx);
+            assert!(app.settings_open() && !app.unwrapped);
+            assert_eq!(app.settings_page().unwrap().section, "Look");
+            app.close_page(w, cx);
+            app.act(Command::Chats(chats::Command::Project(0)), w, cx);
+            app.projects[1].chat_mut().unread = true;
+            app.act(Command::Commands, w, cx);
+            assert!(has(app, "Next unread reply"));
+            assert!(
+                !app.picker
+                    .as_ref()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .any(|e| matches!(e.command, Command::Terminal(_)))
+            );
+            app.dismiss_picker(w, cx);
+            app.projects[1].chat_mut().unread = false;
+        })
+        .unwrap();
+    settle(handle, cx, "Commands").await;
     let full = open(cx, |app, w, cx| {
         with_files(app, w, cx);
         app.act(Command::Terminal(terminal::Command::Toggle), w, cx);
@@ -168,6 +261,18 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
         app.act(Command::Terminal(terminal::Command::New(1, first)), w, cx);
         assert_eq!(app.work().terminals.list().count(), 2);
         app.act(Command::Commands, w, cx);
+        assert!(
+            !app.picker
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| matches!(
+                    e.command,
+                    Command::Files(files::Command::EditLines(project::lines::Action::Up, _))
+                )),
+            "already at the first line"
+        );
     });
     let mut out = "\
 # The rows of Commands and Settings, in order: the words, the hint beside them
@@ -190,6 +295,18 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
         app.act(Command::Chats(chats::Command::Project(0)), w, cx);
         app.act(Command::Commands, w, cx);
     });
+    assert!(full[0].starts_with("New chat ("));
+    assert!(project[0].starts_with("New chat ("));
+    for (line, expected) in scratchpad.iter().zip([
+        "Open project…",
+        "Keyboard shortcuts…",
+        "Settings…",
+        "Larger text",
+        "Smaller text",
+        "Activity (",
+    ]) {
+        assert!(line.starts_with(expected), "{line}: expected {expected}");
+    }
     for row in &full {
         let needs = if scratchpad.contains(row) {
             ""
@@ -479,7 +596,16 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
             if ["Commands", "Shortcuts", "Models"].contains(name)
                 && let Some(end) = count.find(" of ")
             {
-                count.replace_range(end + 4.., "…");
+                let rest = count.find(" · ").unwrap_or(count.len());
+                count.replace_range(end + 4..rest, "…");
+            }
+            let (select, enter) = list.hints();
+            if list.matches.is_empty() {
+                assert!(!select, "{name} offers to select nothing");
+                let value = list.list().value_field();
+                assert_eq!(enter.is_some(), value, "Return without rows in {name}");
+            } else {
+                assert_eq!(enter, list.list().returns(), "Return in {name}");
             }
             (list.loading.is_some(), count + &empty)
         };
@@ -498,7 +624,7 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                     .unwrap_or_else(|| panic!("no list for {name}: {}", app.notice.text));
                 let field = app.field.raw.borrow();
                 format!(
-                    "title: {}\nkeys: {}\nfield: {}, {}\n",
+                    "title: {}\nkeys: {}\nfield: {}, {}, {} / {}\n",
                     app.picker_title(list),
                     Axio::picker_keys(list),
                     field.name,
@@ -507,6 +633,12 @@ async fn lists(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> String {
                     } else {
                         "many lines"
                     },
+                    if list.list().value_field() {
+                        "value"
+                    } else {
+                        "search"
+                    },
+                    list.list().returns().unwrap_or("read only"),
                 )
             })
             .unwrap();

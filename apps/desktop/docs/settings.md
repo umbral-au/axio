@@ -4,21 +4,42 @@ For the full list of key bindings, see [Shortcuts](terminal.md#shortcuts).
 
 ## Navigate from the keyboard
 
-Press ⇧⌘P to search common workspace commands. Use ↑ and ↓ to select
-a result, Return to open it or Escape to go back. Tab and ⇧Tab also
+Press ⇧⌘P on Mac or Ctrl+Shift+P on Windows and Linux to open **Commands**.
+The first row is **Open project…** on the scratchpad and **New chat**
+in a project. Type to search all commands, including those beyond the first
+80 results. With no matches, Escape takes you back. Fields where you
+write a name or a message show what Return does, such as **Rename**
+or **Review staged files**. Use ↑ and ↓ to select a result, Return to run it or Escape to
+go back. Tab and ⇧Tab also
 step through the results. Page Up and Page Down move by a page and
 stop at either end of the list. Shortcut hints appear next to the commands.
+
+The list shows what you can do when you open it. For example, **Save all files**
+appears when you have unsaved edits and **Actual size (100%)** appears
+when you change the text size. A shortcut still works when its row is
+hidden. Older names such as “Toggle sidebar” still find the new row.
+Commands can select an action that sends, deletes or removes something
+when you type at least two letters from the start of its name. For **Delete
+names and pins…**, typing the whole word “names” or “pins” also works.
+If no result is selected, press ↓ to choose one before pressing Return.
+
 A click on a result that brings Axio back from another app only shows the
 window. Click it once more to run it. A result that stops something, such as
-**Stop pull request work**, runs at once.
+**Stop pull request work**, runs at once. While a turn runs, choose
+**Stop turn…** to see the same question as the menu. Escape cancels.
 
 ## Find a setting
 
 Press ⌘, on Mac or Ctrl+, on Windows and Linux. Type in the search field
 to look across every section. Press ↓ or Return to focus the first match,
 then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
-back to search. In **Commands**, text size, the sidebar and line wrapping
-change immediately. Keyboard shortcuts, worktree setup, recovery, names and
+back to search. In **Commands**, text size, **Show sidebar** and **Hide sidebar**
+take effect immediately. **Wrap editor lines** changes wrapping directly
+when the editor is visible. Otherwise it takes you to the setting in **Look**.
+**Reset window layout** restores the default pane sizes,
+sidebar and text size immediately. Start your search with “reset” to select
+it by default. **Reset settings…** takes you to Settings.
+Keyboard shortcuts, worktree setup, recovery, names and
 pins open there too. Other settings take you to their row.
 Return changes nothing in the first 700 milliseconds after it took you to
 a row, so pressing it twice is safe. The same goes for Return and Space

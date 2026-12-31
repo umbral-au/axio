@@ -951,12 +951,8 @@ impl Axio {
 
     fn toggle_dock(&mut self, dock: Dock, window: &mut Window, cx: &mut Context<Self>) {
         let p = self.project_mut();
-        p.work.expanded = false;
-        p.dock = if p.dock == Some(dock) {
-            None
-        } else {
-            Some(dock)
-        };
+        let covered = std::mem::take(&mut p.work.expanded);
+        p.dock = (covered || p.dock != Some(dock)).then_some(dock);
         if p.dock == Some(Dock::Changes) {
             if p.changes.snapshot.is_none() {
                 self.compare(window, cx);
@@ -1007,8 +1003,8 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Next Project Result", search::NextResult),
                     MenuItem::action("Previous Project Result", search::PreviousResult),
                     MenuItem::action("New Chat", StartChat),
-                    MenuItem::action("Find Chat", FindChat),
-                    MenuItem::action("Focus Chat", FocusChat),
+                    MenuItem::action("Search Chats", FindChat),
+                    MenuItem::action("Focus Prompt", FocusChat),
                     MenuItem::action("Jump to Latest Reply", JumpLatest),
                     MenuItem::action("Focus File", FocusFile),
                     MenuItem::separator(),
@@ -1072,7 +1068,7 @@ fn main() -> std::process::ExitCode {
                     MenuItem::action("Toggle Sidebar", Sidebar),
                     MenuItem::action("Larger Text", LargerText),
                     MenuItem::action("Smaller Text", SmallerText),
-                    MenuItem::action("Actual Size", DefaultText),
+                    MenuItem::action("Actual Size (100%)", DefaultText),
                     MenuItem::action("Narrow Sidebar", Narrower),
                     MenuItem::action("Widen Sidebar", Wider),
                     MenuItem::action("Review Edits", Review),

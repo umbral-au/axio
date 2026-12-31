@@ -837,8 +837,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.picker.as_ref().unwrap().total, 2);
-            app.field
-                .set("other", (10, "Search agent activity"), 5, "", cx);
+            app.field.set("other", (10, "Search activity"), 5, "", cx);
             app.update_picker(0, w, cx);
             assert_eq!(app.picker.as_ref().unwrap().total, 1);
         })

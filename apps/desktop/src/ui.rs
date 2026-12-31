@@ -341,15 +341,15 @@ impl Render for Axio {
                         .aria_toggled(on(open))
                         .when(open, |s| s.bg(SURFACE_SELECTED))
                 });
+            let toggle = Command::Terminal(terminal::Command::Toggle);
+            let shell = button("terminal", "Terminal", Icon::Terminal, toggle.clone(), cx);
+            head = head.child(
+                tip(shell, "Terminal", &toggle, cx)
+                    .aria_toggled(on(p.work.panel))
+                    .when(p.work.panel, |s| s.bg(SURFACE_SELECTED))
+                    .when(self.shell_runs(), |s| s.child(dot(STATUS_SUCCESS_FG))),
+            );
         }
-        let toggle = Command::Terminal(terminal::Command::Toggle);
-        let shell = button("terminal", "Terminal", Icon::Terminal, toggle.clone(), cx);
-        head = head.child(
-            tip(shell, "Terminal", &toggle, cx)
-                .aria_toggled(on(p.work.panel))
-                .when(p.work.panel, |s| s.bg(SURFACE_SELECTED))
-                .when(self.shell_runs(), |s| s.child(dot(STATUS_SUCCESS_FG))),
-        );
         let tools = row()
             .flex_shrink_0()
             .h(fit.tools)
@@ -397,7 +397,7 @@ impl Render for Axio {
             .child(div().flex_1())
             .when(p.chat().agent.session.is_some(), |s| {
                 let copy = Command::Chats(chats::Command::CopySession);
-                let id = button("copy-id", "Copy ID", Icon::Copy, copy.clone(), cx);
+                let id = button("copy-id", "Copy session ID", Icon::Copy, copy.clone(), cx);
                 s.child(leaves_keyboard(tip(id, "Copy session ID", &copy, cx)))
             })
             .when(p.chat().agent.session.is_none(), |s| {

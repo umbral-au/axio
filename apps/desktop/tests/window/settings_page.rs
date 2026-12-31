@@ -6,16 +6,45 @@ pub(super) fn check_links(app: &Axio) {
     let entries = &app.picker.as_ref().unwrap().entries;
     let sections = app.setting_sections();
     let mut seen = std::collections::HashSet::new();
+    let mut actions = std::collections::HashSet::new();
+    for entry in entries {
+        let command = match &entry.command {
+            Command::Settings(settings::Command::Visit(name)) => {
+                &sections
+                    .iter()
+                    .flat_map(|section| &section.rows)
+                    .find(|row| &row.label == name)
+                    .expect("a visit has a matching setting")
+                    .command
+            }
+            cmd => cmd,
+        };
+        let target = match command {
+            Command::Settings(settings::Command::ApiKey(provider)) => provider.id.to_owned(),
+            Command::Terminal(crate::terminal::Command::Select(id)) => id.to_string(),
+            Command::Terminal(crate::terminal::Command::Split(_, id)) => format!("{id:?}"),
+            _ => String::new(),
+        };
+        assert!(
+            actions.insert((label(command), target)),
+            "duplicate command {}",
+            entry.label
+        );
+    }
     for section in &sections {
         for row in &section.rows {
             assert!(seen.insert(row.id()), "duplicate setting {}", row.label);
             let links = entries.iter().filter(|e| {
-                if e.label != row.label { return false; }
                 match row.command {
                     Command::Sidebar | Command::Wider | Command::Narrower |
-                    Command::DefaultText | Command::LargerText | Command::SmallerText |
+                    Command::ResetLayout | Command::DefaultText | Command::LargerText | Command::SmallerText |
                     // These have an entry of their own in Commands.
+                    Command::Files(crate::files::Command::ToggleWrap) => {
+                        label(&e.command) == label(&row.command)
+                            || matches!(&e.command, Command::Settings(settings::Command::Visit(name)) if name == &row.label)
+                    }
                     Command::Shortcuts |
+                    Command::Prompt(prompt::Command::DraftRecovery) |
                     Command::Worktrees(worktrees::Command::SetUp) |
                     Command::Chats(chats::Command::ChatOrganization) |
                     Command::Prompt(prompt::Command::FollowUpRecovery) =>
@@ -25,7 +54,21 @@ pub(super) fn check_links(app: &Axio) {
                     ),
                 }
             });
-            assert_eq!(links.count(), 1, "Commands link for {}", row.label);
+            let offered = match row.command {
+                Command::DefaultText => app.text_size.percent() != 100,
+                Command::ResetLayout => row.value != "Default",
+                Command::Chats(chats::Command::ChatOrganization) => {
+                    !app.project().history.loading && row.value != "None saved"
+                }
+                Command::LargerText | Command::SmallerText => row.enabled,
+                _ => true,
+            };
+            assert_eq!(
+                links.count(),
+                usize::from(offered),
+                "Commands link for {}",
+                row.label
+            );
             let found = sections
                 .iter()
                 .flat_map(|s| s.results("", &row.label))
@@ -301,11 +344,11 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
     let before = handle
         .update(cx, |app, w, cx| {
-            let query = "Wrap editor lines";
+            let query = "Signal background reviews and replies";
             app.field
                 .set(query, (8, "Search commands"), query.len(), "", cx);
             app.update_picker(0, w, cx);
-            app.unwrapped
+            app.quiet
         })
         .unwrap();
     let enter = gpui::Keystroke::parse("enter").unwrap();
@@ -320,22 +363,29 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     list_key(handle, cx, "enter");
     handle
         .update(cx, |app, w, cx| {
-            assert_eq!(app.settings_page().unwrap().section, "Look");
+            assert_eq!(app.settings_page().unwrap().section, "Notifications");
             // The heading of the section is above the first row.
             assert_eq!(
                 app.page.as_ref().unwrap().list.focused_index(w, cx),
                 Some(1)
             );
-            assert_eq!(app.unwrapped, before, "the same Return toggled wrapping");
+            assert_eq!(app.quiet, before, "the same Return changed notifications");
         })
         .unwrap();
     list_key(handle, cx, "escape");
-    // The entry that says it toggles needs no second press on a row.
-    for unwrapped in [!before, before] {
+    let before = handle
+        .update(cx, |app, w, cx| {
+            app.act(Command::Files(crate::files::Command::Focus), w, cx);
+            app.unwrapped
+        })
+        .unwrap();
+    for (query, unwrapped) in [
+        ("Toggle line wrapping", !before),
+        ("Wrap editor lines", before),
+    ] {
         list_key(handle, cx, crate::keys::hint("cmd-shift-p", "ctrl-shift-p"));
         handle
             .update(cx, |app, w, cx| {
-                let query = "Toggle line wrapping";
                 app.field
                     .set(query, (8, "Search commands"), query.len(), "", cx);
                 app.update_picker(0, w, cx);
@@ -343,12 +393,17 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             .unwrap();
         list_key(handle, cx, "enter");
         handle
-            .read_with(cx, |app, _| {
+            .update(cx, |app, w, cx| {
                 assert!(!app.covered(), "it led to its setting");
                 assert_eq!(app.unwrapped, unwrapped);
+                assert!(app.document.focused(w, cx));
             })
             .unwrap();
     }
+    list_key(handle, cx, crate::keys::hint("cmd-l", "ctrl-l"));
+    handle
+        .update(cx, |app, w, cx| assert!(app.editor.focused(w, cx)))
+        .unwrap();
 }
 
 // The second of two quick presses was meant for what the first one left: the
@@ -356,7 +411,7 @@ pub(super) fn from_commands(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let pause = async |cx: &mut AsyncApp, time| cx.background_executor().timer(time).await;
     let short = std::time::Duration::from_millis(125);
-    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
+    let quiet = |cx: &mut AsyncApp| handle.read_with(cx, |app, _| app.quiet).unwrap();
     let mut slips = Vec::new();
     for from in ["the search", "Commands"] {
         let commands = from == "Commands";
@@ -368,7 +423,7 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
         list_key(handle, cx, open);
         handle
             .update(cx, |app, w, cx| {
-                let query = "Wrap editor lines";
+                let query = "Signal background reviews and replies";
                 if commands {
                     app.field
                         .set(query, (8, "Search commands"), query.len(), "", cx);
@@ -380,23 +435,24 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
             })
             .unwrap();
         draw(handle, cx);
-        let before = wraps(cx);
+        let before = quiet(cx);
         list_key(handle, cx, "enter");
         draw(handle, cx);
         pause(cx, short).await;
         list_key(handle, cx, "enter");
-        if wraps(cx) != before {
+        if quiet(cx) != before {
             slips.push(format!("Return twice in {from} changed the setting"));
         } else {
             pause(cx, crate::question::READ).await;
             list_key(handle, cx, "enter");
-            assert_ne!(wraps(cx), before, "a later Return did nothing");
+            assert_ne!(quiet(cx), before, "a later Return did nothing");
         }
         pause(cx, short).await;
         list_key(handle, cx, "enter");
-        assert_eq!(wraps(cx), before);
+        assert_eq!(quiet(cx), before);
         list_key(handle, cx, "escape");
     }
+    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
     // A list or a question over a setting gives the keyboard back to it.
     list_key(handle, cx, crate::keys::hint("cmd-,", "ctrl-,"));
     for over in ["Commands", "a question"] {
@@ -481,7 +537,6 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
 // up, and moves nobody out of the search.
 pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use crate::runner::{down, up};
-    let label = "Wrap editor lines";
     let act = |cx: &mut AsyncApp, command| {
         handle
             .update(cx, |app, w, cx| {
@@ -495,7 +550,6 @@ pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut Asy
         let time = std::time::Duration::from_millis(ms);
         cx.background_executor().timer(time).await;
     };
-    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
     let on_the_row = |cx: &mut AsyncApp| {
         handle
             .update(cx, |app, w, cx| {
@@ -506,15 +560,31 @@ pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut Asy
             .unwrap();
     };
     let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
-    let visit = || Command::Settings(settings::Command::Visit(label.into()));
     for from in ["Commands", "a question", "Activity"] {
+        let label = if from == "Commands" {
+            "Signal background reviews and replies"
+        } else {
+            "Wrap editor lines"
+        };
+        let visit = || Command::Settings(settings::Command::Visit(label.into()));
+        let enabled = |cx: &mut AsyncApp| {
+            handle
+                .read_with(cx, |app, _| {
+                    if from == "Commands" {
+                        !app.quiet
+                    } else {
+                        !app.unwrapped
+                    }
+                })
+                .unwrap()
+        };
         for key in ["enter", "space"] {
             for marked in [true, false] {
                 // Only X11 doesn't mark the repeats.
                 if !marked && !x11 {
                     continue;
                 }
-                let before = wraps(cx);
+                let before = enabled(cx);
                 let mut asked = None;
                 match from {
                     "Commands" => {
@@ -559,13 +629,13 @@ pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut Asy
                 up(handle, cx, key);
                 draw(handle, cx);
                 let what = format!("{key} from {from}, marked {marked}");
-                assert_eq!(wraps(cx), before, "a held {what} changed it");
+                assert_eq!(enabled(cx), before, "a held {what} changed it");
                 on_the_row(cx);
                 for wanted in [!before, before] {
                     pause(cx, 150).await;
                     list_key(handle, cx, key);
                     draw(handle, cx);
-                    assert_eq!(wraps(cx), wanted, "the next was lost after {what}");
+                    assert_eq!(enabled(cx), wanted, "the next was lost after {what}");
                 }
                 list_key(handle, cx, "escape");
             }

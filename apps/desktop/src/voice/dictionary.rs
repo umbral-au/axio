@@ -13,6 +13,14 @@ impl List for Words {
         "Dictation words".into()
     }
 
+    fn value_field(&self) -> bool {
+        true
+    }
+
+    fn returns(&self) -> Option<&'static str> {
+        Some("↵  Apply")
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (31, "Dictation words")
     }

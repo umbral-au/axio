@@ -342,7 +342,7 @@ impl Axio {
             items.push(track_hover(row, path, cx), selected);
         }
         if tree.partial("") {
-            items.info(muted("Partial list · refresh or use Quick Open").ml(px(10.)));
+            items.info(muted("Partial list · refresh or use Quick open").ml(px(10.)));
         } else if tree.entries.is_empty() {
             items.info(muted("No visible files").ml(px(10.)));
         }

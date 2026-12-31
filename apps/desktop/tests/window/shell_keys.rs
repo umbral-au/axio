@@ -234,6 +234,7 @@ impl Shells {
     // The Return that chooses it in the list stays down.
     fn chooses_the_shell(&self, cx: &mut AsyncApp) {
         let handle = self.handle;
+        act(handle, cx, Command::Prompt(crate::prompt::Command::Draft));
         act(handle, cx, Command::Commands);
         handle
             .update(cx, |app, w, cx| {

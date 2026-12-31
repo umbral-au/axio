@@ -113,6 +113,11 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 }
 
 fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, list: Command, row: &str) {
+    if row == "Focus prompt" {
+        handle
+            .update(cx, |app, w, cx| w.focus(&app.chat_browser.focus, cx))
+            .unwrap();
+    }
     act(handle, cx, list);
     handle
         .update(cx, |app, w, cx| {

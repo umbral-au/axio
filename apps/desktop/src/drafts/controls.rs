@@ -82,7 +82,7 @@ impl Axio {
             )
         } else if on {
             (
-                "Manage project recovery",
+                "Manage draft recovery",
                 if layout {
                     "Switching to drafts only removes saved paths, cursors and pane sizes. Turning off recovery deletes all copies. Your current edits stay open."
                 } else {

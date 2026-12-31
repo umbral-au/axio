@@ -26,8 +26,8 @@ impl Axio {
                     .child(muted("Unsaved edits").font_weight(FontWeight::SEMIBOLD))
                     .child(named_button(
                         "save-all",
-                        "Save all",
-                        "Save all",
+                        "Save all files",
+                        "Save all files",
                         Icon::Save,
                         Command::Files(files::Command::SaveAll),
                         cx,

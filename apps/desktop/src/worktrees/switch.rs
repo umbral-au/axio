@@ -88,6 +88,13 @@ impl List for Worktrees {
         .into()
     }
 
+    fn returns(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Switch => "↵  Open",
+            Self::Remove => "↵  Review",
+        })
+    }
+
     fn field(&self) -> (i32, &'static str) {
         (24, "Branch, folder or commit")
     }
@@ -159,7 +166,7 @@ impl Rows {
                             })
                             .then_some(u8::from(!exact))
                     }
-                    _ => rank(&e.searchable, search),
+                    _ => rank(&e.searchable, search).map(|score| score + 1),
                 };
                 score.map(|score| (score, i))
             })
@@ -541,6 +548,25 @@ mod tests {
             assert_eq!(at.title, "tide · Folder is gone");
             assert!(p.shows(at, "is gone"));
         }
+    }
+
+    #[test]
+    fn switching_offers_a_worktree_before_removal() {
+        let mut p = choices(false);
+        assert!(matches!(
+            p.choice(),
+            Some(Command::Worktrees(crate::worktrees::Command::Visit(_)))
+        ));
+        assert_eq!(p.matches, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(
+            p.entries[*p.matches.last().unwrap()].label,
+            "Remove worktree…"
+        );
+        p.search_worktrees("remove");
+        assert!(matches!(
+            p.choice(),
+            Some(Command::Worktrees(crate::worktrees::Command::Remove))
+        ));
     }
 
     #[test]
