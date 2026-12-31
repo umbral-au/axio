@@ -4,12 +4,14 @@
 //! the end lists all that went wrong.
 use super::{AsyncApp, Axio, Command, WindowHandle, keyboard, list_key};
 use crate::keys::hint;
+use crate::notify::{Kind, Permission};
 use crate::project::Dock;
 use crate::runner::stand_in::{Turn, act, until};
-use crate::{changes, chats, files, find, prompt, settings};
+use crate::{activity, changes, chats, files, find, prompt, settings};
 use gpui::{AnyWindowHandle, Context, Focusable, Keystroke, Pixels, Size, Window, px, size};
 use serde_json::json;
 use std::cell::Cell;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -505,6 +507,80 @@ impl Typing {
         assert_eq!(turn.answer(2), None);
     }
 
+    /// A click on a notification waits for Find in a file. It goes on waiting
+    /// once the file is away, because somebody types in the chat by then.
+    async fn waiting_click(&mut self, turn: &mut Turn, cx: &mut AsyncApp) {
+        turn.says(json!({"type":"request.withdrawn","request":2}));
+        until(self.handle, cx, "no request", keyboard::asked(None)).await;
+        let notify = || Command::Activity(activity::Command::Notify(Kind::Needs));
+        let on = |app: &Axio| app.tell_me.hint(Kind::Needs) == "On";
+        let there = self
+            .handle
+            .update(cx, |app, w, cx| {
+                app.tell_me.starts(Permission::Allowed);
+                app.act(notify(), w, cx);
+                let there = app.project().selected;
+                let chat = app.project_mut().chat_mut();
+                (chat.note, chat.cursor) = (String::new(), 0);
+                app.display_chat(w, cx);
+                app.act(Command::Chats(chats::Command::New), w, cx);
+                there
+            })
+            .unwrap();
+        until(self.handle, cx, "notifications", on).await;
+        self.beside(cx);
+        turn.says(keyboard::command(3));
+        until(self.handle, cx, "the notification", |app| {
+            app.tell_me.system.shows() > 0
+        })
+        .await;
+        let log = self
+            .handle
+            .read_with(cx, |app, _| app.tell_me.system.log())
+            .unwrap();
+        let mut shown = log.iter().filter_map(|line| line.strip_prefix("show "));
+        let tag = shown.next().unwrap().split_once(": ").unwrap().0;
+        let at = |app: &Axio| app.project().selected;
+        let here = self.handle.read_with(cx, |app, _| at(app)).unwrap();
+        assert_ne!(here, there);
+
+        self.focus(cx, |app, w, cx| app.focus_surface(w, cx));
+        self.key(hint("cmd-f", "ctrl-f"), cx);
+        assert_eq!(self.now(cx).keyboard, "find");
+        let click = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
+            app.follow_notification(tag, w, cx);
+        };
+        self.focus(cx, click);
+        self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
+        let stays = self.handle.read_with(cx, |app, _| at(app)).unwrap() == here;
+        assert!(stays, "a click ended Find");
+        self.wide(NARROW, cx).await;
+        self.draw(cx);
+        self.key("l", cx);
+        self.key("o", cx);
+        let now = self.now(cx);
+        let (at_end, other) = self
+            .handle
+            .read_with(cx, |app, _| {
+                (at(app), app.project().work.chats[there].note.clone())
+            })
+            .unwrap();
+        let kept = at_end == here && now.draft == "lo" && other.is_empty();
+        self.expect(cx, "A click that waits leaves the chat alone", kept);
+
+        self.focus(cx, click);
+        let opened = self.handle.read_with(cx, |app, _| at(app)).unwrap() == there;
+        self.expect(cx, "A new click opens its chat without the file", opened);
+        self.wide(self.size.width.into(), cx).await;
+        self.focus(cx, |app, w, cx| {
+            app.act(notify(), w, cx);
+            app.tell_me.starts(Permission::Unavailable);
+            let show = chats::Command::Show(app.index, there);
+            app.act(Command::Chats(show), w, cx);
+        });
+        assert_eq!(turn.answer(3), None);
+    }
+
     // A simpler repair would break these.
     async fn stays(&mut self, cx: &mut AsyncApp) {
         self.beside(cx);
@@ -673,6 +749,74 @@ impl Typing {
         std::fs::write(root.join("two.txt"), "reef two\n").unwrap();
     }
 
+    /// Only the listing knows which folder it unfolds, so nothing may replace
+    /// it that comes by itself while it is read.
+    async fn unfolds(&mut self, cx: &mut AsyncApp) {
+        let folded = |app: &Axio| !app.project().files.expanded("bay");
+        for closes in [false, true] {
+            self.beside(cx);
+            act(self.handle, cx, Command::Files(files::Command::Toggle));
+            until(self.handle, cx, "the files", |app| {
+                app.project().file_scan.is_none()
+            })
+            .await;
+            let read = Rc::new(Cell::new(false));
+            let root = self
+                .handle
+                .update(cx, |app, w, cx| {
+                    let (index, p) = (app.index, app.project_mut());
+                    if p.files.expanded("bay") {
+                        p.open.files.toggle(&p.open.root, "bay").unwrap();
+                    }
+                    let mut scan = p.files.scan(&p.root);
+                    scan.reveal(Path::new("bay"));
+                    let read = read.clone();
+                    let task = cx.spawn_in(w, async move |this, cx| {
+                        while !read.get() {
+                            let pause = Duration::from_millis(5);
+                            cx.background_executor().timer(pause).await;
+                        }
+                        let _ = this.update(cx, |app, cx| {
+                            let p = &mut app.projects[index];
+                            (p.file_scan, p.files) = (None, scan.read().unwrap());
+                            cx.notify();
+                        });
+                    });
+                    let p = app.project_mut();
+                    p.file_scan = Some(task);
+                    p.root.clone()
+                })
+                .unwrap();
+            if closes {
+                self.focus(cx, |app, w, cx| {
+                    assert!(app.open(&root.join("bay"), w, cx));
+                });
+                let close = chats::Command::CloseProject;
+                act(self.handle, cx, Command::Chats(close));
+                super::access::answer(self.handle, cx, 1).await;
+                let shown = |app: &Axio| app.project().root == root;
+                until(self.handle, cx, "the first project", shown).await;
+            } else {
+                self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
+                self.key(SIDEBAR, cx);
+                assert_eq!(self.now(cx).dock, "none");
+                self.key(SIDEBAR, cx);
+            }
+            assert_eq!(self.now(cx).dock, "another pane");
+            self.wait(400, cx).await;
+            assert!(self.handle.read_with(cx, |app, _| folded(app)).unwrap());
+            read.set(true);
+            self.wait(200, cx).await;
+            let unfolded = !self.handle.read_with(cx, |app, _| folded(app)).unwrap();
+            let what = match closes {
+                false => "A folder unfolds after Files came back",
+                true => "A folder unfolds after another project closed",
+            };
+            self.expect(cx, what, unfolded);
+            act(self.handle, cx, Command::Files(files::Command::Toggle));
+        }
+    }
+
     async fn insert_path(&mut self, cx: &mut AsyncApp) {
         for narrow in [true, false] {
             self.beside(cx);
@@ -738,9 +882,11 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     typing.returns(cx).await;
     typing.insert_path(cx).await;
     typing.closes(cx).await;
+    typing.unfolds(cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     typing.conversation(cx).await;
     typing.question(&mut turn, cx).await;
+    typing.waiting_click(&mut turn, cx).await;
     turn.leave(handle, cx);
     assert!(typing.wrong.is_empty(), "wrong: {:#?}", typing.wrong);
     eprintln!("Typing beside a file passed.");
