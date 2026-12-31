@@ -149,19 +149,23 @@ async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     act(handle, cx, Command::Chats(chats::Command::Project(0)));
     let open = hint("⌘O", "Ctrl+O");
     says(handle, cx, "choose", "Move draft to project…", Some(open)).await;
-    // Send says both keys of the box, also while there is nothing to send. On the button itself
-    // Return sends whatever it does in the box, so the tip says where they count.
+    // The empty Send says both keys of the box. On the button itself Return sends whatever it does in
+    // the box, so the tip says where they count.
     let both = hint(
         "In the message box: Return sends, Shift+Return for a new line",
         "In the message box: Enter sends, Shift+Enter for a new line",
     );
-    for (chat, id) in [(0, "send-empty"), (1, "send")] {
-        act(handle, cx, Command::Chats(chats::Command::Show(1, chat)));
-        says(handle, cx, id, both, None).await;
-        // The line below the box says whether Axio asks before it sends.
-        let (tip, send) = (place(handle, cx, "tip"), place(handle, cx, id));
-        assert!(tip.bottom() < send.top(), "{id}: {tip:?}, {send:?}");
-    }
+    act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
+    says(handle, cx, "send-empty", both, None).await;
+    // The line below the box says whether Axio asks before it sends.
+    let (tip, send) = (place(handle, cx, "tip"), place(handle, cx, "send-empty"));
+    assert!(tip.bottom() < send.top(), "{tip:?}, {send:?}");
+    // Above Send, a tip would cover the end of a draft while somebody reads it once more.
+    act(handle, cx, Command::Chats(chats::Command::Show(1, 1)));
+    let send = place(handle, cx, "send").center();
+    move_to(handle, cx, send);
+    wait(cx, Duration::from_millis(700)).await;
+    assert!(!is_drawn(handle, cx, "tip"), "a tip covers the draft");
     draft(cx, "");
     handle
         .update(cx, |app, w, cx| app.focus_editor(w, cx))
