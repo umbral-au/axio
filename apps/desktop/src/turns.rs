@@ -34,21 +34,23 @@ pub enum Command {
 }
 
 impl areas::Act for Command {
-    fn rules(&self, _: &rules::Open) -> Rules {
+    fn rules(&self, open: &rules::Open) -> Rules {
         Rules {
             list: match self {
-                Command::DeclineNote(..) => OnList::Stays,
+                // Somebody can be writing in it. Stop asks above it.
+                Command::DeclineNote(..) | Command::Stop => OnList::Stays,
                 _ => OnList::Closes,
             },
             page: match self {
                 Command::Ask => OnPage::Ends,
+                Command::Stop if open.over => OnPage::Stays,
                 _ => OnPage::Closes,
             },
             #[cfg(any(test, feature = "voice-local"))]
             stops_reply: matches!(self, Command::Ask | Command::Stop | Command::StopNow),
             field: match self {
                 // It uses what the text field in the sidebar holds.
-                Command::Ask => OnField::Stays,
+                Command::Ask | Command::Stop => OnField::Stays,
                 _ => OnField::Clears,
             },
             once: matches!(
