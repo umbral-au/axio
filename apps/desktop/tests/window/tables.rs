@@ -272,11 +272,11 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
     assert!(full[0].starts_with("New chat ("));
     assert!(project[0].starts_with("New chat ("));
     for (line, expected) in scratchpad.iter().zip([
+        "Open project…",
         "Keyboard shortcuts…",
         "Settings…",
         "Larger text",
         "Smaller text",
-        "Open project…",
         "Activity (",
     ]) {
         assert!(line.starts_with(expected), "{line}: expected {expected}");

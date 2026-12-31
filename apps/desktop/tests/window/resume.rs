@@ -2,6 +2,15 @@ use super::{AsyncApp, Axio, Command, WindowHandle, history};
 use crate::{chats, files};
 
 pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut AsyncApp) {
+    let start = |cx: &mut AsyncApp| {
+        crate::runner::drawn_each(handle, cx, ["terminal".into(), "start-hint".into()])
+            .map(|b| b.is_some())
+    };
+    assert_eq!(
+        start(cx),
+        [false, true],
+        "scratchpad before a project opens"
+    );
     handle
         .update(cx, |app, w, cx| {
             assert_eq!(app.index, 0);
@@ -36,6 +45,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut Async
             }
         })
         .unwrap();
+    assert_eq!(start(cx), [true, false], "with a project open");
     if option == "--test-resume-chat" {
         history::wait_loaded(handle, cx).await;
         handle

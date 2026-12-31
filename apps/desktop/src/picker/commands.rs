@@ -136,6 +136,11 @@ impl Commands {
     ) -> Rows {
         let dock = p.dock.filter(|_| !page && !p.work.expanded);
         let mut choices = vec![
+            (
+                "Open project…",
+                keys::hint("⌘O", "Ctrl+O"),
+                Command::Chats(chats::Command::Pick),
+            ),
             ("Keyboard shortcuts…", "", Command::Shortcuts),
             (
                 "Settings…",
@@ -168,11 +173,6 @@ impl Commands {
                 Command::DefaultText,
             ),
             ("Reset window layout", "", Command::ResetLayout),
-            (
-                "Open project…",
-                keys::hint("⌘O", "Ctrl+O"),
-                Command::Chats(chats::Command::Pick),
-            ),
             (
                 "Activity",
                 keys::hint("⇧⌘A", "Ctrl+Shift+A"),
@@ -729,7 +729,9 @@ impl Rows {
             Command::ProjectSearch(crate::search::Command::Open) => 4,
             Command::Changes(changes::Command::Toggle) => 5,
             Command::Turns(turns::Command::Stop) => 6,
-            Command::Shortcuts | Command::Settings(settings::Command::Open) => 7,
+            Command::Chats(Chat::Pick)
+            | Command::Shortcuts
+            | Command::Settings(settings::Command::Open) => 7,
             Command::Settings(settings::Command::Visit(_)) => 9,
             Command::Prompt(
                 Prompt::Recover

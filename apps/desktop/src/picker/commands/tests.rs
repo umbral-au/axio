@@ -427,8 +427,9 @@ fn the_project_comes_first_only_after_it_opens() {
         ]
     );
     assert_eq!(
-        &start(false)[..4],
+        &start(false)[..5],
         [
+            "Open project…",
             "Keyboard shortcuts…",
             "Settings…",
             "Next chat that needs you",
