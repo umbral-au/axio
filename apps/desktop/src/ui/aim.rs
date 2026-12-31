@@ -2,7 +2,7 @@
 //! before, and whoever aimed at that still clicks once the button has come.
 use crate::project::Added;
 use crate::rules::{self, On};
-use crate::{Axio, Command, question};
+use crate::{Axio, Command, question, turns};
 use gpui::{
     App, Bounds, ClickEvent, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
     Styled, canvas, px,
@@ -54,6 +54,13 @@ fn now() -> Instant {
     now
 }
 
+/// Whether the click that shows the window does nothing else. To say no or stop, one click is enough.
+pub fn only_shows(cmd: &Command) -> bool {
+    let no = matches!(cmd, Command::Turns(turns::Command::DecideAction(.., false)));
+    let acts = cmd.rules(&rules::Open::default()).acts.is_some();
+    crate::prompt::send_key::sends(cmd) || acts && !no && !cmd.stops()
+}
+
 /// What one frame knows about its button. Nothing if a click may come at any time.
 #[derive(Clone, Default)]
 pub struct Aim(Rc<OnceCell<Entity<Shown>>>);
@@ -89,10 +96,8 @@ impl Aim {
 
     /// Whether the click counts. The right button can come up while the left one is down.
     pub fn counts(&self, event: &ClickEvent, cx: &App) -> bool {
-        let shown = self
-            .0
-            .get()
-            .filter(|_| matches!(event, ClickEvent::Mouse(_)));
+        let mouse = matches!(event, ClickEvent::Mouse(_));
+        let shown = self.0.get().filter(|_| mouse);
         shown.is_none_or(|shown| event.standard_click() && shown.read(cx).aimed)
     }
 }
@@ -100,7 +105,7 @@ impl Aim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{chats, files, find, project::Dock, prompt, terminal, turns};
+    use crate::{chats, files, find, project::Dock, prompt, terminal};
     use gpui::{point, size};
 
     fn area(top: f32) -> Bounds<Pixels> {
@@ -203,6 +208,33 @@ mod tests {
             Command::CancelField,
         ] {
             assert!(!marked(cmd));
+        }
+    }
+
+    #[test]
+    fn the_click_that_shows_the_window_does_no_more_except_to_say_no() {
+        use Command::{Chats, Files, Find, Prompt, Terminal, Turns};
+        for cmd in [
+            Turns(turns::Command::Ask),
+            Prompt(prompt::Command::SendQueued),
+            Prompt(prompt::Command::QueueFollowUp),
+            Prompt(prompt::Command::RemovePicture("reef".into())),
+            Files(files::Command::Save),
+            Files(files::Command::SaveAll),
+            Find(find::Command::ReplaceOne),
+            Find(find::Command::ReplaceAll),
+            Chats(chats::Command::Archive),
+            Terminal(terminal::Command::Restart(1)),
+        ] {
+            assert!(only_shows(&cmd));
+        }
+        for cmd in [
+            Turns(turns::Command::DecideAction(1, 1, false)),
+            Turns(turns::Command::Stop),
+            Terminal(terminal::Command::Interrupt(1)),
+            Chats(chats::Command::New),
+        ] {
+            assert!(!only_shows(&cmd));
         }
     }
 }

@@ -81,6 +81,7 @@ pub(crate) fn button_in(
 ) -> Stateful<Div> {
     // Stop is not one of them. It never waits for a second click.
     let sends = prompt::send_key::sends(&cmd);
+    let shows = aim::only_shows(&cmd);
     // Whoever has a screen reader heard which button it is, and needs no time to see it.
     let acts = cmd.rules(&rules::Open::default()).acts.is_some();
     let aim = aim::Aim::default();
@@ -88,7 +89,7 @@ pub(crate) fn button_in(
     let control = face(id, label, glyph, fill.into())
         .child(aim.note(cmd.clone(), cx.entity()))
         .when(acts, question::for_readers)
-        .when(sends, |s| s.capture_any_mouse_down(only_to_front))
+        .when(shows, |s| s.capture_any_mouse_down(only_to_front))
         .capture_any_mouse_down(cx.listener(
             move |app, event: &gpui::MouseDownEvent, window, cx| {
                 // On the button, the next key could still do what this press can't.
