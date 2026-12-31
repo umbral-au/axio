@@ -633,7 +633,8 @@ shell, date, model, what runs without approval and the Git branch. In a
 trusted project, Axio also runs Git, with the project's hooks and
 filters switched off, to summarise the working tree.
 
-`axio providers` lists providers, key availability and model counts.
+`axio providers` lists providers, key availability and model counts,
+and how to sign in to ChatGPT if you have not.
 Try `axio models --provider opencode-go --ready flash` to narrow the
 catalogue by provider, local readiness and name. A configured key
 does not guarantee account access. `axio doctor`

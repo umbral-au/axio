@@ -203,6 +203,8 @@ struct Listing {
     listed: usize,
     /// The default model's spec, if one is chosen.
     default: Option<String>,
+    /// Whether no ChatGPT account is signed in.
+    signed_out: bool,
 }
 
 /// Loads the settings and catalogue, reporting a failure as its exit
@@ -225,9 +227,7 @@ fn listing(provider_filter: Option<&str>) -> Result<Listing, u8> {
         &provider::is_set,
         &saved,
     );
-    if requested(CHATGPT) {
-        models::add_plan(&mut rows);
-    }
+    let signed_out = requested(CHATGPT) && models::add_plan(&mut rows);
     let listed = rows.len();
     // A default with an unknown provider is reported, not listed as an
     // OpenAI model.
@@ -258,6 +258,7 @@ fn listing(provider_filter: Option<&str>) -> Result<Listing, u8> {
         rows,
         listed,
         default,
+        signed_out,
     })
 }
 
@@ -275,10 +276,12 @@ pub(crate) fn providers_main(args: impl Iterator<Item = OsString>) -> u8 {
         Err(code) => return code,
     };
     let mut names = providers(&listing.endpoints);
+    // Programs that read the JSON find only what can be used, as before.
     if !names.contains(&CHATGPT)
-        && listing.rows[..listing.listed]
-            .iter()
-            .any(|row| row.provider == CHATGPT)
+        && (listing.signed_out && !options.json
+            || listing.rows[..listing.listed]
+                .iter()
+                .any(|row| row.provider == CHATGPT))
     {
         names.push(CHATGPT);
     }
@@ -289,6 +292,12 @@ pub(crate) fn providers_main(args: impl Iterator<Item = OsString>) -> u8 {
         .unwrap_or(0);
     let mut out = Vec::new();
     for name in names {
+        if name == CHATGPT && listing.signed_out {
+            let fix = crate::launcher::name();
+            let state = format!("not signed in ({fix} auth login chatgpt)");
+            out.extend(format!("{name:width$}  {state}\n").as_bytes());
+            continue;
+        }
         let endpoint = listing
             .endpoints
             .iter()

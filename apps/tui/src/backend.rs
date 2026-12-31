@@ -29,7 +29,8 @@ use super::worker::{Job, Tools, Worker};
 
 pub(super) const NO_MODEL: &str = "No model is configured. Open /model to choose one.\n\
                         Enter opens /provider · Ctrl+G keeps your draft.\n\
-                        Keys: axio auth set PROVIDER · /help for commands · Ctrl+D exits.";
+                        Keys: axio auth set PROVIDER · ChatGPT: axio auth login chatgpt\n\
+                        /help for commands · Ctrl+D exits.";
 
 pub(super) const SETUP_HELP: &str = "Set AXIO_MODEL or the model setting, or use /model.\n\
     openai:ID runs on OpenAI with the key in OPENAI_API_KEY.\n\

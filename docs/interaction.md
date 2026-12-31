@@ -284,7 +284,7 @@ appear when known.
 ChatGPT account. Highlight a provider to see the key source or plan.
 Axio does not test keys online from this screen. Run
 `axio auth login chatgpt` in a terminal to sign in or refresh the model
-list. Choose a model under ChatGPT or type `/model chatgpt:ID`. A short
+list. Until then ChatGPT stands under **Needs a sign-in**. Choose a model under ChatGPT or type `/model chatgpt:ID`. A short
 name never selects a plan model. Under **Unavailable**, check the hint
 for sign-in or a conflicting endpoint name.
 

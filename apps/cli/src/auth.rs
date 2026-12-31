@@ -136,6 +136,10 @@ fn list() -> u8 {
     }
     match crate::saved::chatgpt().and_then(|s| s.accounts().map_err(str::to_owned)) {
         Ok(accounts) => {
+            if accounts.is_empty() {
+                let hint = "chatgpt     not signed in  axio auth login chatgpt";
+                lines.push(crate::launcher::hint(hint).into_owned());
+            }
             for account in accounts {
                 let state = if account.active {
                     "active"

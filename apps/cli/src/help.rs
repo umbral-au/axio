@@ -227,7 +227,8 @@ pub(crate) const AUTH_LIST: &str = "Usage: axio auth list
 
 Show whether each provider's key is available, and whether it comes
 from its variable or was saved, never the key itself. List ChatGPT
-account numbers and the active account without connecting.
+account numbers and the active account, or how to sign in, without
+connecting.
 
 Examples:
   axio auth list               See where each key comes from
@@ -272,9 +273,9 @@ set AXIO_MODEL or model in user-settings.json.";
 pub(crate) const PROVIDERS: &str = "Usage: axio providers [--json]
 
 List each provider once: the built-in openai, anthropic and opencode-go,
-then your endpoints. A signed-in ChatGPT account adds chatgpt and its
-eligible models. See readiness, model counts and the default model
-without displaying credentials or contacting a provider.
+then your endpoints and chatgpt, whose models come with your account.
+See readiness, model counts and the default model without displaying
+credentials or contacting a provider.
 
 Examples:
   axio providers               See which providers are ready
@@ -284,6 +285,7 @@ Examples:
 
   authenticated  Signed in or a key is present. API keys are unchecked.
   needs key      Set the named variable, or run axio auth set PROVIDER
+  not signed in  Run axio auth login chatgpt. --json leaves this row out.
   local          An endpoint on this machine
   no key         An endpoint that takes no key
   unavailable    Rename a custom endpoint that conflicts with chatgpt

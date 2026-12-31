@@ -282,6 +282,35 @@ fn setup_errors_say_what_to_do_next() {
 }
 
 #[test]
+fn every_way_to_use_a_model_is_listed_before_signing_in() {
+    let workspace = Workspace::new();
+    let providers = run(&workspace, &["providers"]);
+    assert_eq!(providers.status.code(), Some(0));
+    let listed = text(&providers.stdout);
+    let plan = listed.lines().last().unwrap();
+    assert_eq!(
+        plan, "chatgpt      not signed in (axio auth login chatgpt)",
+        "{listed}"
+    );
+    let keys = text(&run(&workspace, &["auth", "list"]).stdout);
+    assert_eq!(
+        keys,
+        "openai      not set\nanthropic   not set\nopencode-go not set\n\
+         chatgpt     not signed in  axio auth login chatgpt\n"
+    );
+    // The names that programs read stay as they are.
+    let json = events(&run(&workspace, &["providers", "--json"]));
+    assert!(json.iter().all(|row| row["provider"] != "chatgpt"));
+    // Nothing was made or opened to find out.
+    assert!(!workspace.data().exists());
+
+    // An account record that cannot be read is not called signed out.
+    workspace.put("data/credentials/chatgpt.bin", "unavailable");
+    let listed = text(&run(&workspace, &["providers"]).stdout);
+    assert!(!listed.contains("not signed in"), "{listed}");
+}
+
+#[test]
 fn doctor_and_config_say_where_user_settings_go() {
     let workspace = Workspace::new();
     let path = workspace.data().join("user-settings.json");

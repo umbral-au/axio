@@ -153,16 +153,19 @@ pub fn rows(
 
 /// Only a verified, active account supplies plan models. A failed lookup
 /// must leave API key models available and must never open a browser.
-pub fn add_plan(rows: &mut Vec<Row>) {
+/// Returns whether nobody is signed in, which a failed lookup cannot tell.
+pub fn add_plan(rows: &mut Vec<Row>) -> bool {
     if rows.iter().any(|row| row.provider == "chatgpt") {
-        return;
+        return false;
     }
     let Ok(choices) =
         crate::saved::chatgpt().and_then(|store| store.models().map_err(str::to_owned))
     else {
-        return;
+        return false;
     };
+    let signed_out = choices.is_empty();
     rows.extend(choices.into_iter().map(plan_row));
+    signed_out
 }
 
 pub fn plan_row((id, label): (String, String)) -> Row {

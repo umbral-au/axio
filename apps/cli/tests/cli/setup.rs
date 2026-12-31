@@ -499,7 +499,15 @@ fn providers_show_availability_model_count_and_default_without_secrets() {
         .collect();
     assert_eq!(
         names,
-        ["openai", "anthropic", "opencode-go", "far", "near", "open"],
+        [
+            "openai",
+            "anthropic",
+            "opencode-go",
+            "far",
+            "near",
+            "open",
+            "chatgpt"
+        ],
         "{stdout}"
     );
     let line = |name: &str| {
