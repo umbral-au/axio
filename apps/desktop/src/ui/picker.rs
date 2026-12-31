@@ -93,10 +93,10 @@ impl Axio {
             let selected = picker.selected == n;
             let own = selected.then(|| list.selected_hint()).flatten();
             let hint = own.unwrap_or(hint);
-            let glyph = match e.command {
-                Command::ResetLayout => Icon::Reload,
-                Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
-                _ => e.command.of().map_or(Icon::Search, |own| own.icon()),
+            let glyph = if commands {
+                crate::picker::Commands::icon(&e.command)
+            } else {
+                Some(e.command.of().map_or(Icon::Search, |own| own.icon()))
             };
             let cmd = e.command.clone();
             let stops = cmd.stops();
@@ -121,7 +121,10 @@ impl Axio {
                 .aria_label(heard.unwrap_or_else(|| format!("{} {}", e.label, hint)))
                 .aria_selected(selected)
                 .when(selected, |s| s.bg(SURFACE_SELECTED))
-                .child(icon(glyph))
+                .child(glyph.map_or_else(
+                    || div().size(px(18.)).flex_shrink_0().into_any_element(),
+                    |glyph| icon(glyph).into_any_element(),
+                ))
                 .child(
                     div()
                         .min_w_0()
@@ -219,8 +222,18 @@ impl Axio {
                             .map(|r| add(Place::Title, r, cx))
                             .when(self.index != 0 && list.leads_on(), |s| {
                                 s.child(
-                                    button("mode", other, Icon::Search, cmd, cx)
-                                        .child(muted(shortcut)),
+                                    button(
+                                        "mode",
+                                        other,
+                                        if list.lists_files() {
+                                            Icon::Search
+                                        } else {
+                                            Icon::File
+                                        },
+                                        cmd,
+                                        cx,
+                                    )
+                                    .child(muted(shortcut)),
                                 )
                             })
                             .child(named_button(

@@ -319,3 +319,43 @@ fn each_toggle_says_what_it_will_do() {
         }
     }
 }
+
+#[test]
+fn the_magnifier_only_means_search() {
+    use ui::Icon;
+    for e in Picker::commands(true).entries.iter() {
+        assert_eq!(
+            matches!(Commands::icon(&e.command), Some(Icon::Search)),
+            matches!(
+                e.command,
+                Command::Find(_)
+                    | Command::ProjectSearch(_)
+                    | Command::Chats(chats::Command::Search)
+                    | Command::Activity(activity::Command::Filter(Filter::All))
+            ),
+            "{}",
+            e.label
+        );
+    }
+    assert!(Commands::icon(&Command::Shortcuts).is_none());
+    assert!(matches!(
+        Commands::icon(&Command::Files(files::Command::SaveAll)),
+        Some(Icon::Save)
+    ));
+    assert!(matches!(
+        Commands::icon(&Command::Files(files::Command::Delete)),
+        Some(Icon::Trash)
+    ));
+    assert!(matches!(
+        Commands::icon(&Command::Chats(chats::Command::Delete)),
+        Some(Icon::Trash)
+    ));
+    assert!(matches!(
+        Commands::icon(&Command::Chats(chats::Command::Refresh)),
+        Some(Icon::Reload)
+    ));
+    assert!(matches!(
+        Commands::icon(&Command::Prompt(prompt::Command::SendQueued)),
+        Some(Icon::Chat)
+    ));
+}

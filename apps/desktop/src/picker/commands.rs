@@ -30,6 +30,54 @@ impl List for Commands {
 }
 
 impl Commands {
+    pub(crate) fn icon(command: &Command) -> Option<ui::Icon> {
+        use crate::{
+            chats::Command as Chat, files::Command as File, prompt::Command as Prompt, ui::Icon,
+        };
+        Some(match command {
+            c if c.stops() => Icon::Stop,
+            Command::Shortcuts => return None,
+            Command::LargerText => Icon::Up,
+            Command::SmallerText => Icon::Down,
+            Command::DefaultText
+            | Command::ResetLayout
+            | Command::Chats(Chat::Refresh | Chat::LoadSaved(_)) => Icon::Reload,
+            Command::Narrower | Command::Wider | Command::Sidebar => Icon::Sidebar,
+            Command::Files(File::SaveAll) | Command::Prompt(Prompt::SaveDraft) => Icon::Save,
+            Command::Files(File::Close | File::CloseOtherSaved)
+            | Command::Chats(Chat::CloseProject)
+            | Command::Terminal(terminal::Command::Close(_)) => Icon::Close,
+            Command::Files(File::Delete)
+            | Command::Chats(Chat::Delete | Chat::RemoveProject)
+            | Command::Worktrees(worktrees::Command::Remove | worktrees::Command::RemoveThis) => {
+                Icon::Trash
+            }
+            Command::Files(File::QuickOpen | File::Focus | File::Next | File::Previous) => {
+                Icon::File
+            }
+            Command::Files(File::Reopen)
+            | Command::Prompt(Prompt::Recover | Prompt::RecoverDraft | Prompt::FollowUpRecovery) => {
+                Icon::History
+            }
+            Command::Prompt(
+                Prompt::FollowUps
+                | Prompt::QueueFollowUp
+                | Prompt::NextFollowUp
+                | Prompt::SendQueued,
+            )
+            | Command::Activity(activity::Command::Filter(Filter::Queued)) => Icon::Chat,
+            Command::Terminal(_) => Icon::Terminal,
+            Command::Find(_)
+            | Command::ProjectSearch(_)
+            | Command::Chats(Chat::Search)
+            | Command::Activity(activity::Command::Filter(Filter::All)) => Icon::Search,
+            _ => match command.of()?.icon() {
+                Icon::Search => return None,
+                icon => icon,
+            },
+        })
+    }
+
     pub(super) fn rank(entry: &Entry, query: &str) -> Option<u8> {
         let old: &[&str] = match entry.command {
             Command::Sidebar => &["toggle sidebar"],
