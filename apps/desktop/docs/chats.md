@@ -258,11 +258,13 @@ With **Review actions**:
   answer another question over it or move it, for example with the terminal
   or larger text. A double click, a key you hold down or a press that began
   before that approves nothing, and neither does a click during which you
-  press or let go of Space or Return. After a click that comes too early,
-  the keyboard is in the conversation. Space and Return answer and send
-  nothing there, and a draft stays as it is. Click the message box to go on
-  writing. While a request waits, Tab moves once for each press, and one
-  that moved nothing starts the moment again, as does the next.
+  press or let go of Space or Return. The keyboard is in the conversation
+  after a click that comes too early, the second of a double click, one that
+  brings the window to the front and one with another mouse button. Space
+  and Return answer and send nothing there, and a draft stays as it is.
+  Click the message box to go on writing. While a request waits, Tab moves
+  once for each press, and one that moved nothing starts the moment again,
+  as does the next.
 - **Apply once** writes the change to disk. Save any unsaved edits to
   that file first. A changed base requires a fresh proposal. Hidden
   paths and links are refused.
