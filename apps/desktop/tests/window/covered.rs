@@ -125,6 +125,62 @@ impl Page {
         }
     }
 
+    /// The search has a text field of its own, and so has a list. However the
+    /// list closes, the keyboard goes back to the search of a page that has not
+    /// moved.
+    fn search(&mut self, name: &str, cx: &mut AsyncApp) {
+        let handle = self.handle;
+        for way in ["Escape", "the cross", "a command"] {
+            handle
+                .update(cx, |app, w, cx| {
+                    app.focus_settings_search(w, cx);
+                    let scroll = &app.page.as_ref().unwrap().list.scroll;
+                    scroll.set_offset(point(px(0.), px(-30.)));
+                })
+                .unwrap();
+            draw(handle, cx);
+            let state = |cx: &mut AsyncApp| {
+                draw(handle, cx);
+                handle
+                    .update(cx, |app, w, cx| {
+                        let search = &app.settings_page().unwrap().search;
+                        (search.focused(w, cx), search.text(), app.unwrapped)
+                    })
+                    .unwrap()
+            };
+            let (before, scroll) = (state(cx), self.scroll(cx));
+            assert!(before.0 && scroll.y == px(-30.), "{before:?}, {scroll:?}");
+            act(handle, cx, Command::Commands);
+            assert!(self.list(cx) && !state(cx).0);
+            match way {
+                "Escape" => list_key(handle, cx, "escape"),
+                "the cross" => press(handle, cx, "dismiss-picker"),
+                _ => {
+                    let query = "Toggle line wrapping";
+                    handle
+                        .update(cx, |app, w, cx| {
+                            app.field
+                                .set(query, (8, "Search commands"), query.len(), "", cx);
+                            app.update_picker(0, w, cx);
+                        })
+                        .unwrap();
+                    list_key(handle, cx, "enter");
+                }
+            }
+            let mut after = state(cx);
+            if way == "a command" {
+                assert_ne!(after.2, before.2, "it did nothing");
+                handle
+                    .update(cx, |app, _, _| app.unwrapped = before.2)
+                    .unwrap();
+                after.2 = before.2;
+            }
+            let same = !self.list(cx) && after == before && self.scroll(cx) == scroll;
+            self.expect(&format!("{name}: the search is as before {way}"), same);
+        }
+        list_key(self.handle, cx, "down");
+    }
+
     fn focused(&self, cx: &mut AsyncApp) -> Option<FocusHandle> {
         AnyWindowHandle::from(self.handle)
             .update(cx, |_, w, cx| w.focused(cx))
@@ -284,14 +340,24 @@ pub(super) fn text_size(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: 
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
     let section = |name| Command::Settings(settings::Command::Section(name));
-    // Low enough for something to scroll.
     let window = AnyWindowHandle::from(handle);
     let whole = window.update(cx, |_, w, _| w.viewport_size()).unwrap();
-    crate::runner::prepare_viewport(window, size(whole.width, px(560.)), cx).await;
     text_size(handle, cx, 150);
     act(handle, cx, Command::Settings(settings::Command::Open));
     act(handle, cx, section("Look"));
-    draw(handle, cx);
+    // Low enough for something to scroll. A tall window shows every row.
+    for height in [whole.height, px(560.)] {
+        crate::runner::prepare_viewport(window, size(whole.width, height), cx).await;
+        draw(handle, cx);
+        draw(handle, cx);
+        handle
+            .read_with(cx, |app, _| {
+                let scroll = &app.page.as_ref().unwrap().list.scroll;
+                let (view, more) = (scroll.bounds().size.height, scroll.max_offset().y);
+                eprintln!("Look at {height:?}: {view:?} in sight, {more:?} to scroll");
+            })
+            .unwrap();
+    }
     let row = |name: &str| ElementId::from(format!("setting-{name}"));
     let mut page = Page {
         handle,
@@ -314,6 +380,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
         })
         .unwrap();
     page.commands("Settings", cx);
+    page.search("Settings", cx);
 
     list_key(handle, cx, hint("cmd-f", "ctrl-f"));
     handle

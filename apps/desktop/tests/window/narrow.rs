@@ -5,18 +5,17 @@ use super::interaction::{draw, review_row};
 use super::keyboard::{asked, command, named};
 use super::{AsyncApp, Axio, Command, WindowHandle};
 use crate::runner::stand_in::{Turn, act, until};
-use crate::runner::{drawn_each, prepare_viewport};
+use crate::runner::{buttons, prepare_viewport};
 use crate::{chats, files};
 use gpui::{AnyWindowHandle, Bounds, ElementId, Pixels, px, size};
 
-/// Each one that is drawn, from left to right.
+/// Each one, from left to right, or none if one of them is not drawn.
 fn along<const N: usize>(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     ids: [ElementId; N],
-) -> Vec<Bounds<Pixels>> {
-    let all = drawn_each(handle, cx, ids);
-    all.into_iter().flatten().collect()
+) -> Option<Vec<Bounds<Pixels>>> {
+    buttons(handle, cx, ids).into_iter().collect()
 }
 
 /// None is over an edge or over the next one.
@@ -47,7 +46,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
                 })
                 .unwrap();
             let edge = sidebar - px(18.);
-            let commands = along(handle, cx, ["commands".into()]);
+            let commands = along(handle, cx, ["commands".into()]).expect("no Commands");
             expect("Commands", apart(&commands, px(12.), edge), &commands);
 
             act(handle, cx, Command::Chats(chats::Command::Search));
@@ -58,8 +57,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
                 .unwrap();
             draw(handle, cx);
             for id in ["cancel", "search-saved"] {
-                let button = along(handle, cx, [id.into()]);
-                assert_eq!(button.len(), 1, "{id} is not drawn");
+                let button = along(handle, cx, [id.into()]).expect(id);
                 expect(id, apart(&button, px(12.), edge), &button);
             }
             act(handle, cx, Command::CancelField);
@@ -72,16 +70,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
             let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
             let run = run.unwrap().unwrap();
             let own = |name| named(name, run, 1);
-            let ids = [
-                "stop".into(),
-                own("decline-note"),
-                own("decline"),
-                own("allow-command"),
-                own("approve"),
-                "review-action".into(),
-            ];
-            let buttons = along(handle, cx, ids);
-            let whole = buttons.len() >= 4 && apart(&buttons, sidebar, px(width - 8.));
+            // With less height it has to be opened first.
+            let [stop, note, decline] = ["stop".into(), own("decline-note"), own("decline")];
+            let [allow, approve] = [own("allow-command"), own("approve")];
+            let first = [stop.clone(), note.clone(), decline.clone()];
+            let whole = along(handle, cx, [stop, note, decline, allow, approve]);
+            let [a, b, c] = first;
+            let shut = || along(handle, cx, [a, b, c, "review-action".into()]);
+            let buttons = whole.or_else(shut).expect("a button is missing");
+            let whole = apart(&buttons, sidebar, px(width - 8.));
             expect("A question's buttons", whole, &buttons);
             turn.leave(handle, cx);
         }

@@ -17,6 +17,8 @@ const OTHER: &str = "keys-other.txt";
 
 thread_local! {
     static BUTTONS: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
+    // All that stands in it, not only what comes first.
+    static WHOLE: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
     // What a list covers.
     static BELOW: RefCell<Vec<(ElementId, Bounds<Pixels>)>> = const { RefCell::new(Vec::new()) };
 }
@@ -52,8 +54,30 @@ pub fn watch(id: ElementId) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut Ap
     move |items, _, _| {
         if let Some(first) = items.first() {
             BUTTONS.with_borrow_mut(|all| all.push((id.clone(), *first)));
+            let whole = items.iter().fold(*first, |all, it| all.union(it));
+            WHOLE.with_borrow_mut(|all| all.push((id.clone(), whole)));
         }
     }
+}
+
+/// Each whole button, with its edge and the space at both ends.
+pub fn buttons<const N: usize>(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    ids: [ElementId; N],
+) -> [Option<Bounds<Pixels>>; N] {
+    WHOLE.take();
+    draw(handle, cx);
+    let whole = |at: &Bounds<Pixels>| {
+        let (left, wider) = (at.left() - px(9.), at.size.width + px(18.));
+        Bounds::new(gpui::point(left, at.top()), size(wider, at.size.height))
+    };
+    WHOLE.with_borrow(|all| {
+        ids.map(|id| {
+            let own = all.iter().find(|(i, _)| *i == id);
+            own.map(|(_, at)| whole(at))
+        })
+    })
 }
 
 /// Watches the first children, one name for each.

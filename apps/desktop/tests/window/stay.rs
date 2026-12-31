@@ -453,7 +453,7 @@ async fn remembered(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             pause(cx, READ).await;
         }
         press(cx);
-        assert_eq!(recent(handle, cx), 1);
+        assert_eq!(recent(handle, cx), 1, "{way} forgot nothing");
         if search {
             // The way over the search makes the next row no better known.
             list_key(handle, cx, crate::keys::hint("cmd-f", "ctrl-f"));
