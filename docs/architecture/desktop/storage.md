@@ -25,8 +25,11 @@ are written one by one as somebody chooses them. That changes only the
 chosen names in the document on disk, so what another version keeps there
 stays. A choice that can't be written isn't tried again later, because
 another window may have kept a newer one. A mark in the file says that
-its sizes count and no longer those in a project's layout. The file
-contains no paths, credentials, transcript or microphone grants.
+its sizes count and no longer those in a project's layout. The choice that
+adds the mark also writes every size as it is on screen. Those are the
+defaults if the file couldn't be read at the start, even over sizes that
+an earlier version saved. The file contains no paths, credentials,
+transcript or microphone grants.
 
 [Recent projects](../../../apps/desktop/src/storage/recent.rs) keeps at most eight
 explicitly requested paths and optional saved session hashes for seven

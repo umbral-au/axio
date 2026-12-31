@@ -158,7 +158,8 @@ fn unless_damaged(read: io::Result<Option<Value>>) -> io::Result<Option<Value>> 
 }
 
 /// Keeps one choice, which is what the window has `now` under these names. The
-/// rest of the file stays as it is, also what this version doesn't know.
+/// rest of the file stays as it is, also what this version doesn't know, but
+/// the first choice writes the sizes too.
 /// Returns every name for which the file has the same as the window.
 fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<Vec<&'static str>, Unsaved> {
     let mut store = acquire(data)?;
@@ -180,7 +181,8 @@ fn change(data: &Path, now: &Preferences, names: &[&str]) -> Result<Vec<&'static
         }
     };
     if doc[MARK] != true {
-        // The first choice takes every size as it is on screen.
+        // The first choice takes every size as it is on screen. Those are the
+        // defaults if the file couldn't be read at the start.
         let (_, unknown) = known(&doc);
         for name in SIZES.into_iter().filter(|name| !unknown.contains(name)) {
             doc[name] = now[name].clone();
