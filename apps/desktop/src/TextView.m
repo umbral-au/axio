@@ -1,5 +1,7 @@
+#import "Gutter.h"
 #import "Match.h"
 #import "Pasteboard.h"
+#import "ShortField.h"
 #import "TextScale.h"
 #import <objc/runtime.h>
 
@@ -180,6 +182,7 @@ extern void axio_text_changed(void *context, bool edited);
     _stamp++;
     _revision++;
     [super didChangeText];
+    if (_field) placeLines(self);
     if (!_draft) [self.enclosingScrollView.verticalRulerView setNeedsDisplay:YES];
     if (_context) axio_text_changed(_context, true);
     [self setNeedsDisplay:YES];
@@ -424,36 +427,12 @@ extern void axio_text_changed(void *context, bool edited);
         NSString *prompt = @"Ask Axio about this project…";
 #endif
         NSString *placeholder=_agent?prompt:[self.accessibilityLabel isEqual:@"Draft"]?@"Write a note or start a prompt…":self.accessibilityLabel;
-        [placeholder drawAtPoint:NSMakePoint(_field?9:16, _field?7:12)
+        [placeholder drawAtPoint:NSMakePoint(_field?9:16, _field?self.textContainerOrigin.y:12)
             withAttributes:@{NSFontAttributeName:self.font,
                NSForegroundColorAttributeName:[NSColor colorWithWhite:.62 alpha:1]}];
     }
 }
 @end
-
-static NSUInteger lineAt(NSData *lines, NSUInteger cursor) {
-    const NSUInteger *starts=lines.bytes;
-    NSUInteger left=0, right=lines.length/sizeof(NSUInteger);
-    while (left<right) {
-        NSUInteger mid=(left+right)/2;
-        if (starts[mid]<=cursor) left=mid+1;
-        else right=mid;
-    }
-    return left;
-}
-
-// Mirrors project::Review. The high bit marks a line without a terminator.
-static NSString *reviewLabel(uint8_t mark) {
-    NSString *sign=(mark&0x7f)=='+'?@"+":(mark&0x7f)=='-'?@"−":@"";
-    return mark&0x80?[sign stringByAppendingString:@" EOF"]:sign;
-}
-static NSColor *reviewInk(uint8_t mark) {
-    switch (mark&0x7f) {
-        case '+': return [NSColor colorWithSRGBRed:.58 green:.92 blue:.74 alpha:1];
-        case '-': return [NSColor colorWithSRGBRed:1 green:.68 blue:.69 alpha:1];
-        default: return [NSColor colorWithWhite:.68 alpha:1];
-    }
-}
 
 @interface AxioLines : NSRulerView
 @end
@@ -538,6 +517,11 @@ static void watchWorkspace(NSWindow *window) {
 @interface AxioScroll : NSScrollView
 @end
 @implementation AxioScroll
+- (void)setFrameSize:(NSSize)size {
+    NSSize old=self.frame.size;
+    [super setFrameSize:size];
+    if (((AxioTextView *)self.documentView).field) resizeLines(self.documentView,old);
+}
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     watchWorkspace(self.window);
@@ -561,6 +545,8 @@ void *axio_text_create(void *context) {
     AxioScroll *scroll=[[AxioScroll alloc] initWithFrame:NSMakeRect(0,0,500,120)];
     scroll.hasVerticalScroller=YES;
     scroll.autohidesScrollers=YES;
+    // AppKit would move text down that reaches under the app's own title bar.
+    scroll.automaticallyAdjustsContentInsets=NO;
     scroll.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     scroll.borderType=NSNoBorder;
     AxioTextView *text=[[AxioTextView alloc] initWithFrame:scroll.contentView.bounds];
@@ -622,19 +608,7 @@ void axio_text_focus(void *view) {
     AxioTextView *text=textView(view);
     if (text.window && text.window.firstResponder!=text) [text.window makeFirstResponder:text];
 }
-// Measure wrapped lines in the real container. An empty final line lives
-// outside usedRect, including the caret just after a trailing newline.
-double axio_text_height(void *view, double *line) {
-    AxioTextView *text=textView(view);
-    NSLayoutManager *layout=text.layoutManager;
-    *line=ceil([layout defaultLineHeightForFont:text.font]);
-    NSRect visible=NSMakeRect(0, 0, text.textContainer.containerSize.width, 8 * *line);
-    [layout ensureLayoutForBoundingRect:visible inTextContainer:text.textContainer];
-    CGFloat used=NSMaxY([layout usedRectForTextContainer:text.textContainer]);
-    if (layout.extraLineFragmentTextContainer==text.textContainer)
-        used=MAX(used, NSMaxY(layout.extraLineFragmentRect));
-    return ceil(MAX(*line, used));
-}
+double axio_text_height(void *view, double *line) { return linesHeight(textView(view), line); }
 
 // A file panel takes focus. Only a change of buffer or content invalidates
 // recovery, unlike dictation which also depends on the insertion point.
@@ -942,7 +916,7 @@ static void applyFont(AxioTextView *text) {
     text.font=text.field?[NSFont systemFontOfSize:13*scale]:
         text.draft?[NSFont systemFontOfSize:15*scale]:
         [NSFont monospacedSystemFontOfSize:14*scale weight:NSFontWeightRegular];
-    if (text.field) text.textContainerInset=NSMakeSize(4,MAX(1,floor((32-ceil(text.font.ascender-text.font.descender))/2)));
+    if (text.field) placeLines(text);
 }
 
 void axio_text_scale(void *view,double scale) {
@@ -952,7 +926,7 @@ void axio_text_scale(void *view,double scale) {
     text.textScale=scale;
     applyFont(text);
     if (text.enclosingScrollView.rulersVisible) sizeRuler(text);
-    restoreReadingPosition(text,at);
+    if (text.field) [text scrollRangeToVisible:text.selectedRange]; else restoreReadingPosition(text,at);
 }
 
 void axio_text_set(void *view,const char *s,size_t length,int mode,
@@ -960,8 +934,11 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,
     AxioTextView *text=textView(view);
     [text setAside];
     text.agent=mode==3;
+    BOOL field=text.field;
     text.field=mode>=4 && mode!=9 && mode!=33;
-    text.textContainerInset=text.field?NSMakeSize(4,7):NSMakeSize(11,12);
+    // The title of a pull request has room for two lines.
+    if (field || text.field) keepOneLine(text,text.field && mode!=32);
+    if (!text.field) text.textContainerInset=NSMakeSize(11,12);
     text.draft=mode==0||mode==33||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
     [text updateDragTypeRegistration];
@@ -1056,15 +1033,5 @@ void axio_highlight(void *view, const AxioColorRun *runs, size_t count) {
 }
 
 void axio_wrap(void *view, bool wrap) {
-    AxioTextView *text=textView(view);
-    NSScrollView *pane=text.enclosingScrollView;
-    if (wrap==text.textContainer.widthTracksTextView) return;
-    pane.hasHorizontalScroller=!wrap;
-    text.horizontallyResizable=!wrap;
-    text.autoresizingMask=wrap?NSViewWidthSizable:NSViewNotSizable;
-    text.textContainer.widthTracksTextView=wrap;
-    if (wrap) [text setFrameSize:NSMakeSize(pane.contentSize.width,text.frame.size.height)];
-    else text.textContainer.containerSize=NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
-    [text sizeToFit];
-    [text scrollRangeToVisible:text.selectedRange];
+    wrapLines(textView(view),wrap);
 }

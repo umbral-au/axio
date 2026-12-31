@@ -5,6 +5,20 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **19.** Change text size between 85% and 150% while retaining editable
       text, undo history and search queries. Resize the shell grid. Restore
       the size of a saved layout only until somebody has chosen one.
+      Keep the text of a short field in its middle at each size. On a Mac it
+      stays on one line that moves sideways with the caret, without scroll
+      bars. The title of a pull request wraps, and shows two lines where they
+      fit.
+- **Verification for fields in 19.** The [native test](../../../apps/desktop/tests/TextViewUndo.m)
+  gives short Mac fields their place in a window like the app's, also under
+  its title bar, at every size. It checks the first frame, empty and filled,
+  the keyboard, a narrower field and another size. A title goes from one line
+  to two and back by typing, Undo, Redo, a composed word, a new width and a
+  new size, with its selection and undo steps as they were. In four fields
+  long text keeps its line and its caret in sight at every size, in a new
+  width, by letter, word, Home and End, after typing, Undo, Redo and a
+  composed word, and when the same view shows a text that wraps before or
+  after. Text of several lines keeps its place there.
 
 - **27.** Show settings by section, with the scope and current values.
       Search all sections and reach each setting by name from Commands.

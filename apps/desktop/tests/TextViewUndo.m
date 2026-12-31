@@ -99,10 +99,486 @@ static void redo(void *view) {
     axio_text_history(true);
 }
 
+// The app's window draws under its own title bar. The app adds a view to a
+// hidden box that clips it, then gives both their place in one frame.
+static NSWindow *appWindow(void) {
+    return [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1180, 774)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView
+        backing:NSBackingStoreBuffered defer:NO];
+}
+
+static NSView *attach(void *view, NSWindow *window) {
+    NSView *box = [NSView new];
+    box.clipsToBounds = YES;
+    box.hidden = YES;
+    [box addSubview:(__bridge NSView *)view];
+    [window.contentView addSubview:box];
+    return box;
+}
+
+// `top` is the distance from the top of the window.
+static void place(void *view, NSView *box, CGFloat top, NSSize size) {
+    box.frame = NSMakeRect(700, 774 - top - size.height, size.width, size.height);
+    ((__bridge NSView *)view).frame = NSMakeRect(0, 0, size.width, size.height);
+    box.hidden = NO;
+    [box.window.contentView layoutSubtreeIfNeeded];
+}
+
+// Where the first line starts, from the top of what somebody sees of the view.
+static CGFloat lineTop(void *view) {
+    NSScrollView *pane = (__bridge NSScrollView *)view;
+    AxioTextView *text = textView(view);
+    return [pane convertPoint:NSMakePoint(0, text.textContainerOrigin.y) fromView:text].y;
+}
+
+// The first and last row with ink, in points from the top of the view.
+static NSPoint inkRows(void *view) {
+    NSView *pane = (__bridge NSView *)view;
+    NSBitmapImageRep *image = [pane bitmapImageRepForCachingDisplayInRect:pane.bounds];
+    [pane cacheDisplayInRect:pane.bounds toBitmapImageRep:image];
+    CGFloat scale = image.pixelsHigh / pane.bounds.size.height;
+    NSPoint rows = NSMakePoint(-1, -1);
+    for (NSInteger y = 0; y < image.pixelsHigh; y++)
+        for (NSInteger x = 0; x < image.pixelsWide; x++) {
+            if ([image colorAtX:x y:y].greenComponent < .4) continue;
+            if (rows.x < 0) rows.x = y / scale;
+            rows.y = y / scale;
+            break;
+        }
+    return rows;
+}
+
+static void expectMiddle(void *view, const char *name, const char *when) {
+    NSScrollView *pane = (__bridge NSScrollView *)view;
+    AxioTextView *text = textView(view);
+    CGFloat height = pane.bounds.size.height;
+    CGFloat line = [text.layoutManager defaultLineHeightForFont:text.font];
+    CGFloat off = lineTop(view) + line / 2 - height / 2;
+    // The inset rounds down to whole points, so a line stands up to one point
+    // too high and never too low.
+    if (off > 0 || off <= -1) {
+        fprintf(stderr, "TextViewUndo: %s, %s: the line is %.2f points %s the middle of %g\n",
+            name, when, fabs(off), off > 0 ? "below" : "above", height);
+        exit(1);
+    }
+}
+
+// The steps of TextSize in theme.rs.
+static const double scales[] = {.85, .9, 1, 1.1, 1.2, 1.3, 1.4, 1.5};
+
+// Only the title of a pull request grows with the text: type_size(42) without
+// its border and padding, on the half points of a Retina display.
+static CGFloat titleHeight(double scale) { return round((42 * scale - 12) * 2) / 2; }
+
+// Each kind of short field with the height the app gives it, at every text size.
+static void checkFields(void) {
+    static const struct { int mode; const char *name; CGFloat top, height; BOOL scaleFirst; } fields[] = {
+        {15, "Search settings", 16, 32, NO},
+        {8, "Search commands", 82, 32, NO},
+        {5, "Chat name", 120, 29, NO},
+        {6, "Find", 60, 30, NO},
+        {11, "Replace with", 96, 30, YES},
+        {25, "Note for the agent", 400, 32, NO},
+        {36, "Your own words", 600, 30, NO},
+        {32, "Pull request title", 200, 0, YES},
+        // A list that scrolls can move a field under the title bar.
+        {32, "Pull request title", -10, 0, YES},
+    };
+    NSWindow *window = appWindow();
+    for (int i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+        for (int size = 0; size < sizeof(scales) / sizeof(scales[0]); size++) {
+            const char *name = fields[i].name;
+            double scale = scales[size];
+            CGFloat height = fields[i].height ?: titleHeight(scale);
+            NSPoint rows[2];
+            for (int filled = 0; filled < 2; filled++) {
+                void *view = axio_text_create(NULL);
+                const char *value = filled ? name : "";
+                if (fields[i].scaleFirst) axio_text_scale(view, scale);
+                axio_text_set(view, value, strlen(value), fields[i].mode, name, strlen(name), strlen(value), "");
+                axio_text_scale(view, scale);
+                NSView *box = attach(view, window);
+                place(view, box, fields[i].top, NSMakeSize(241, height));
+                expectMiddle(view, name, filled ? "filled, first frame" : "empty, first frame");
+                expect(textView(view).frame.size.height <= height, "a wheel can move the line of a short field");
+                rows[filled] = inkRows(view);
+                axio_text_focus(view);
+                expectMiddle(view, name, "with the keyboard");
+                place(view, box, fields[i].top, NSMakeSize(180, height));
+                expectMiddle(view, name, "in a narrow window");
+                axio_text_scale(view, scale == 1 ? 1.5 : 1);
+                expectMiddle(view, name, "after another text size");
+                axio_text_set(view, "", 0, fields[i].mode, name, strlen(name), 0, "");
+                expectMiddle(view, name, "opened again");
+                [window makeFirstResponder:nil];
+                [box removeFromSuperview];
+                axio_text_release(view);
+            }
+            expect(rows[0].x >= 0 && fabs(rows[0].x - rows[1].x) <= .5 && fabs(rows[0].y - rows[1].y) <= .5,
+                   "the words of an empty field stand elsewhere than typed ones");
+        }
+}
+
+// Every line of the text is whole at once, and stays there when the run loop
+// has ended this event.
+static void expectWhole(void *view, double scale, const char *when) {
+    CGFloat height = ((__bridge NSView *)view).bounds.size.height;
+    CGFloat before = lineTop(view);
+    for (int turn = 0; turn < 2; turn++) {
+        double line = 0, used = axio_text_height(view, &line);
+        CGFloat top = lineTop(view), bottom = top + used;
+        if (used != 2 * line || top != before || top < 0 || bottom > height || top > floor((32 - line) / 2)) {
+            fprintf(stderr, "TextViewUndo: a title at %.0f%%, %s: %g lines from %g to %g in %g points, turn %d\n",
+                scale * 100, when, used / line, top, bottom, height, turn);
+            exit(1);
+        }
+        [(__bridge NSView *)view display];
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
+    }
+}
+
+static CGFloat scrolled(void *view) {
+    return textView(view).textContainerOrigin.y - lineTop(view);
+}
+
+// AppKit's own place of the caret in what shows. At a soft wrap that can be the
+// end of one line or the start of the next.
+static NSRect caretRect(void *view) {
+    AxioTextView *text = textView(view);
+    NSRect at = [text firstRectForCharacterRange:NSMakeRange(NSMaxRange(text.selectedRange), 0) actualRange:NULL];
+    at = [text convertRect:[text.window convertRectFromScreen:at] fromView:nil];
+    NSRect shown = text.enclosingScrollView.documentVisibleRect;
+    return NSOffsetRect(at, -NSMinX(shown), -NSMinY(shown));
+}
+
+// The line of the caret is whole in the field, and text that fits isn't
+// scrolled. AppKit scrolls by whole points, also while somebody types, and the
+// height of a title can end on a half.
+static void expectCaret(void *view, double scale, const char *when) {
+    AxioTextView *text = textView(view);
+    NSRect shown = text.enclosingScrollView.documentVisibleRect;
+    double line = 0, used = axio_text_height(view, &line);
+    CGFloat top = NSMinY(caretRect(view)), bottom = NSMaxY(caretRect(view));
+    if (top < 0 || bottom > ceil(NSHeight(shown)) || (used <= NSHeight(shown) && scrolled(view) != 0)) {
+        fprintf(stderr, "TextViewUndo: a field at %.0f%%, %s: the caret's line stands from %g to %g in %g points, %g of %g lines scrolled away\n",
+            scale * 100, when, top, bottom, NSHeight(shown), scrolled(view) / line, used / line);
+        exit(1);
+    }
+}
+
+// A new text size reaches the text first and the height of its field in the
+// next frame. The caret stays in view through both.
+static void checkCaret(void) {
+    static const struct { int mode; const char *name; CGFloat height; } fields[] = {
+        {32, "Pull request title", 0}, {5, "Chat name", 29}, {6, "Find", 30}, {8, "Search commands", 32},
+    };
+    NSString *texts[] = {
+        @"Keep the caret",
+        @"Keep the words of every short field in the middle of a Mac window",
+        @"Keep the words of every short field in the middle of a Mac window at each text size there is, from the smallest one to the largest one",
+    };
+    const int sizes = sizeof(scales) / sizeof(scales[0]);
+    NSWindow *window = appWindow();
+    for (int i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+        for (int t = 0; t < 3; t++)
+            for (int part = 0; part < 3; part++) {
+                // Without a line break only the title takes more than one line.
+                NSString *shown = fields[i].mode == 32 ? texts[t] :
+                    [texts[t] stringByReplacingOccurrencesOfString:@" of " withString:@" of\n"];
+                const char *value = shown.UTF8String, *name = fields[i].name;
+                void *view = axio_text_create(NULL);
+                axio_text_scale(view, scales[0]);
+                axio_text_set(view, value, strlen(value), fields[i].mode, name, strlen(name), texts[t].length * part / 2, "");
+                NSView *box = attach(view, window);
+                NSRange caret = textView(view).selectedRange;
+                // Up through every size, down again, then from each end to the other.
+                for (int step = 0; step < 2 * sizes + 2; step++) {
+                    int size = step < sizes ? step : step < 2 * sizes ? 2 * sizes - 1 - step : step == 2 * sizes ? sizes - 1 : 0;
+                    double scale = scales[size];
+                    char when[120];
+                    snprintf(when, sizeof(when), "%s, text %d, caret %d of 2, step %d", name, t + 1, part, step);
+                    axio_text_scale(view, scale);
+                    CGFloat height = fields[i].height ?: titleHeight(scale);
+                    place(view, box, 200, NSMakeSize(366, height));
+                    expectCaret(view, scale, when);
+                    place(view, box, 200, NSMakeSize(241, height));
+                    expectCaret(view, scale, when);
+                    place(view, box, 200, NSMakeSize(366, height));
+                    expectCaret(view, scale, when);
+                }
+                expect(NSEqualRanges(textView(view).selectedRange, caret), "a new size moved the caret");
+                NSSize narrow = NSMakeSize(200, ((__bridge NSView *)view).frame.size.height);
+                place(view, box, 200, narrow);
+                CGFloat away = part ? 0 : 10;
+                [textView(view) scrollPoint:NSMakePoint(0, away)];
+                expect(t < 2 || scrolled(view) == away, "a wheel can't move text that doesn't fit");
+                place(view, box, 200, narrow);
+                expect(t < 2 || scrolled(view) == away, "a field of the same size went back to its caret");
+                [box removeFromSuperview];
+                axio_text_release(view);
+            }
+}
+
+// The caret stands inside a field that keeps one line, in the middle and
+// without scroll bars. Text that fits, and the start of a longer one, show the
+// space before the first letter too.
+static void expectOneLine(void *view, const char *name, double scale, const char *when) {
+    NSScrollView *pane = (__bridge NSScrollView *)view;
+    AxioTextView *text = textView(view);
+    NSLayoutManager *layout = text.layoutManager;
+    NSRect shown = pane.documentVisibleRect;
+    double line = 0, used = axio_text_height(view, &line);
+    NSUInteger at = NSMaxRange(text.selectedRange);
+    CGFloat end = NSMaxX([layout usedRectForTextContainer:text.textContainer]);
+    CGFloat x = NSMinX(caretRect(view));
+    const char *wrong = used != line ? "wraps" :
+        x < 0 || x + 1 > NSWidth(shown) ? "hides its caret" :
+        NSMinX(shown) > 0 && (at == 0 || end + 2 * text.textContainerOrigin.x <= NSWidth(shown)) ? "hides its start" :
+        pane.hasVerticalScroller || pane.hasHorizontalScroller ? "has a scroll bar" :
+        NSMaxX(text.frame) < NSMaxX(shown) || text.frame.origin.x != 0 ? "leaves room that takes no click" : NULL;
+    if (wrong) {
+        fprintf(stderr, "TextViewUndo: %s at %.0f%%, %s: the field %s (%g lines, caret at %g, scrolled %g, text %g of %g points)\n",
+            name, scale * 100, when, wrong, used / line, x, NSMinX(shown), NSWidth(text.frame), NSWidth(shown));
+        exit(1);
+    }
+    expectMiddle(view, name, when);
+}
+
+// The caret at a soft wrap belongs to the line that AppKit draws it in.
+static void checkWrapEnds(void) {
+    NSWindow *window = appWindow();
+    void *view = axio_text_create(NULL);
+    AxioTextView *text = textView(view);
+    NSView *box = attach(view, window);
+    const char *value = "Keep the words of every short field in the middle of a Mac window";
+    axio_text_set(view, value, strlen(value), 32, "Pull request title", 18, 0, "");
+    place(view, box, 200, NSMakeSize(241, 60));
+    NSRange line;
+    [text.layoutManager lineFragmentRectForGlyphAtIndex:0 effectiveRange:&line];
+    [text setSelectedRange:NSMakeRange(line.length, 0) affinity:NSSelectionAffinityDownstream stillSelecting:NO];
+    CGFloat next = NSMinY(caretRect(view));
+    [text setSelectedRange:NSMakeRange(line.length, 0) affinity:NSSelectionAffinityUpstream stillSelecting:NO];
+    expect(NSMinY(caretRect(view)) < next, "a caret at the end of a line is looked for in the next one");
+    [box removeFromSuperview];
+    axio_text_release(view);
+}
+
+static void turn(void) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false); }
+
+// Text that is longer than its field moves sideways under the caret.
+static void checkOneLine(void) {
+    static const struct { int mode; const char *name; CGFloat height; } fields[] = {
+        {15, "Search settings", 32}, {5, "Chat name", 29}, {6, "Find", 30}, {8, "Search commands", 32},
+    };
+    NSString *start = @"Signal background reviews and replies", *rest = @" from every chat in this window and in the others";
+    NSString *all = [start stringByAppendingString:rest], *word = @"ほげほげほげほげほげほげ";
+    const char *whole = all.UTF8String;
+    NSWindow *window = appWindow();
+    [(TestApplication *)NSApp setTestWindow:window];
+    for (int i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+        for (int size = 0; size < sizeof(scales) / sizeof(scales[0]); size++) {
+            const char *name = fields[i].name;
+            const int mode = fields[i].mode;
+            const double scale = scales[size];
+            const NSSize wide = NSMakeSize(241, fields[i].height);
+            void *view = axio_text_create(NULL);
+            AxioTextView *text = textView(view);
+            NSView *box = attach(view, window);
+            axio_text_scale(view, scale);
+            for (int part = 0; part < 3; part++) {
+                axio_text_set(view, whole, strlen(whole), mode, name, strlen(name), all.length * part / 2, "");
+                place(view, box, 60, wide);
+                expectOneLine(view, name, scale, "first frame");
+                axio_text_focus(view);
+                expectOneLine(view, name, scale, "with the keyboard");
+                place(view, box, 60, NSMakeSize(130, wide.height));
+                expectOneLine(view, name, scale, "in a narrow window");
+                place(view, box, 60, NSMakeSize(470, wide.height));
+                expectOneLine(view, name, scale, "in a wide window");
+                place(view, box, 60, wide);
+                expectOneLine(view, name, scale, "in the same window again");
+                for (int other = 0; other < sizeof(scales) / sizeof(scales[0]); other++) {
+                    axio_text_scale(view, scales[other]);
+                    expectOneLine(view, name, scales[other], "in another text size");
+                }
+                axio_text_scale(view, scale);
+                expectOneLine(view, name, scale, "in its text size again");
+            }
+
+            [text moveToBeginningOfLine:nil];
+            expectOneLine(view, name, scale, "at Home");
+            for (int step = 0; step < 14; step++) {
+                [text moveWordRight:nil];
+                expectOneLine(view, name, scale, "word by word");
+            }
+            for (int step = 0; step < 90; step++) {
+                [text moveLeft:nil];
+                expectOneLine(view, name, scale, "letter by letter");
+            }
+            [text moveToEndOfLine:nil];
+            expectOneLine(view, name, scale, "at End");
+            for (int step = 0; step < 15; step++) [text moveWordLeftAndModifySelection:nil];
+            CGFloat first = text.textContainerOrigin.x + text.textContainer.lineFragmentPadding;
+            expect(text.selectedRange.length == all.length && NSMinX(text.enclosingScrollView.documentVisibleRect) <= first,
+                   "a selection by word doesn't show where it goes");
+            // The mouse holds a selection beyond the right edge.
+            NSPoint beyond = [text.enclosingScrollView convertPoint:NSMakePoint(300, 15) toView:nil];
+            NSEvent *drag = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged location:beyond modifierFlags:0
+                timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+            for (int step = 0; step < 40; step++) [text autoscroll:drag];
+            expect(NSMaxX(text.enclosingScrollView.documentVisibleRect) == NSMaxX(text.frame), "a drag stops at the edge");
+            [text selectAll:nil];
+            [text insertText:@"" replacementRange:NSMakeRange(NSNotFound, 0)];
+            expectOneLine(view, name, scale, "emptied");
+
+            axio_text_set(view, start.UTF8String, strlen(start.UTF8String), mode, name, strlen(name), start.length, "");
+            [text insertText:rest replacementRange:NSMakeRange(NSNotFound, 0)];
+            turn();
+            expectOneLine(view, name, scale, "typed");
+            undo(view);
+            expect(shows(view, start), "the letters did not go");
+            expectOneLine(view, name, scale, "after undo");
+            redo(view);
+            expect(shows(view, all), "the letters did not come back");
+            expectOneLine(view, name, scale, "after redo");
+            [text setMarkedText:word selectedRange:NSMakeRange(word.length, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+            expectOneLine(view, name, scale, "while a word is composed at the edge");
+            expect(NSEqualRanges(text.markedRange, NSMakeRange(all.length, word.length)), "the composed word was disturbed");
+            [text insertText:word replacementRange:NSMakeRange(NSNotFound, 0)];
+            expectOneLine(view, name, scale, "with the composed word");
+
+            // The same view shows a text that wraps, and the other way round.
+            static const struct { int mode; const char *name; } wraps[] = {{32, "Pull request title"}, {33, "Pull request text"}};
+            for (int to = 0; to < 2; to++) {
+                axio_text_set(view, whole, strlen(whole), wraps[to].mode, wraps[to].name, strlen(wraps[to].name), all.length, "");
+                double line = 0;
+                expect(axio_text_height(view, &line) > line, "a text of several lines keeps one");
+                expect(NSMinX(text.enclosingScrollView.documentVisibleRect) == 0 && NSWidth(text.frame) == 241 &&
+                       text.enclosingScrollView.hasVerticalScroller && !text.enclosingScrollView.hasHorizontalScroller,
+                       "a field of one line left something behind");
+                expectCaret(view, scale, "after a field of one line");
+                axio_text_set(view, whole, strlen(whole), mode, name, strlen(name), all.length, "");
+                expectOneLine(view, name, scale, "after a text that wraps");
+                axio_text_set(view, "a", 1, mode, name, strlen(name), 1, "");
+                expectOneLine(view, name, scale, "after a longer text");
+                axio_text_set(view, whole, strlen(whole), mode, name, strlen(name), all.length, "");
+            }
+            [window makeFirstResponder:nil];
+            [box removeFromSuperview];
+            axio_text_release(view);
+        }
+}
+
+// A title that wraps shows both lines where two fit, however it came to wrap.
+static void checkWraps(void) {
+    NSString *first = @"Keep the words of every short field", *rest = @" in the middle of a Mac";
+    const char *whole = [first stringByAppendingString:rest].UTF8String, *name = "Pull request title";
+    NSWindow *window = appWindow();
+    [(TestApplication *)NSApp setTestWindow:window];
+    for (int size = 3; size < sizeof(scales) / sizeof(scales[0]); size++) {
+        double scale = scales[size];
+        NSSize wide = NSMakeSize(366, titleHeight(scale));
+        void *view = axio_text_create(NULL);
+        AxioTextView *text = textView(view);
+        NSView *box = attach(view, window);
+        axio_text_scale(view, scale);
+        axio_text_set(view, whole, strlen(whole), 32, name, strlen(name), strlen(whole), "");
+        place(view, box, 200, wide);
+        expectWhole(view, scale, "first frame");
+        axio_text_focus(view);
+        expectWhole(view, scale, "with the keyboard");
+        place(view, box, 200, NSMakeSize(720, wide.height));
+        expectMiddle(view, name, "on one line in a wide window");
+        text.selectedRange = NSMakeRange(5, 9);
+        place(view, box, 200, wide);
+        expectWhole(view, scale, "in a narrow window again");
+        axio_text_scale(view, .85);
+        place(view, box, 200, NSMakeSize(366, titleHeight(.85)));
+        expectMiddle(view, name, "on one line in small text");
+        axio_text_scale(view, scale);
+        place(view, box, 200, wide);
+        expectWhole(view, scale, "in large text again");
+        expect(NSEqualRanges(text.selectedRange, NSMakeRange(5, 9)) && !text.undoManager.canUndo,
+               "placing the lines changed the selection or undo");
+
+        axio_text_set(view, first.UTF8String, strlen(first.UTF8String), 32, name, strlen(name), first.length, "");
+        expectMiddle(view, name, "before typing");
+        [text insertText:rest replacementRange:NSMakeRange(NSNotFound, 0)];
+        expectWhole(view, scale, "typed");
+        undo(view);
+        expect(shows(view, first), "placing the lines took a step of undo");
+        expectMiddle(view, name, "after undo");
+        redo(view);
+        expectWhole(view, scale, "after redo");
+        expect(text.selectedRange.location == text.string.length, "placing the lines moved the caret");
+        CGFloat top = lineTop(view);
+        [text insertText:@" window at each text size there is, from the smallest one to the largest" replacementRange:NSMakeRange(NSNotFound, 0)];
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
+        double line = 0;
+        expect(axio_text_height(view, &line) >= 3 * line, "the text takes no third line");
+        expectCaret(view, scale, "in a third line");
+        undo(view);
+        expectWhole(view, scale, "after a third line");
+        expect(lineTop(view) == top, "two lines came back to another place");
+        undo(view);
+
+        text.selectedRange = NSMakeRange(first.length, 0);
+        NSString *word = @"ほげほげほげほげほげほげほげほげ";
+        [text setMarkedText:word selectedRange:NSMakeRange(3, 2) replacementRange:NSMakeRange(NSNotFound, 0)];
+        expectWhole(view, scale, "while a word is composed");
+        expect(NSEqualRanges(text.markedRange, NSMakeRange(first.length, word.length)) &&
+               NSEqualRanges(text.selectedRange, NSMakeRange(first.length + 3, 2)), "placing the lines disturbed a composed word");
+        [text setMarkedText:@"" selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        expect(shows(view, first), "the composed word did not go");
+        expectMiddle(view, name, "after a composed word was given up");
+        [window makeFirstResponder:nil];
+        [box removeFromSuperview];
+        axio_text_release(view);
+    }
+}
+
+// Text of several lines keeps its inset and stays where somebody scrolled it.
+static void checkScroll(void) {
+    static const struct { int mode; const char *name; } kinds[] = {
+        {3, "Agent prompt"}, {33, "Pull request text"}, {0, "Draft"}, {1, "File editor"}, {2, "Review edits"},
+    };
+    NSMutableString *lines = [NSMutableString string];
+    for (int i = 0; i < 60; i++) [lines appendFormat:@"line %d\n", i];
+    const char *value = lines.UTF8String;
+    NSWindow *window = appWindow();
+    for (int i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        const char *name = kinds[i].name;
+        void *view = axio_text_create(NULL);
+        AxioTextView *text = textView(view);
+        axio_text_set(view, value, strlen(value), kinds[i].mode, name, strlen(name), 0, "");
+        NSView *box = attach(view, window);
+        place(view, box, 60, NSMakeSize(400, 170));
+        [text.layoutManager ensureLayoutForTextContainer:text.textContainer];
+        [text sizeToFit];
+        expect(lineTop(view) == 12, "the first of several lines moved");
+        [text scrollPoint:NSMakePoint(0, 200)];
+        expect(scrolled(view) == 200, "a field of several lines did not scroll");
+        place(view, box, 60, NSMakeSize(400, 120));
+        expect(scrolled(view) == 200, "a lower field of several lines lost its place");
+        place(view, box, 60, NSMakeSize(400, 170));
+        expect(scrolled(view) == 200, "a higher field of several lines lost its place");
+        place(view, box, -10, NSMakeSize(400, 170));
+        expect(scrolled(view) == 200, "the title bar moved a field of several lines");
+        [box removeFromSuperview];
+        axio_text_release(view);
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         [TestApplication sharedApplication];
         checkNames();
+        checkFields();
+        checkWrapEnds();
+        checkCaret();
+        checkOneLine();
+        checkWraps();
+        checkScroll();
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 400)
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         [(TestApplication *)NSApp setTestWindow:window];
