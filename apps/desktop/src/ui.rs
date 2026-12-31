@@ -745,11 +745,11 @@ impl Render for Axio {
             .on_action(cx.listener(|app, _: &FocusPrevious, window, cx| {
                 app.step_with_tab(false, window, cx)
             }))
-            .on_action(cx.listener(|app, _: &NextRegion, window, cx| {
-                app.act(Command::Region(true), window, cx)
-            }))
+            .on_action(
+                cx.listener(|app, _: &NextRegion, window, cx| app.change_region(true, window, cx)),
+            )
             .on_action(cx.listener(|app, _: &PreviousRegion, window, cx| {
-                app.act(Command::Region(false), window, cx)
+                app.change_region(false, window, cx)
             }))
             .on_action(handle!(Sidebar, Command::Sidebar))
             .on_action(handle!(Close, Command::Close))

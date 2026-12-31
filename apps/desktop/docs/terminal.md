@@ -198,11 +198,13 @@ reading order through the sidebar, header, conversation, prompt, side
 pane and terminal, and Return or Space activates the focused control.
 A light ring marks it. Tab indents in a file you are editing and goes to
 the shell in the terminal, so use ⌃Tab to leave either. The regions are
-the sidebar, chat, side pane and terminal. ⌘W hides the terminal when
-it has the keyboard, then the side pane, then a terminal that is still
-open, and only then the window. When the side pane fills a narrow
-workspace, hiding the terminal returns keyboard focus to that pane.
-With no file open, ⇧⌘E opens **Files**.
+the sidebar, chat, side pane and terminal. While you write a note for an
+agent or a commit message, ⌃Tab does nothing, so your text stays.
+
+⌘W hides the terminal when it has the keyboard, then the side pane, then
+a terminal that is still open, and only then the window. When the side
+pane fills a narrow workspace, hiding the terminal returns keyboard
+focus to that pane. With no file open, ⇧⌘E opens **Files**.
 
 Some buttons go away when you use them, such as **Refresh** while it
 compares. The keyboard then moves to the open file, or to the prompt if

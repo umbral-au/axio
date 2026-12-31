@@ -287,6 +287,14 @@ impl Axio {
         }
     }
 
+    /// Goes to another region, but not from a note or a commit message. The list closes on the way,
+    /// and the text would be gone.
+    pub fn change_region(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.picker.as_ref().is_some_and(|it| it.holds("")) {
+            self.act(Command::Region(forward), window, cx);
+        }
+    }
+
     pub fn finish_picker(&mut self) -> Option<gpui::FocusHandle> {
         let picker = self.picker.take()?;
         picker.list().closed(self);
