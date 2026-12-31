@@ -118,8 +118,8 @@ with its own shortcut, such as ⌘P. A list that appears by itself, for
 example the models after Axio looked them up, always takes the 0.7
 seconds. So does the question before [a
 replacement](search.md#replace-across-files). If the list turns into
-another one or you choose another filter, the time starts again. On a Mac,
-the menu bar isn’t a shortcut here.
+another one or you choose another filter in **Activity**, the time starts
+again. On a Mac, the menu bar isn’t a shortcut here.
 
 ### Add unsaved text to your question
 
