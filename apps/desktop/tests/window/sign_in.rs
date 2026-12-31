@@ -106,8 +106,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let openai = openai.unwrap();
     assert_eq!(rows[openai].1, "Needs an OpenAI API key");
     draw(handle, cx);
-    list_key(handle, cx, "down");
-    list_key(handle, cx, "enter");
+    pick(handle, cx, 1);
 
     // The first try is called off with the button under the prompt.
     open(handle, cx, &tool).await;
