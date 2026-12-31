@@ -54,7 +54,7 @@ does not count. The button itself tells whether it was a click or a key. A mouse
 that only comes up somewhere is no click, and a click while Return or Space is
 down counts as a key. So does that of a screen reader, out of which GPUI makes
 one of the mouse. `for_readers` on each button that answers or `acts` sends the
-same events itself and says whose they are. `leave_card` also tells `send_key` that the message box
+same events itself and says on which control they are. `leave_card` also tells `send_key` that the message box
 has the keyboard only from now on, since the next Return can come before a frame
 does. An answer to a question goes the same way. Behind a terminal that fills
 the window or a file that covers the chat, the keyboard goes to the window's own

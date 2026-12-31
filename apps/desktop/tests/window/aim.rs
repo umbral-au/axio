@@ -187,7 +187,7 @@ impl Aim {
     async fn uncovered_then(&mut self, send: Point<Pixels>, cx: &mut AsyncApp) {
         self.cover(cx);
         list_key(self.handle, cx, CLOSE);
-        by_reader(self.handle, cx, send);
+        by_reader(self.handle, cx, "send", send);
         let sent = self.sent(cx);
         self.expect("Send at once, by a screen reader", sent);
         for (button, early, key) in [

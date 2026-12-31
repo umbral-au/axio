@@ -276,7 +276,9 @@ see which answer has the keyboard. A double click chooses none, so it
 cannot answer two questions in a row. If you press or let go of Space or
 Return during a click, neither of the two chooses one. A click anywhere
 while one of them is down ends it too. If a question opens while you type
-or paste, that doesn't answer it. Escape always cancels.
+or paste, that doesn't answer it. Escape always cancels. If a screen
+reader presses something behind the question, that doesn't answer it
+either. It chooses an answer only when you press that answer.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules

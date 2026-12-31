@@ -488,7 +488,10 @@ impl Render for Decision {
                             view.press(&on, window, cx);
                         }))
                     })
-                    .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+                    .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
+                        if question::reader_missed(&id, window, cx) {
+                            return cx.stop_propagation();
+                        }
                         // A press counts from when it went down. A key held since
                         // before the button had the keyboard was not meant for it.
                         let keyboard = event.is_keyboard();

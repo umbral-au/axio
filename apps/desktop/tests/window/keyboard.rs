@@ -81,9 +81,15 @@ fn mouse(
     sends(handle, cx, event);
 }
 
-pub(super) fn by_reader(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: Point<Pixels>) {
+pub(super) fn by_reader(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    on: impl Into<ElementId>,
+    at: Point<Pixels>,
+) {
+    let on = on.into();
     AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| crate::question::reader_click(at, w, cx))
+        .update(cx, |_, w, cx| crate::question::reader_click(&on, at, w, cx))
         .unwrap();
 }
 
@@ -598,7 +604,7 @@ async fn used(
                 }
                 enter(handle, cx, false);
             }
-            "screen reader" => by_reader(handle, cx, at),
+            "screen reader" => by_reader(handle, cx, named("decline", run, number), at),
             _ => {
                 handle
                     .update(cx, |app, w, cx| w.focus(&app.focus, cx))
@@ -768,7 +774,7 @@ async fn asked_again(
         if reader {
             let at = answer_at(handle, cx, "Run once");
             cx.background_executor().timer(crate::question::READ).await;
-            by_reader(handle, cx, at);
+            by_reader(handle, cx, ("decision-button", 1_usize), at);
         } else {
             choose(handle, cx, "Run once");
         }

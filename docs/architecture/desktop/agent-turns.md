@@ -220,6 +220,17 @@ one. Its answers carry what they mean, so a list that varies cannot shift
 them. While one is open, no other opens, the window does not close, and an
 approval under it has to be read anew. Only file panels are the system's.
 
+A screen reader still lists what such a question covers. GPUI turns a press of
+it into a click in the middle of that control, whatever is drawn there. So an
+answer takes the click of a screen reader only if `reader_missed` in
+[reader.rs](../../../apps/desktop/src/question/press/reader.rs) finds that the
+answer itself was pressed. The sign is no matter of time: GPUI sends the two
+events of such a click in one update of the app, and hands over each event of a
+real mouse in an update of its own. A trial that answers a question by mouse
+therefore sends them in two. GPUI gives a button the keyboard when the mouse
+goes down on it, so `reader_missed` also puts it back where it was. Otherwise
+the next Tab could go to an answer that nobody chose.
+
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of
 known tokens and private keys in [token.rs](../../../crates/axio-protocol/src/token.rs).

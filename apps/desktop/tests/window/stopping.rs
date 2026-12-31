@@ -1147,7 +1147,9 @@ async fn clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp, script: &PathBuf)
     still(cx, "the left button of two");
     // A screen reader presses Send for its own sake.
     AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| crate::question::reader_click(at, w, cx))
+        .update(cx, |_, w, cx| {
+            crate::question::reader_click(&"send".into(), at, w, cx)
+        })
         .unwrap();
     assert!(is(handle, cx, runs), "Send did nothing");
     until(handle, cx, "the next turn", works).await;
