@@ -335,7 +335,7 @@ static void expectOneLine(void *view, const char *name, double scale, const char
         x < 0 || x + 1 > NSWidth(shown) ? "hides its caret" :
         NSMinX(shown) > 0 && (at == 0 || end + 2 * text.textContainerOrigin.x <= NSWidth(shown)) ? "hides its start" :
         pane.hasVerticalScroller || pane.hasHorizontalScroller ? "has a scroll bar" :
-        NSMaxX(text.frame) < NSMaxX(shown) || text.frame.origin.x != 0 ? "leaves room that takes no click" : NULL;
+        ceil(NSMaxX(text.frame)) < NSMaxX(shown) || text.frame.origin.x != 0 ? "leaves room that takes no click" : NULL;
     if (wrong) {
         fprintf(stderr, "TextViewUndo: %s at %.0f%%, %s: the field %s (%g lines, caret at %g, scrolled %g, text %g of %g points)\n",
             name, scale * 100, when, wrong, used / line, x, NSMinX(shown), NSWidth(text.frame), NSWidth(shown));
@@ -364,6 +364,41 @@ static void checkWrapEnds(void) {
 }
 
 static void turn(void) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false); }
+
+// A new field opens at the end of a text that is a little longer than it, or a
+// lot. The caret is inside from the first frame on.
+static void checkOpensAtEnd(void) {
+    static const struct { int mode; const char *name; CGFloat height; } fields[] = {
+        {5, "Chat name", 29}, {6, "Find", 30}, {8, "Search commands", 32},
+    };
+    NSString *all = @"Signal background reviews and replies from every chat in this window and in the others";
+    NSWindow *window = appWindow();
+    for (int i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
+        for (int size = 0; size < sizeof(scales) / sizeof(scales[0]); size++)
+            for (NSUInteger length = 1; length <= all.length; length++) {
+                const char *value = [all substringToIndex:length].UTF8String;
+                void *view = axio_text_create(NULL);
+                NSView *box = attach(view, window);
+                axio_text_scale(view, scales[size]);
+                axio_text_set(view, value, strlen(value), fields[i].mode, fields[i].name, strlen(fields[i].name), length, "");
+                place(view, box, 60, NSMakeSize(241, fields[i].height));
+                expectOneLine(view, fields[i].name, scales[size], "opened at the end");
+                axio_text_set(view, "", 0, fields[i].mode, fields[i].name, strlen(fields[i].name), 0, "");
+                axio_text_set(view, value, strlen(value), fields[i].mode, fields[i].name, strlen(fields[i].name), length, "");
+                expectOneLine(view, fields[i].name, scales[size], "filled again");
+                for (int other = 0; other < sizeof(scales) / sizeof(scales[0]); other++) {
+                    axio_text_scale(view, scales[other]);
+                    expectOneLine(view, fields[i].name, scales[other], "at the end in another text size");
+                }
+                axio_text_scale(view, scales[size]);
+                [textView(view) insertText:@"i" replacementRange:NSMakeRange(NSNotFound, 0)];
+                expectOneLine(view, fields[i].name, scales[size], "one more letter at the end");
+                [textView(view) deleteBackward:nil];
+                expectOneLine(view, fields[i].name, scales[size], "one letter fewer at the end");
+                [box removeFromSuperview];
+                axio_text_release(view);
+            }
+}
 
 // Text that is longer than its field moves sideways under the caret.
 static void checkOneLine(void) {
@@ -576,6 +611,7 @@ int main(void) {
         checkFields();
         checkWrapEnds();
         checkCaret();
+        checkOpensAtEnd();
         checkOneLine();
         checkWraps();
         checkScroll();

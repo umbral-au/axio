@@ -52,3 +52,15 @@ static void resizeLines(NSTextView *text, NSSize old) {
     if (!NSEqualSizes(old,text.enclosingScrollView.frame.size))
         [text scrollRangeToVisible:text.selectedRange];
 }
+
+// AppKit counts a caret at the very edge of a field as in view, where nobody
+// sees it. Keep the space there that the ends of the text have.
+static void clearEdge(NSTextView *text, NSRange at) {
+    if (at.length || text.textContainer.widthTracksTextView) return;
+    NSUInteger count;
+    NSRectArray caret=[text.layoutManager rectArrayForCharacterRange:at withinSelectedCharacterRange:at
+        inTextContainer:text.textContainer rectCount:&count];
+    NSPoint origin=text.textContainerOrigin;
+    if (count) [text scrollRectToVisible:NSInsetRect(NSOffsetRect(caret[0],origin.x,origin.y),
+        -origin.x-text.textContainer.lineFragmentPadding,0)];
+}
