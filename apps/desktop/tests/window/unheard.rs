@@ -366,9 +366,9 @@ async fn several(handle: WindowHandle<Axio>, cx: &mut AsyncApp, shore: &Path) {
     chat(handle, cx, chats::Command::New);
     let (dir, engine) = goes_before(handle, cx, &reef, 5);
     handle
-        .update(cx, |app, w, _| {
+        .update(cx, |app, w, cx| {
             let asked = [app.project().chat().agent.latest_id].into();
-            let end = app.finish_closing(&Default::default(), &asked, &Agents::Stop, w);
+            let end = app.finish_closing(&Default::default(), &asked, &Agents::Stop, w, cx);
             assert_eq!(end, End::Open);
             let problem = app.notice.problem.take().unwrap();
             assert!(problem.starts_with("Another turn started."), "{problem}");

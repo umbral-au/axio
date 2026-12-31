@@ -1,8 +1,8 @@
 // Chooses who works in a chat, from the real list. Two made-up programs stand
 // in for the agents, on a search path that holds nothing else, so the trial
 // never finds one that the person who runs it has.
-use super::access::until;
-use super::interaction::draw;
+use super::access::{answer, next_question, until};
+use super::interaction::{draw, wait_for_answer};
 use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, stay};
 use crate::runner::{down, up};
@@ -103,6 +103,108 @@ fn fits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
         })
         .unwrap();
     draw(handle, cx);
+}
+
+/// The answer belongs only to what the person saw in the question.
+async fn asks_first(handle: WindowHandle<Axio>, cx: &mut AsyncApp, programs: &std::path::Path) {
+    for changed in [false, true] {
+        act(handle, cx, Command::Turns(crate::turns::Command::Ask));
+        next_question(handle, cx, "Send to Claude Code?").await;
+        draw(handle, cx);
+        if changed {
+            std::fs::write(programs.with_file_name("changed-plan"), "").unwrap();
+            answer(handle, cx, 1).await;
+            until(handle, cx, "the change of plan", |app| {
+                app.notice
+                    .problem
+                    .as_deref()
+                    .is_some_and(|s| s.contains("account changed"))
+            })
+            .await;
+        } else {
+            list_key(handle, cx, "escape");
+            wait_for_answer(handle, cx).await;
+        }
+        handle
+            .read_with(cx, |app, _| {
+                let chat = app.project().chat();
+                assert!(!chat.agent.running() && chat.agent.history.is_empty());
+                assert!(chat.agent.consent.is_none() && chat.agent.access.is_none());
+                assert_eq!(app.editor.text(), DRAFT);
+            })
+            .unwrap();
+        let log = std::fs::read_to_string(programs.with_file_name("asked")).unwrap();
+        assert!(!log.contains("--input-format"));
+    }
+}
+
+// A reply about access belongs to an agent, even if the list of models
+// for the next queued message has not come back yet.
+async fn access(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    use crate::{agent::Mode, choice::Catalogue, turns, work::queue::Flow};
+    use std::sync::Arc;
+
+    for switch in [false, true] {
+        let token = Arc::new(());
+        let (home, list) = handle
+            .update(cx, |app, w, cx| {
+                app.notice.problem = None;
+                let home = app.project().selected;
+                let list = Catalogue::others(&app.project().root, app.agents.found.clone());
+                app.project_mut().new_chat();
+                app.switch_to_chat(w, cx);
+                let chat = app.project_mut().chat_mut();
+                let plan = list.plan(&chat.agent.choice).unwrap();
+                let _ = chat.agent.agree(Mode::Alone);
+                chat.agent.consent = Some(plan.provider().into());
+                chat.note = "After the tide".into();
+                chat.queue().unwrap();
+                chat.flow = Flow::Checking(token.clone());
+                (home, list)
+            })
+            .unwrap();
+        act(handle, cx, Command::Turns(turns::Command::Access));
+        next_question(handle, cx, "What may this chat do?").await;
+        handle
+            .update(cx, |app, _, _| {
+                let p = app.project_mut();
+                if switch {
+                    assert!(!p.choose_for_chat(Default::default()));
+                } else {
+                    p.chat_mut().agent.choice.model = Some("local:reef".into());
+                }
+            })
+            .unwrap();
+        answer(handle, cx, 1).await;
+        handle
+            .update(cx, |app, w, cx| {
+                let agent = &app.project().chat().agent;
+                if switch {
+                    assert!(agent.access.is_none());
+                    assert_eq!(
+                        app.notice.problem.as_deref(),
+                        Some("Nothing changed. This chat now uses another agent. Access is set to “Asks when you send”. Choose again.")
+                    );
+                } else {
+                    assert!(agent.access == Some(Mode::ReadOnly));
+                }
+                assert!(agent.consent.is_none());
+                app.checked(&token, Ok(list), w, cx);
+                let chat = app.project().chat();
+                assert!(!chat.agent.running() && chat.agent.history.is_empty());
+                assert_eq!(&*chat.follow_ups[0].text, "After the tide");
+                if switch {
+                    assert!(matches!(chat.flow, Flow::Held));
+                } else {
+                    assert_eq!(chat.queue_state(), "Paused");
+                    assert!(app.notice.problem.as_deref().unwrap().contains("was not sent"));
+                }
+                app.notice.problem = None;
+                app.project_mut().choose_chat(home);
+                app.switch_to_chat(w, cx);
+            })
+            .unwrap();
+    }
 }
 
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
@@ -358,6 +460,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     for percent in [100, 150] {
         fits(handle, cx, percent);
     }
+    asks_first(handle, cx, &programs).await;
+    access(handle, cx).await;
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
     // A choice from the list that Settings opened leads back to its row.

@@ -95,6 +95,13 @@ impl FollowUps {
                 if index == 0 { "Next" } else { "" },
                 Command::Prompt(prompt::Command::LoadFollowUp(chat.queued(index))),
             );
+            if let Some(names) = chat.queued_for(index) {
+                entry.hint = if index == 0 {
+                    format!("Next · {names}")
+                } else {
+                    names
+                };
+            }
             entry.searchable = words.to_lowercase();
             rows.entries.push(entry);
         }
@@ -220,4 +227,24 @@ impl Axio {
         window.focus(&self.field.view.focus_handle(cx), cx);
         self.field.focus_text();
     }
+}
+
+#[test]
+fn a_follow_up_names_its_agent_and_the_one_the_chat_uses_now() {
+    let mut chat = project::Chat::default();
+    chat.note.push_str("message");
+    chat.queue().unwrap();
+    chat.agent.choice.agent = Some(crate::agents::Other {
+        id: "codex".into(),
+        name: "Codex".into(),
+    });
+    chat.note = "next".into();
+    chat.queue().unwrap();
+    let shown = FollowUps::rows(&chat);
+    assert_eq!(shown.entries[0].hint, "Next · For Axio · Chat uses Codex");
+    assert!(shown.entries[1].hint.is_empty());
+    chat.agent.choice.agent = None;
+    let shown = FollowUps::rows(&chat);
+    assert_eq!(shown.entries[0].hint, "Next");
+    assert_eq!(shown.entries[1].hint, "For Codex · Chat uses Axio");
 }

@@ -208,6 +208,22 @@ fn a_folder_has_one_turn_that_writes_or_two_that_only_read() {
 
     p.work.chats[0].agent = reading(&root, Some("reef"));
     assert!(p.allows_turn(read) && !p.allows_turn(write));
+    let other = crate::models::agents::Other {
+        id: "reef".into(),
+        name: "Reef".into(),
+    };
+    p.chat_mut().agent.choice.agent = Some(other.clone());
+    assert!(
+        !p.allows_turn(read),
+        "another agent always takes the folder alone"
+    );
+    p.chat_mut().agent.choice.agent = None;
+    p.work.chats[0].agent.choice.agent = Some(other);
+    assert!(
+        !p.allows_turn(read),
+        "another agent is still using the folder"
+    );
+    p.work.chats[0].agent.choice.agent = None;
     // Nobody can continue one saved chat twice at once.
     p.chat_mut().agent.session = Some("reef".into());
     assert!(!p.allows_turn(read));
@@ -368,4 +384,123 @@ fn a_message_that_was_not_sent_stays_on_disk_even_without_room_in_the_queue() {
     }
     send(&mut p);
     assert_eq!(turns(), 3);
+}
+
+fn other_agent() -> crate::agents::Other {
+    crate::agents::Other {
+        id: "claude".into(),
+        name: "Claude Code".into(),
+    }
+}
+
+#[test]
+fn a_due_follow_up_waits_for_the_agent_it_was_written_for() {
+    let root = fixture();
+    let mut p = Project::open(&root).unwrap();
+    for (first, second) in [(None, Some(other_agent())), (Some(other_agent()), None)] {
+        let c = p.chat_mut();
+        c.agent.choice.agent = first.clone();
+        c.agent.access = Some(agent::Mode::Review);
+        queue(c, "same");
+        c.agent.choice.agent = second;
+        queue(c, "same");
+        c.flow = Flow::Due;
+        assert!(p.chat().queue_paused());
+        assert!(!matches!(p.next_queued(p.selected), Next::Ready));
+        let item = p.chat_mut().recall_next().unwrap();
+        assert_eq!(item.agent, first.map(|a| a.id));
+        assert!(p.chat().edits_queued());
+        assert!(!matches!(p.next_queued(p.selected), Next::Ready));
+        p.chat_mut().clear_draft();
+        p.chat_mut().follow_ups.clear();
+    }
+}
+
+#[test]
+fn changing_agents_and_back_leaves_the_queue_held_until_send_next() {
+    for initial in [
+        Flow::Due,
+        Flow::Checking(Arc::new(())),
+        Flow::Follows,
+        Flow::Held,
+    ] {
+        let mut chat = Chat::default();
+        queue(&mut chat, "next");
+        let stale = chat.queued(0);
+        chat.flow = initial;
+        chat.agent.access = Some(agent::Mode::Alone);
+        chat.agent.consent = Some("openai".into());
+        for choice in [Some(other_agent()), None] {
+            chat.agent.choice.agent = choice;
+            chat.changed_agent();
+            assert!(!chat.contains_queued(&stale));
+            assert!(matches!(chat.flow, Flow::Held));
+            assert!(chat.agent.access.is_none() && chat.agent.consent.is_none());
+            chat.turn_started();
+            assert!(!ended(&mut chat, "Complete"));
+            assert_eq!(texts(&chat), ["next"]);
+        }
+    }
+}
+
+#[test]
+fn an_agents_follow_up_stays_first_when_prepare_or_launch_fails() {
+    let (root, data) = (fixture(), fixture());
+    let mut p = Project::open(&root).unwrap();
+    p.enable_queues(&data, false, drafts::now()).unwrap();
+    p.chat_mut().agent.choice.agent = Some(other_agent());
+    queue(p.chat_mut(), "first");
+    queue(p.chat_mut(), "second");
+    p.save_queues(drafts::now()).unwrap();
+    let ready = |p: &Project, text: &str| {
+        let mut cmd = std::process::Command::new(root.join("missing"));
+        cmd.current_dir(&*root).env("AXIO_DIR", &*data);
+        let mut who = crate::agents::tests::plan(&["review"]).who();
+        who.id = "claude".into();
+        who.kind = "claude".into();
+        who.name = "Claude Code".into();
+        p.chat()
+            .agent
+            .prepare_other(cmd, agent::Mode::Review, who, text.into())
+    };
+    assert!(ready(&p, "").is_err());
+    assert_eq!(texts(p.chat()), ["first", "second"]);
+    let turn = ready(&p, "first").unwrap();
+    assert!(p.start_queued(p.selected, turn).is_err());
+    assert_eq!(texts(p.chat()), ["first", "second"]);
+    assert_eq!(p.chat().follow_ups[0].agent.as_deref(), Some("claude"));
+    p.close_queues(drafts::now()).unwrap();
+    drop(p);
+    let mut back = Project::open(&root).unwrap();
+    back.enable_queues(&data, true, drafts::now()).unwrap();
+    let chat = back
+        .work
+        .chats
+        .iter()
+        .find(|c| !c.follow_ups.is_empty())
+        .unwrap();
+    assert_eq!(texts(chat), ["first", "second"]);
+    assert!(chat.queue_paused());
+    assert!(
+        chat.follow_ups
+            .iter()
+            .all(|f| f.agent.as_deref() == Some("claude"))
+    );
+}
+
+#[test]
+fn start_errors_name_the_bundled_engine() {
+    let error = std::io::Error::other("The shell ended before it could start the engine.");
+    assert_eq!(
+        not_started(error),
+        "Could not start the bundled Axio engine. The shell ended before it could start the engine."
+    );
+    let error = std::io::Error::from_raw_os_error(13);
+    assert_eq!(
+        not_started(error),
+        format!(
+            "Could not start the bundled Axio engine. {}",
+            std::io::Error::from_raw_os_error(13)
+        )
+    );
 }

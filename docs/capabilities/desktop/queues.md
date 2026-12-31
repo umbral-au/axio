@@ -53,3 +53,18 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   start. The
   [history trial](../../../apps/desktop/tests/window/history.rs) keeps a message
   that is taken back or fails the model check.
+  The queue tests also cover switching agents during a check, going
+  back and keeping the first message after a failed start.
+  [Recovery across versions](../../../apps/desktop/src/drafts/queues/tests/agents.rs)
+  covers a missing agent ID, two recovery files, a chat with more than
+  eight recovered messages and a restart with both files at capacity.
+  It checks a crash between writes for unsaved chats, including repeated
+  messages and partial matches, and saving Axio’s own messages with
+  an unreadable file for other agents. A failed chat deletion restores
+  the copies from both files with recovery on or off. Tests delete
+  and restore queues of ten and sixteen messages before recovery.
+  They also check that a partial save cannot bring back a sent message
+  and that an unreadable copy still shows as **Copies found** after deletion.
+  [Delivery tests](../../../apps/desktop/src/agent/start/tests.rs)
+  keep the queue paused when delivery is uncertain and preserve a
+  confirmed receipt if the next event cannot be read.

@@ -40,6 +40,7 @@ pub(crate) struct Everyone {
     does: Vec<(usize, Does)>,
     /// The row that was selected is gone, so Return waits for a new choice.
     lost: bool,
+    kept: Option<Choice>,
 }
 
 /// What a row does, by which it is found again in a later list.
@@ -119,8 +120,17 @@ impl List for Everyone {
     fn height(&self) -> f32 {
         560.
     }
-    fn add(&self, place: Place, to: Div, _: &Axio, _: &mut Context<Axio>) -> Div {
+    fn add(&self, place: Place, to: Div, app: &Axio, _: &mut Context<Axio>) -> Div {
         match place {
+            Place::Note if self.kept.is_some() => {
+                let takes = match app.project().chat().draft_words() {
+                    "" => String::new(),
+                    draft => format!(" and takes {draft} along"),
+                };
+                to.child(muted(format!(
+                    "Another agent starts a new chat{takes}. Your conversation and queue stay here."
+                )))
+            }
             Place::Note => to.child(muted(NOTE)),
             _ => to,
         }
@@ -181,13 +191,14 @@ impl Everyone {
         self.lost && rows.selected >= rows.matches.len()
     }
 
-    fn new(models: Models, choice: &Choice, agents: &Agents, rows: &mut Rows) -> Self {
+    fn new(models: Models, choice: &Choice, agents: &Agents, rows: &mut Rows, kept: bool) -> Self {
         let mut list = Self {
             models,
             heads: Vec::new(),
             listed: 0,
             does: Vec::new(),
             lost: false,
+            kept: kept.then(|| choice.clone()),
         };
         list.heads.push(Head {
             id: String::new(),
@@ -221,11 +232,25 @@ impl Everyone {
         list
     }
 
+    fn mark_new_chat(&self, entry: &mut Entry) {
+        let Some(kept) = &self.kept else { return };
+        let picked = match &entry.command {
+            Command::Models(crate::models::Command::Choose(Pick::Agent(other))) => Some(&other.id),
+            Command::Models(crate::models::Command::Choose(Pick::Model(..))) => None,
+            _ => return,
+        };
+        if kept.agent.as_ref().map(|a| &a.id) != picked {
+            let gap = if entry.hint.is_empty() { "" } else { " · " };
+            entry.hint = format!("Starts a new chat{gap}{}", entry.hint);
+        }
+    }
+
     // Puts a row below the last head, whose name finds it as well.
     fn add_below(&mut self, rows: &mut Rows, does: Does, mut entry: Entry) {
         let Some(head) = self.heads.last() else {
             return;
         };
+        self.mark_new_chat(&mut entry);
         entry.searchable = format!("{} {}", entry.searchable, head.name.to_lowercase());
         self.does.push((self.heads.len() - 1, does));
         rows.entries.push(entry);
@@ -294,7 +319,8 @@ impl Everyone {
             let before = rows.entries.len();
             rows.entries.truncate(self.listed);
             self.does.truncate(self.listed);
-            if let Some(entry) = unlisted(models, typed) {
+            if let Some(mut entry) = unlisted(models, typed) {
+                self.mark_new_chat(&mut entry);
                 self.does.push((0, Does::own(&entry)));
                 rows.entries.push(entry);
             }
@@ -348,7 +374,7 @@ impl Everyone {
         // frame. An update must leave the existing scroll handle alone.
         let scroll = std::mem::take(&mut rows.scroll);
         rows.renew();
-        *self = Self::new(models, choice, agents, rows);
+        *self = Self::new(models, choice, agents, rows, self.kept.is_some());
         self.search(rows, typed);
         rows.scroll = scroll;
         let place =
@@ -364,9 +390,14 @@ impl Everyone {
     }
 }
 
+#[cfg(test)]
 fn picker(models: Models, choice: &Choice, agents: &Agents) -> Picker {
+    for_chat(models, choice, agents, false)
+}
+
+fn for_chat(models: Models, choice: &Choice, agents: &Agents, kept: bool) -> Picker {
     let mut rows = Rows::default();
-    let mut list = Everyone::new(models, choice, agents, &mut rows);
+    let mut list = Everyone::new(models, choice, agents, &mut rows, kept);
     list.search(&mut rows, "");
     Picker::with(list, rows)
 }
@@ -374,7 +405,12 @@ fn picker(models: Models, choice: &Choice, agents: &Agents) -> Picker {
 impl Axio {
     pub(crate) fn show_agents(&mut self, models: Models, w: &mut Window, cx: &mut Context<Self>) {
         let choice = &self.project().chat().agent.choice;
-        let picker = picker(models, choice, &self.agents);
+        let picker = for_chat(
+            models,
+            choice,
+            &self.agents,
+            self.project().chat().keeps_agent(),
+        );
         self.show_choice(picker, "", FIELD, w, cx);
     }
 

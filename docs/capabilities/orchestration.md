@@ -619,6 +619,7 @@ ORC-029 is about coding agents that are not Axio's own.
   changes neither the draft nor an open file and runs nothing in the
   terminal. A question still waits after a restart. See
   `a_turn_of_another_agent_comes_back_with_its_question_and_can_be_stopped`
+  and `a_message_that_did_not_arrive_while_closing_is_labelled_on_restart`
   in `apps/desktop/src/meanwhile.rs`. Only the window trial offers the
   list from statement 1. See `apps/desktop/tests/window/agent_choice.rs`
   for sign-in with an editable command and using the list during a slow
@@ -626,6 +627,17 @@ ORC-029 is about coding agents that are not Axio's own.
   time to answer and its advice when it cannot find the program,
   `apps/desktop/src/models/agents/list/tests.rs` for selection during a
   refresh, and `apps/desktop/src/storage/last_choice.rs` for the saved
-  choice. Desktop cannot start such a turn
-  yet, so statement 9 remains open along with statement 8.
+  choice. The trial checks that cancelling the first question or
+  changing the plan before answering keeps the draft. See
+  `apps/desktop/src/models/agents/tests.rs` for permissions, the program,
+  account, default model, parent folders and new worktree checks, `apps/desktop/src/work/turn.rs` for
+  matching the chosen agent at launch and `apps/desktop/src/agent/start/tests.rs`
+  for delivery and recovery. See `apps/desktop/src/closing.rs` for what
+  each agent may do when the window closes. In
+  `apps/desktop/tests/window/agents.rs`, `failed_close` checks that a
+  message comes back once if saving the choice fails, a newer draft
+  stays in place and the queue stays paused. One notice covers two
+  messages returned together. The regular window still offers no
+  new turn of another agent, so statement 9 remains open
+  along with statement 8.
   **Docs.** [Turns of other agents](../architecture/other-agents.md#turns-of-other-agents)

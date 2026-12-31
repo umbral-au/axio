@@ -75,15 +75,6 @@ impl Answer {
     }
 }
 
-/// The name of the other agent that a saved chat belongs to, if it does.
-pub fn named(agent: &Value) -> Option<String> {
-    let name = agent["name"].as_str().unwrap_or_default();
-    let name = Some(one_line(name, run::NAME)).filter(|name| !name.is_empty());
-    agent
-        .is_object()
-        .then(|| name.unwrap_or_else(|| "Another agent".into()))
-}
-
 // Whether the user turned the action down, with or without a note. Any other
 // reason is a rule's or the engine's own, even one that quotes these words.
 pub(super) fn declined(reason: &Value) -> bool {

@@ -31,7 +31,7 @@ impl Project {
             data: crate::chats::ChatData {
                 title: row.title,
                 transcript: Some(parts),
-                saved_agent: row.agent,
+                saved_agent: row.agent.as_ref().map(|a| a.name.clone()),
                 ..Default::default()
             },
 
@@ -39,6 +39,7 @@ impl Project {
         };
         // Its transcript does not say which model it had.
         chat.agent.choice = self.chat().agent.choice.clone();
+        chat.agent.choice.agent = row.agent;
         self.apply_organization(&mut chat, &row.key);
         self.attach_queue(&mut chat, &row.key, crate::drafts::now());
         self.left.retain(|left| left.key != row.key);
@@ -67,7 +68,10 @@ impl Project {
             self.left.retain(|left| left.key != key);
             turn.archived = false;
         }
-        turn.agent.choice = self.chat().agent.choice.clone();
+        turn.agent.choice = crate::choice::Choice {
+            agent: turn.agent.choice.agent.take(),
+            ..self.chat().agent.choice.clone()
+        };
         turn.added = Added::default();
         self.work.chats.push(turn);
         self.work.chats.len() - 1
@@ -150,6 +154,31 @@ impl Project {
             .collect();
         rows.sort_by_key(|&i| !self.work.chats[i].pinned);
         rows
+    }
+
+    pub fn choose_for_chat(&mut self, choice: crate::choice::Choice) -> bool {
+        let chat = self.chat_mut();
+        if choice.agent.as_ref().map(|a| &a.id) == chat.agent.choice.agent.as_ref().map(|a| &a.id) {
+            chat.agent.choice = choice;
+            return false;
+        }
+        if !chat.keeps_agent() {
+            chat.changed_agent();
+            chat.agent.choice = choice;
+            return false;
+        }
+        // The old queue stays with its agent, even when a draft moves.
+        if !chat.follow_ups.is_empty() {
+            chat.flow = crate::work::queue::Flow::Held;
+        }
+        let mut agent = chat.agent.next(false);
+        agent.choice = choice;
+        let _ = agent.chose_model(&chat.agent.choice);
+        let from = self.selected;
+        self.put_chat(self.work.chats.len(), agent);
+        let to = std::mem::replace(&mut self.selected, from);
+        self.shift_draft(to);
+        true
     }
 }
 
@@ -356,5 +385,59 @@ mod tests {
         for chat in &p.work.chats {
             assert_eq!(chat.agent.choice, chosen);
         }
+    }
+
+    #[test]
+    fn another_agent_gets_a_new_chat_that_takes_the_draft_along() {
+        use crate::{agents::Other, choice::Choice};
+        let reef = Other {
+            id: "reef".into(),
+            name: "Reef".into(),
+        };
+        let other = Choice {
+            agent: Some(reef.clone()),
+            ..Default::default()
+        };
+        let mut p = Project::default();
+        // What one agent may do says nothing about another.
+        let may = |p: &mut Project| {
+            let agent = &mut p.chat_mut().agent;
+            let _ = agent.agree(crate::agent::Mode::Alone);
+            agent.consent = Some("somebody".into());
+        };
+        let asks =
+            |p: &Project| p.chat().agent.access.is_none() && p.chat().agent.consent.is_none();
+        p.chat_mut().note = "draft".into();
+        may(&mut p);
+        assert!(!p.choose_for_chat(other.clone()), "nothing was said yet");
+        assert_eq!((p.selected, p.work.chats.len()), (0, 1));
+        assert!(asks(&p), "an empty chat kept the rights of the other agent");
+        may(&mut p);
+
+        p.chat_mut().agent.session = Some("s-1".into());
+        let model = Choice {
+            model: Some("cove:shell".into()),
+            ..other.clone()
+        };
+        assert!(!p.choose_for_chat(model), "the agent stays the same");
+        assert!(
+            !asks(&p),
+            "another model ended the rights of the same agent"
+        );
+        p.new_chat();
+        assert!(
+            p.chat().agent.consent.is_none(),
+            "a new chat must ask again"
+        );
+        p.work.chats.pop();
+        p.selected = 0;
+        assert!(p.choose_for_chat(Choice::default()));
+        assert!(p.chat().agent.configured, "the explicit choice was lost");
+        assert!(asks(&p), "a new chat took the rights of the other agent");
+        assert_eq!((p.selected, p.work.chats.len()), (1, 2));
+        assert_eq!(p.chat().note, "draft");
+        assert!(p.chat().agent.session.is_none() && p.chat().agent.choice.agent.is_none());
+        let old = &p.work.chats[0];
+        assert!(old.note.is_empty() && old.agent.choice.agent == Some(reef));
     }
 }

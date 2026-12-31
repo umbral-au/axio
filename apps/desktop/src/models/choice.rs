@@ -1,7 +1,7 @@
 //! The model and reasoning level of one chat, and what its next turn will
 //! use. The bundled CLI lists both from local settings and its bundled
 //! catalogue, so choosing never contacts a provider or starts a turn.
-use super::agents::Other;
+use super::agents::{self, Found, Other};
 use axio_protocol::{model, provider};
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
@@ -141,6 +141,7 @@ pub struct Catalogue {
     pub rows: Vec<Row>,
     /// The level the CLI's settings choose.
     pub configured: Option<&'static str>,
+    others: Option<(std::path::PathBuf, Vec<Found>)>,
 }
 
 pub(crate) fn level(name: &Value) -> Result<&'static str, &'static str> {
@@ -227,7 +228,19 @@ impl Catalogue {
             Value::Null => None,
             name => Some(level(name)?),
         };
-        Ok(Self { rows, configured })
+        Ok(Self {
+            rows,
+            configured,
+            others: None,
+        })
+    }
+
+    pub fn others(root: &Path, agents: Vec<Found>) -> Self {
+        Self {
+            rows: Vec::new(),
+            configured: None,
+            others: Some((root.to_owned(), agents)),
+        }
     }
 
     fn find(&self, spec: &str) -> Option<&Row> {
@@ -299,10 +312,14 @@ impl Catalogue {
     /// What a turn with `choice` will use, or why it cannot start.
     pub fn plan(&self, choice: &Choice) -> Result<Plan, String> {
         if let Some(agent) = &choice.agent {
-            return Err(format!(
-                "This version of Axio can't send to {} yet. Choose one of Axio's models. Nothing was sent.",
-                agent.name
-            ));
+            let Some((root, found)) = &self.others else {
+                return Err(format!(
+                    "Axio could not check {}. Nothing was sent.",
+                    agent.name
+                ));
+            };
+            let plan = agents::Plan::new(agent, found)?.in_folder(root);
+            return Ok(Plan::Other(Box::new(plan)));
         }
         let spec = choice
             .model
@@ -370,14 +387,14 @@ impl Catalogue {
             (Some(_), Some(_)) => "chosen for this chat",
             (Some(_), None) => "chosen for this chat, not in Axio's list",
         };
-        Ok(Plan {
+        Ok(Plan::Own(Own {
             spec: spec.to_owned(),
             requested: choice.reasoning.or(self.configured).unwrap_or("default"),
             label: label(spec, sent),
             detail: format!("Model: {spec} ({origin})\nReasoning: {reasoning}"),
             pictures: row.is_some_and(|r| r.pictures),
             web_search: row.map_or(searches_with_a_key(spec), |r| r.web_search),
-        })
+        }))
     }
 }
 
@@ -391,10 +408,48 @@ fn nearest(set: &'static str, known: &[&'static str]) -> &'static str {
         .unwrap_or(set)
 }
 
-/// A turn's model and level, fixed when the user is asked to confirm. The
-/// CLI gets both as flags, so a later settings change cannot alter them.
-#[derive(Debug)]
-pub struct Plan {
+/// What a turn goes to, fixed when the user is asked to confirm.
+#[derive(Clone, Debug)]
+pub enum Plan {
+    Own(Own),
+    Other(Box<agents::Plan>),
+}
+
+impl Plan {
+    /// Adds that many pictures to the turn, if they can be read there.
+    pub fn with(self, pictures: usize) -> Result<Self, String> {
+        match self {
+            Self::Own(own) => own.with(pictures).map(Self::Own),
+            Self::Other(other) => other.with(pictures).map(Box::new).map(Self::Other),
+        }
+    }
+    /// Lets the turn search the web, if Axio offers that for the model. What
+    /// another agent searches is not Axio's to switch.
+    pub fn searching(self, on: bool) -> Result<Self, String> {
+        match self {
+            Self::Own(own) => own.searching(on).map(Self::Own),
+            other => Ok(other),
+        }
+    }
+    /// What the user's consent is for.
+    pub fn provider(&self) -> &str {
+        match self {
+            Self::Own(own) => provider(&own.spec),
+            Self::Other(other) => other.recipient(),
+        }
+    }
+    pub fn label(&self) -> String {
+        match self {
+            Self::Own(own) => own.label.clone(),
+            Self::Other(other) => other.name().to_owned(),
+        }
+    }
+}
+
+/// A turn's model and level. The CLI gets both as flags, so a later settings
+/// change cannot alter them.
+#[derive(Clone, Debug)]
+pub struct Own {
     spec: String,
     requested: &'static str,
     label: String,
@@ -405,9 +460,8 @@ pub struct Plan {
     web_search: bool,
 }
 
-impl Plan {
-    /// Adds that many pictures to the turn, if the model reads them.
-    pub fn with(mut self, pictures: usize) -> Result<Self, String> {
+impl Own {
+    fn with(mut self, pictures: usize) -> Result<Self, String> {
         if pictures > 0 && !self.pictures {
             return Err(format!(
                 "Axio does not know whether {} reads pictures. Choose another model or remove the pictures.",
@@ -422,8 +476,7 @@ impl Plan {
         }
         Ok(self)
     }
-    /// Lets the turn search the web, if Axio offers that for the model.
-    pub fn searching(mut self, on: bool) -> Result<Self, String> {
+    fn searching(mut self, on: bool) -> Result<Self, String> {
         if !on {
             return Ok(self);
         }
@@ -450,9 +503,6 @@ impl Plan {
     pub fn model(&self) -> &str {
         &self.spec
     }
-    pub fn provider(&self) -> &str {
-        provider(&self.spec)
-    }
     /// What `--reasoning` takes. The engine applies a setting as it would
     /// without the flag.
     pub fn reasoning(&self) -> &'static str {
@@ -463,9 +513,6 @@ impl Plan {
     }
     pub fn detail(&self) -> String {
         self.detail.clone()
-    }
-    pub fn label(&self) -> String {
-        self.label.clone()
     }
 }
 

@@ -1,6 +1,16 @@
 //! Prepare the folder before starting the engine, or follow an existing turn.
 use super::*;
 
+/// Run the same engine in the same folder that listed the agents.
+pub fn other_command(exe: &Path, root: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.current_dir(root).arg("agent");
+    if let Some(path) = crate::agents::search_path() {
+        cmd.env("PATH", path);
+    }
+    cmd
+}
+
 pub fn command(exe: &Path, root: &Path, model: Option<&str>, mode: Mode) -> Command {
     let mut cmd = Command::new(exe);
     cmd.current_dir(root)
@@ -66,10 +76,7 @@ impl Agent {
     }
 
     /// Starts a turn of another agent, whose own turn `cmd` runs.
-    #[cfg_attr(
-        not(all(test, unix)),
-        allow(dead_code, reason = "nothing starts one yet")
-    )]
+    #[cfg(all(test, unix))]
     pub fn start_other(
         &mut self,
         cmd: Command,
@@ -77,12 +84,22 @@ impl Agent {
         agent: run::Who,
         message: impl Into<Message>,
     ) -> io::Result<()> {
+        let turn = self.prepare_other(cmd, mode, agent, message.into())?;
+        self.launch(turn).map_err(Prepared::discarded)
+    }
+
+    pub fn prepare_other(
+        &self,
+        cmd: Command,
+        mode: Mode,
+        agent: run::Who,
+        message: Message,
+    ) -> io::Result<Prepared> {
         let used = match &agent.model {
             Some(model) => format!("{} · {model}", agent.name),
             None => agent.name.clone(),
         };
-        let turn = self.prepare_for(Some(agent), cmd, mode, used, message.into())?;
-        self.launch(turn).map_err(Prepared::discarded)
+        self.prepare_for(Some(agent), cmd, mode, used, message)
     }
 
     /// Makes the folder of a turn, message included, and starts nothing.
@@ -182,6 +199,13 @@ impl Agent {
         if self.session.is_some() && self.session != about.session {
             return Err(io::Error::other("This turn belongs to another chat."));
         }
+        if let Some(who) = &about.agent {
+            let identity = serde_json::json!({"id":who.id, "name":who.name});
+            self.choice.agent = Some(
+                crate::agents::Other::read(&identity)
+                    .ok_or_else(|| io::Error::other("The turn names an unknown agent."))?,
+            );
+        }
         let continues = about.session.is_some();
         if self.session.is_none() {
             self.session = about.session.clone().or_else(|| run.session());
@@ -269,6 +293,7 @@ impl Agent {
             answer.pictures = Vec::new();
             known = answer.hand_on();
         }
+        self.undelivered = false;
         self.latest_id = flight.id;
         self.elapsed_seconds = 0;
         self.last_update = 0;
@@ -292,3 +317,6 @@ impl Agent {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
