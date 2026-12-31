@@ -176,6 +176,19 @@ impl Axio {
         self.project().dock.is_some() || width - sidebar < px(720.) * self.text_size.factor()
     }
 
+    /// Whether a conversation with Axio is going on, which has its own button
+    /// to end it and shows none to stop a turn.
+    pub(crate) fn talking(&self) -> bool {
+        #[cfg(feature = "voice-local")]
+        {
+            self.voice.hands_free.is_some()
+        }
+        #[cfg(not(feature = "voice-local"))]
+        {
+            false
+        }
+    }
+
     pub(crate) fn local_composer(&self) -> bool {
         #[cfg(feature = "voice-local")]
         {

@@ -74,6 +74,7 @@ OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: message=“This chat asks before every command again.”
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
 Stop: message=“No turn is running.”
+StopNow: message=“No turn is running.”
 Access: question=“What may this chat do?”, keyboard=elsewhere
 NewChat: chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -217,6 +218,7 @@ OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: list=none, message=“This chat asks before every command again.”, keyboard=FileEditor
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
 Stop: list=none, message=“No turn is running.”, keyboard=FileEditor
+StopNow: list=none, message=“No turn is running.”, keyboard=FileEditor
 Access: list=none, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -360,6 +362,7 @@ OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: page=closed, message=“This chat asks before every command again.”, keyboard=FileEditor
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
 Stop: page=closed, message=“No turn is running.”, keyboard=FileEditor
+StopNow: page=closed, message=“No turn is running.”, keyboard=FileEditor
 Access: page=closed, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -503,6 +506,7 @@ OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: page=closed, message=“This chat asks before every command again.”, keyboard=Terminal TerminalGrid
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
 Stop: page=closed, message=“No turn is running.”, keyboard=Terminal TerminalGrid
+StopNow: page=closed, message=“No turn is running.”, keyboard=Terminal TerminalGrid
 Access: page=closed, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -646,6 +650,7 @@ OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: page=closed, message=“This chat asks before every command again.”, keyboard=ProjectFiles
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
 Stop: page=closed, message=“No turn is running.”, keyboard=ProjectFiles
+StopNow: page=closed, message=“No turn is running.”, keyboard=ProjectFiles
 Access: page=closed, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -789,6 +794,7 @@ OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: find=none, message=“This chat asks before every command again.”, keyboard=FileEditor
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
 Stop: find=none, message=“No turn is running.”, keyboard=FileEditor
+StopNow: find=none, message=“No turn is running.”, keyboard=FileEditor
 Access: find=none, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: find=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: find=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -932,6 +938,7 @@ OpenOutputAt: find=none, reader=closed, keyboard=FileEditor
 ForgetAllowed: find=none, reader=closed, keyboard=FileEditor
 DeclineNote: keeps=menu dictation
 Stop: find=none, reader=closed, keyboard=FileEditor
+StopNow: find=none, reader=closed, keyboard=FileEditor
 Access: find=none, reader=closed, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: find=none, reader=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: find=none, reader=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -1075,6 +1082,7 @@ OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: field=none, message=“This chat asks before every command again.”, keyboard=FileEditor
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
 Stop: field=none, message=“No turn is running.”, keyboard=FileEditor
+StopNow: field=none, message=“No turn is running.”, keyboard=FileEditor
 Access: field=none, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: field=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: field=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends

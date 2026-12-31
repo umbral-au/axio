@@ -182,6 +182,7 @@ labels! {
     "DeclineNote" [Command::Turns(turns::Command::DeclineNote(..))] => Command::Turns(turns::Command::DeclineNote(1, 1));
     "SendDecline" [Command::Turns(turns::Command::SendDecline(..))] => Command::Turns(turns::Command::SendDecline(1, 1));
     "Stop" [Command::Turns(turns::Command::Stop)];
+    "StopNow" [Command::Turns(turns::Command::StopNow)];
     "Model" [Command::Models(models::Command::Open)];
     "Access" [Command::Turns(turns::Command::Access)];
     "WebSearch" [Command::Turns(turns::Command::WebSearch)];

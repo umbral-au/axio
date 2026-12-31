@@ -80,7 +80,7 @@ own recogniser takes over until the model is there.
 
 Explicit status requests
 read this window's agent state. A request to stop a turn uses the same
-confirmation as the Stop button.
+confirmation as the shortcut for Stop.
 
 [Local conversation](../../../apps/desktop/src/voice/conversation.rs)
 has no tool access. Generated replies cannot authorize an action.

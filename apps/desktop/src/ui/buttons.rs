@@ -65,6 +65,9 @@ pub(crate) fn button_in(
         .when(sends, |s| s.capture_any_mouse_down(only_to_front));
     control.on_click(
         cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
+            if turns::stop::goes_on(event, cx) {
+                return;
+            }
             if sends && event.is_keyboard() && !question::pressed(cx) {
                 return;
             }
@@ -72,9 +75,41 @@ pub(crate) fn button_in(
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
             }
+            // Send can be where Stop was a moment ago.
+            if matches!(cmd, Command::Turns(turns::Command::Ask))
+                && !turns::stop::may_send(event, cx)
+            {
+                app.tell("Click Send again.");
+                cx.notify();
+                return;
+            }
             app.use_button(event, cmd.clone(), window, cx)
         }),
     )
+}
+
+// Stops the turn on screen with a click, which leaves the keyboard where it is.
+pub(crate) fn stop_button(
+    fill: impl Into<Option<Fill>>,
+    id: &'static str,
+    label: &str,
+    cx: &mut Context<Axio>,
+) -> Stateful<Div> {
+    face(id, label, Icon::Stop, fill.into())
+        .track_focus(&turns::stop::focus(cx))
+        .on_any_mouse_down(|event, window, cx| {
+            window.prevent_default();
+            if event.button == gpui::MouseButton::Left {
+                turns::stop::mouse_down(true, event, cx);
+            }
+        })
+        .on_click(cx.listener(|app, event: &gpui::ClickEvent, window, cx| {
+            if event.is_keyboard() {
+                app.use_button(event, Command::Turns(turns::Command::Stop), window, cx);
+            } else {
+                app.click_stop(event, window, cx);
+            }
+        }))
 }
 
 impl Axio {
@@ -123,7 +158,7 @@ pub(super) fn answers(
         .on_click(
             cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
                 let began = question::began(event, &id, cx);
-                if app.takes(run, request, began) {
+                if !turns::stop::goes_on(event, cx) && app.takes(run, request, began) {
                     app.use_button(event, Command::Turns(answer.clone()), window, cx);
                 }
             }),

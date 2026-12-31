@@ -24,6 +24,7 @@ mod resume;
 mod settings_page;
 pub mod sign_in;
 pub mod stay;
+mod stopping;
 pub mod tables;
 pub mod traces;
 #[cfg(unix)]
@@ -74,6 +75,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-launch" => launch::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,
+            "--test-stopping" => stopping::run(handle, target, cx).await,
             "--test-sign-in" => sign_in::run(handle, cx).await,
             "--test-pull-requests" => pull_requests::run(handle, cx).await,
             "--test-worktree-removal" => worktree_removal::run(handle, cx).await,
