@@ -1,7 +1,7 @@
 //! Whether Return was meant for the list that is open. A second press right
 //! after the one that opened it would choose a row that nobody has seen.
-use crate::question;
-use gpui::{App, Global};
+use crate::{keys, question};
+use gpui::App;
 use std::{cell::Cell, time::Instant};
 
 /// What lets Return count before the list has been on screen for a moment.
@@ -59,28 +59,9 @@ impl Early {
     }
 }
 
-/// Whether the key that goes down now can be the shortcut of a list. A second
-/// Return or Space can follow the first by accident.
-#[derive(Default)]
-struct Shortcut(bool);
-
-impl Global for Shortcut {}
-
-/// Sees each key before what it opens. A menu, the mouse and an answer that
-/// arrives later come without one.
-pub fn follow_shortcuts(cx: &mut App) {
-    cx.intercept_keystrokes(|event, _, cx| {
-        let key = &*event.keystroke.key;
-        cx.default_global::<Shortcut>().0 = !matches!(key, "enter" | "space");
-        // Runs once this key is dealt with, whatever became of it.
-        cx.defer(|cx| cx.default_global::<Shortcut>().0 = false);
-    })
-    .detach();
-}
-
 /// For a list that opens because somebody asked for it right now.
 pub fn asked_for(cx: &App) -> Lifts {
-    if cx.try_global::<Shortcut>().is_some_and(|key| key.0) {
+    if keys::opens(cx) {
         Lifts::Shortcut
     } else {
         Lifts::Use

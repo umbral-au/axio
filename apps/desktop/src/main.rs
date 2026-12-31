@@ -1039,8 +1039,7 @@ fn main() -> std::process::ExitCode {
             // First, as the click that started Axio comes right after this.
             notify::launch(cx);
             cx.bind_keys(keys::bindings());
-            question::follow_keys(cx);
-            picker::follow_shortcuts(cx);
+            keys::follow(cx);
             cx.set_menus([
                 Menu::new("Axio").items([
                     MenuItem::action("Settings…", Settings),

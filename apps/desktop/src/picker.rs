@@ -9,7 +9,6 @@ mod outline;
 mod shortcuts;
 pub use commands::Commands;
 use early::Early;
-pub use early::follow_shortcuts;
 pub(crate) use early::{Lifts, asked_for};
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
