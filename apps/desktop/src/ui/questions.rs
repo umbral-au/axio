@@ -58,7 +58,8 @@ impl Axio {
         let (request, at, all) = (questions.request, questions.at, questions.all.len());
         let asked = questions.now();
         let count = format!("Question {} of {all}", at + 1);
-        let options = asked.options.iter().enumerate().map(|(n, choice)| {
+        let options = asked.options.iter().enumerate();
+        let options = options.map(|(n, choice)| {
             let mark = match (asked.many, choice.chosen) {
                 (false, false) => "○",
                 (false, true) => "◉",
@@ -66,9 +67,12 @@ impl Axio {
                 (true, true) => "☑",
             };
             // A press that began on another question chooses nothing here.
-            let id = format!("choice-{run}-{request}-{at}-{n}");
-            row()
-                .id(gpui::ElementId::Name(id.into()))
+            let id = gpui::ElementId::Name(format!("choice-{run}-{request}-{at}-{n}").into());
+            let choice_row = row();
+            #[cfg(feature = "navigation-trial")]
+            let choice_row = choice_row.on_children_prepainted(runner::watch(id.clone()));
+            choice_row
+                .id(id)
                 .role(if asked.many {
                     Role::CheckBox
                 } else {
@@ -110,14 +114,12 @@ impl Axio {
                             s.child(muted(choice.detail.clone()).line_height(type_size(16.)))
                         }),
                 )
-                .on_click(cx.listener(move |app, _, window, cx| {
-                    app.act(
-                        Command::Turns(turns::Command::ChooseOption(run, request, at, n)),
-                        window,
-                        cx,
-                    )
-                }))
+                .map(|row| {
+                    let choose = turns::Command::ChooseOption(run, request, at, n);
+                    answers(row, true, (run, request), choose, cx)
+                })
         });
+        let options: Vec<_> = options.collect();
         let list = column();
         #[cfg(feature = "navigation-trial")]
         let list = list.on_children_prepainted(runner::watch("choices".into()));
@@ -177,7 +179,9 @@ impl Axio {
                 )
             })
             .children(options);
+        let placed = placed(question::Part::Text, cx);
         let form = column()
+            .on_children_prepainted(move |items, window, cx| placed(&items, window, cx))
             .id("questions")
             .role(Role::Group)
             .aria_label(format!("{} asks", questions.who))
@@ -237,21 +241,8 @@ impl Axio {
         let own = |name: &str| gpui::ElementId::Name(format!("{name}-{run}-{request}-{at}").into());
         let ready = self.asked.as_ref().is_some_and(|asked| asked.ready);
         let answer = |button: Stateful<Div>, send: bool, cx: &mut Context<Self>| {
-            if !ready {
-                return button.opacity(0.6);
-            }
-            question::for_readers(button.on_click(cx.listener(
-                move |app, event: &gpui::ClickEvent, window, cx| {
-                    if turns::stop::goes_on(event, cx) {
-                        return;
-                    }
-                    let held = event.is_keyboard() && !question::tapped(cx);
-                    if event.click_count() == 1 && !held {
-                        let reply = turns::Command::AnswerQuestions(run, request, at, send);
-                        app.use_button(event, Command::Turns(reply), window, cx);
-                    }
-                },
-            )))
+            let reply = turns::Command::AnswerQuestions(run, request, at, send);
+            answers(button, ready, (run, request), reply, cx)
         };
         let primary = if !shown {
             button_in(
@@ -273,8 +264,10 @@ impl Axio {
                 face(own("send-answers"), send, Icon::Up, Some(PRIMARY)).aria_label("Send answers");
             answer(face, true, cx)
         };
+        let placed = placed(question::Part::Buttons, cx);
         Some(
             row()
+                .on_children_prepainted(move |items, window, cx| placed(&items, window, cx))
                 .h(px(35.))
                 .px(px(5.))
                 .gap(px(4.))

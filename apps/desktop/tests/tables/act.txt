@@ -85,9 +85,9 @@ ChatOrganization: message=“Axio keeps names, pins and archived chats here once
 Archive: chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: message=“Axio has nothing saved of this chat yet.”
-Rename: field=rename “When is low tide?”
+Rename: field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: nothing
-Search: field=search “”
+Search: field=search “”, keyboard=ChatField
 CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
@@ -230,9 +230,9 @@ ChatOrganization: list=none, message=“Axio keeps names, pins and archived chat
 Archive: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: list=none, archived=true, keyboard=FileEditor
 DeleteChat: list=none, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
-Rename: list=none, field=rename “When is low tide?”, keyboard=FileEditor
+Rename: list=none, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: list=none, keyboard=FileEditor
-Search: list=none, field=search “”, keyboard=FileEditor
+Search: list=none, field=search “”, keyboard=ChatField
 CancelField: list=none, keeps=menu message dictation, keyboard=FileEditor
 LoadSaved: list=none, keyboard=FileEditor
 ShowMore: list=none, keyboard=FileEditor
@@ -375,10 +375,10 @@ ChatOrganization: page=closed, message=“Axio keeps names, pins and archived ch
 Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
-Rename: page=closed, field=rename “When is low tide?”, keyboard=FileEditor
+Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: page=closed, keyboard=FileEditor
-Search: field=search “”
-CancelField: keyboard=Page
+Search: field=search “”, keyboard=ChatField
+CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
 SearchSaved: nothing
@@ -400,7 +400,7 @@ FollowUps: list=empty, page=closed, keyboard=Picker FollowUps
 FollowUpRecovery: page=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, page=closed, keyboard=Picker DraftPicker
 SendInWorktree: page=closed, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: keyboard=Page
+Dismiss: nothing
 Project.Scratchpad: page=closed, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: folded=true
 File: page=closed, file=chart.txt, keyboard=FileEditor
@@ -520,9 +520,9 @@ ChatOrganization: page=closed, message=“Axio keeps names, pins and archived ch
 Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=Terminal TerminalGrid
-Rename: page=closed, field=rename “When is low tide?”, keyboard=Terminal TerminalGrid
+Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: page=closed, keyboard=Terminal TerminalGrid
-Search: field=search “”
+Search: field=search “”, keyboard=ChatField
 CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
@@ -665,10 +665,10 @@ ChatOrganization: page=closed, message=“Axio keeps names, pins and archived ch
 Archive: page=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: archived=true
 DeleteChat: page=closed, message=“Axio has nothing saved of this chat yet.”, keyboard=ProjectFiles
-Rename: page=closed, field=rename “When is low tide?”, keyboard=ProjectFiles
+Rename: page=closed, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: page=closed, keyboard=ProjectFiles
-Search: field=search “”
-CancelField: keyboard=Page
+Search: field=search “”, keyboard=ChatField
+CancelField: nothing
 LoadSaved: nothing
 ShowMore: nothing
 SearchSaved: nothing
@@ -690,7 +690,7 @@ FollowUps: list=empty, page=closed, keyboard=Picker FollowUps
 FollowUpRecovery: page=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, page=closed, keyboard=Picker DraftPicker
 SendInWorktree: page=closed, message=“Checking the new worktree…”, keyboard=ProjectFiles
-Dismiss: keyboard=Page
+Dismiss: nothing
 Project.Scratchpad: page=closed, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: folded=true
 File: page=closed, pane=editor, file=chart.txt, keyboard=FileEditor
@@ -810,9 +810,9 @@ ChatOrganization: find=none, message=“Axio keeps names, pins and archived chat
 Archive: find=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: find=none, archived=true, keyboard=FileEditor
 DeleteChat: find=none, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
-Rename: find=none, field=rename “When is low tide?”, keyboard=FileEditor
+Rename: find=none, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: find=none, keyboard=FileEditor
-Search: find=none, field=search “”, keyboard=FileEditor
+Search: find=none, field=search “”, keyboard=ChatField
 CancelField: find=none, keyboard=FileEditor
 LoadSaved: find=none, keyboard=FileEditor
 ShowMore: find=none, keyboard=FileEditor
@@ -955,9 +955,9 @@ ChatOrganization: find=none, reader=closed, keyboard=FileEditor
 Archive: find=none, reader=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Archived: find=none, reader=closed, archived=true, keyboard=FileEditor
 DeleteChat: find=none, reader=closed, keyboard=FileEditor
-Rename: find=none, reader=closed, field=rename “When is low tide?”, keyboard=FileEditor
+Rename: find=none, reader=closed, field=rename “When is low tide?”, keyboard=ChatField
 ApplyTitle: find=none, reader=closed, keyboard=FileEditor
-Search: find=none, reader=closed, field=search “”, keyboard=FileEditor
+Search: find=none, reader=closed, field=search “”, keyboard=ChatField
 CancelField: find=none, reader=closed, keyboard=FileEditor
 LoadSaved: find=none, reader=closed, keyboard=FileEditor
 ShowMore: find=none, reader=closed, keyboard=FileEditor

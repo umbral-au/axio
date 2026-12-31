@@ -1,6 +1,6 @@
 //! Keyboard decisions made before the directory scan or field change lands.
 use super::list_key;
-use crate::{Axio, Command, files, find, search};
+use crate::{Axio, Command, chats, files, find, search};
 #[cfg(not(axio_appkit))]
 use gpui::EntityInputHandler;
 use gpui::{AsyncApp, Focusable, Pixels, Size, WindowHandle};
@@ -34,36 +34,42 @@ pub(super) fn step(name: &str) {
 }
 
 pub async fn run(handle: WindowHandle<Axio>, available: Size<Pixels>, cx: &mut AsyncApp) {
-    step("Command picker");
+    step("Fields that open");
     let original = handle.read_with(cx, |app, _| app.index).unwrap();
-    handle
-        .update(cx, |app, w, cx| {
-            let draft = app.editor.text();
-            app.act(Command::Commands, w, cx);
-            assert!(
-                app.field.focused(w, cx),
-                "picker waited for a draw to take focus"
-            );
-            let before = app.field.revision();
-            #[cfg(axio_appkit)]
-            // SAFETY: this trial owns the field on the main thread.
-            unsafe {
-                axio_trial_type(app.field.raw.as_ptr(), false)
-            };
-            #[cfg(not(axio_appkit))]
-            app.field.view.update(cx, |field, cx| {
-                field.replace_text_in_range(None, "lagoon", w, cx);
-            });
-            assert_eq!(app.field.text(), "lagoon");
-            assert_eq!(
-                app.field.revision(),
-                before + 1,
-                "one edit changed the picker revision twice"
-            );
-            assert_eq!(app.editor.text(), draft);
-            app.act(Command::CancelField, w, cx);
-        })
-        .unwrap();
+    for (what, command) in [
+        ("the list", Command::Commands),
+        ("the name", Command::Chats(chats::Command::Rename)),
+        ("the search", Command::Chats(chats::Command::Search)),
+    ] {
+        handle
+            .update(cx, |app, w, cx| {
+                let draft = app.editor.text();
+                app.act(command, w, cx);
+                assert!(
+                    app.field.focused(w, cx),
+                    "{what} waited for a draw to take focus"
+                );
+                let (text, before) = (app.field.text(), app.field.revision());
+                #[cfg(axio_appkit)]
+                // SAFETY: this trial owns the field on the main thread.
+                unsafe {
+                    axio_trial_type(app.field.raw.as_ptr(), false)
+                };
+                #[cfg(not(axio_appkit))]
+                app.field.view.update(cx, |field, cx| {
+                    field.replace_text_in_range(None, "lagoon", w, cx);
+                });
+                assert_eq!(app.field.text(), format!("{text}lagoon"));
+                assert_eq!(
+                    app.field.revision(),
+                    before + 1,
+                    "one edit changed the revision of {what} twice"
+                );
+                assert_eq!(app.editor.text(), draft);
+                app.act(Command::CancelField, w, cx);
+            })
+            .unwrap();
+    }
     step("Insert path");
     paths::run(handle, cx).await;
     step("Early Return");

@@ -148,10 +148,26 @@ has no two spaces in a row and no `;`, `&`, `|`, backtick, `$(`, `<(` or
 `>(`, not even in quotes. The full view says which of these it was. Any
 other command asks a second time after the full view, and so does a change
 shown only in part. The time starts again when the request, its text or
-folder changes and when the window was not in front. Each request has a
-button of its own that takes no press before then, so a
-press that began earlier ends nowhere, and a held key does not count. The
-CLI checks the rules before asking and rechecks the path and file snapshot
+folder changes, when the window was not in front and when the text or a
+button is drawn in another place or size, in whole pixels. A press of the
+mouse or a key counts from when it went down, and only if the time had
+passed by then and has not started again since. A press of the mouse
+belongs to the control it went down on, and answers only once. A key that
+goes down or comes up ends it, and a key that is down together with such a
+press is no answer either. A press that is no answer when it goes down gives
+the keyboard to the conversation. The next key is often meant for the answer.
+On the button it could give it later, and where the keyboard was it could
+send a draft or run a command. The buttons are dimmed until the time has
+passed, but the time decides, not how they were drawn last. `Press` in
+[press.rs](../../../apps/desktop/src/question/press.rs) is the one place
+that knows when and where it went down, also for questions with choices
+and for Axio's own. The first Space or Return after coming back answers
+nothing, unless that key came up in the window first or another one shows
+that it is new, such as a letter or Tab. X11 does not mark a key that was
+held since another window. The other systems do, so there that ends after
+three seconds. Each request has a button of its own that takes no press
+before then, so a press that began earlier ends nowhere, and a held key
+does not count. The CLI checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep

@@ -4,7 +4,7 @@
 use super::access::until;
 use super::interaction::draw;
 use super::pictures::{act, says};
-use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key, stay};
 use crate::runner::{down, up};
 use crate::{agents, models, terminal};
 use gpui::{AnyWindowHandle, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
@@ -108,6 +108,8 @@ fn fits(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let programs = PathBuf::from(std::env::var_os("AXIO_TRIAL_AGENTS").unwrap());
     let asked = programs.with_file_name("asked");
+    #[cfg(target_os = "macos")]
+    super::request_tree();
     handle
         .update(cx, |app, w, cx| {
             app.focus_editor(w, cx);
@@ -166,7 +168,19 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         ]
     );
 
-    // The command to sign in waits at the prompt of a new tab.
+    // Asking again keeps the list, and Settings below it.
+    pick(handle, cx, "Check again, Codex");
+    let over = |app: &Axio| app.picker.is_some() && app.settings_page().is_some();
+    assert!(
+        handle.read_with(cx, |app, _| over(app)).unwrap(),
+        "Check again closed Settings"
+    );
+    until(handle, cx, "the second answer", |app| !app.agents.checking).await;
+    draw(handle, cx);
+    assert!(handle.read_with(cx, |app, _| over(app)).unwrap());
+
+    // The command to sign in waits at the prompt of a new tab, where Settings
+    // would cover it.
     select(handle, cx, "Sign in with Codex’s own program…");
     down(handle, cx, "enter", false);
     draw(handle, cx);
@@ -178,7 +192,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     )
     .await;
     handle
-        .update(cx, |app, w, _| assert!(app.terminal_focus.is_focused(w)))
+        .update(cx, |app, w, _| {
+            assert!(!app.covered() && app.terminal_focus.is_focused(w));
+        })
         .unwrap();
     // The terminal can echo input even before the shell has a prompt.
     until(handle, cx, "the command at the shell prompt", |app| {
@@ -299,7 +315,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         log.lines()
             .filter(|line| *line == "codex login status")
             .count(),
-        3
+        4
     );
     assert_eq!(heads(handle, cx)[2], pair("Codex", "Ready · 9.8.7"));
 
@@ -344,5 +360,15 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
     act(handle, cx, Command::Terminal(terminal::Command::Toggle));
+    // A choice from the list that Settings opened leads back to its row.
+    stay::go(handle, cx, row).await;
+    stay::list(handle, cx, row).await;
+    until(handle, cx, "the agents over Settings", |app| {
+        !app.agents.checking
+    })
+    .await;
+    draw(handle, cx);
+    pick(handle, cx, "Its own default, Codex");
+    assert_eq!(stay::row(handle, cx), (row.into(), "Codex".into()));
     eprintln!("Agent choice passed.");
 }

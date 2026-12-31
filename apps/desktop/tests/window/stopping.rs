@@ -3,11 +3,10 @@
 // after the shortcut must do none of that. Most turns are made up, see
 // `other_agents`, and end when a step says so.
 use super::access::{answer, next_question};
-use super::agents::ready;
-use super::interaction::{FRONT, click, draw, hold, mouse, wait_for_answer};
+use super::interaction::{FRONT, click, draw, hold, wait_for_answer};
 use super::keyboard::{Kept, asked, command, named, question, settled, walk};
-use super::other_agents::{Turn, act, room, until};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::stand_in::{Turn, act, mouse, ready, room, until};
 use crate::runner::{drawn, front::LOOKED, press};
 use crate::{StopAgent, chats, files, terminal, turns};
 use gpui::{AnyWindowHandle, Focusable, MouseButton, PlatformInput};
@@ -194,8 +193,11 @@ async fn clean(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Option<Turn>
     draw(handle, cx);
 }
 
-async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp, turn: Turn) {
-    let folder = turn.ends();
+/// The turn is over by itself, and the app removes its folder.
+async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp, mut turn: Turn) {
+    turn.says(json!({"type":"turn.ended","outcome":"completed"}));
+    turn.engine.unlock().unwrap();
+    let folder = turn.dir;
     let over = |app: &Axio| !runs(app) && !folder.exists();
     until(handle, cx, "the end of the turn", over).await;
     // The next frame shows where the keyboard went.

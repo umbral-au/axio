@@ -95,6 +95,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     unseen(handle, cx).await;
     another_app(handle, cx).await;
     button(handle, cx).await;
+    opening(handle, cx, text).await;
     renaming(handle, cx).await;
     page(handle, cx).await;
     dictation(handle, cx).await;
@@ -560,26 +561,59 @@ async fn button(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     wait(cx, 800).await;
 }
 
+// A field over the chats has the keyboard from the moment it opens. What comes
+// before the first frame that shows it is not for the message box.
+async fn opening(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: &str) {
+    let title = |app: &Axio| app.project().chat().label();
+    let before = handle.read_with(cx, |app, _| title(app)).unwrap();
+    for (field, command, name) in [
+        ("the name", chats::Command::Rename, before.as_str()),
+        ("the search", chats::Command::Search, ""),
+    ] {
+        for key in ["enter", SENDS, "t"] {
+            // The message box had the keyboard for long enough to send.
+            wait(cx, 800).await;
+            handle
+                .update(cx, |app, w, cx| {
+                    assert!(app.input.is_none() && app.editor.focused(w, cx));
+                    app.act(Command::Chats(command.clone()), w, cx);
+                })
+                .unwrap();
+            // Nothing is drawn in between.
+            list_key(handle, cx, key);
+            let what = format!("{key} right after opening {field}");
+            assert!(!sent(handle, cx), "{what} sent");
+            let open = handle
+                .read_with(cx, |app, _| {
+                    assert_eq!(app.editor.text(), text, "{what} changed the draft");
+                    if key == "t" {
+                        assert_eq!(app.field.text(), format!("{name}t"), "{what} was lost");
+                    }
+                    app.input.is_some()
+                })
+                .unwrap();
+            // Return saves a name, and has nothing to look for yet.
+            let stays = key == "t" || key == "enter" && name.is_empty();
+            assert_eq!(open, stays, "{what}");
+            if open {
+                list_key(handle, cx, "escape");
+            }
+            handle
+                .read_with(cx, |app, _| {
+                    assert!(app.input.is_none());
+                    assert_eq!(title(app), before, "{what} renamed the chat");
+                })
+                .unwrap();
+        }
+    }
+}
+
 // The field for the name is still open, but the message box has the keyboard.
 async fn renaming(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let title = |app: &Axio| app.project().chat().title.clone();
     let before = handle.read_with(cx, |app, _| title(app)).unwrap();
     for key in ["enter", SENDS] {
         act(handle, cx, Command::Chats(chats::Command::Rename));
-        // The field takes the keyboard only with the next frame.
-        wait(cx, 200).await;
-        // Only on Linux does a hidden window get one, so this does what it would.
-        #[cfg(not(target_os = "linux"))]
-        {
-            handle
-                .update(cx, |app, w, cx| {
-                    w.focus(&gpui::Focusable::focus_handle(&app.field.view, cx), cx);
-                    app.field.focus_text();
-                    cx.notify();
-                })
-                .unwrap();
-            draw(handle, cx);
-        }
         handle
             .update(cx, |app, w, cx| {
                 assert!(app.input.is_some() && app.field.focused(w, cx));

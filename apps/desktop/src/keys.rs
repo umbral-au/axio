@@ -283,8 +283,8 @@ pub fn closes(terminal_has_focus: bool, dock: bool, terminal: bool) -> Closes {
 
 impl Axio {
     pub(crate) fn focus_surface(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(open) = &self.page {
-            window.focus(&open.list.focus, cx);
+        if self.page.is_some() {
+            self.focus_page(window, cx);
         } else if self.work().expanded {
             window.focus(&self.terminal_focus, cx);
         } else if self.project().editing() {

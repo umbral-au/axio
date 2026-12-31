@@ -98,6 +98,7 @@ impl Axio {
         match data_dir().and_then(|d| forget(&d, &entry.path, now())) {
             Ok(rows) => {
                 self.recent = rows;
+                self.settings_moved();
                 self.tell("Removed the shortcut. Drafts and chats are unchanged.");
             }
             Err(_) => self.fail("Could not remove the project shortcut."),

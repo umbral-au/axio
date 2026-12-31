@@ -4,7 +4,7 @@
 use super::access::{answer, choose, clear_draft, next_question, until};
 use super::interaction::draw;
 use super::pictures::{act, says, told};
-use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key, stay};
 use crate::runner::press;
 use crate::{chats, models, settings, turns};
 use std::path::{Path, PathBuf};
@@ -166,6 +166,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     remembered(handle, cx, &tool);
+    stay::models(handle, cx, openai).await;
+    stay::rows(handle, cx).await;
     act(handle, cx, Command::Turns(turns::Command::Ask));
     next_question(handle, cx, "OpenAI API key").await;
     choose(handle, cx, 2);

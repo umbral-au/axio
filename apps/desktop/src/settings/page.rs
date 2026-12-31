@@ -1,6 +1,7 @@
 //! A search field of its own survives a picker opened over the page.
 use super::*;
 use crate::page::{Open, Page};
+use std::sync::Arc;
 use voice::dictate::Outside;
 
 pub(crate) const SEARCH: (i32, &str) = (15, "Search settings");
@@ -11,9 +12,17 @@ pub(crate) struct SettingsPage {
     pub file_row: Option<(String, bool)>,
     pub search: Editor,
     pub setup: String,
+    /// New each time Settings open or are asked for again. A list that comes
+    /// late belongs to the opening that asked for it.
+    pub opening: Arc<()>,
+    /// While the command of a row runs.
+    pub pressed: bool,
     /// Since when a row has the keyboard, unless a key that moves there gave
     /// it. The second of two quick presses was not meant for that row.
     came: question::Since,
+    /// Since when each row is where it is. One that is gone leaves its place,
+    /// and the pointer there, to the next.
+    moved: question::Since,
     outside: Outside,
     _changes: gpui::Task<()>,
     _read: Option<gpui::Task<()>>,
@@ -87,7 +96,10 @@ impl SettingsPage {
             file_row: app.focused_row(window, cx),
             search,
             setup: "Checking…".into(),
+            opening: Arc::default(),
+            pressed: false,
             came: Default::default(),
+            moved: Default::default(),
             outside: app.read_outside(),
             _changes: watch,
             _read: read,
@@ -117,6 +129,13 @@ fn setup_value(setup: &drafts::setup::Setup) -> String {
 impl Axio {
     pub(crate) fn settings_page(&self) -> Option<&SettingsPage> {
         match &self.page.as_ref()?.page {
+            Page::Settings(state) => Some(state),
+            Page::Activity => None,
+        }
+    }
+
+    fn settings_page_mut(&mut self) -> Option<&mut SettingsPage> {
+        match &mut self.page.as_mut()?.page {
             Page::Settings(state) => Some(state),
             Page::Activity => None,
         }
@@ -156,7 +175,53 @@ impl Axio {
     /// the keyboard.
     pub(super) fn chose_a_setting(&self, cx: &App) -> bool {
         self.settings_page()
-            .is_some_and(|state| state.came.chosen(cx))
+            .is_some_and(|state| state.came.chosen(cx) && state.moved.chosen(cx))
+    }
+
+    /// Runs the command of a row, which leads back to it.
+    pub(super) fn press_setting(
+        &mut self,
+        cmd: crate::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_pressed(true);
+        self.act(cmd, window, cx);
+        self.settings_pressed(false);
+    }
+
+    fn settings_pressed(&mut self, pressed: bool) {
+        if let Some(state) = self.settings_page_mut() {
+            state.pressed = pressed;
+        }
+    }
+
+    /// A row is gone, and the next one has the keyboard or the pointer. The
+    /// second of two quick presses was not meant for that one.
+    pub(crate) fn settings_moved(&mut self) {
+        if let Some(open) = &self.page {
+            open.list.forget_row();
+        }
+        if let Some(state) = self.settings_page_mut() {
+            state.came = question::Since::now();
+            state.moved = question::Since::now();
+        }
+    }
+
+    /// Whether a click that begins now is meant for the row under it.
+    pub(super) fn settings_settled(&self) -> bool {
+        self.settings_page()
+            .is_some_and(|state| state.moved.takes())
+    }
+
+    /// New worktrees of the project whose folder is `main` get something else.
+    pub(crate) fn settings_set_up(&mut self, main: &std::path::Path, now: &drafts::setup::Setup) {
+        let here = group::home(&self.projects, self.index);
+        if self.projects[here].root == main
+            && let Some(state) = self.settings_page_mut()
+        {
+            state.setup = setup_value(now);
+        }
     }
 
     /// Whatever was over the page gives the keyboard back to where it was, and
@@ -194,7 +259,15 @@ impl Axio {
             self.toggle_page(Page::Settings(Box::new(state)), window, cx);
         } else {
             self.finish_picker();
+            if let Some(state) = self.settings_page_mut() {
+                state.opening = Arc::default();
+            }
         }
+        self.focus_settings_search(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn focus_settings_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.settings_page() else {
             return;
         };
@@ -210,7 +283,6 @@ impl Axio {
                 }
             });
         });
-        cx.notify();
     }
 
     pub(super) fn visit_setting(
@@ -253,6 +325,7 @@ impl Axio {
         state.came = question::Since::now();
         state.search.set("", SEARCH, 0, "", cx);
         list.scroll.set_offset(Default::default());
+        list.forget_row();
         window.focus(&list.focus, cx);
         cx.notify();
     }

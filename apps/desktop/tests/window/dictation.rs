@@ -485,6 +485,45 @@ async fn settings_look_once(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .update(cx, |app, w, cx| app.remove_model(w, cx))
         .unwrap();
     until(handle, cx, "removal in Settings", |app| shown(app) == none).await;
+    // Its own row leads back to the page and shows the download at once.
+    let draw = |cx: &mut AsyncApp| {
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+    };
+    handle
+        .update(cx, |app, w, cx| {
+            let visit = settings::Command::Visit("Speech model…".into());
+            app.act(Command::Settings(visit), w, cx);
+        })
+        .unwrap();
+    draw(cx);
+    cx.background_executor().timer(crate::question::READ).await;
+    list_key(handle, cx, "enter");
+    handle
+        .update(cx, |app, w, _| {
+            assert!(app.settings_page().is_some(), "Settings closed");
+            assert!(app.confirming && w.has_active_prompt());
+        })
+        .unwrap();
+    draw(cx);
+    list_key(handle, cx, "tab");
+    list_key(handle, cx, "enter");
+    until(handle, cx, "the answer", |app| !app.confirming).await;
+    handle
+        .read_with(cx, |app, _| {
+            assert!(app.settings_open());
+            assert_ne!(shown(app), none, "the row misses the download");
+        })
+        .unwrap();
+    until(handle, cx, "a download from Settings", |app| {
+        shown(app) == here
+    })
+    .await;
+    handle
+        .update(cx, |app, w, cx| app.remove_model(w, cx))
+        .unwrap();
+    until(handle, cx, "removal in Settings", |app| shown(app) == none).await;
     list_key(handle, cx, "escape");
     handle
         .update(cx, |app, _, _| app.voice_message = None)

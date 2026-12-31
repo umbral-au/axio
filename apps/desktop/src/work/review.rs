@@ -117,6 +117,13 @@ impl Axio {
             .is_some_and(|asked| asked.read(id, request, std::time::Instant::now()))
     }
 
+    /// Whether a press that `began` then was made on a request that could be
+    /// answered, and nothing started its time again since.
+    pub(crate) fn takes(&self, id: u64, request: u64, began: Option<std::time::Instant>) -> bool {
+        let asked = self.asked.as_ref().zip(began);
+        asked.is_some_and(|(asked, at)| asked.read(id, request, at))
+    }
+
     /// Moves the keyboard with Tab. While a request waits in the chat, one that
     /// repeats moves nothing. That and the step after it start the time again.
     pub(crate) fn step_with_tab(

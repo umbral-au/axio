@@ -5,7 +5,7 @@ use super::interaction::draw;
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::closing::{Agents, End};
 use crate::project::Earlier;
-use crate::runner::{answers, drawn, press};
+use crate::runner::{answers, drawn, press, stand_in::ready};
 use crate::{activity, chats, settings, turns};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -344,15 +344,6 @@ fn question(handle: WindowHandle<Axio>, cx: &AsyncApp) -> Option<(u64, u64)> {
             Some((turn, review.request))
         })
         .unwrap()
-}
-
-pub(super) async fn ready(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    draw(handle, cx);
-    until(handle, cx, "time to read it", |app| {
-        app.asked.as_ref().is_some_and(|asked| asked.ready)
-    })
-    .await;
-    draw(handle, cx);
 }
 
 // Answers three questions, one after the other in the same place, and tries
