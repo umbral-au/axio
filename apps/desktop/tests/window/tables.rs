@@ -172,6 +172,7 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
                     .iter()
                     .any(|e| e.label == name)
             };
+            app.apply_panes(crate::drafts::Panes::default());
             for percent in [85, 150, 100] {
                 app.set_text_size(theme::TextSize::read(percent).unwrap());
                 app.act(Command::Commands, w, cx);
@@ -188,7 +189,22 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
                 ] {
                     assert!(!has(app, absent), "{absent}");
                 }
-                app.dismiss_picker(w, cx);
+                assert_eq!(has(app, "Reset window layout"), percent != 100);
+                if percent == 100 {
+                    app.dismiss_picker(w, cx);
+                } else {
+                    let menu = app.picker.as_mut().unwrap();
+                    menu.search("Reset window layout");
+                    let action = menu.choice().unwrap();
+                    assert!(matches!(action, Command::ResetLayout));
+                    app.select_entry(action, w, cx);
+                    assert!(app.picker.is_none() && !app.settings_open());
+                    assert!(app.current_panes() == crate::drafts::Panes::default());
+                    assert_eq!(
+                        app.notice.text,
+                        "Restored the default layout and text size."
+                    );
+                }
             }
             app.act(Command::Settings(settings::Command::Open), w, cx);
             app.act(Command::Commands, w, cx);

@@ -19,7 +19,9 @@ to look across every section. Press ↓ or Return to focus the first match,
 then Return or Space to use the focused setting. ⌘F or Ctrl+F brings you
 back to search. In **Commands**, text size, the sidebar and line wrapping
 change immediately. Search for **Wrap editor lines**, **Show sidebar** or
-**Hide sidebar**. Keyboard shortcuts, worktree setup, recovery, names and
+**Hide sidebar**. **Reset window layout** restores the default pane sizes,
+sidebar and text size immediately. **Reset settings…** takes you to Settings.
+Keyboard shortcuts, worktree setup, recovery, names and
 pins open there too. Other settings take you to their row.
 Return changes nothing in the first 700 milliseconds after it took you to
 a row, so pressing it twice is safe. The same goes for Return and Space

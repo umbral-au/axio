@@ -37,7 +37,7 @@ pub(super) fn check_links(app: &Axio) {
             let links = entries.iter().filter(|e| {
                 match row.command {
                     Command::Sidebar | Command::Wider | Command::Narrower |
-                    Command::DefaultText | Command::LargerText | Command::SmallerText |
+                    Command::ResetLayout | Command::DefaultText | Command::LargerText | Command::SmallerText |
                     // These have an entry of their own in Commands.
                     Command::Shortcuts | Command::Files(crate::files::Command::ToggleWrap) |
                     Command::Prompt(prompt::Command::DraftRecovery) |
@@ -52,6 +52,7 @@ pub(super) fn check_links(app: &Axio) {
             });
             let offered = match row.command {
                 Command::DefaultText => app.text_size.percent() != 100,
+                Command::ResetLayout => row.value != "Default",
                 Command::LargerText | Command::SmallerText => row.enabled,
                 Command::Files(crate::files::Command::ToggleWrap) => {
                     app.project().editing() && !app.project().review && !app.work().expanded

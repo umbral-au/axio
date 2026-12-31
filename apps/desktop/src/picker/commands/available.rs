@@ -88,6 +88,9 @@ impl Axio {
             Command::LargerText => self.text_size.step(true) != self.text_size,
             Command::SmallerText => self.text_size.step(false) != self.text_size,
             Command::DefaultText => self.text_size != theme::TextSize::default(),
+            Command::ResetLayout => {
+                self.current_panes() != drafts::Panes::default() || self.work().expanded
+            }
             Command::Wider | Command::Narrower if self.layout.sidebar => {
                 let viewport = window.viewport_size().width;
                 let width = ui::sidebar_width(self.layout.sidebar_width, viewport);

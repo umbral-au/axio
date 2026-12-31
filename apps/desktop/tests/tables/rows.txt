@@ -49,7 +49,6 @@ Keyboard shortcuts… = Shortcuts
 Settings… ({⌘,|Ctrl+,}) = Settings
 Larger text ({⌘+|Ctrl++}) = LargerText
 Smaller text ({⌘−|Ctrl+−}) = SmallerText
-Reset window layout = VisitSetting
 Open project… ({⌘O|Ctrl+O}) = Pick
 Activity ({⇧⌘A|Ctrl+Shift+A}) = ActivityList
 Search activity = ActivityFilter.All

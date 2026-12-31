@@ -140,7 +140,7 @@ impl Commands {
                 keys::hint("⌘0", "Ctrl+0"),
                 Command::DefaultText,
             ),
-            ("Reset window layout", "", visit("Reset window layout")),
+            ("Reset window layout", "", Command::ResetLayout),
             (
                 "Open project…",
                 keys::hint("⌘O", "Ctrl+O"),

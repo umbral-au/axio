@@ -6,16 +6,12 @@ fn commands_visit_settings_without_running_the_selected_action() {
     let mut section = Section::new("General");
     section.reset();
     commands.rows.link_settings(vec![section]);
-    for name in ["Reset window layout", "Reset settings…"] {
-        commands.search(name);
-        assert!(
-            matches!(
-                commands.choice(),
-                Some(Command::Settings(settings::Command::Visit(_)))
-            ),
-            "{name} should go to its setting"
-        );
-    }
+    commands.search("Reset window layout");
+    assert!(matches!(commands.choice(), Some(Command::ResetLayout)));
+    commands.search("Reset settings…");
+    assert!(
+        matches!(commands.choice(), Some(Command::Settings(settings::Command::Visit(name))) if name == "Reset settings…")
+    );
 }
 
 #[test]
