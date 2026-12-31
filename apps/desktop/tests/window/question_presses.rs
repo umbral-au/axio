@@ -182,7 +182,11 @@ impl Presses {
     async fn ask(&mut self, kind: Kind, cx: &mut AsyncApp) -> ElementId {
         self.asked += 1;
         let (handle, n) = (self.handle, self.asked);
-        let folder = |app: &Axio, _: &gpui::App| app.project().root.canonicalize().unwrap();
+        // As the turn's process names it, or no command could be allowed.
+        let folder = |app: &Axio, _: &gpui::App| {
+            let root = app.project().root.canonicalize().unwrap();
+            axio_files::names::without_prefix(root.to_str().unwrap())
+        };
         let folder = handle.read_with(cx, folder).unwrap();
         self.turn.says(match kind {
             Kind::Action => json!({"type":"desktop.review","request":n,"tool":"agent","kind":"run",
