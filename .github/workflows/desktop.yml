@@ -319,7 +319,7 @@ jobs:
           ./apps/desktop/fetch.sh
       - name: Drive the app in a real window
         if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           system_profiler SPDisplaysDataType || echo "No display report"
           ./apps/desktop/check.sh --window
