@@ -198,6 +198,8 @@ async fn latest(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         ..Default::default()
     };
     send(handle, cx, vec![PlatformInput::Scroll(wheel)]);
+    // Only a frame says how far up it is, and in a still window none comes by itself.
+    draw(handle, cx);
     until(handle, cx, "the place further up", |app| {
         app.transcript.events.latest().is_some()
     })
