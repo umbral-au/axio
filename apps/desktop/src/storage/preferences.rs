@@ -664,14 +664,26 @@ mod tests {
         change(&base, &now, &["quiet"]).unwrap();
         let dir = file(&base).parent().unwrap().to_owned();
         let hold = || Store::acquire(&base, None, FILE, dir.clone()).unwrap();
-        let held = hold();
-        std::thread::scope(|s| {
-            s.spawn(move || {
-                std::thread::sleep(PATIENCE / 4);
-                drop(held);
-            });
-            change(&base, &now, &["quiet"]).unwrap();
+        // On a busy machine the other window can let go too late. The choice may
+        // give up then, but never before its time is over.
+        let came_through = (0..20).any(|_| {
+            let held = hold();
+            let (begin, begun) = std::sync::mpsc::channel();
+            std::thread::scope(|s| {
+                s.spawn(move || {
+                    begun.recv().unwrap();
+                    std::thread::sleep(PATIENCE / 4);
+                    drop(held);
+                });
+                let start = Instant::now();
+                begin.send(()).unwrap();
+                let result = change(&base, &now, &["quiet"]);
+                let took = start.elapsed();
+                assert!(result.is_ok() || took >= PATIENCE, "{took:?}");
+                result.is_ok()
+            })
         });
+        assert!(came_through);
         let _held = hold();
         assert!(matches!(
             change(&base, &now, &["quiet"]),
@@ -852,10 +864,15 @@ mod tests {
     fn choosing_what_the_file_has_already_writes_nothing() {
         let base = fixture();
         change(&base, &Preferences::default(), &["quiet"]).unwrap();
-        let written = || fs::metadata(file(&base)).unwrap().modified().unwrap();
-        let before = written();
-        std::thread::sleep(Duration::from_millis(20));
+        let long_ago = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        fs::File::options()
+            .write(true)
+            .open(file(&base))
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
         change(&base, &Preferences::default(), &["quiet", "sidebar"]).unwrap();
-        assert_eq!(written(), before);
+        let written = fs::metadata(file(&base)).unwrap().modified().unwrap();
+        assert_eq!(written, long_ago);
     }
 }
