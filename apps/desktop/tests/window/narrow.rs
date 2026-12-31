@@ -1,12 +1,12 @@
 //! In a small window, or with large text, every button of the sidebar and of a
 //! question stays whole and on its own.
 use super::covered::text_size;
-use super::interaction::draw;
+use super::interaction::{draw, review_row};
 use super::keyboard::{asked, command, named};
 use super::{AsyncApp, Axio, Command, WindowHandle};
-use crate::chats;
 use crate::runner::stand_in::{Turn, act, until};
 use crate::runner::{drawn_each, prepare_viewport};
+use crate::{chats, files};
 use gpui::{AnyWindowHandle, Bounds, ElementId, Pixels, px, size};
 
 /// Each one that is drawn, from left to right.
@@ -88,5 +88,17 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
     }
     text_size(handle, cx, 100);
     prepare_viewport(window, before, cx).await;
+
+    // Beside a file, a command that can be repeated has the most buttons.
+    let mut turn = Turn::new(handle, "review", cx);
+    let mut asks = command(1);
+    asks["repeat"] = true.into();
+    turn.says(asks);
+    until(handle, cx, "the command", asked(Some(1))).await;
+    let run = handle.read_with(cx, |app, _| app.project().chat().agent.target());
+    act(handle, cx, Command::Files(files::Command::Toggle));
+    review_row(handle, cx, run.unwrap().unwrap(), 1);
+    act(handle, cx, Command::Files(files::Command::Toggle));
+    turn.leave(handle, cx);
     wrong
 }

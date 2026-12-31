@@ -8,6 +8,12 @@ pub(super) fn question_width(column: gpui::Pixels) -> gpui::Pixels {
     column.min(px(736.)) - px(40. + 14. + 18. + 12.)
 }
 
+// The width that the buttons of a question share. The rest is the column's
+// padding, the composer's edge and the row's own.
+fn buttons_width(column: gpui::Pixels) -> gpui::Pixels {
+    column.min(px(736.)) - px(40. + 14. + 10.)
+}
+
 // Letters of the interface font are narrower than this on average. The note
 // still grows if they are not.
 pub(super) fn note_lines(note: &str, room: gpui::Pixels, scale: f32) -> f32 {
@@ -466,7 +472,7 @@ impl Axio {
                 .aria_label("Allow this command in this chat");
             answer(face, turns::Command::AllowInChat(run, request), cx)
         });
-        let primary_action = if r.open || shown {
+        let (primary_action, primary) = if r.open || shown {
             let (once, short) = match (r.shell(), r.open) {
                 (false, true) if foreign && r.twice() => ("Allow…", "Allow…"),
                 (false, _) if foreign => ("Allow once", "Allow"),
@@ -478,12 +484,14 @@ impl Axio {
             let id = own(if r.open { "approve-open" } else { "approve" });
             let label = if compact { short } else { once };
             let face = face(id, label, Icon::Check, Some(PRIMARY)).aria_label(once);
-            answer(face, turns::Command::DecideAction(run, request, true), cx)
+            let decide = turns::Command::DecideAction(run, request, true);
+            (answer(face, decide, cx), label)
         } else {
-            button_in(
+            let label = if compact { "Review" } else { review };
+            let button = button_in(
                 PRIMARY,
                 "review-action",
-                if compact { "Review" } else { review },
+                label,
                 if r.shell() {
                     Icon::Terminal
                 } else {
@@ -492,7 +500,8 @@ impl Axio {
                 Command::Turns(turns::Command::ReviewAction(run, request, true)),
                 cx,
             )
-            .aria_label(review)
+            .aria_label(review);
+            (button, label)
         };
         // The longest words go first. Everything else keeps its place then.
         let note = "Decline with note…";
@@ -509,6 +518,22 @@ impl Axio {
             .map(|it| button_width(it, 13., window) + px(4.));
         let noted = !compact && words.sum::<gpui::Pixels>() <= question_width(width);
         let placed = placed(question::Part::Buttons, cx);
+        // Then the square goes without its word, if the others need the room.
+        let approves = approvable || !opened;
+        let long = |label: &'static str| if compact { "" } else { label };
+        let mut drawn = vec!["Stop", "Decline"];
+        drawn.extend(opened.then(|| long("Chat")));
+        drawn.extend(takes_note.then_some(if noted { note } else { "" }));
+        drawn.extend(allow.is_some().then(|| long("Allow in chat…")));
+        drawn.extend(approves.then_some(primary));
+        let drawn = drawn.iter().map(|it| match *it {
+            // Only the edge, the space at both ends and the picture.
+            "" => px(2. * (2. + 7.) + 18. + 4.),
+            it => button_width(it, 13., window) + px(4.),
+        });
+        // Decline has no picture then, and no gap after it.
+        let bare = px(if compact { 18. + 8. } else { 0. });
+        let spelled = drawn.sum::<gpui::Pixels>() - bare <= buttons_width(width);
         row()
             .on_children_prepainted(move |items, window, cx| {
                 placed(&items, window, cx);
@@ -518,7 +543,10 @@ impl Axio {
             .h(px(35.))
             .px(px(5.))
             .gap(px(4.))
-            .child(stop_button(None, "stop", "Stop", cx).aria_label("Stop turn"))
+            .child(
+                stop_button(None, "stop", if spelled { "Stop" } else { "" }, cx)
+                    .aria_label("Stop turn"),
+            )
             .when(r.open, |s| {
                 s.child(
                     button(
@@ -551,7 +579,7 @@ impl Axio {
             ))
             .children(allow)
             // What nobody can see in full, nobody can allow.
-            .children((approvable || !opened).then_some(primary_action))
+            .children(approves.then_some(primary_action))
     }
 
     pub(super) fn queue_row(&self) -> bool {

@@ -410,6 +410,7 @@ mod tests {
                 "ui/turn.rs",
                 vec![
                     r#"own("allow-command")"#,
+                    r#""stop""#,
                     r#""back-chat""#,
                     r#"own("decline-note")"#,
                 ],
