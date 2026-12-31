@@ -2,7 +2,7 @@
 //! choice of a row are the same for all, in `picker.rs` and `ui/picker.rs`.
 use super::*;
 use gpui::Div;
-use std::{any::Any, borrow::Cow};
+use std::{any::Any, borrow::Cow, time::Instant};
 
 /// Where a list can add to the frame.
 #[derive(Clone, Copy, PartialEq)]
@@ -178,7 +178,19 @@ impl Picker {
             rows,
             row: None,
             restore: None,
+            early: Early::default(),
         }
+    }
+
+    /// Whether a Return that goes down now was meant for this list, with this
+    /// text in the field.
+    pub fn takes_return(&self, text: u64) -> bool {
+        self.early.over(text, self.moved, Instant::now())
+    }
+
+    /// Goes into every frame that shows it.
+    pub fn drawn(&self) {
+        self.early.drawn(Instant::now());
     }
 
     /// Goes on as another list, with the same rows, field and way back. The old
@@ -251,6 +263,7 @@ impl Axio {
         let end = || text.encode_utf16().count();
         self.field
             .set(text, field, caret.unwrap_or_else(end), "", cx);
+        self.wait_for_eyes(early::asked_for(cx));
         self.update_picker(0, window, cx);
         if caret.is_none() && !text.is_empty() {
             self.field.select_all();
@@ -258,6 +271,16 @@ impl Axio {
         self.type_in_field(window, cx);
     }
 
+    /// Starts the time before Return counts, for what the open list shows now
+    /// and the text it has.
+    pub(crate) fn wait_for_eyes(&mut self, lifts: Lifts) {
+        if let Some(picker) = &mut self.picker {
+            picker.rows.moved = false;
+            picker.early = Early::new(lifts, self.field.revision());
+        }
+    }
+
+    /// For a list that comes by itself, after a check or because something ended.
     pub(crate) fn show_choice(
         &mut self,
         mut picker: Picker,

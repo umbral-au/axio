@@ -3,10 +3,14 @@
 use super::*;
 use std::sync::Arc;
 mod commands;
+mod early;
 pub mod list;
 mod outline;
 mod shortcuts;
 pub use commands::Commands;
+pub(crate) use early::asked_for;
+pub use early::follow_shortcuts;
+use early::{Early, Lifts};
 pub use list::{Back, List, Look, Place};
 pub use outline::folded;
 use shortcuts::Shortcuts;
@@ -59,6 +63,7 @@ pub struct Picker {
     list: Box<dyn List>,
     pub row: Option<(String, bool)>,
     restore: Option<gpui::FocusHandle>,
+    early: Early,
 }
 
 impl std::ops::Deref for Picker {
@@ -226,6 +231,10 @@ impl Axio {
     }
 
     pub fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.field.revision();
+        if self.picker.as_ref().is_some_and(|p| !p.takes_return(text)) {
+            return;
+        }
         self.update_picker(0, window, cx);
         if let Some(picker) = &mut self.picker
             && picker.loading.is_some()
