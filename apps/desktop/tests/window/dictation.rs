@@ -319,7 +319,7 @@ async fn before_the_chat_is_drawn(
     handle: WindowHandle<Axio>,
     then: &'static str,
     cx: &mut AsyncApp,
-) {
+) -> bool {
     // Without a draft "Save copy…" says so, unless it takes the file.
     let (index, chat) = handle
         .update(cx, |app, w, cx| {
@@ -364,7 +364,6 @@ async fn before_the_chat_is_drawn(
     })
     .await;
     let left = then.starts_with("another");
-    assert!(file || left, "the frame on screen lost its file, {then}");
     key(handle, cx, "ctrl-space", false);
     until(handle, cx, "words", |app| app.voice.active.is_none()).await;
     until(handle, cx, "release", |app| !app.space.down()).await;
@@ -387,11 +386,15 @@ async fn before_the_chat_is_drawn(
             app.voice_message = None;
         })
         .unwrap();
-    eprintln!("Before the chat is drawn, {then}: passed.");
+    file || left
 }
 
 // Before the next frame too, the voice may go on only if the chat stays.
-async fn allowed_before_a_frame(handle: WindowHandle<Axio>, in_chat: bool, cx: &mut AsyncApp) {
+async fn allowed_before_a_frame(
+    handle: WindowHandle<Axio>,
+    in_chat: bool,
+    cx: &mut AsyncApp,
+) -> bool {
     handle
         .update(cx, |app, w, cx| {
             let open = files::Command::Open("tide.txt".into());
@@ -423,7 +426,7 @@ async fn allowed_before_a_frame(handle: WindowHandle<Axio>, in_chat: bool, cx: &
         by_key
     })
     .await;
-    assert_eq!(allowed, in_chat, "the keyboard in the chat: {in_chat}");
+    allowed == in_chat
 }
 
 // The window gets too narrow for the chat and the file beside it. The chat stays
@@ -473,12 +476,17 @@ async fn window_shrinks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.project().editing() && app.editor.focused(w, cx));
         })
         .unwrap();
+    let mut wrong = Vec::new();
     for then in ["a click", "words", "another chat", "another project"] {
-        before_the_chat_is_drawn(handle, then, cx).await;
+        let kept = before_the_chat_is_drawn(handle, then, cx).await;
+        eprintln!("The frame on screen keeps its file, {then}: {kept}");
+        wrong.extend((!kept).then_some(then));
         super::prepare_viewport(window, before, cx).await;
     }
     for in_chat in [true, false] {
-        allowed_before_a_frame(handle, in_chat, cx).await;
+        let right = allowed_before_a_frame(handle, in_chat, cx).await;
+        eprintln!("The voice before the next frame, in the chat {in_chat}: {right}");
+        wrong.extend((!right).then_some("the voice"));
         super::prepare_viewport(window, before, cx).await;
     }
     handle
@@ -491,6 +499,7 @@ async fn window_shrinks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             app.voice_message = None;
         })
         .unwrap();
+    assert!(wrong.is_empty(), "wrong before the next frame: {wrong:?}");
     std::fs::remove_file(root.join("tide.txt")).unwrap();
 }
 
