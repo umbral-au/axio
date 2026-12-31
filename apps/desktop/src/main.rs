@@ -745,8 +745,7 @@ impl Axio {
             }
         } else {
             self.left_for_another_app();
-            self.grid_link = false;
-            self.grid_press = None;
+            self.end_composition();
             cx.notify();
         }
     }

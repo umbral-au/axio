@@ -55,6 +55,10 @@ Widen the window or hide the sidebar to see both. **Unsplit terminal**
 keeps both tabs running. Opening a new tab or switching to a third
 one also leaves the split view. Closing a pane selects its partner.
 
+A key that you hold down repeats in the shell where you pressed it. If
+you paste, choose **Interrupt** or go elsewhere in between, press the key
+again. A Return that you still hold does not run a pasted line.
+
 Composed text stays in the terminal input preview until committed.
 Moving focus away cancels the composition. At a Unix shell prompt,
 Ctrl or Alt with ← or → moves by word. In a foreground program,
