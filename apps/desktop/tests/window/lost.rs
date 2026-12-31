@@ -204,7 +204,7 @@ impl Lost {
     }
 
     /// The field in the sidebar gives the keyboard back itself.
-    async fn from_the_field(&mut self, cx: &mut AsyncApp) {
+    async fn after_the_field(&mut self, cx: &mut AsyncApp) {
         for (large, right) in [(true, "window"), (false, "file")] {
             for (name, key) in [(false, "escape"), (true, "escape"), (true, "enter")] {
                 self.surface(large, cx).await;
@@ -405,7 +405,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     lost.never_drawn(true, cx).await;
     lost.with_the_sidebar(cx).await;
     lost.no_way_back(cx).await;
-    lost.from_the_field(cx).await;
+    lost.after_the_field(cx).await;
     lost.clicks(cx).await;
     lost.presses(cx).await;
     shut(handle, cx).await;
