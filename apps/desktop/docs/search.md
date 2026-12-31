@@ -74,8 +74,9 @@ Press ⌘F and type text. Find ignores case by default and matches
 equivalent composed and decomposed Unicode. Return
 or ⌘G moves to the next match. ⇧Return or ⇧⌘G goes back. Both wrap.
 Tab goes through the field and the buttons of Find and starts again, and
-Escape closes Find from each of them. A growing reply updates the count without scrolling
-to newly arriving matches. Press ⇧⌘L to jump to the latest reply.
+Escape closes Find from each of them. ⌘F on a button goes back to the
+field. A growing reply updates the count without scrolling to newly
+arriving matches. Press ⇧⌘L to jump to the latest reply.
 
 To find the text you just selected in a file or review, press ⌘E
 (Ctrl+E on Windows and Linux). Find starts on that occurrence. Press

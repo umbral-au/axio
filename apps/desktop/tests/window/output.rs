@@ -98,6 +98,9 @@ fn goes_round(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         }
     }
     list_key(handle, cx, "shift-tab");
+    list_key(handle, cx, keys::hint("cmd-f", "ctrl-f"));
+    assert_eq!(found(cx), (true, true), "the Find key on Done");
+    list_key(handle, cx, "shift-tab");
     list_key(handle, cx, "escape");
     assert_eq!(found(cx), (false, false), "Escape on Done");
 }

@@ -890,6 +890,7 @@ pub async fn run(handle: WindowHandle<Axio>, size: Size<Pixels>, cx: &mut AsyncA
     typing.unfolds(cx).await;
     let mut turn = Turn::new(handle, "review", cx);
     typing.conversation(cx).await;
+    typing.keeps_the_chat(cx).await;
     typing.goes_round_in_find(cx).await;
     typing.question(&mut turn, cx).await;
     typing.waiting_click(&mut turn, cx).await;

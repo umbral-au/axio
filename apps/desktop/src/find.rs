@@ -265,6 +265,10 @@ pub struct Find {
     pub output: Option<Editor>,
     output_matches: Option<u64>,
     pub replacement: Option<Editor>,
+    /// The bars of Find and of Replace. A click never puts the keyboard there.
+    bars: [gpui::FocusHandle; 2],
+    /// The last button in them.
+    last: gpui::FocusHandle,
 }
 
 impl Find {
@@ -305,6 +309,8 @@ impl Find {
             output: None,
             output_matches: None,
             replacement: None,
+            bars: [cx.focus_handle(), cx.focus_handle()],
+            last: cx.focus_handle().tab_stop(true),
         }
     }
 
@@ -608,10 +614,10 @@ impl Axio {
             self.find.surface = Some(Surface::Terminal);
         } else if self.finds_in().is_none()
             || (opening
-                && !self.find.field.focused(window, cx)
-                && !self.find.replacement.as_ref().is_some_and(|field| {
-                    field.focused(window, cx) || self.document.focused(window, cx)
-                })
+                && !window
+                    .focused(cx)
+                    .is_some_and(|at| self.of_find(&at, window, cx))
+                && !(self.find.replacement.is_some() && self.document.focused(window, cx))
                 && !self
                     .find
                     .output

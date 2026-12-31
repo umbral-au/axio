@@ -1,8 +1,12 @@
 //! Somebody goes through the bars of Find and Replace with Tab. The keyboard
 //! goes round in them, and no letter after it reaches the file. From a text
 //! field in the sidebar it goes to the buttons of that field.
-use super::{AsyncApp, Axio, Command, Context, Focusable, Typing, Window, act, hint};
+use super::{AsyncApp, Axio, Command, Context, Focusable, NARROW, SIDEBAR, Typing, Window};
+use super::{act, hint};
+use crate::picker::{Commands, Picker, Rows};
 use crate::{chats, files, find};
+
+const FIND: &str = hint("cmd-f", "ctrl-f");
 
 /// What the key does at a place, with the second of the file's three "e"
 /// selected.
@@ -130,6 +134,8 @@ impl Typing {
                 self.key(place.key, cx);
                 let does = |app: &Axio| (place.does)(app);
                 let does = self.handle.read_with(cx, |app, _| does(app)).unwrap();
+                // What was typed in a field is only there.
+                let does = does && (place.key != "x" || self.now(cx).file == file);
                 self.expect(cx, &format!("{way} reaches {}", place.name), does);
                 self.undo(&file, cx).await;
 
@@ -142,7 +148,64 @@ impl Typing {
                 self.expect(cx, &format!("Escape on {} closes both", place.name), shut);
             }
         }
+        for (button, steps) in [("Match case", 1), ("Next", 4)] {
+            self.find_an_e(true, cx);
+            self.steps(1, false, cx);
+            self.key("x", cx);
+            self.steps(steps, false, cx);
+            self.key(FIND, cx);
+            let here = |app: &Axio| app.find.surface == Some(find::Surface::Document);
+            let both = |app: &Axio| here(app) && replacement(app) == "x";
+            let both = self.handle.read_with(cx, |app, _| both(app)).unwrap();
+            let both = both && self.now(cx).keyboard == "find";
+            self.expect(cx, &format!("The Find key on {button} keeps Replace"), both);
+        }
         self.focus(cx, |app, _, _| app.find.options = find::Options::default());
+    }
+
+    /// A button of Find keeps the chat on screen as the field does, also with
+    /// a list in front of it.
+    pub(super) async fn keeps_the_chat(&mut self, cx: &mut AsyncApp) {
+        for (from, list) in [
+            ("message box", false),
+            ("message box", true),
+            ("conversation", false),
+            ("conversation", true),
+        ] {
+            let before = self.beside(cx);
+            if from == "conversation" {
+                self.focus(cx, |app, w, cx| {
+                    w.focus(&app.transcript.view.focus_handle(cx), cx)
+                });
+            }
+            self.key(FIND, cx);
+            self.key("t", cx);
+            self.steps(1, false, cx);
+            if list {
+                // One that comes by itself leaves Find open.
+                self.focus(cx, |app, w, cx| {
+                    let list = Picker::with(Commands, Rows::default());
+                    app.show_choice(list, "", (1, "Search commands"), w, cx);
+                });
+                assert_eq!(self.now(cx).keyboard, "list");
+                self.wide(NARROW, cx).await;
+                self.draw(cx);
+                self.key("escape", cx);
+            } else {
+                self.key(SIDEBAR, cx);
+            }
+            self.key("i", cx);
+            let now = self.now(cx);
+            let kept = now.chat && now.find == "t" && now.file == before.file;
+            let how = if list { "behind a list" } else { "in front" };
+            let what = format!("A button of Find {how}, opened from: {from}");
+            self.expect(cx, &what, kept);
+            self.key("escape", cx);
+            let back = self.now(cx).keyboard == from;
+            self.expect(cx, &format!("{what}, leads back"), back);
+            self.wide(self.size.width.into(), cx).await;
+            self.draw(cx);
+        }
     }
 
     pub(super) async fn goes_on_from_a_name(&mut self, cx: &mut AsyncApp) {
@@ -197,7 +260,7 @@ impl Typing {
             let open = |app: &Axio| app.find.surface.is_some();
             for (steps, back) in [(places, false), (places, true)] {
                 self.focus(cx, put);
-                self.key(hint("cmd-f", "ctrl-f"), cx);
+                self.key(FIND, cx);
                 self.focus(cx, |app, _, cx| {
                     app.find.field.set("e", (6, "Find"), 1, "", cx)
                 });
@@ -206,9 +269,18 @@ impl Typing {
                 let round = self.now(cx).find == "ex" && self.now(cx).keyboard == "find";
                 self.expect(cx, &format!("Round in Find of {name}, back: {back}"), round);
             }
+            self.focus(cx, put);
+            self.key(FIND, cx);
+            let surface = |app: &Axio| app.find.surface;
+            let first = self.handle.read_with(cx, |app, _| surface(app)).unwrap();
+            self.steps(1, false, cx);
+            self.key(FIND, cx);
+            let same = self.handle.read_with(cx, |app, _| surface(app)).unwrap() == first;
+            let same = same && self.now(cx).keyboard == "find";
+            self.expect(cx, &format!("The Find key on a button, in {name}"), same);
             for key in ["escape", "enter"] {
                 self.focus(cx, put);
-                self.key(hint("cmd-f", "ctrl-f"), cx);
+                self.key(FIND, cx);
                 self.steps(1, true, cx);
                 let kept = self.handle.read_with(cx, |app, _| open(app)).unwrap();
                 self.expect(cx, &format!("Shift-Tab keeps Find of {name}"), kept);

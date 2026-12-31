@@ -10,8 +10,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
 - **Verification for Tab in 5.** The [window trial](../../../apps/desktop/tests/window/find_bar.rs)
   reaches every control of Replace both ways, presses it, types a letter on
   it and leaves it with Escape. It goes round in the bars over a file, a
-  review and a conversation. From the field for a chat's name it goes on to
-  Cancel and Save, which keep the name and their own Return.
+  review and a conversation. On a button the Find key goes back to the field
+  with the same search and replacement, and the chat stays on screen when
+  there is no more room for the file. From the field for a chat's name Tab
+  goes on to Cancel and Save, which keep the name and their own Return.
 
 - **6.** Search commands and open project files by name and line. Recall a
      question in its own chat without replacing an edited draft. Search

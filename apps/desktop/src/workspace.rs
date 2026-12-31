@@ -385,14 +385,14 @@ impl Axio {
         let Some(at) = front.cloned().or_else(|| window.focused(cx)) else {
             return false;
         };
-        let searched = self.find.surface;
+        let searched = matches!(
+            self.find.surface,
+            Some(find::Surface::Conversation | find::Surface::Prompt)
+        );
         at == self.editor.view.focus_handle(cx)
             || at == self.transcript.view.focus_handle(cx)
             || self.of_card(&at, window, cx)
-            || matches!(
-                searched,
-                Some(find::Surface::Conversation | find::Surface::Prompt)
-            ) && at == self.find.field.view.focus_handle(cx)
+            || searched && self.of_find(&at, window, cx)
     }
 
     pub fn show_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
