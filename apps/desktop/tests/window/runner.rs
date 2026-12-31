@@ -212,11 +212,19 @@ fn returns(key: &str) -> bool {
 
 thread_local! {
     static LOOKED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    static HELD: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// How much longer than in truth everything has been on screen for a click.
-pub fn looked() -> Duration {
-    LOOKED.get()
+/// The time that says how long a button has been there for a click.
+pub fn clock(now: Instant) -> Instant {
+    HELD.get().unwrap_or(now) + LOOKED.get()
+}
+
+/// From now on only `look` moves that time. So it doesn't matter how long the
+/// computer takes to draw.
+#[cfg(feature = "window-trial")]
+pub fn hold_clock() {
+    HELD.set(Some(Instant::now()));
 }
 
 /// As if somebody had looked at what is drawn now for as long as a click on it

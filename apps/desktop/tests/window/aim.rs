@@ -7,14 +7,14 @@ use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::keys::hint;
 use crate::project::FollowUp;
 use crate::runner::stand_in::{Turn, act, ready, until};
-use crate::runner::{drawn, look};
+use crate::runner::{drawn, hold_clock, look};
 use crate::work::queue::Flow;
 use crate::{chats, files, find};
 use gpui::{
     AnyWindowHandle, Bounds, Context, ElementId, Focusable, MouseButton, MouseDownEvent,
     MouseUpEvent, Pixels, PlatformInput, Point, Window, point, px,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CLOSE: &str = hint("cmd-w", "ctrl-w");
 
@@ -97,68 +97,91 @@ impl Aim {
         timer.await;
     }
 
-    /// A file covers the chat, and its shortcut closes it. Send comes to where
-    /// somebody clicks in the file. These steps wait in earnest.
-    async fn uncovered(&mut self, cx: &mut AsyncApp) {
+    /// A file over the chat, so that Send is gone.
+    fn cover(&self, cx: &mut AsyncApp) {
+        self.update(cx, |app, _, _| {
+            (app.layout.sidebar, app.layout.sidebar_width) = (true, px(420.));
+            app.notice.text.clear();
+        });
+        let open = files::Command::Open("one.txt".into());
+        act(self.handle, cx, Command::Files(open));
+        let gone = drawn(self.handle, cx, &"send".into()).is_none();
+        assert!(gone, "the file does not cover the chat");
+    }
+
+    /// The shortcut of the file closes it, and Send comes to where somebody
+    /// clicks in the file. These steps wait in earnest. Says where Send is.
+    async fn uncovered(&mut self, cx: &mut AsyncApp) -> Point<Pixels> {
         self.draft("Low tide words", cx);
-        let send = self.at("send", cx).center();
-        let cover = |aim: &Self, cx: &mut AsyncApp| {
-            aim.update(cx, |app, _, _| {
-                (app.layout.sidebar, app.layout.sidebar_width) = (true, px(420.));
-            });
-            let open = files::Command::Open("one.txt".into());
-            act(aim.handle, cx, Command::Files(open));
-            let gone = drawn(aim.handle, cx, &"send".into()).is_none();
-            assert!(gone, "the file does not cover the chat");
-        };
-        cover(self, cx);
+        self.cover(cx);
         list_key(self.handle, cx, CLOSE);
-        let wide = self.at("send", cx).center();
-        cover(self, cx);
-        eprintln!("Send was at {send:?} and comes to {wide:?}");
-        for late in [false, true] {
-            if late {
-                cover(self, cx);
-            }
-            list_key(self.handle, cx, CLOSE);
-            self.mouse(MouseButton::Left, wide, true, cx);
-            if late {
-                self.wait(400, cx).await;
-            }
-            self.mouse(MouseButton::Left, wide, false, cx);
-            let said = self.update(cx, |app, _, _| app.notice.text.clone());
-            let kept = !self.sent(cx) && said == "Click Send again.";
-            let how = if late { "held for longer" } else { "at once" };
+        let send = self.at("send", cx).center();
+        for how in ["at once", "held for longer"] {
+            let mut tries = 0;
+            let kept = loop {
+                self.cover(cx);
+                let start = Instant::now();
+                list_key(self.handle, cx, CLOSE);
+                self.mouse(MouseButton::Left, send, true, cx);
+                let took = start.elapsed();
+                if how != "at once" {
+                    self.wait(400, cx).await;
+                }
+                self.mouse(MouseButton::Left, send, false, cx);
+                let said = self.update(cx, |app, _, _| app.notice.text.clone());
+                let kept = !self.sent(cx) && said == "Click Send again.";
+                eprintln!("The press came {took:?} after the key");
+                // Send can have been there for long enough after all.
+                if took < Duration::from_millis(300) {
+                    break kept;
+                }
+                tries += 1;
+                assert!(tries < 20, "too slow here to click at once");
+            };
             self.expect(&format!("Send that a file had covered, {how}"), kept);
         }
-        cover(self, cx);
-        list_key(self.handle, cx, CLOSE);
-        by_reader(self.handle, cx, wide);
-        let sent = self.sent(cx);
-        self.expect("Send at once, by a screen reader", sent);
         self.wait(400, cx).await;
-        self.click(wide, cx);
+        self.click(send, cx);
         let sent = self.sent(cx);
         self.expect("Send after 0.4 seconds", sent);
+        send
+    }
+
+    /// What comes instead of a click there, or right after it.
+    fn uncovered_then(&mut self, send: Point<Pixels>, cx: &mut AsyncApp) {
+        self.cover(cx);
+        list_key(self.handle, cx, CLOSE);
+        by_reader(self.handle, cx, send);
+        let sent = self.sent(cx);
+        self.expect("Send at once, by a screen reader", sent);
         for (button, early, key) in [
             (MouseButton::Left, true, "space"),
             (MouseButton::Left, true, "enter"),
             (MouseButton::Right, true, "space"),
             (MouseButton::Right, false, "enter"),
         ] {
-            cover(self, cx);
+            self.cover(cx);
             list_key(self.handle, cx, CLOSE);
+            self.draw(cx);
             if !early {
                 look();
             }
             for down in [true, false] {
-                self.mouse(button, wide, down, cx);
+                self.mouse(button, send, down, cx);
             }
             self.draw(cx);
+            let place = self.update(cx, |app, w, cx| {
+                let conversation = app.transcript.focused(w, cx);
+                (
+                    conversation,
+                    app.editor.focused(w, cx),
+                    app.focus.is_focused(w),
+                )
+            });
             list_key(self.handle, cx, key);
             let draft = self.update(cx, |app, _, _| app.editor.text());
-            // The conversation passes a space on to the message box.
-            let kept = !self.sent(cx) && draft.trim() == "Low tide words";
+            eprintln!("Conversation, message box, window: {place:?}, then {draft:?}");
+            let kept = !self.sent(cx) && draft == "Low tide words";
             let what = format!("{button:?} on Send, early: {early}, then {key}");
             self.expect(&what, kept);
         }
@@ -223,6 +246,7 @@ impl Aim {
             let show = chats::Command::Show(project, chat);
             act(aim.handle, cx, Command::Chats(show));
         };
+        let archived = |app: &Axio| app.projects[second.0].work.chats[second.1].archived;
         for id in ["send", "archive"] {
             show(self, first, cx);
             self.update(cx, |app, _, _| app.manage = id == "archive");
@@ -231,10 +255,9 @@ impl Aim {
             show(self, second, cx);
             self.update(cx, |app, _, _| app.manage = id == "archive");
             assert_eq!(self.at(id, cx), at, "{id} is elsewhere");
-            let there = |app: &Axio| app.projects[second.0].work.chats[second.1].archived;
             self.click(at.center(), cx);
             let sent = self.sent(cx);
-            let kept = !sent && !self.update(cx, |app, _, _| there(app));
+            let kept = !sent && !self.update(cx, |app, _, _| archived(app));
             self.expect(&format!("Another chat came under the pointer: {id}"), kept);
         }
         self.update(cx, |app, _, _| app.manage = false);
@@ -345,6 +368,7 @@ impl Aim {
         self.expect("Decline that only now came", kept);
         ready(self.handle, cx).await;
         let at = self.at(decline, cx).center();
+        look();
         for down in [true, false] {
             self.mouse(Right, at, down, cx);
         }
@@ -483,7 +507,9 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         handle,
         wrong: Vec::new(),
     };
-    aim.uncovered(cx).await;
+    let send = aim.uncovered(cx).await;
+    hold_clock();
+    aim.uncovered_then(send, cx);
     aim.moves(cx);
     aim.both_buttons(cx);
     aim.other_chat(cx);

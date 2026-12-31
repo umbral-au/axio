@@ -50,7 +50,7 @@ impl Shown {
 fn now() -> Instant {
     let now = Instant::now();
     #[cfg(feature = "navigation-trial")]
-    let now = now + crate::runner::looked();
+    let now = crate::runner::clock(now);
     now
 }
 
