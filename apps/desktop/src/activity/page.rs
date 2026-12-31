@@ -197,7 +197,7 @@ impl Axio {
             .overflow_y_scroll()
             .px(px(18.))
             .pb(px(18.));
-        let mut items = browse::Rows::default();
+        let mut items = browse::Rows::new(self.picker.is_some());
         if groups.is_empty() {
             items.info(
                 column()
@@ -241,7 +241,10 @@ impl Axio {
             _ => unreachable!(),
         };
         let cmd = line.cmd;
-        row()
+        let entry = row();
+        #[cfg(feature = "navigation-trial")]
+        let entry = entry.on_children_prepainted(runner::watch(id.clone().into()));
+        entry
             .id(id)
             .w_full()
             .max_w(px(1240.))

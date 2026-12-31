@@ -192,98 +192,90 @@ impl Axio {
                 Command::Files(files::Command::QuickOpen),
             )
         };
-        column()
-            .flex_1()
-            .items_center()
-            .px(px(18.))
-            .pt(px(20.))
-            .pb(px(18.))
-            .child(
-                column()
-                    .w_full()
-                    .max_w(px(640.))
-                    .max_h(px(list.height()))
-                    .gap(px(10.))
-                    .child(
-                        row()
-                            .flex_shrink_0()
-                            .gap(px(12.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(type_size(16.))
-                                    .child(self.picker_title(picker)),
+        list_box(
+            640.,
+            Some(list.height()),
+            column()
+                .gap(px(10.))
+                .child(
+                    row()
+                        .flex_shrink_0()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(type_size(16.))
+                                .child(self.picker_title(picker)),
+                        )
+                        .child(muted(count))
+                        .child(div().flex_1())
+                        .map(|r| add(Place::Title, r, cx))
+                        .when(self.index != 0 && list.leads_on(), |s| {
+                            s.child(
+                                button("mode", other, Icon::Search, cmd, cx).child(muted(shortcut)),
                             )
-                            .child(muted(count))
-                            .child(div().flex_1())
-                            .map(|r| add(Place::Title, r, cx))
-                            .when(self.index != 0 && list.leads_on(), |s| {
-                                s.child(
-                                    button("mode", other, Icon::Search, cmd, cx)
-                                        .child(muted(shortcut)),
-                                )
-                            })
-                            .child(named_button(
-                                "dismiss-picker",
-                                "",
-                                "Close picker",
-                                Icon::Close,
-                                Command::CancelField,
-                                cx,
-                            )),
-                    )
-                    .child(
-                        row()
-                            .gap(px(8.))
-                            .px(px(10.))
-                            .h(px(42.))
-                            .flex_shrink_0()
-                            .border_2()
-                            .border_color(FOCUS_RING)
-                            .rounded(px(9.))
-                            .bg(SURFACE_INPUT)
-                            .child(icon(Icon::Search))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h(px(32.))
-                                    .key_context(Self::picker_keys(picker))
-                                    .child(self.field.view.clone()),
-                            )
-                            .map(|r| add(Place::Field, r, cx)),
-                    )
-                    .map(|s| add(Place::Note, s, cx))
-                    .child(
-                        column()
-                            .min_h_0()
-                            .bg(SURFACE_RAISED)
-                            .rounded(px(10.))
-                            .border_1()
-                            .border_color(BORDER_DEFAULT)
-                            .child(results)
-                            .child(
-                                row()
-                                    .px(px(14.))
-                                    .h(px(36.))
-                                    .flex_shrink_0()
-                                    .gap(px(18.))
-                                    .border_t_1()
-                                    .border_color(BORDER_DEFAULT)
-                                    .child(muted("↑ ↓  Select"))
-                                    .when_some(returns, |s, word| s.child(muted(word)))
-                                    .child(muted(if returns.is_some() {
-                                        "Esc  Cancel"
-                                    } else {
-                                        "Esc  Close"
-                                    }))
-                                    .child(div().flex_1())
-                                    .map(|s| add(Place::Foot, s, cx))
-                                    .when(picker.partial, |s| {
-                                        s.child(muted("Partial list").text_color(STATUS_WARNING_FG))
-                                    }),
-                            ),
-                    ),
-            )
+                        })
+                        .child(named_button(
+                            "dismiss-picker",
+                            "",
+                            "Close picker",
+                            Icon::Close,
+                            Command::CancelField,
+                            cx,
+                        )),
+                )
+                .child(
+                    row()
+                        .gap(px(8.))
+                        .px(px(10.))
+                        .h(px(42.))
+                        .flex_shrink_0()
+                        .border_2()
+                        .border_color(FOCUS_RING)
+                        .rounded(px(9.))
+                        .bg(SURFACE_INPUT)
+                        .child(icon(Icon::Search))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h(px(32.))
+                                .key_context(Self::picker_keys(picker))
+                                .child(self.field.view.clone()),
+                        )
+                        .map(|r| add(Place::Field, r, cx)),
+                )
+                .map(|s| add(Place::Note, s, cx))
+                .child(
+                    column()
+                        .min_h_0()
+                        .bg(SURFACE_RAISED)
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(BORDER_DEFAULT)
+                        .child(results)
+                        .child(
+                            row()
+                                .px(px(14.))
+                                .h(px(36.))
+                                .flex_shrink_0()
+                                .gap(px(18.))
+                                .border_t_1()
+                                .border_color(BORDER_DEFAULT)
+                                .child(muted("↑ ↓  Select"))
+                                .when_some(returns, |s, word| s.child(muted(word)))
+                                .child(muted(if returns.is_some() {
+                                    "Esc  Cancel"
+                                } else {
+                                    "Esc  Close"
+                                }))
+                                .child(div().flex_1())
+                                .map(|s| add(Place::Foot, s, cx))
+                                .when(picker.partial, |s| {
+                                    s.child(muted("Partial list").text_color(STATUS_WARNING_FG))
+                                }),
+                        ),
+                ),
+        )
     }
 }

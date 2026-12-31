@@ -61,10 +61,11 @@ impl SettingsPage {
         sections: &[Section],
         selected: &str,
         narrow: bool,
+        covered: bool,
         window: &mut Window,
         cx: &mut Context<Axio>,
     ) -> AnyElement {
-        let mut items = browse::Rows::default();
+        let mut items = browse::Rows::new(covered);
         for section in sections {
             let title = section.title;
             let active = title == selected;
@@ -244,7 +245,8 @@ impl Axio {
         let narrow = space < px(700.);
         let width = space - px(if narrow { 36. } else { 234. });
         let stacked = width < px(420.) * self.text_size.factor();
-        let mut items = browse::Rows::default();
+        let covered = self.picker.is_some();
+        let mut items = browse::Rows::new(covered);
         let mut count = 0;
         for section in &sections {
             let rows = section.results(selected, &query);
@@ -306,7 +308,7 @@ impl Axio {
             .min_w_0()
             .gap(px(if narrow { 8. } else { 18. }))
             .p(px(18.))
-            .child(state.navigation(&sections, selected, narrow, window, cx))
+            .child(state.navigation(&sections, selected, narrow, covered, window, cx))
             .child(rows)
             .into_any_element()
     }

@@ -1,0 +1,247 @@
+//! A list lies over a page. The page stays where it was, dimmed, and nothing
+//! gets to it until the list closes. Then it goes on as before.
+use super::interaction::{click, draw};
+use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
+use crate::runner::stand_in::{Turn, act};
+use crate::runner::{drawn, drawn_below, drawn_each, press};
+use crate::theme::TextSize;
+use crate::{activity, settings};
+use gpui::{
+    AnyWindowHandle, Bounds, ElementId, FocusHandle, Pixels, PlatformInput, Point, ScrollDelta,
+    ScrollEvent, point, px,
+};
+
+const BOX: &str = "list-box";
+const SECTION: &str = "Notifications settings";
+
+struct Page {
+    handle: WindowHandle<Axio>,
+    /// Parts of it, the first one beside a list.
+    parts: [ElementId; 3],
+    wrong: Vec<String>,
+}
+
+/// What a list leaves alone.
+#[derive(Debug, PartialEq)]
+struct Kept {
+    parts: [Option<Bounds<Pixels>>; 3],
+    scroll: Point<Pixels>,
+    row: Option<usize>,
+    section: Option<&'static str>,
+    query: Option<String>,
+}
+
+impl Page {
+    fn expect(&mut self, what: &str, right: bool) {
+        eprintln!("{what}: {right}");
+        if !right {
+            self.wrong.push(what.into());
+        }
+    }
+
+    fn scroll(&self, cx: &AsyncApp) -> Point<Pixels> {
+        let read = |app: &Axio, _: &gpui::App| app.page.as_ref().unwrap().list.scroll.offset();
+        self.handle.read_with(cx, read).unwrap()
+    }
+
+    fn kept(&self, cx: &mut AsyncApp) -> Kept {
+        let parts = drawn_each(self.handle, cx, self.parts.clone());
+        let scroll = self.scroll(cx);
+        self.handle
+            .update(cx, |app, w, cx| {
+                let settings = app.settings_page();
+                Kept {
+                    parts,
+                    scroll,
+                    row: app.page.as_ref().unwrap().list.focused_index(w, cx),
+                    section: settings.map(|it| it.section),
+                    query: settings.map(|it| it.search.text()),
+                }
+            })
+            .unwrap()
+    }
+
+    fn list(&self, cx: &AsyncApp) -> bool {
+        let read = |app: &Axio, _: &gpui::App| app.picker.is_some();
+        self.handle.read_with(cx, read).unwrap()
+    }
+
+    fn wheel(&self, cx: &mut AsyncApp, position: Point<Pixels>) {
+        let event = ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(24.))),
+            ..Default::default()
+        };
+        AnyWindowHandle::from(self.handle)
+            .update(cx, |_, w, cx| {
+                w.dispatch_event(PlatformInput::Scroll(event), cx)
+            })
+            .unwrap();
+        draw(self.handle, cx);
+    }
+
+    /// Opens Commands over the page and closes them again in both ways.
+    fn commands(&mut self, name: &str, cx: &mut AsyncApp) {
+        let before = self.kept(cx);
+        eprintln!("{name}: {before:?}");
+        assert!(before.row.is_some(), "{name}: no row has the keyboard");
+        for by_key in [true, false] {
+            act(self.handle, cx, Command::Commands);
+            let below = drawn_below(self.handle, cx, self.parts.clone());
+            let here = below == before.parts && self.scroll(cx) == before.scroll;
+            self.expect(&format!("{name} stays where it was below a list"), here);
+
+            let own = ["page-close", "page-search", "settings-search"].map(ElementId::from);
+            let own = drawn_each(self.handle, cx, own);
+            let gone = own.iter().all(Option::is_none);
+            self.expect(&format!("{name} has no button or field of its own"), gone);
+            let parts = drawn_each(self.handle, cx, self.parts.clone());
+            let gone = parts.iter().all(Option::is_none);
+            self.expect(&format!("{name} has nothing above the list"), gone);
+
+            if let Some(first) = below[0].filter(|_| !by_key) {
+                let list = drawn(self.handle, cx, &BOX.into()).unwrap();
+                let beside = point(first.left() + px(2.), first.center().y);
+                assert!(
+                    list.dilate(px(12.)).left() > beside.x,
+                    "{beside:?} in {list:?}"
+                );
+                click(self.handle, cx, beside, 1);
+                self.wheel(cx, beside);
+                self.wheel(cx, below[1].unwrap().center());
+                let same = self.list(cx)
+                    && self.scroll(cx) == before.scroll
+                    && drawn_below(self.handle, cx, self.parts.clone()) == before.parts;
+                self.expect(&format!("{name} gets no click and no wheel"), same);
+            }
+            if by_key {
+                list_key(self.handle, cx, "escape");
+            } else {
+                press(self.handle, cx, "dismiss-picker");
+            }
+            assert!(!self.list(cx), "{name}: the list is still open");
+            let after = self.kept(cx);
+            eprintln!("{after:?}");
+            let what = format!("{name} is as before, by key: {by_key}");
+            self.expect(&what, after == before);
+        }
+    }
+
+    fn focused(&self, cx: &mut AsyncApp) -> Option<FocusHandle> {
+        AnyWindowHandle::from(self.handle)
+            .update(cx, |_, w, cx| w.focused(cx))
+            .unwrap()
+    }
+
+    /// Tab from a button of a list closes it, and then goes on from the start
+    /// or the end of the window, never to what the list covered.
+    fn tab(&mut self, name: &str, cx: &mut AsyncApp) {
+        let window = AnyWindowHandle::from(self.handle);
+        let away = |cx: &mut AsyncApp, first: bool| {
+            window
+                .update(cx, |_, w, cx| {
+                    if first {
+                        w.blur(cx);
+                    }
+                    w.focus_next(cx);
+                    w.focused(cx)
+                })
+                .unwrap()
+        };
+        let before = self.focused(cx);
+        let first = away(cx, true);
+        AnyWindowHandle::from(self.handle)
+            .update(cx, |_, w, cx| w.focus(before.as_ref().unwrap(), cx))
+            .unwrap();
+        draw(self.handle, cx);
+        for (key, wanted) in [("tab", first), ("shift-tab", before)] {
+            act(self.handle, cx, Command::Commands);
+            draw(self.handle, cx);
+            away(cx, false);
+            draw(self.handle, cx);
+            list_key(self.handle, cx, key);
+            draw(self.handle, cx);
+            assert!(!self.list(cx), "{key} left the list open");
+            let now = self.focused(cx);
+            let what = format!("{name}: {key} from a button of a list");
+            self.expect(&what, now.is_some() && now == wanted);
+        }
+    }
+}
+
+fn text_size(handle: WindowHandle<Axio>, cx: &mut AsyncApp, percent: u64) {
+    handle
+        .update(cx, |app, _, _| {
+            app.set_text_size(TextSize::read(percent).unwrap())
+        })
+        .unwrap();
+    draw(handle, cx);
+}
+
+pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
+    let section = |name| Command::Settings(settings::Command::Section(name));
+    text_size(handle, cx, 150);
+    act(handle, cx, Command::Settings(settings::Command::Open));
+    act(handle, cx, section("Look"));
+    draw(handle, cx);
+    let row = |name: &str| ElementId::from(format!("setting-{name}"));
+    let mut page = Page {
+        handle,
+        parts: [
+            SECTION.into(),
+            row("Wrap editor lines"),
+            row("Reset window layout"),
+        ],
+        wrong: Vec::new(),
+    };
+    for _ in 0..3 {
+        list_key(handle, cx, "down");
+    }
+    // Somebody can scroll on from the row that has the keyboard.
+    handle
+        .update(cx, |app, _, _| {
+            let scroll = &app.page.as_ref().unwrap().list.scroll;
+            assert!(scroll.max_offset().y > px(30.), "nothing to scroll");
+            scroll.set_offset(point(px(0.), px(-30.)));
+        })
+        .unwrap();
+    page.commands("Settings", cx);
+
+    super::settings_page::search(handle, cx, "sidebar");
+    page.parts = [
+        SECTION.into(),
+        row("Reset window layout"),
+        row("Widen sidebar"),
+    ];
+    list_key(handle, cx, "down");
+    page.commands("Settings with a search", cx);
+    page.tab("Settings", cx);
+
+    // The same click does something once no list is open.
+    let first = drawn(handle, cx, &SECTION.into()).unwrap();
+    click(
+        handle,
+        cx,
+        point(first.left() + px(2.), first.center().y),
+        1,
+    );
+    let now = page.kept(cx).section;
+    page.expect("A click on the section", now == Some("Notifications"));
+    text_size(handle, cx, 100);
+    act(handle, cx, Command::Close);
+
+    let turn = Turn::new(handle, "review", cx);
+    act(handle, cx, Command::Activity(activity::Command::List));
+    draw(handle, cx);
+    let id = handle
+        .read_with(cx, |app, _| {
+            format!("activity-{}-{}", app.index, app.project().selected)
+        })
+        .unwrap();
+    page.parts = [id.clone().into(), id.into(), "nothing".into()];
+    page.commands("Activity", cx);
+    page.tab("Activity", cx);
+    act(handle, cx, Command::Close);
+    turn.leave(handle, cx);
+    page.wrong
+}

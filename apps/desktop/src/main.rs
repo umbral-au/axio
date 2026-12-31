@@ -308,6 +308,7 @@ struct Axio {
     closing: bool,
     sample: Option<PathBuf>,
     focus: gpui::FocusHandle,
+    ends: ui::Ends,
     terminal_focus: gpui::FocusHandle,
     grid_origin: std::rc::Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     grid_press: Option<terminal::TerminalPress>,
@@ -654,6 +655,7 @@ impl Axio {
             closing: false,
             sample,
             focus: cx.focus_handle(),
+            ends: ui::Ends::new(cx),
             terminal_focus: cx.focus_handle().tab_stop(true),
             grid_origin: Default::default(),
             grid_press: None,
@@ -894,11 +896,7 @@ impl Axio {
             Command::Step(forward)
                 if self.transcript.focused(window, cx) && self.transcript.step(forward) => {}
             Command::Step(forward) => {
-                if forward {
-                    window.focus_next(cx)
-                } else {
-                    window.focus_prev(cx)
-                }
+                self.ends.step(forward, window, cx);
                 if self.transcript.focused(window, cx) {
                     self.transcript.enter(forward);
                 }

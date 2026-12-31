@@ -7,6 +7,7 @@ mod buttons;
 mod card;
 mod changes_view;
 mod conversation;
+mod cover;
 mod dock;
 mod head;
 mod icons;
@@ -25,6 +26,7 @@ use crate::chats::sidebar;
 use buttons::{answers, face, placed, row_action};
 pub(crate) use buttons::{button, button_in, leaves_keyboard, named_button, stop_button};
 pub(crate) use card::Card;
+pub(crate) use cover::{Ends, list_box};
 use gpui::{
     AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
     WindowControlArea, canvas, div, rgb,
@@ -447,6 +449,11 @@ impl Render for Axio {
         if let Some(open) = open {
             head = self.page_head(open, fit.head, window, cx);
         }
+        let body = open.map(|open| match &open.page {
+            Page::Activity => self.activity_page(open, window, cx),
+            Page::Settings(state) => self.settings_view(open, state, space, window, cx),
+        });
+        let list = self.picker.as_ref().map(|it| self.picker_panel(it, cx));
         let page = column()
             .flex_1()
             .h_full()
@@ -460,15 +467,10 @@ impl Render for Axio {
             .children(self.find_bar(area, fit.row, cx))
             .children(self.replace_bar(fit.row, cx))
             .when(self.manage && self.index != 0, |s| s.child(tools))
-            .when_some(self.picker.as_ref(), |d, picker| {
-                d.child(self.picker_panel(picker, cx))
-            })
             .when(!self.covered() && !p.work.expanded, |d| d.child(content))
-            .when_some(open.filter(|_| self.picker.is_none()), |d, open| {
-                d.child(match &open.page {
-                    Page::Activity => self.activity_page(open, window, cx),
-                    Page::Settings(state) => self.settings_view(open, state, space, window, cx),
-                })
+            .children(match (body, list) {
+                (Some(body), Some(list)) => Some(self.cover(body, list, cx).into_any_element()),
+                (body, list) => body.or(list.map(IntoElement::into_any_element)),
             })
             // Above the terminal, because the shell keeps Tab once it has focus.
             .children(said.as_mut().and_then(|said| said.problem.take()))

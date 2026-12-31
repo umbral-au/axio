@@ -129,6 +129,9 @@ fn same_row<T: Eq>(old: &[(usize, T)], new: &[(usize, T)], top: usize) -> Option
 
 #[derive(Default)]
 pub(crate) struct Rows {
+    // Whether a list lies over them. They keep their place and which one had the
+    // keyboard, for when it closes.
+    covered: bool,
     items: Vec<Row>,
     selected: usize,
     count: usize,
@@ -140,6 +143,13 @@ enum Row {
 }
 
 impl Rows {
+    pub fn new(covered: bool) -> Self {
+        Self {
+            covered,
+            ..Self::default()
+        }
+    }
+
     pub fn push(&mut self, button: Stateful<Div>, selected: bool) {
         if selected {
             self.selected = self.count;
@@ -161,7 +171,7 @@ impl Rows {
     ) -> Stateful<Div> {
         let mut stops = Vec::with_capacity(self.count);
         let mut keys = Vec::with_capacity(self.count);
-        let requested = browser.requested.take();
+        let requested = (!self.covered).then(|| browser.requested.take()).flatten();
         for (index, item) in self.items.iter().enumerate() {
             if let Row::Button(button) = item {
                 let key = gpui::Element::id(&**button).expect("browser row id");
@@ -202,14 +212,15 @@ impl Rows {
             window.focus(target.unwrap_or(&browser.focus), cx);
         }
         let current = stops.iter().position(|(_, h)| h.is_focused(window));
-        // A question only borrows the keyboard.
-        if current.is_some() || !window.has_active_prompt() {
+        // A question or a list only borrows the keyboard.
+        if current.is_some() || !(self.covered || window.has_active_prompt()) {
             browser.row.replace(current.map(|at| keys[at].clone()));
         }
         // Tab can return to the selection after someone browsed to the
         // other end. Reveal focus once, then allow manual scrolling.
         let row = current.map(|at| stops[at].0);
-        if browser.revealed.replace(row) != row
+        if !self.covered
+            && browser.revealed.replace(row) != row
             && let Some(index) = row
         {
             // Above the first row only its heading can be.

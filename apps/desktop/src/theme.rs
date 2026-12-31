@@ -134,6 +134,20 @@ pub const DIFF_CONTEXT_BG: Rgba = solid(0x11141b);
 pub const FOCUS_RING: Rgba = solid(0xc2d5ff);
 pub const CLEAR: Rgba = tint(0, 0);
 
+/// Lies over what a question or a list covers.
+pub const DIM: Rgba = tint(0x000000, 0x90);
+
+/// How a solid colour looks below `DIM`, for a part that no layer can cover.
+pub fn dimmed(color: Rgba) -> Rgba {
+    let left = 1. - DIM.a;
+    Rgba {
+        r: color.r * left,
+        g: color.g * left,
+        b: color.b * left,
+        a: color.a,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

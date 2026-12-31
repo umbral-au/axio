@@ -4,6 +4,7 @@ pub mod agents;
 mod aim;
 pub mod changes;
 mod choices;
+mod covered;
 pub mod deletion;
 pub mod editor;
 pub mod history;

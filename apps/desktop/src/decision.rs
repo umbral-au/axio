@@ -4,7 +4,7 @@ use super::{StopAgent, question, theme::*};
 use gpui::{
     App, Bounds, ClickEvent, Context, ElementId, EventEmitter, FocusHandle, Focusable, FontWeight,
     Keystroke, Modifiers, Pixels, PromptButton, PromptHandle, PromptLevel, PromptResponse, Render,
-    RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px, rgba,
+    RenderablePromptHandle, Role, ScrollHandle, Window, div, prelude::*, px,
 };
 use std::time::{Duration, Instant};
 
@@ -567,7 +567,7 @@ impl Render for Decision {
             .inset_0()
             .size_full()
             .occlude()
-            .bg(rgba(0x00000090))
+            .bg(DIM)
             .flex()
             .items_center()
             .justify_center()

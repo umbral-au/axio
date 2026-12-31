@@ -55,7 +55,10 @@ pub(crate) fn segment(
     cmd: Command,
     cx: &mut Context<Axio>,
 ) -> Stateful<Div> {
-    div()
+    let choice = div();
+    #[cfg(feature = "navigation-trial")]
+    let choice = choice.on_children_prepainted(runner::watch(name.clone().into()));
+    choice
         .id(label)
         .role(Role::Button)
         .aria_label(name)
