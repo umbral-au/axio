@@ -60,28 +60,30 @@ after somebody came back with the keyboard, until the pointer moves, so that
 one is ignored too.
 
 A window that changed takes clicks in its new places at once, while whoever
-clicks still aims at the old ones. So a click on a button whose command
-`acts` counts only if the button had been under that point for 300 ms when
-the press began. `acts` stands in the [rules](#how-a-command-runs) and names
-what the command is about: the chat, the open file, or something that it
-holds, such as one picture. [aim.rs](../../../apps/desktop/src/ui/aim.rs)
-notes while a frame is drawn where the button is and what it means. GPUI
-drops that note with the first frame without the button. The time starts
-again with another meaning. If the button only moves, each point keeps the
-time since when it has been on the button without a break. `button_in` asks
-the note at each press and click, so every button made there follows the
-rule. A press that comes too early, of any mouse button, gives the keyboard
-to the conversation instead of the button. A later one of another button
-than the left leaves the keyboard where it was. A key makes a
-click without a press of the mouse and is not asked. The press of a screen
-reader counts at once, since `for_readers` says whose it is. For that,
+clicks still aims at the old ones. So a click on a button whose command `acts`
+counts only if the button had been under that point for 300 ms when the press
+began. `acts` stands in the [rules](#how-a-command-runs) and names what the
+command is about: the chat, the open file, or something that it holds, such as
+one picture. [aim.rs](../../../apps/desktop/src/ui/aim.rs) notes while a frame
+is drawn where the button is and what it means. GPUI drops that note with the
+first frame without the button. The time starts again with another meaning. If
+the button only moves, each point keeps the time since when it has been on the
+button without a break. `button_in` hands a button whose command `acts` to
+`follow`, which asks the note at each press, so every one made there follows
+the rule and the others get none of it. A press that comes too early, of any
+mouse button, gives the keyboard to the conversation instead of the button. A
+later one of another button than the left leaves the keyboard where it was. A
+key makes a click without a press of the mouse and is not asked. The press of
+a screen reader counts at once, since `for_readers` says whose it is.
 `button_in` asks for the mark while the window is drawn, when it can't read
-what is open. So `acts` must not depend on that. Time counts here and not
-frames, since nothing tells when a frame is on the screen, and a hidden
-window may get none. The time also runs while the window is behind another
-one, so what changed there would count as seen. That is one more reason why
-the press that brings the window to the front does nothing else on them.
-`only_shows` in the same file leaves out Decline and what `stops` something.
+what is open. So `acts` must not depend on that. What does is left to the
+note: Save on the scratchpad only asks where to, so there is none. Time counts
+here and not frames, since nothing tells when a frame is on the screen, and a
+hidden window may get none. The time also runs while the window is behind
+another one, so what changed there would count as seen. That is one more
+reason why the press that brings the window to the front does nothing else on
+them. `only_shows` in the same file leaves out Decline and what `stops`
+something.
 
 ## How a command runs
 
