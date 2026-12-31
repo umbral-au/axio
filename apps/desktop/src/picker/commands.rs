@@ -78,6 +78,33 @@ impl Commands {
         })
     }
 
+    // A fuzzy match can make “stop” find “Send next queued follow-up”.
+    // Only let the action's own verb select it, even after matching an alias.
+    pub(super) fn select_first(hits: &mut Vec<(u8, usize)>, entries: &[Entry], query: &str) {
+        let word = query.split_whitespace().next();
+        let safe = |&(_, i): &(u8, usize)| {
+            let entry = &entries[i];
+            match entry.command {
+                Command::Prompt(prompt::Command::SendQueued)
+                | Command::Worktrees(
+                    worktrees::Command::Send
+                    | worktrees::Command::Remove
+                    | worktrees::Command::RemoveThis,
+                )
+                | Command::Files(files::Command::Delete)
+                | Command::Chats(chats::Command::Delete | chats::Command::RemoveProject) => {
+                    word == entry.searchable.split_whitespace().next()
+                }
+                _ => true,
+            }
+        };
+        if let Some(first) = hits.iter().position(safe) {
+            hits[..=first].rotate_right(1);
+        } else {
+            hits.clear();
+        }
+    }
+
     pub(super) fn rank(entry: &Entry, query: &str) -> Option<u8> {
         let old: &[&str] = match entry.command {
             Command::Sidebar => &["toggle sidebar"],
@@ -680,12 +707,50 @@ impl Axio {
         }
         rows.link_settings(self.setting_sections());
         rows.entries.retain(|e| self.offers(&e.command, window, cx));
+        if self.index != 0 {
+            rows.order_commands();
+        }
         rows.add_places(&self.projects, &self.recent);
         rows
     }
 }
 
 impl Rows {
+    fn order_commands(&mut self) {
+        use crate::{
+            chats::Command as Chat, files::Command as File, prompt::Command as Prompt,
+            worktrees::Command as Tree,
+        };
+        self.entries.sort_by_key(|entry| match entry.command {
+            Command::Chats(Chat::New | Chat::NewHere) => 0,
+            Command::Chats(Chat::Search) => 1,
+            Command::Files(File::Toggle) => 2,
+            Command::Files(File::QuickOpen) => 3,
+            Command::ProjectSearch(crate::search::Command::Open) => 4,
+            Command::Changes(changes::Command::Toggle) => 5,
+            Command::Turns(turns::Command::Stop) => 6,
+            Command::Shortcuts | Command::Settings(settings::Command::Open) => 7,
+            Command::Settings(settings::Command::Visit(_)) => 9,
+            Command::Prompt(
+                Prompt::Recover
+                | Prompt::RecoverDraft
+                | Prompt::DraftRecovery
+                | Prompt::FollowUpRecovery,
+            )
+            | Command::Worktrees(Tree::GetBack | Tree::Remove | Tree::RemoveThis)
+            | Command::Chats(Chat::CloseProject | Chat::RemoveProject | Chat::Delete)
+            | Command::Files(
+                File::Delete
+                | File::Next
+                | File::Previous
+                | File::Close
+                | File::Reopen
+                | File::CloseOtherSaved,
+            ) => 10,
+            _ => 8,
+        });
+    }
+
     pub(crate) fn link_settings(&mut self, sections: Vec<settings::Section>) {
         for section in sections {
             for setting in section.rows {
@@ -724,7 +789,11 @@ impl Picker {
     }
 
     pub(crate) fn commands_for(index: usize, project: &Project) -> Self {
-        let mut picker = Self::with(Commands, Commands::rows(index, project, None, true, false));
+        let mut rows = Commands::rows(index, project, None, true, false);
+        if index != 0 {
+            rows.order_commands();
+        }
+        let mut picker = Self::with(Commands, rows);
         picker.search("");
         picker
     }

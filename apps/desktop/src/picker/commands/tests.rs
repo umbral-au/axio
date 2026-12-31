@@ -404,3 +404,112 @@ fn stop_is_the_menu_action_for_a_live_turn_only() {
         }
     }
 }
+
+#[test]
+fn the_project_comes_first_only_after_it_opens() {
+    let start = |open| {
+        let list = Picker::commands(open);
+        list.matches
+            .iter()
+            .take(6)
+            .map(|&i| list.entries[i].label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        start(true),
+        [
+            "New chat",
+            "Search chats",
+            "Show files",
+            "Quick open",
+            "Find in project",
+            "Show changes"
+        ]
+    );
+    assert_eq!(
+        &start(false)[..4],
+        [
+            "Keyboard shortcuts…",
+            "Settings…",
+            "Next chat that needs you",
+            "Next unread reply"
+        ]
+    );
+}
+
+#[test]
+fn another_actions_name_never_selects_a_send_delete_or_removal() {
+    use crate::{
+        chats::Command as Chat, files::Command as File, prompt::Command as Prompt,
+        worktrees::Command as Tree,
+    };
+    let root = project::fixture();
+    for mut p in [Project::open(&root).unwrap(), running_project(&root)] {
+        let running = p.chat().agent.target().is_some();
+        p.select("README.md").unwrap();
+        p.dock = Some(Dock::Editor);
+        for queued in [true, false] {
+            if queued {
+                p.chat_mut().note = "Check the harbour".into();
+                p.chat_mut().queue().unwrap();
+            } else {
+                p.chat_mut().follow_ups.clear();
+            }
+            let mut menu = Picker::commands_for(1, &p);
+            for word in [
+                "stop",
+                "queue",
+                "send",
+                "delete",
+                "remove",
+                "close",
+                "new",
+                "agent activity",
+                "toggle files",
+                "word wrap",
+                "find chat",
+                "project recovery",
+                "quick open file",
+                "new file",
+                "file",
+                "queued",
+            ] {
+                menu.search(word);
+                let first = menu.choice();
+                let label = menu
+                    .matches
+                    .first()
+                    .map(|&i| menu.entries[i].label.as_str());
+                let verb = match first {
+                    Some(Command::Prompt(Prompt::SendQueued) | Command::Worktrees(Tree::Send)) => {
+                        "send"
+                    }
+                    Some(Command::Files(File::Delete) | Command::Chats(Chat::Delete)) => "delete",
+                    Some(
+                        Command::Chats(Chat::RemoveProject)
+                        | Command::Worktrees(Tree::Remove | Tree::RemoveThis),
+                    ) => "remove",
+                    _ => "",
+                };
+                assert!(
+                    verb.is_empty() || verb == word,
+                    "{word}: {label:?}, running {running}, queued {queued}"
+                );
+                match word {
+                    "stop" => {
+                        assert_eq!(label == Some("Stop turn…"), running);
+                        assert_eq!(menu.entries.iter().any(|e| e.command.stops()), running);
+                    }
+                    "new" => assert_eq!(label, Some("New chat")),
+                    "close" => assert!(label.unwrap().starts_with("Close ")),
+                    "send" if queued && !running => {
+                        assert!(matches!(first, Some(Command::Prompt(Prompt::SendQueued))))
+                    }
+                    "delete" | "remove" => assert_eq!(verb, word),
+                    "queue" => assert!(label.is_some_and(|name| name.contains("queue"))),
+                    _ => {}
+                }
+            }
+        }
+    }
+}

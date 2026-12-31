@@ -116,6 +116,9 @@ impl Picker {
             })
             .collect();
         hits.sort_unstable();
+        if commands && !query.is_empty() {
+            Commands::select_first(&mut hits, &self.entries, &query);
+        }
         let total = hits.len();
         let matches = hits.into_iter().take(ROW_LIMIT).map(|(_, i)| i).collect();
         self.show(query, matches, total);

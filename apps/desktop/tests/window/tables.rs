@@ -269,6 +269,18 @@ async fn commands_and_settings(handle: WindowHandle<Axio>, cx: &mut AsyncApp) ->
         app.act(Command::Chats(chats::Command::Project(0)), w, cx);
         app.act(Command::Commands, w, cx);
     });
+    assert!(full[0].starts_with("New chat ("));
+    assert!(project[0].starts_with("New chat ("));
+    for (line, expected) in scratchpad.iter().zip([
+        "Keyboard shortcuts…",
+        "Settings…",
+        "Larger text",
+        "Smaller text",
+        "Open project…",
+        "Activity (",
+    ]) {
+        assert!(line.starts_with(expected), "{line}: expected {expected}");
+    }
     for row in &full {
         let needs = if scratchpad.contains(row) {
             ""
