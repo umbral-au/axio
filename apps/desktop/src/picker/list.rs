@@ -261,7 +261,7 @@ impl Axio {
         let end = || text.encode_utf16().count();
         self.field
             .set(text, field, caret.unwrap_or_else(end), "", cx);
-        self.wait_for_eyes(early::asked_for(cx));
+        self.wait_until_seen(early::asked_for(cx));
         self.update_picker(0, window, cx);
         if caret.is_none() && !text.is_empty() {
             self.field.select_all();
@@ -287,12 +287,12 @@ impl Axio {
         picker.list = Box::new(list);
         self.field
             .set(text, field, text.encode_utf16().count(), "", cx);
-        self.wait_for_eyes(lifts);
+        self.wait_until_seen(lifts);
     }
 
     /// Starts the time before Return counts, for what the open list shows now
     /// and the text it has.
-    pub(crate) fn wait_for_eyes(&mut self, lifts: Lifts) {
+    pub(crate) fn wait_until_seen(&mut self, lifts: Lifts) {
         if let Some(picker) = &mut self.picker {
             picker.rows.moved = false;
             picker.early = Early::new(lifts, self.field.revision());

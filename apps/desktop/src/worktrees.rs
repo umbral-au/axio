@@ -159,7 +159,7 @@ impl Axio {
             Command::ChangeSetUp(change) => self.change_set_up(change, window, cx),
             Command::ShowSetUp => {
                 self.show_set_up(window, cx);
-                self.wait_for_eyes(picker::asked_for(cx));
+                self.wait_until_seen(picker::asked_for(cx));
             }
             Command::SetUpAct(act) => self.set_up_act(act, window, cx),
             Command::Visit(_)

@@ -480,7 +480,7 @@ impl Axio {
                         transcript::announce(&panel.summary());
                         // From here on Return changes the files, and the press
                         // that led here was a Return as well.
-                        self.wait_for_eyes(Lifts::Nothing);
+                        self.wait_until_seen(Lifts::Nothing);
                     }
                     Err(reason) => panel.error = Some(reason),
                 }
