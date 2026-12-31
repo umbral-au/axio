@@ -271,6 +271,8 @@ impl Presses {
                 act(handle, cx, Command::Files(open));
                 handle
                     .update(cx, |app, _, _| {
+                        // A window of 1024px has no room for all three.
+                        app.layout.sidebar = false;
                         let project = app.project_mut();
                         project.dock = Some(Dock::Changes);
                         let file = project.buffers.get_mut("wave.txt").unwrap();
@@ -333,6 +335,7 @@ impl Presses {
             From::SaveAll => self
                 .handle
                 .update(cx, |app, _, _| {
+                    app.layout.sidebar = true;
                     let project = app.project_mut();
                     (project.dock, project.active) = (None, None);
                     project.tabs.clear();
