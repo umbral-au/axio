@@ -4,7 +4,7 @@ Notable changes to Axio, newest first. Each release lists breaking
 changes first. A newer change waits in `changelog.d` until its release
 ([how to write an entry](CONTRIBUTING.md#changelog-entries)).
 
-## 0.1.0-alpha.4 (31 December 2026)
+## 0.1.0-alpha.4 (unreleased candidate)
 
 Axio is a coding agent. You ask for a change in plain words, and it reads
 your project, proposes edits and runs commands. By default it asks you
