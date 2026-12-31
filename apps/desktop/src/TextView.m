@@ -187,6 +187,10 @@ extern void axio_text_changed(void *context, bool edited);
     if (_context) axio_text_changed(_context, true);
     [self setNeedsDisplay:YES];
 }
+- (void)scrollRangeToVisible:(NSRange)range {
+    [super scrollRangeToVisible:range];
+    if (_field) clearEdge(self,range);
+}
 - (void)restoreBase:(NSString *)base {
     [[self.undoManager prepareWithInvocationTarget:self] restoreBase:self.combineBase];
     self.combineBase=base;
