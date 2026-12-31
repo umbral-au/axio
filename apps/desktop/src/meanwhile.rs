@@ -600,7 +600,7 @@ mod tests {
             let cmd = stand_in(
                 &root,
                 &format!(
-                    "echo held > \"$run/lock\"; printf '%s\\n' '{start}' '{starting}{receipt}'; exit 1"
+                    "printf '%s\\n' '{start}' '{starting}{receipt}'; echo held > \"$run/lock\"; exit 1"
                 ),
             );
             let mut chat = Chat::default();
