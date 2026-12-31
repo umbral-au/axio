@@ -181,13 +181,7 @@ impl Shells {
                 for front in [false, true] {
                     FRONT.set(front);
                     handle
-                        .update(cx, |app, w, cx| {
-                            app.switched_window(w, cx);
-                            // The window of a trial is never in front.
-                            if front {
-                                app.back_from_another_app(w, cx);
-                            }
-                        })
+                        .update(cx, |app, w, cx| app.switched_window(w, cx))
                         .unwrap();
                 }
             }

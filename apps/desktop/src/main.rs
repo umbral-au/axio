@@ -737,7 +737,7 @@ impl Axio {
         self.start_reading_again(window, cx);
         self.settings_start_again();
         self.keep_dragged();
-        if window.is_window_active() {
+        if ui::in_front(window) {
             self.back_from_another_app(window, cx);
             self.refresh_visible(window, cx);
             for i in 1..self.projects.len() {

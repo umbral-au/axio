@@ -264,8 +264,9 @@ pub(super) async fn prepare_viewport(
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);
             eprintln!(
-                "Window viewport {:?}, initially {initial:?}",
-                w.viewport_size()
+                "Window viewport {:?}, initially {initial:?}, active {}",
+                w.viewport_size(),
+                w.is_window_active()
             );
         })
         .unwrap();
