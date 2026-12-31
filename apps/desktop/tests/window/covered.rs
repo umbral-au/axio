@@ -3,10 +3,11 @@
 use super::interaction::{click, draw};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::keys::hint;
-use crate::runner::stand_in::{Turn, act};
+use crate::picker::Beside;
+use crate::runner::stand_in::{Turn, act, until};
 use crate::runner::{buttons, drawn, drawn_below, drawn_each, press};
 use crate::theme::TextSize;
-use crate::{activity, chats, files, settings};
+use crate::{activity, chats, files, settings, worktrees};
 use gpui::{
     AnyWindowHandle, Bounds, ElementId, FocusHandle, Focusable, Pixels, PlatformInput, Point,
     ScrollDelta, ScrollEvent, point, px, size,
@@ -229,6 +230,18 @@ impl Page {
         );
     }
 
+    /// Waits until the open list has read its rows and has a number.
+    async fn numbered(&self, name: &str, cx: &mut AsyncApp) {
+        let read = |app: &Axio| app.picker.as_ref().unwrap().loading.is_none();
+        until(self.handle, cx, name, read).await;
+        let number = |app: &Axio, _: &_| {
+            let beside = app.picker_count(app.picker.as_ref().unwrap());
+            matches!(beside, Beside::Number(_))
+        };
+        let number = self.handle.read_with(cx, number).unwrap();
+        assert!(number, "{name} has no number");
+    }
+
     /// The cross of a list is the only one on screen, so the rest of its head
     /// makes room for it. The number goes as a whole, before the name is cut.
     async fn narrow(&mut self, cx: &mut AsyncApp) {
@@ -247,8 +260,9 @@ impl Page {
             text_size(self.handle, cx, percent);
             for (name, cmd) in lists() {
                 act(self.handle, cx, cmd);
+                self.numbered(name, cx).await;
                 let [title, count] = drawn_each(self.handle, cx, head.clone());
-                let beside = title.zip(count).is_some_and(|(a, b)| a.top() == b.top());
+                let beside = title.zip(count).is_some_and(|(a, b)| b.top() < a.bottom());
                 let what = format!("{name} has its number beside it at {percent} %");
                 self.expect(&what, beside);
                 whole.push(title.map(|it| it.size.width));
@@ -261,6 +275,7 @@ impl Page {
             text_size(self.handle, cx, percent);
             for (name, cmd) in lists() {
                 act(self.handle, cx, cmd);
+                self.numbered(name, cx).await;
                 let [title, count] = drawn_each(self.handle, cx, head.clone());
                 eprintln!("{name} at {percent} %: {title:?} and {count:?}");
                 let uncut = title.map(|it| it.size.width) == whole.next().unwrap();
@@ -280,29 +295,47 @@ impl Page {
                 list_key(self.handle, cx, "escape");
             }
         }
-        // What a list says while it has no rows yet stays, unlike a number.
+        // What a list says while it has no rows yet stays readable, and so does
+        // its name. Before that the keys in the head go.
         text_size(self.handle, cx, 150);
+        let reading = || {
+            [
+                ("Quick open", Command::Files(files::Command::QuickOpen)),
+                (
+                    "Switch Git worktree",
+                    Command::Worktrees(worktrees::Command::Switch),
+                ),
+            ]
+        };
         for width in [780., 730.] {
             crate::runner::prepare_viewport(window, size(px(width), px(470.)), cx).await;
-            act(self.handle, cx, Command::Files(files::Command::QuickOpen));
-            self.handle
-                .update(cx, |app, _, _| {
-                    let list = app.picker.as_mut().unwrap();
-                    list.loading = Some(Default::default());
-                    list.matches.clear();
-                })
-                .unwrap();
-            let [title, words] = drawn_each(self.handle, cx, head.clone());
-            let [cross] = buttons(self.handle, cx, ["dismiss-picker".into()]);
-            let cross = cross.unwrap();
-            eprintln!("Words at {width}: {title:?}, {words:?} and {cross:?}");
-            let shown = title.zip(words).is_some_and(|(a, b)| {
-                let beside = b.top() < a.bottom() && b.left() >= a.right();
-                beside && b.size.width > px(30.) && b.right() <= cross.left()
-            });
-            let what = format!("Quick open says at {width} that it still reads");
-            self.expect(&what, shown);
-            list_key(self.handle, cx, "escape");
+            for (name, cmd) in reading() {
+                self.handle
+                    .update(cx, |app, w, cx| {
+                        app.act(cmd, w, cx);
+                        // Another look than its own, which no answer ends.
+                        let list = app.picker.as_mut().unwrap();
+                        list.loading = Some(Default::default());
+                        list.matches.clear();
+                        let beside = app.picker_count(app.picker.as_ref().unwrap());
+                        assert!(matches!(beside, Beside::Words(_)), "{name} says nothing");
+                    })
+                    .unwrap();
+                let [title, words] = drawn_each(self.handle, cx, head.clone());
+                let [cross] = buttons(self.handle, cx, ["dismiss-picker".into()]);
+                let cross = cross.unwrap();
+                eprintln!("{name} reads at {width}: {title:?}, {words:?} and {cross:?}");
+                let shown = title.zip(words).is_some_and(|(a, b)| {
+                    let beside = b.top() < a.bottom() && b.left() >= a.right();
+                    // The least width at this size of text, but for its rounding.
+                    beside && b.size.width > px(89.) && b.right() <= cross.left()
+                });
+                let what = format!("{name} says at {width} that it still reads");
+                self.expect(&what, shown);
+                let named = title.is_some_and(|it| it.size.width > px(100.));
+                self.expect(&format!("{name} has a name at {width}"), named);
+                list_key(self.handle, cx, "escape");
+            }
         }
         text_size(self.handle, cx, 100);
         crate::runner::prepare_viewport(window, before, cx).await;

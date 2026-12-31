@@ -21,7 +21,7 @@ pub enum Place {
 pub enum Beside {
     /// Which of how many rows. It goes before the title is cut.
     Number(String),
-    /// What the list says. It is cut before the title and never goes as a whole.
+    /// What the list says. It is cut before the title, but some of it stays.
     Words(String),
 }
 

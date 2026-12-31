@@ -456,7 +456,10 @@ impl Render for Axio {
             Page::Activity => self.activity_page(open, window, cx),
             Page::Settings(state) => self.settings_view(open, state, space, window, cx),
         });
-        let list = self.picker.as_ref().map(|it| self.picker_panel(it, cx));
+        let list = self
+            .picker
+            .as_ref()
+            .map(|it| self.picker_panel(it, space, window, cx));
         let page = column()
             .flex_1()
             .h_full()

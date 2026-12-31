@@ -72,8 +72,9 @@ pub(crate) fn list_height(content: f32) -> gpui::Pixels {
 /// Something in a row that may get too narrow for all of it. What has a higher
 /// `turn` is cut first, and only then the rest.
 pub(super) fn gives_way<S: Styled>(turn: i32, mut it: S) -> S {
-    // Room is taken in proportion to this number.
-    it.style().flex_shrink = Some(1000f32.powi(turn));
+    // Room is taken in proportion to this number. What is to stay whole must not
+    // lose even a hundredth of a pixel, or its last letters become an ellipsis.
+    it.style().flex_shrink = Some(1e6f32.powi(turn));
     it.min_w_0().truncate()
 }
 

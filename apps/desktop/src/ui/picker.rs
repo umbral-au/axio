@@ -2,9 +2,23 @@ use super::*;
 use crate::activity::row::activity;
 use crate::picker::{Beside, Look, Place};
 
+/// The least room for what a list says. "Looking…" fits into it.
+const SAYS: f32 = 60.;
+
+/// Whether the head of a list has room for the keys of the button that leads on.
+/// They go before anything else, whatever stands beside the name.
+fn keys_fit(name: &str, other: &str, keys: &str, page: gpui::Pixels, window: &Window) -> bool {
+    let name = words_width(name, 16., true, window);
+    let says = type_size(SAYS).to_pixels(window.rem_size());
+    let keys = words_width(keys, 12., false, window);
+    // The gaps between the four, the one before the keys and the cross.
+    let rest = px(4. * 12. + 8. + 36.);
+    name + says + button_width(other, 13., window) + keys + rest <= (page - px(36.)).min(px(640.))
+}
+
 /// The name of a list and what stands beside it. A number stands on a second
 /// line, which nobody sees, before the name is cut.
-fn named(name: String, beside: Beside) -> Div {
+fn named(name: String, beside: Beside, window: &Window) -> Div {
     let line = || row().h_full().min_w_0().max_w_full();
     let names = row();
     #[cfg(feature = "navigation-trial")]
@@ -30,8 +44,11 @@ fn named(name: String, beside: Beside) -> Div {
             .flex_wrap()
             .content_start()
             .child(line().flex_shrink_0().child(said(number))),
+        Beside::Words(words) if words.is_empty() => names,
         Beside::Words(words) => {
-            names.when(!words.is_empty(), |s| s.child(gives_way(1, said(words))))
+            let least = type_size(SAYS).to_pixels(window.rem_size());
+            let least = least.min(words_width(&words, 12., false, window));
+            names.child(gives_way(1, said(words)).min_w(least))
         }
     }
 }
@@ -74,6 +91,8 @@ impl Axio {
     pub(super) fn picker_panel(
         &self,
         picker: &crate::picker::Picker,
+        page: gpui::Pixels,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         picker.drawn();
@@ -228,6 +247,8 @@ impl Axio {
                 Command::Files(files::Command::QuickOpen),
             )
         };
+        let title = self.picker_title(picker);
+        let keyed = keys_fit(&title, other, shortcut, page, window);
         list_room().child(
             list_box(640.)
                 .max_h(list_height(list.height()))
@@ -236,13 +257,13 @@ impl Axio {
                     row()
                         .flex_shrink_0()
                         .gap(px(12.))
-                        .child(named(self.picker_title(picker), count))
+                        .child(named(title, count, window))
                         .child(div().flex_1())
                         .map(|r| add(Place::Title, r, cx))
                         .when(self.index != 0 && list.leads_on(), |s| {
                             s.child(
                                 gives_way(0, button("mode", other, Icon::Search, cmd, cx))
-                                    .child(muted(shortcut).flex_shrink_0()),
+                                    .when(keyed, |s| s.child(muted(shortcut).flex_shrink_0())),
                             )
                         })
                         .child(named_button(
