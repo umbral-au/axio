@@ -17,6 +17,20 @@ enum From {
     Review,
 }
 
+impl From {
+    fn place(self) -> &'static str {
+        match self {
+            From::Draft | From::Review => "the message box",
+            From::OwnWords => "the answer field",
+            From::Terminal => "the terminal",
+            From::Interrupt | From::SaveAll => "a button",
+            From::Link => CONVERSATION,
+        }
+    }
+}
+
+const CONVERSATION: &str = "the conversation";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum How {
     Early,
@@ -128,7 +142,8 @@ impl Presses {
                 (kept, drawn(this.handle, cx, &id))
             };
             let before = state(self, cx);
-            self.presses(how, place, cx);
+            self.has_keyboard(&format!("{what}, before"), from.place(), cx);
+            self.presses(&what, how, place, cx);
             // A link opens with the next turn of the event loop.
             wait(cx, Duration::from_millis(30)).await;
             if !self.answered() {
@@ -149,19 +164,38 @@ impl Presses {
             }
             let answered = self.answered();
             self.expect(&what, answered, false);
-            let there = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
-                app.transcript.focused(w, cx)
-            };
-            if !self.handle.update(cx, there).unwrap() {
-                self.wrong.push(format!("{what}: not in the conversation"));
-            }
+            self.has_keyboard(&format!("{what}, in the end"), CONVERSATION, cx);
             self.leaves(from, cx);
             self.finish(&what, &answers, cx).await;
         }
     }
 
+    fn has_keyboard(&mut self, when: &str, wanted: &str, cx: &mut AsyncApp) {
+        let place = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
+            let places = [
+                ("the message box", app.editor.focused(w, cx)),
+                ("the answer field", app.answer.focused(w, cx)),
+                ("the note", app.field.focused(w, cx)),
+                ("the terminal", app.terminal_focus.is_focused(w)),
+                (CONVERSATION, app.transcript.focused(w, cx)),
+                ("the changes", app.dock_focus.is_focused(w)),
+                ("the window", app.focus.is_focused(w)),
+                ("a button", w.focused(cx).is_some()),
+            ];
+            places
+                .iter()
+                .find(|(_, here)| *here)
+                .map_or("nothing", |(it, _)| *it)
+        };
+        let found = self.handle.update(cx, place).unwrap();
+        if found != wanted {
+            self.wrong
+                .push(format!("{when}: {found} has the keyboard, not {wanted}"));
+        }
+    }
+
     // Return comes while the button is down, and again once it is up.
-    fn presses(&self, how: How, place: Point<Pixels>, cx: &mut AsyncApp) {
+    fn presses(&mut self, what: &str, how: How, place: Point<Pixels>, cx: &mut AsyncApp) {
         let handle = self.handle;
         let press = |cx: &mut AsyncApp, button, down| {
             let click_count = if how == How::SecondOfTwo { 2 } else { 1 };
@@ -189,6 +223,8 @@ impl Presses {
             MouseButton::Left
         };
         press(cx, button, true);
+        // Before anything else could put it right.
+        self.has_keyboard(&format!("{what}, when it goes down"), CONVERSATION, cx);
         if how == How::EarlyWithTheRightButtonBetween {
             press(cx, MouseButton::Right, true);
             press(cx, MouseButton::Right, false);
@@ -345,7 +381,8 @@ impl Presses {
     }
 
     // The note stands in front of the question, so a press where the answer was
-    // is none. It leaves the note as it is.
+    // is none. It leaves the note as it is. The window takes the keyboard after
+    // any click beside the field, and no key does anything there.
     async fn note(&mut self, cx: &mut AsyncApp) {
         let what = "A press where the answer was behind the note";
         eprintln!("{what}");
@@ -359,20 +396,39 @@ impl Presses {
         };
         self.handle.update(cx, writes).unwrap();
         draw(self.handle, cx);
+        self.has_keyboard(&format!("{what}, before"), "the note", cx);
         self.click_at(cx, place);
         draw(self.handle, cx);
         std::thread::sleep(READ);
         self.click_at(cx, place);
         draw(self.handle, cx);
-        let kept = |app: &Axio, _: &gpui::App| {
-            app.picker.is_some() && app.field.text() == "Wait for the ebb"
-        };
-        if !self.handle.read_with(cx, kept).unwrap() {
-            self.wrong.push(format!("{what}: the note is gone"));
+        self.has_keyboard(&format!("{what}, after it"), "the window", cx);
+        for key in ["space", "enter", "a"] {
+            list_key(self.handle, cx, key);
         }
+        self.has_note(what, "Wait for the ebb", cx);
+        let back = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
+            w.focus(&app.field.view.focus_handle(cx), cx);
+        };
+        self.handle.update(cx, back).unwrap();
+        draw(self.handle, cx);
+        list_key(self.handle, cx, "s");
+        self.has_note(what, "Wait for the ebbs", cx);
         let answered = self.answered();
         self.expect(what, answered, false);
         act(self.handle, cx, Command::CancelField);
         self.finish(what, &id, cx).await;
+    }
+
+    fn has_note(&mut self, what: &str, wanted: &str, cx: &mut AsyncApp) {
+        let note = |app: &Axio, _: &gpui::App| {
+            let open = app.picker.is_some() && !app.confirming;
+            open.then(|| app.field.text())
+        };
+        let found = self.handle.read_with(cx, note).unwrap();
+        if found.as_deref() != Some(wanted) {
+            self.wrong
+                .push(format!("{what}: the note is {found:?}, not {wanted:?}"));
+        }
     }
 }
