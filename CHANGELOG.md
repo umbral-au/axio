@@ -245,7 +245,7 @@ Windows and Linux, Return is Enter and ⌘ is Ctrl.
   with a screen reader in Desktop without answering the question. Such a
   press could choose the answer that lay over it, such as **Discard**. Now
   only a press of the answer itself counts
-  ([#372](https://github.com/umbral-au/axio/pull/372)).
+  ([#371](https://github.com/umbral-au/axio/pull/371)).
 
 #### Lists and the keyboard
 
