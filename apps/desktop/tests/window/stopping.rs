@@ -517,6 +517,69 @@ async fn over_a_page(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
 }
 
+// A Return in Quick open can wait until all files were looked through. After the
+// shortcut the file must not open by itself and take the next key.
+async fn waits_for_files(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    open(handle, cx);
+    shut(handle, cx).await;
+    for (asked, when) in [
+        (true, "while it asks"),
+        (true, "after Escape"),
+        (false, "without a turn"),
+    ] {
+        let turn = if asked {
+            Some(begins(handle, cx).await)
+        } else {
+            None
+        };
+        act(handle, cx, Command::Files(files::Command::QuickOpen));
+        for key in ["t", "i", "d", "e"] {
+            list_key(handle, cx, key);
+        }
+        // This folder is looked through too soon, so the step says when it is.
+        let looks = |app: &mut Axio, _: &mut gpui::Window, _: &mut gpui::Context<Axio>| {
+            let list = app.picker.as_mut().unwrap();
+            assert!(list.loading.replace(Default::default()).is_some());
+        };
+        handle.update(cx, looks).unwrap();
+        list_key(handle, cx, "enter");
+        let waits = |app: &Axio| app.picker.as_ref().unwrap().pending_open.is_some();
+        assert!(is(handle, cx, waits), "Return does not wait");
+        let found = |cx: &mut AsyncApp| {
+            handle
+                .update(cx, |app, w, cx| {
+                    app.picker.as_mut().unwrap().loading = None;
+                    app.finish_pending_open(w, cx);
+                })
+                .unwrap();
+            draw(handle, cx);
+        };
+        let before = all(handle, cx).await;
+        assert_eq!(before.0.1.0.as_deref(), Some("tide"));
+        LOOKED.set(true);
+        tap(handle, cx).await;
+        assert_eq!(asks(handle, cx, ASKS), asked, "{when}");
+        if when == "while it asks" {
+            found(cx);
+        }
+        if asked {
+            list_key(handle, cx, "escape");
+            wait_for_answer(handle, cx).await;
+            wait(cx, 30).await;
+            draw(handle, cx);
+        }
+        if when != "while it asks" {
+            found(cx);
+        }
+        assert_eq!(all(handle, cx).await, before, "{when}");
+        let close = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
+            app.dismiss_picker(w, cx)
+        };
+        handle.update(cx, close).unwrap();
+        clean(handle, cx, turn).await;
+    }
+}
+
 fn front_is_open(app: &Axio) -> bool {
     app.picker.is_some() || app.input.is_some()
 }
@@ -1188,6 +1251,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     shell(handle, cx).await;
     took("a terminal");
     in_front(handle, cx).await;
+    waits_for_files(handle, cx).await;
     took("what somebody writes in front");
     approval(handle, cx).await;
     took("an approval");

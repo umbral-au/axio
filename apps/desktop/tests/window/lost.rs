@@ -12,12 +12,14 @@ use crate::runner::stand_in::{act, mouse, until};
 use crate::runner::{drawn, press};
 use crate::saved::Part;
 use crate::work::queue::Flow;
-use crate::{changes, chats, decision, files, find};
+use crate::{changes, chats, decision, files, find, settings, terminal};
 use gpui::{Context, Window, point, px};
 use std::time::Duration;
 
 const SIDEBAR: &str = hint("cmd-b", "ctrl-b");
 const LINE: &str = "echo ebb-tide";
+const SHORTCUTS: &str = "Keyboard shortcuts…";
+const NO_LINE: &str = "Open Changes and select a comparison with added lines first.";
 
 fn letters(kept: &Kept, place: &str) -> usize {
     let text = match place {
@@ -26,6 +28,19 @@ fn letters(kept: &Kept, place: &str) -> usize {
         _ => Some(&*kept.draft),
     };
     text.expect(place).chars().count()
+}
+
+/// The list and its chosen row, the sidebar's field, and what the fields hold.
+type Front = (Option<(String, String)>, bool, String, Option<String>);
+
+fn front(app: &Axio) -> Front {
+    let list = app.picker.as_ref().map(|list| {
+        let row = list.matches.get(list.selected);
+        let row = row.map_or(String::new(), |&row| list.entries[row].label.clone());
+        (app.picker_title(list), row)
+    });
+    let find = app.find.surface.map(|_| app.find.field.text());
+    (list, app.input.is_some(), app.field.text(), find)
 }
 
 struct Lost {
@@ -111,6 +126,41 @@ impl Lost {
         }
         let ready = |app: &Axio| app.layout.sidebar && app.work().expanded == large;
         assert!(self.is(cx, ready));
+    }
+
+    /// A shell of the usual height with a line that waits for Return.
+    async fn small_shell(&self, cx: &mut AsyncApp) {
+        shut(self.handle, cx).await;
+        types(self.handle, cx, LINE).await;
+        act(
+            self.handle,
+            cx,
+            Command::Terminal(terminal::Command::Expand),
+        );
+        assert!(self.is(cx, |app| app.work().panel && !app.work().expanded));
+        // The shell writes the line again at its new height.
+        let line = |app: &Axio| Kept::now(app).shell.unwrap().trim_end().ends_with(LINE);
+        until(self.handle, cx, "the line", line).await;
+        self.texts(cx).await;
+        assert_eq!(self.place(cx), "shell");
+    }
+
+    fn type_letters(&self, letters: &[&'static str], cx: &mut AsyncApp) {
+        for letter in letters {
+            list_key(self.handle, cx, letter);
+        }
+    }
+
+    /// Closes whatever is in front.
+    fn put_away(&self, cx: &mut AsyncApp) {
+        self.update(cx, |app, w, cx| {
+            if app.picker.is_some() {
+                app.dismiss_picker(w, cx);
+            }
+            app.close_page(w, cx);
+            app.act(Command::CancelField, w, cx);
+            app.notice = Default::default();
+        });
     }
 
     fn open(&self, name: &str, cx: &mut AsyncApp) {
@@ -265,6 +315,104 @@ impl Lost {
         }
     }
 
+    /// "Dismiss" is only about the message. What somebody writes in stays open and
+    /// keeps the keyboard, or the next Return would be for what is behind it.
+    async fn dismissed(&mut self, cx: &mut AsyncApp) {
+        for place in ["Commands", "a chat's name", "Find"] {
+            if place == "Find" {
+                self.surface(false, cx).await;
+            } else {
+                self.small_shell(cx).await;
+            }
+            self.update(cx, |app, _, _| app.fail("Synthetic problem"));
+            match place {
+                "Commands" => {
+                    act(self.handle, cx, Command::Commands);
+                    self.type_letters(&["k", "e", "y"], cx);
+                    let rows = self.is(cx, |app| app.picker.as_ref().unwrap().matches.len());
+                    let chosen = |app: &Axio| front(app).0.is_some_and(|it| it.1 == SHORTCUTS);
+                    for _ in 0..rows {
+                        list_key(self.handle, cx, "down");
+                        if self.is(cx, chosen) {
+                            break;
+                        }
+                    }
+                    assert!(self.is(cx, chosen), "no row for the shortcuts");
+                }
+                "Find" => {
+                    act(self.handle, cx, Command::Find(find::Command::Show));
+                    self.type_letters(&["t", "i"], cx);
+                }
+                _ => {
+                    act(self.handle, cx, Command::Chats(chats::Command::Rename));
+                    in_field(self.handle, cx).await;
+                    self.update(cx, |app, w, cx| {
+                        app.field.set("Reefs", (5, "Chat name"), 5, "", cx);
+                        app.type_in_field(w, cx);
+                    });
+                }
+            }
+            let before = (self.is(cx, front), self.place(cx), self.texts(cx).await);
+            assert!(["field", "find"].contains(&before.1), "{before:?}");
+            press(self.handle, cx, "dismiss");
+            assert!(self.is(cx, |app| app.notice.problem.is_none()));
+            let after = (self.is(cx, front), self.place(cx), self.texts(cx).await);
+            self.expect(format!("Dismiss with {place} in front"), after, before);
+            // It opens the list of shortcuts, names the chat or goes to a match.
+            self.harmless(cx, &format!("Dismiss with {place} in front"), &["enter"])
+                .await;
+            self.put_away(cx);
+        }
+    }
+
+    /// The last added line can go while Commands is open. Its row only says so
+    /// then, and Commands stays for another one.
+    async fn no_line(&mut self, cx: &mut AsyncApp) {
+        for page in [false, true] {
+            // One of the files has a line that Git doesn't have yet.
+            shut(self.handle, cx).await;
+            act(self.handle, cx, Command::Changes(changes::Command::Toggle));
+            let line = |app: &Axio| app.project().has_changed_lines();
+            until(self.handle, cx, "an added line", line).await;
+            self.small_shell(cx).await;
+            if page {
+                act(self.handle, cx, Command::Settings(settings::Command::Open));
+            }
+            act(self.handle, cx, Command::Commands);
+            self.type_letters(&["j", "u", "m", "p"], cx);
+            let before = self.is(cx, front);
+            let list = before.0.as_ref().expect("no list");
+            assert_eq!(list.1, "Jump to changed line");
+            self.update(cx, |app, _, _| app.project_mut().changes.snapshot = None);
+            for time in ["first", "second"] {
+                let what = format!("no line to jump to, over a page {page}, {time} time");
+                self.harmless(cx, &what, &["enter"]).await;
+                let now = (self.is(cx, front), self.place(cx));
+                self.expect(format!("After {what}"), now, (before.clone(), "field"));
+                // It can be read below the rows.
+                let said = drawn(self.handle, cx, &"notice-text".into());
+                let shown = self.update(cx, |app, w, _| {
+                    let rows = app.picker.as_ref().map(|list| list.scroll.bounds());
+                    app.notice.text == NO_LINE
+                        && said.is_some_and(|said| {
+                            said.size.height >= px(12.)
+                                && said.bottom() <= w.viewport_size().height
+                                && rows.is_none_or(|rows| rows.bottom() <= said.top())
+                        })
+                });
+                self.expect(format!("The message after {what}"), shown, true);
+            }
+            if page {
+                // The row of Settings that had the keyboard before is gone.
+                list_key(self.handle, cx, "escape");
+                let place = self.place(cx);
+                self.expect("After Escape".into(), place, "conversation");
+                self.harmless(cx, "that Escape", &["enter"]).await;
+            }
+            self.put_away(cx);
+        }
+    }
+
     /// The same for buttons whose click would copy, send or read something. Here
     /// the button of the mouse comes up beside them, so they do nothing.
     async fn presses(&mut self, cx: &mut AsyncApp) {
@@ -407,6 +555,8 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     lost.no_way_back(cx).await;
     lost.after_the_field(cx).await;
     lost.clicks(cx).await;
+    lost.dismissed(cx).await;
+    lost.no_line(cx).await;
     lost.presses(cx).await;
     shut(handle, cx).await;
     assert!(lost.wrong.is_empty(), "wrong: {:#?}", lost.wrong);
