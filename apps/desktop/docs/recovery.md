@@ -77,7 +77,8 @@ Use this to keep a shortcut to one project without
 Open a folder and choose **Settings → Projects → Remember this project…**. Confirm
 the folder and, if present, the current saved chat. On the start screen,
 choose **Resume** or **All recent…**. The command palette also offers
-**Resume recent project…**. Selecting a shortcut opens the project and
+**Resume recent project…**. Type a folder name in **Search recent projects**
+to narrow the list. Selecting a shortcut opens the project and
 restores existing draft and layout copies within their original scope.
 Choose **Recover follow-ups…** separately for [queued messages](queues.md#queue-follow-ups).
 Use [Drafts + layout](#opt-in-to-project-recovery) to return to your tabs

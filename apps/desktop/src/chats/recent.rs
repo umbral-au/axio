@@ -11,11 +11,15 @@ impl List for Recent {
     }
 
     fn field(&self) -> (i32, &'static str) {
-        (15, "Search settings")
+        (37, "Search recent projects")
     }
 
-    fn nothing(&self, _: &Rows, _: &Axio) -> &'static str {
-        "Try a shorter search or clear the field."
+    fn nothing(&self, rows: &Rows, _: &Axio) -> &'static str {
+        if rows.entries.is_empty() {
+            "No recent projects yet."
+        } else {
+            "Try a shorter search or clear the field."
+        }
     }
 
     fn look<'a>(&self, entry: &'a Entry) -> Look<'a> {
@@ -64,4 +68,9 @@ impl Axio {
         }
         self.show_rows(Recent, rows, "", back, window, cx);
     }
+}
+
+#[test]
+fn recent_projects_names_its_own_field() {
+    assert_eq!(Recent.field(), (37, "Search recent projects"));
 }

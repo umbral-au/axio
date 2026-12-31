@@ -49,6 +49,8 @@ static const char *const names[] = {
     [33] = "Pull request text",
     [34] = "What new worktrees get",
     [35] = "Search choices for this set-up",
+    [36] = "Your own words",
+    [37] = "Search recent projects",
 };
 
 static void load(void *view, const char *value, int mode, const char *key) {

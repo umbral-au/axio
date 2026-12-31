@@ -39,9 +39,9 @@ qq: 0
 [Recent projects]
 title: Recent projects
 keys: Picker
-field: Search settings, one line
-count: No matches / Try a shorter search or clear the field.
-qq: No matches / Try a shorter search or clear the field.
+field: Search recent projects, one line
+count: No matches / No recent projects yet.
+qq: No matches / No recent projects yet.
 
 [Quick open]
 title: Quick open

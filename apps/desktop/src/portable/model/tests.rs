@@ -12,7 +12,8 @@ fn a_title_and_a_search_are_one_line_and_longer_texts_are_not() {
             (32, "Pull request title"),
             (34, "What new worktrees get"),
             (35, "Search choices for this set-up"),
-            (36, "Your own words")
+            (36, "Your own words"),
+            (37, "Search recent projects")
         ]
         .into_iter()
         .all(field)
