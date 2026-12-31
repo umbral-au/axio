@@ -193,14 +193,6 @@ impl Picker {
         self.early.drawn(Instant::now());
     }
 
-    /// Goes on as another list, with the same rows, field and way back. The old
-    /// one has not closed. Nothing may be loading, since the answer for the old
-    /// list would reach this one.
-    pub fn replace_list(&mut self, list: impl List) {
-        debug_assert!(self.rows.loading.is_none());
-        self.list = Box::new(list);
-    }
-
     pub fn list(&self) -> &dyn List {
         &*self.list
     }
@@ -269,6 +261,27 @@ impl Axio {
             self.field.select_all();
         }
         self.type_in_field(window, cx);
+    }
+
+    /// Lets the open list go on as another one, with the same rows and way back.
+    /// The old one has not closed. Nothing may be loading, since the answer for
+    /// the old list would reach this one.
+    pub(crate) fn turn_into(
+        &mut self,
+        list: impl List,
+        text: &str,
+        lifts: Lifts,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        debug_assert!(picker.rows.loading.is_none());
+        let field = list.field();
+        picker.list = Box::new(list);
+        self.field
+            .set(text, field, text.encode_utf16().count(), "", cx);
+        self.wait_for_eyes(lifts);
     }
 
     /// Starts the time before Return counts, for what the open list shows now

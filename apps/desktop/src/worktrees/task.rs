@@ -2,7 +2,7 @@
 use super::branches::{CHECKOUT, Choice, Purpose};
 use super::launch::Launch;
 use super::setup::SetUp;
-use crate::picker::{Entry, List, Picker, Place, Rows, folded, list::Fill};
+use crate::picker::{Entry, Lifts, List, Picker, Place, Rows, folded, list::Fill};
 use crate::theme::STATUS_WARNING_FG;
 use crate::ui::muted;
 use crate::*;
@@ -144,10 +144,8 @@ impl Axio {
                     launch: None,
                     error: None,
                 };
-                let field = list.field();
                 list.search(&mut p.rows, "");
-                p.replace_list(list);
-                self.field.set("", field, 0, "", cx);
+                self.turn_into(list, "", Lifts::Use, cx);
                 self.field.focus_text();
             }
             Some(Purpose::Compare) => {
