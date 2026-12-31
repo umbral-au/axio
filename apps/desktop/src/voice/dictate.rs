@@ -351,6 +351,8 @@ impl Axio {
     }
 
     fn dictation_step(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A window that just got narrow may not have drawn the chat yet.
+        self.keep_chat(window, cx);
         if self.voice.recording(id) && self.voice.by_key() && !self.key_held() {
             // Another app got the event for the key coming up.
             self.act(

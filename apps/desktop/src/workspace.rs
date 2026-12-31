@@ -327,9 +327,9 @@ impl Axio {
         ui::dock_width(self.layout.dock_width, available).is_none()
     }
 
-    /// Keeps the chat on screen while somebody works in it. It runs before each
-    /// frame and as soon as the window has another size, and does nothing the
-    /// second time.
+    /// Keeps the chat on screen while somebody works in it. It runs with each
+    /// frame and not before one, because clicks go to what is on screen. Only a
+    /// dictation can't wait for that.
     pub(crate) fn keep_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let fits = !self.compact(window);
         let pane = self.project().dock.map(|dock| (self.index, dock));

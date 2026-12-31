@@ -706,7 +706,6 @@ impl Axio {
         })
         .detach();
         cx.on_focus_lost(window, Self::keep_keyboard).detach();
-        cx.observe_window_bounds(window, Self::keep_chat).detach();
         app.display(window, cx);
         if app.expects_turns() {
             app.watch_work(window, cx);
