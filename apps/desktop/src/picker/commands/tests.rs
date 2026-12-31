@@ -338,6 +338,15 @@ fn the_magnifier_only_means_search() {
         );
     }
     assert!(Commands::icon(&Command::Shortcuts).is_none());
+    let edit = crate::search::replace::Action::Review(Arc::new(()));
+    assert!(!matches!(
+        Commands::icon(&Command::ProjectSearch(crate::search::Command::Edit(edit))),
+        Some(Icon::Search)
+    ));
+    assert!(matches!(
+        Commands::icon(&Command::Voice(voice::Command::KeptWords(true))),
+        Some(Icon::Copy)
+    ));
     assert!(matches!(
         Commands::icon(&Command::Files(files::Command::SaveAll)),
         Some(Icon::Save)

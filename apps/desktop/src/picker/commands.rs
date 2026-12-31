@@ -67,8 +67,16 @@ impl Commands {
             )
             | Command::Activity(activity::Command::Filter(Filter::Queued)) => Icon::Chat,
             Command::Terminal(_) => Icon::Terminal,
+            Command::Voice(voice::Command::KeptWords(true)) => Icon::Copy,
+            Command::ProjectSearch(crate::search::Command::Edit(
+                crate::search::replace::Action::Undo(_),
+            )) => Icon::Back,
             Command::Find(_)
-            | Command::ProjectSearch(_)
+            | Command::ProjectSearch(
+                crate::search::Command::Open
+                | crate::search::Command::Next
+                | crate::search::Command::Previous,
+            )
             | Command::Chats(Chat::Search)
             | Command::Activity(activity::Command::Filter(Filter::All)) => Icon::Search,
             _ => match command.of()?.icon() {
