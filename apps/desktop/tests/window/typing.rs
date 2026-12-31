@@ -272,30 +272,42 @@ impl Typing {
     }
 
     /// A pane that comes back is read again soon after. By then somebody can
-    /// have opened another one, which must finish what it reads.
+    /// have opened another one, or the same one anew, which must finish what it
+    /// reads.
     async fn reads_only_itself(&mut self, cx: &mut AsyncApp) {
-        self.beside(cx);
-        self.key(SIDEBAR, cx);
-        self.key(SIDEBAR, cx);
         let toggle = || Command::Files(files::Command::Toggle);
-        act(self.handle, cx, toggle());
-        assert_eq!(self.now(cx).dock, "another pane");
-        let reading = Rc::new(());
-        let kept = Rc::downgrade(&reading);
-        let task = cx.spawn(async move |_| {
-            std::future::pending::<()>().await;
-            drop(reading);
-        });
-        self.handle
-            .update(cx, |app, _, _| app.project_mut().file_scan = Some(task))
-            .unwrap();
-        self.wait(400, cx).await;
-        let kept = kept.upgrade().is_some();
-        self.expect(cx, "Another pane finishes what it reads", kept);
-        self.handle
-            .update(cx, |app, _, _| app.project_mut().file_scan = None)
-            .unwrap();
-        act(self.handle, cx, toggle());
+        for anew in [false, true] {
+            self.beside(cx);
+            if anew {
+                act(self.handle, cx, toggle());
+                self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
+            }
+            self.key(SIDEBAR, cx);
+            assert_eq!(self.now(cx).dock, "none");
+            self.key(SIDEBAR, cx);
+            if anew {
+                self.open("one.txt", cx);
+            }
+            act(self.handle, cx, toggle());
+            assert_eq!(self.now(cx).dock, "another pane");
+            let reading = Rc::new(());
+            let kept = Rc::downgrade(&reading);
+            let task = cx.spawn(async move |_| {
+                std::future::pending::<()>().await;
+                drop(reading);
+            });
+            self.handle
+                .update(cx, |app, _, _| app.project_mut().file_scan = Some(task))
+                .unwrap();
+            self.wait(400, cx).await;
+            let kept = kept.upgrade().is_some();
+            let what = format!("A pane finishes what it reads, opened anew: {anew}");
+            self.expect(cx, &what, kept);
+            self.handle
+                .update(cx, |app, _, _| app.project_mut().file_scan = None)
+                .unwrap();
+            act(self.handle, cx, toggle());
+        }
     }
 
     /// Find and Replace for the file go away and come back with it.
