@@ -597,7 +597,9 @@ While you read a chat, confirmations appear in its header and clear at
 your next action. One that doesn’t fit there, such as a long sentence in
 a narrow window or with large text, gets its own row above the message
 box. Errors stay above the message box until you choose **Dismiss**. A
-confirmation in the header leaves an open question where it is.
+confirmation in the header leaves an open question where it is. In an
+empty chat the greeting makes way for these messages. In a small window
+or with large text it can lose its logo or go altogether.
 
 ## Move a draft to another chat
 

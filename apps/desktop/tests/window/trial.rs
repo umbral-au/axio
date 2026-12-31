@@ -7,6 +7,7 @@ mod chat_names;
 mod choices;
 pub mod deletion;
 pub mod editor;
+pub mod empty_chat;
 pub mod history;
 pub mod interaction;
 mod keyboard;
@@ -87,6 +88,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-typing" => typing::run(handle, target, cx).await,
             "--test-names" => names::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,
+            "--test-empty-chat" => empty_chat::run(handle, cx).await,
             "--test-deletion" => deletion::run(handle, cx).await,
             "--test-shell-keys" => shell_keys::run(handle, target, cx).await,
             "--test-stopping" => stopping::run(handle, target, cx).await,
