@@ -338,9 +338,12 @@ impl Lists {
         assert!(self.asks(cx));
         self.too_early("Return right after the review began", cx)
             .await;
-        if self.asks(cx) {
-            list_key(self.handle, cx, "down");
+        if !self.asks(cx) {
+            self.undo(cx);
+            self.preview(cx).await;
+            list_key(self.handle, cx, review);
         }
+        list_key(self.handle, cx, "down");
         self.applied(
             "An arrow and Return right after the review began",
             false,
@@ -363,15 +366,22 @@ impl Lists {
 
     /// Presses Return and says whether it changed the files. Takes that back.
     fn applied(&mut self, what: &str, wanted: bool, cx: &mut AsyncApp) {
-        let batch = |app: &Axio| app.project().search.undo_replace.is_some();
-        assert!(!self.read(cx, batch));
+        assert!(!self.changed(cx));
         list_key(self.handle, cx, "enter");
-        let applied = self.read(cx, batch);
+        let applied = self.changed(cx);
         self.expect(what, applied == wanted);
         if applied {
-            self.row("undo project replacement", cx);
-            assert!(!self.read(cx, batch));
+            self.undo(cx);
         }
+    }
+
+    fn changed(&self, cx: &AsyncApp) -> bool {
+        self.read(cx, |app| app.project().search.undo_replace.is_some())
+    }
+
+    fn undo(&self, cx: &mut AsyncApp) {
+        self.row("undo project replacement", cx);
+        assert!(!self.changed(cx));
     }
 
     async fn filter(&mut self, cx: &mut AsyncApp) {
