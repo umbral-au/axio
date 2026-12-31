@@ -214,10 +214,15 @@ async fn ends(handle: WindowHandle<Axio>, cx: &mut AsyncApp, mut turn: Turn) {
     draw(handle, cx);
 }
 
+/// Opens a file beside the chat. A narrow window has no room for the sidebar then.
 fn open(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    handle
+        .update(cx, |app, _, _| app.layout.sidebar = false)
+        .unwrap();
     let tide = files::Command::Open("tide.txt".into());
     act(handle, cx, Command::Files(tide));
-    assert!(is(handle, cx, |app| app.project().editing()));
+    let beside = handle.update(cx, |app, w, _| app.project().editing() && app.has_chat(w));
+    assert!(beside.unwrap(), "the file is not beside the chat");
 }
 
 /// Types a command in a terminal that fills the window, and does not run it.
@@ -259,7 +264,10 @@ async fn shows(handle: WindowHandle<Axio>, cx: &mut AsyncApp, words: &str) {
 /// Closes the file and the terminal.
 async fn shut(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     handle
-        .update(cx, |app, _, _| app.project_mut().dock = None)
+        .update(cx, |app, _, _| {
+            app.layout.sidebar = true;
+            app.project_mut().dock = None;
+        })
         .unwrap();
     let shell = is(handle, cx, |app| app.work().terminals.current());
     if let Some(id) = shell.filter(|_| is(handle, cx, |app| app.work().shell().is_some())) {
