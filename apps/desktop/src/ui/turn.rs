@@ -247,9 +247,11 @@ impl Axio {
         } else {
             None
         };
-        let status = row().gap(px(7.)).flex_shrink_0().child(dot(color));
+        let status = row().gap(px(7.)).flex_shrink_0();
         match fixed {
-            Some(text) => status.child(muted(text).text_color(color).flex_shrink_0()),
+            Some(text) => status
+                .child(dot(color))
+                .child(muted(text).text_color(color).flex_shrink_0()),
             None => {
                 let label = agent
                     .access
@@ -257,11 +259,14 @@ impl Axio {
                 status.child(
                     button(
                         "access",
-                        label,
-                        Icon::Down,
+                        "",
+                        None,
                         Command::Turns(turns::Command::Access),
                         cx,
                     )
+                    .child(dot(color))
+                    .child(label)
+                    .child(icon(Icon::Down))
                     .text_size(type_size(12.))
                     .text_color(color)
                     .aria_label(format!("What this chat may do, {label}")),
