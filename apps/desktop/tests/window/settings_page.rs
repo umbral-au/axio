@@ -803,7 +803,7 @@ pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         .unwrap();
     let way = there(cx, back).unwrap();
     assert!(way.right() < sides(cx)[0].left());
-    let (old, new) = (end(at[1], 100), end(sides(cx)[1], 110));
+    let (old, new) = (ends(at[1], 100).1, ends(sides(cx)[1], 110).1);
     assert!((old - new).abs() < gpui::px(1.), "{old:?} and {new:?}");
     click(handle, cx, way.center(), 1);
     click(handle, cx, way.center(), 2);
@@ -837,6 +837,7 @@ pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 
     let mut wrong = quick_clicks(handle, cx).await;
     wrong.extend(left_behind(handle, cx).await);
+    wrong.extend(way_back(handle, cx).await);
     wrong.extend(searched(handle, cx).await);
     assert!(wrong.is_empty(), "{wrong:#?}");
     super::covered::text_size(handle, cx, u64::from(text));
@@ -844,10 +845,12 @@ pub(super) async fn values(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!("Values in Settings passed.");
 }
 
-/// The right end of minus or plus. Its sign is in the middle of the button,
-/// which is 32 px wide at 100 %.
-fn end(sign: gpui::Bounds<gpui::Pixels>, percent: u64) -> gpui::Pixels {
-    sign.center().x + gpui::px(0.16 * percent as f32)
+/// Both ends of minus or plus. Its sign is in the middle, with 9 px on each
+/// side, and the button is at least 32 px wide at 100 %.
+fn ends(sign: gpui::Bounds<gpui::Pixels>, percent: u64) -> (gpui::Pixels, gpui::Pixels) {
+    let least = gpui::px(0.32 * percent as f32);
+    let half = (sign.size.width + gpui::px(18.)).max(least) / 2.;
+    (sign.center().x - half, sign.center().x + half)
 }
 
 /// Larger text can move a button away from under the pointer. Quick clicks at
@@ -893,7 +896,8 @@ async fn quick_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<Stri
                     wrong.push(format!("{what} stopped at {now} %"));
                 }
                 // The end of the line, whatever the size.
-                if name == "Larger" && (end(first, from) - end(last, now)).abs() > px(1.) {
+                let moved = ends(first, from).1 - ends(last, now).1;
+                if name == "Larger" && moved.abs() > px(1.) {
                     wrong.push(format!("{what} left the end of its line"));
                 }
             }
@@ -936,8 +940,8 @@ async fn left_behind(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<Strin
         let before = now(cx);
         if name == "Smaller" {
             let at = crate::runner::drawn(handle, cx, &id).unwrap();
-            let edge = at.center().x - gpui::px(0.16 * f32::from(before.0));
-            assert!(edge > place.x, "{at:?} is still under {place:?}");
+            let (left, _) = ends(at, u64::from(before.0));
+            assert!(left > place.x, "{at:?} is still under {place:?}");
         }
         match way {
             "another search" => {
@@ -978,6 +982,60 @@ async fn left_behind(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<Strin
     }
     let look = settings::Command::Section("Look");
     super::pictures::act(handle, cx, Command::Settings(look));
+    super::covered::text_size(handle, cx, 100);
+    wrong
+}
+
+/// The first of three quick clicks on the way back takes that button away, and
+/// minus comes under the pointer. The two others were not meant for it.
+async fn way_back(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> Vec<String> {
+    use super::interaction::click;
+    use crate::runner::{buttons, drawn};
+    use gpui::{point, px};
+    let id = |name: &str| gpui::ElementId::from(format!("setting-{name}"));
+    let look = settings::Command::Section("Look");
+    super::pictures::act(handle, cx, Command::Settings(look));
+    let show = |cx: &mut AsyncApp, sidebar| {
+        handle
+            .update(cx, |app, _, _| {
+                std::mem::replace(&mut app.layout.sidebar, sidebar)
+            })
+            .unwrap()
+    };
+    let sidebar = show(cx, false);
+    super::covered::text_size(handle, cx, 85);
+    let more = drawn(handle, cx, &id("Larger text")).unwrap();
+    // Near the middle of its height, where minus is going to be.
+    let place = point(ends(more, 85).1 - px(134.), more.center().y);
+    let [back] = buttons(handle, cx, [id("Actual size (100%)")]);
+    assert!(back.unwrap().contains(&place), "{back:?} and {place:?}");
+    let read = crate::question::READ;
+    cx.background_executor().timer(read).await;
+    let state = |cx: &AsyncApp| {
+        let read = |app: &Axio, _: &_| {
+            let page = app.settings_page().unwrap();
+            (page.section, page.search.text(), app.unwrapped)
+        };
+        handle.read_with(cx, read).unwrap()
+    };
+    let before = state(cx);
+    let mut sizes = Vec::new();
+    for count in 1..=3 {
+        click(handle, cx, place, count);
+        let size = |app: &Axio, _: &_| app.text_size.percent();
+        sizes.push(handle.read_with(cx, size).unwrap());
+        if count == 1 {
+            let less = drawn(handle, cx, &id("Smaller text")).unwrap().center();
+            let under = (less.x - place.x).abs() < px(16.) && (less.y - place.y).abs() < px(15.);
+            assert!(under, "minus at {less:?} did not come to {place:?}");
+        }
+    }
+    eprintln!("Three clicks on the way back: {sizes:?}");
+    let mut wrong = Vec::new();
+    if sizes != [100; 3] || state(cx) != before {
+        wrong.push(format!("three clicks on the way back: {sizes:?} %"));
+    }
+    show(cx, sidebar);
     super::covered::text_size(handle, cx, 100);
     wrong
 }

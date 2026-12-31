@@ -246,7 +246,8 @@ fn pressed(entry: Stateful<Div>, setting: &Row, cx: &mut Context<Axio>) -> State
                     || (event.is_keyboard() && !app.chose_a_setting(cx))
                     // The rows can have moved since the button went down.
                     || (!event.is_keyboard() && !again && !app.settings_settled())
-                    || (event.click_count() > 1 && !again)
+                    // Quick clicks go on with minus or plus before they get here.
+                    || event.click_count() > 1
                 {
                     return;
                 }
