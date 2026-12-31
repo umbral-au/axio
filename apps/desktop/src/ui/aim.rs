@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn what_acts_at_once_says_so() {
         use Command::{Chats, Files, Find, Prompt, Terminal, Turns};
-        // `button_in` asks with nothing open, and `note` with what is open then.
+        // `button_in` asks with nothing open, whatever is open then.
         let open = rules::Open {
             settings: true,
             row: true,
