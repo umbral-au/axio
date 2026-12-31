@@ -42,6 +42,9 @@ pub(super) fn in_project(cmd: &Command, p: &Project, row: Option<&(String, bool)
             p.search.results.is_some()
         }
         Command::Chats(chats::Command::LoadSaved(_)) => !p.history.loading,
+        Command::Chats(chats::Command::ChatOrganization) => {
+            !p.history.loading && (p.organized_chats() != 0 || p.organization_unavailable)
+        }
         Command::Chats(chats::Command::Delete) => p.deletable(p.selected).is_ok(),
         Command::Chats(chats::Command::Latest) => {
             chat.transcript.is_some() || !chat.agent.history.is_empty()

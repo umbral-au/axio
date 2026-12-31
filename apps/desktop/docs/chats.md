@@ -668,7 +668,7 @@ and says so, but cannot detect all of them.
 They don't expire. Once a folder has 1,024, the next one replaces the
 oldest choice for a chat that Axio can no longer find, or else for one that
 is only archived. Names and pins of the other chats are never replaced. To
-delete all of them for a project, choose **Settings → Projects → Names and pins…** and
+delete all of them for a project, choose **Delete names and pins…** in Commands and
 **Delete**. Open chats keep theirs until you close the window.
 
 When you open a project, the sidebar shows its open chats, pins, chats

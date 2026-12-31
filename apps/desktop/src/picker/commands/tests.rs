@@ -64,6 +64,10 @@ fn commands_follow_the_open_file_draft_queue_and_saved_chat() {
             .iter()
             .any(|e| e.label == name)
     };
+    assert!(!has(&p, "Names and pins…"));
+    assert!(!has(&p, "Delete names and pins…"));
+    p.organization_unavailable = true;
+    assert!(has(&p, "Delete names and pins…"));
     assert!(has(&p, "Recover draft…"));
     p.chat_mut().note = "check tide".into();
     assert!(!has(&p, "Recover draft…"));
@@ -79,6 +83,7 @@ fn commands_follow_the_open_file_draft_queue_and_saved_chat() {
     p.history.loading = true;
     assert!(!has(&p, "Delete chat…"));
     assert!(!has(&p, "Refresh history"));
+    assert!(!has(&p, "Delete names and pins…"));
 
     p.select("README.md").unwrap();
     p.dock = Some(Dock::Editor);
@@ -456,6 +461,7 @@ fn another_actions_name_never_selects_a_send_delete_or_removal() {
     let root = project::fixture();
     for mut p in [Project::open(&root).unwrap(), running_project(&root)] {
         let running = p.chat().agent.target().is_some();
+        p.organization_unavailable = true;
         p.select("README.md").unwrap();
         p.dock = Some(Dock::Editor);
         for queued in [true, false] {
@@ -494,7 +500,10 @@ fn another_actions_name_never_selects_a_send_delete_or_removal() {
                     Some(Command::Prompt(Prompt::SendQueued) | Command::Worktrees(Tree::Send)) => {
                         "send"
                     }
-                    Some(Command::Files(File::Delete) | Command::Chats(Chat::Delete)) => "delete",
+                    Some(
+                        Command::Files(File::Delete)
+                        | Command::Chats(Chat::Delete | Chat::ChatOrganization),
+                    ) => "delete",
                     Some(
                         Command::Chats(Chat::RemoveProject)
                         | Command::Worktrees(Tree::Remove | Tree::RemoveThis),

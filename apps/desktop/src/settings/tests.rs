@@ -172,6 +172,7 @@ fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
     let mut project = Project::open(&root).unwrap();
     project.select("README.md").unwrap();
     project.dock = Some(Dock::Editor);
+    project.organization_unavailable = true;
     let mut commands = picker::Picker::commands_for(1, &project);
     let mut section = Section::new("Look");
     section.add("Widen sidebar", "", "", Command::Wider);
@@ -200,6 +201,10 @@ fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
         ),
         (
             "Names and pins…",
+            Command::Chats(chats::Command::ChatOrganization),
+        ),
+        (
+            "Delete names and pins…",
             Command::Chats(chats::Command::ChatOrganization),
         ),
         (

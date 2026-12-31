@@ -48,7 +48,7 @@ impl Commands {
             | Command::Chats(Chat::CloseProject)
             | Command::Terminal(terminal::Command::Close(_)) => Icon::Close,
             Command::Files(File::Delete)
-            | Command::Chats(Chat::Delete | Chat::RemoveProject)
+            | Command::Chats(Chat::Delete | Chat::RemoveProject | Chat::ChatOrganization)
             | Command::Worktrees(worktrees::Command::Remove | worktrees::Command::RemoveThis) => {
                 Icon::Trash
             }
@@ -93,6 +93,9 @@ impl Commands {
         let safe = |&(_, i): &(u8, usize)| {
             let entry = &entries[i];
             match entry.command {
+                Command::Chats(chats::Command::ChatOrganization) => {
+                    matches!(word, Some("delete" | "names" | "pins"))
+                }
                 Command::Prompt(prompt::Command::SendQueued)
                 | Command::Worktrees(
                     worktrees::Command::Send
@@ -383,7 +386,7 @@ impl Commands {
                         Command::Prompt(prompt::Command::DraftRecovery),
                     ),
                     (
-                        "Names and pins…",
+                        "Delete names and pins…",
                         "",
                         Command::Chats(chats::Command::ChatOrganization),
                     ),
@@ -749,7 +752,9 @@ impl Rows {
                 | Prompt::FollowUpRecovery,
             )
             | Command::Worktrees(Tree::GetBack | Tree::Remove | Tree::RemoveThis)
-            | Command::Chats(Chat::CloseProject | Chat::RemoveProject | Chat::Delete)
+            | Command::Chats(
+                Chat::CloseProject | Chat::RemoveProject | Chat::Delete | Chat::ChatOrganization,
+            )
             | Command::Files(
                 File::Delete
                 | File::Next

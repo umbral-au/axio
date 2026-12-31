@@ -53,6 +53,9 @@ pub(super) fn check_links(app: &Axio) {
             let offered = match row.command {
                 Command::DefaultText => app.text_size.percent() != 100,
                 Command::ResetLayout => row.value != "Default",
+                Command::Chats(chats::Command::ChatOrganization) => {
+                    !app.project().history.loading && row.value != "None saved"
+                }
                 Command::LargerText | Command::SmallerText => row.enabled,
                 Command::Files(crate::files::Command::ToggleWrap) => {
                     app.project().editing() && !app.project().review && !app.work().expanded
@@ -528,7 +531,6 @@ pub(super) async fn second_presses(handle: WindowHandle<Axio>, cx: &mut AsyncApp
 // up, and moves nobody out of the search.
 pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use crate::runner::{down, up};
-    let label = "Wrap editor lines";
     let act = |cx: &mut AsyncApp, command| {
         handle
             .update(cx, |app, w, cx| {
@@ -542,7 +544,6 @@ pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut Asy
         let time = std::time::Duration::from_millis(ms);
         cx.background_executor().timer(time).await;
     };
-    let wraps = |cx: &mut AsyncApp| !handle.read_with(cx, |app, _| app.unwrapped).unwrap();
     let on_the_row = |cx: &mut AsyncApp| {
         handle
             .update(cx, |app, w, cx| {
@@ -553,15 +554,31 @@ pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut Asy
             .unwrap();
     };
     let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
-    let visit = || Command::Settings(settings::Command::Visit(label.into()));
     for from in ["Commands", "a question", "Activity"] {
+        let label = if from == "Commands" {
+            "Signal background reviews and replies"
+        } else {
+            "Wrap editor lines"
+        };
+        let visit = || Command::Settings(settings::Command::Visit(label.into()));
+        let enabled = |cx: &mut AsyncApp| {
+            handle
+                .read_with(cx, |app, _| {
+                    if from == "Commands" {
+                        !app.quiet
+                    } else {
+                        !app.unwrapped
+                    }
+                })
+                .unwrap()
+        };
         for key in ["enter", "space"] {
             for marked in [true, false] {
                 // Only X11 doesn't mark the repeats.
                 if !marked && !x11 {
                     continue;
                 }
-                let before = wraps(cx);
+                let before = enabled(cx);
                 let mut asked = None;
                 match from {
                     "Commands" => {
@@ -606,13 +623,13 @@ pub(super) async fn held_from_elsewhere(handle: WindowHandle<Axio>, cx: &mut Asy
                 up(handle, cx, key);
                 draw(handle, cx);
                 let what = format!("{key} from {from}, marked {marked}");
-                assert_eq!(wraps(cx), before, "a held {what} changed it");
+                assert_eq!(enabled(cx), before, "a held {what} changed it");
                 on_the_row(cx);
                 for wanted in [!before, before] {
                     pause(cx, 150).await;
                     list_key(handle, cx, key);
                     draw(handle, cx);
-                    assert_eq!(wraps(cx), wanted, "the next was lost after {what}");
+                    assert_eq!(enabled(cx), wanted, "the next was lost after {what}");
                 }
                 list_key(handle, cx, "escape");
             }
