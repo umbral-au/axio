@@ -18,9 +18,10 @@ The list shows what you can do when you open it. For example, **Save all files**
 appears when you have unsaved edits and **Actual size (100%)** appears
 when you change the text size. A shortcut still works when its row is
 hidden. Older names such as “Toggle sidebar” still find the new row.
-To put a send, delete or remove action first, type at least the first
-three letters of its name. You can also find **Delete names and pins…**
-by typing “names” or “pins”.
+Commands can select an action that sends, deletes or removes something
+when you type at least two letters from the start of its name. For **Delete
+names and pins…**, typing the whole word “names” or “pins” also works.
+If no result is selected, press ↓ to choose one before pressing Return.
 
 A click on a result that brings Axio back from another app only shows the
 window. Click it once more to run it. A result that stops something, such as

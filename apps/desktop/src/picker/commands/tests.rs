@@ -545,8 +545,12 @@ fn a_lone_fuzzy_match_cannot_make_return_send_a_follow_up() {
         Command::Prompt(prompt::Command::SendQueued),
     ));
     menu.search("stop");
-    assert!(menu.matches.is_empty());
+    assert_eq!(menu.matches, [0]);
     assert!(menu.choice().is_none());
+    assert_eq!(menu.hints(), (true, None));
+    menu.step(true);
+    assert_eq!(menu.selected, 0);
+    assert_eq!(menu.hints(), (true, Some("↵  Run")));
     menu.search("send");
     assert!(matches!(
         menu.choice(),
@@ -555,7 +559,7 @@ fn a_lone_fuzzy_match_cannot_make_return_send_a_follow_up() {
 }
 
 #[test]
-fn three_letters_of_an_action_select_it_but_fewer_only_show_it() {
+fn action_prefixes_preserve_the_ordinary_order_and_all_matching_rows() {
     let root = project::fixture();
     for state in 0..16 {
         let mut p = Project::open(&root).unwrap();
@@ -595,13 +599,123 @@ fn three_letters_of_an_action_select_it_but_fewer_only_show_it() {
                     offered.iter().all(|i| list.matches.contains(i)),
                     "{query} in {state}"
                 );
-                let first = &list.entries[list.matches[0]];
-                assert_eq!(
-                    target(first),
-                    end >= 3,
+                let first = &list.entries[list.matches[list.selected]];
+                let eligible = match verb {
+                    "names" | "pins" => query == verb,
+                    _ => end >= 2,
+                };
+                assert!(
+                    !target(first) || eligible,
                     "{query} in {state}: {}",
                     first.label
                 );
+                if state == 15 {
+                    let expected = match query {
+                        "s" | "se" => "Search chats",
+                        "d" | "p" => "Draft recovery…",
+                        "r" | "re" => "Review queued follow-ups…",
+                        "n" => "New chat",
+                        "na" => "Narrow sidebar",
+                        "nam" | "name" => "Rename or move file…",
+                        "pi" | "pin" => "Wrap editor lines",
+                        _ => {
+                            assert!(target(first), "{query}: {}", first.label);
+                            continue;
+                        }
+                    };
+                    assert_eq!(first.label, expected, "{query}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_lone_command_waits_for_its_own_word_or_a_deliberate_selection() {
+    use crate::{
+        chats::Command as Chat, files::Command as File, prompt::Command as Prompt,
+        worktrees::Command as Tree,
+    };
+    for (label, action) in [
+        (
+            "Send next queued follow-up",
+            Command::Prompt(Prompt::SendQueued),
+        ),
+        ("Send in a new worktree…", Command::Worktrees(Tree::Send)),
+        ("Remove worktree…", Command::Worktrees(Tree::Remove)),
+        (
+            "Remove this worktree…",
+            Command::Worktrees(Tree::RemoveThis),
+        ),
+        ("Remove project…", Command::Chats(Chat::RemoveProject)),
+        ("Delete file…", Command::Files(File::Delete)),
+        ("Delete chat…", Command::Chats(Chat::Delete)),
+        (
+            "Delete names and pins…",
+            Command::Chats(Chat::ChatOrganization),
+        ),
+    ] {
+        let mut menu = Picker::commands(true);
+        menu.entries = vec![Entry::new(label.into(), "", action)];
+        if label == "Delete names and pins…" {
+            for word in ["names", "pins"] {
+                for end in 1..=word.len() {
+                    menu.search(&word[..end]);
+                    assert_eq!(menu.matches, [0]);
+                    assert_eq!(menu.choice().is_some(), end == word.len());
+                }
+            }
+        }
+        let word = label.split_whitespace().next().unwrap();
+        for end in 1..=word.len() {
+            let query = &word[..end];
+            menu.search(query);
+            assert_eq!(menu.matches, [0], "{query} for {label}");
+            assert_eq!(menu.choice().is_some(), end >= 2, "{query} for {label}");
+            assert_eq!(menu.hints().1.is_some(), end >= 2);
+            menu.step(true);
+            assert_eq!(menu.selected, 0);
+            assert!(menu.choice().is_some());
+        }
+    }
+}
+
+#[test]
+fn name_and_pin_keep_deleting_saved_names_below_other_matches() {
+    let (root, data) = (project::fixture(), project::fixture());
+    let mut project = Project::open(&root).unwrap();
+    project.chat_mut().agent.session = Some("saved".into());
+    project.chat_mut().custom_title = "Harbour".into();
+    project.remember_chat(&data, project.selected, 1).unwrap();
+    assert_eq!(project.organized_chats(), 1);
+    for terminal in [false, true] {
+        let mut menu = Picker::commands_for(1, &project);
+        if terminal {
+            menu.entries.push(Entry::new(
+                "Rename terminal…".into(),
+                "",
+                Command::Terminal(terminal::Command::Rename(1)),
+            ));
+        }
+        for query in ["nam", "name", "pin", "names", "pins"] {
+            menu.search(query);
+            let deletes = |&i: &usize| {
+                matches!(
+                    menu.entries[i].command,
+                    Command::Chats(chats::Command::ChatOrganization)
+                )
+            };
+            assert!(menu.matches.iter().any(deletes));
+            assert_eq!(
+                deletes(&menu.matches[0]),
+                matches!(query, "names" | "pins"),
+                "{query}, terminal {terminal}"
+            );
+            if query == "name" {
+                assert!(matches!(
+                    menu.choice(),
+                    Some(Command::Chats(chats::Command::Rename))
+                ));
             }
         }
     }

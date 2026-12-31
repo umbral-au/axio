@@ -20,6 +20,11 @@ impl List for Commands {
         (8, "Search commands")
     }
 
+    fn count(&self, rows: &Rows, _: &Axio) -> Option<Cow<'static, str>> {
+        (!rows.matches.is_empty() && rows.selected == rows.matches.len())
+            .then_some("Select a command".into())
+    }
+
     fn returns(&self) -> Option<&'static str> {
         Some("↵  Run")
     }
@@ -85,35 +90,35 @@ impl Commands {
     }
 
     // A fuzzy match can make “stop” find “Send next queued follow-up”.
-    // Keep the best ordinary match until the first word identifies an action.
-    pub(super) fn select_first(hits: &mut Vec<(u8, usize)>, entries: &[Entry], query: &str) {
+    // Skip unsafe defaults without changing the rank of eligible matches.
+    pub(super) fn select_first(hits: &mut [(u8, usize)], entries: &[Entry], query: &str) -> bool {
         let word = query.split_whitespace().next().unwrap_or_default();
-        let mut first = None;
-        for (at, &(_, i)) in hits.iter().enumerate() {
-            let names: &[&str] = match entries[i].command {
-                Command::Chats(chats::Command::ChatOrganization) => &["delete", "names", "pins"],
+        let first = hits.iter().position(|&(_, i)| {
+            let entry = &entries[i];
+            match entry.command {
+                Command::Chats(chats::Command::ChatOrganization)
+                    if matches!(word, "names" | "pins") =>
+                {
+                    true
+                }
                 Command::Prompt(prompt::Command::SendQueued)
-                | Command::Worktrees(worktrees::Command::Send) => &["send"],
-                Command::Worktrees(worktrees::Command::Remove | worktrees::Command::RemoveThis)
-                | Command::Chats(chats::Command::RemoveProject) => &["remove"],
-                Command::Files(files::Command::Delete) | Command::Chats(chats::Command::Delete) => {
-                    &["delete"]
-                }
-                _ => {
-                    first.get_or_insert(at);
-                    continue;
-                }
-            };
-            if word.len() >= 3 && names.iter().any(|name| name.starts_with(word)) {
-                first = Some(at);
-                break;
+                | Command::Worktrees(
+                    worktrees::Command::Send
+                    | worktrees::Command::Remove
+                    | worktrees::Command::RemoveThis,
+                )
+                | Command::Files(files::Command::Delete)
+                | Command::Chats(
+                    chats::Command::Delete
+                    | chats::Command::RemoveProject
+                    | chats::Command::ChatOrganization,
+                ) => word.len() >= 2 && entry.searchable.starts_with(word),
+                _ => true,
             }
-        }
-        if let Some(first) = first {
-            hits[..=first].rotate_right(1);
-        } else {
-            hits.clear();
-        }
+        });
+        let Some(first) = first else { return false };
+        hits[..=first].rotate_right(1);
+        true
     }
 
     pub(super) fn rank(entry: &Entry, query: &str) -> Option<u8> {

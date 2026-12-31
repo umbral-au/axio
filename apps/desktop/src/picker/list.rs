@@ -230,6 +230,9 @@ impl Picker {
     pub(crate) fn hints(&self) -> (bool, Option<&'static str>) {
         let value = self.list().value_field();
         let select = self.matches.len() > usize::from(value);
+        if self.shown::<Commands>().is_some() && self.selected == self.matches.len() {
+            return (select, None);
+        }
         let enter = if value || select {
             self.list().returns()
         } else {

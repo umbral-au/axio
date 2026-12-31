@@ -41,8 +41,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   resetting settings asks first. [Command tests](../../../apps/desktop/src/picker/commands/tests.rs)
   check names, icons, availability and search results with and without a
   running turn and queued messages. They check each prefix of send, delete,
-  remove, names and pins. The first three letters can select that action.
-  Searching for a different action keeps those rows out of first place. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
+  remove, names and pins. Two initial letters of the verb or the whole
+  word “names” or “pins” let the usual order decide. When no match can
+  be selected safely, Return waits for a selection. The [Stop trial](../../../apps/desktop/tests/window/stopping.rs)
   checks a held Return, the question and cancelling it. The [table trial](../../../apps/desktop/tests/window/settings_page.rs)
   matches each row to search and Commands and checks its spoken label.
   The [window trial](../../../apps/desktop/tests/window/reopen.rs) checks
