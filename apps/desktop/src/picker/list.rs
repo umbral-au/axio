@@ -197,10 +197,25 @@ impl Picker {
         self.early.read();
     }
 
-    /// Shows other rows in the same list, for the text in its field.
-    pub fn show_others(&mut self, rows: Rows, text: &str, _revision: u64) {
+    /// Shows other rows in the same list, for the text in its field. The chosen
+    /// row stays chosen. If it is gone, Return waits again, since the next one
+    /// can still be meant for it.
+    pub fn show_others(&mut self, rows: Rows, text: &str, revision: u64) {
+        // The list can be behind its field.
+        self.search(text);
+        let label = |rows: &Rows, at: usize| {
+            let entry = *rows.matches.get(at)?;
+            Some(rows.entries[entry].label.clone())
+        };
+        let (chosen, moved) = (label(self, self.selected), self.moved);
         self.rows = rows;
         self.search(text);
+        let place = (0..self.matches.len()).find(|&at| label(self, at) == chosen);
+        match place {
+            Some(place) if moved => self.keep(place),
+            Some(place) => self.selected = place,
+            None => self.early = Early::new(Lifts::Nothing, revision),
+        }
     }
 
     /// Goes into every frame that shows it.
