@@ -50,7 +50,7 @@ Without a session bus the rows read **Not available**, as they do on a Mac
 if Axio does not run as an app.
 
 On Windows, Axio can't show notifications yet. You can't switch one on
-there, and the rows are grey and always read **Not available**.
+there. The rows are grey, read **Not available** and say why.
 
 Axio has to be open. Nothing is shown for agents that work on after you
 close it. With all three off, Axio looks at no chat for this and asks the

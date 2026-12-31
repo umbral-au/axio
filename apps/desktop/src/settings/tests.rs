@@ -332,6 +332,9 @@ fn a_row_for_notifications_looks_like_what_a_press_does_now() {
             assert_eq!(looks, (form, on, enabled), "{stands:?}");
             assert_eq!(row.words(), Some("Its words"));
             assert_eq!(row.label, Kind::row(kind));
+            // Nobody can press it to hear why.
+            let why = notify::Heard::Unavailable.says();
+            assert_eq!(row.note == why, stands == Stands::Never);
         }
     }
 }

@@ -231,7 +231,7 @@ impl Section {
             Stands::Switch(_) => {}
             Stands::Open => (row.form, row.on) = (Form::Value, None),
             Stands::Elsewhere => (row.form, row.on) = (Form::Door, None),
-            Stands::Never => row.enabled = false,
+            Stands::Never => (row.enabled, row.note) = (false, notify::Heard::Unavailable.says()),
         }
     }
 

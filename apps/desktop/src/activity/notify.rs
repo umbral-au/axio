@@ -112,7 +112,7 @@ pub enum Heard {
 }
 
 impl Heard {
-    fn says(self) -> &'static str {
+    pub fn says(self) -> &'static str {
         match self {
             Self::Asks => "Answer the question from macOS.",
             // Nobody says there whether anything shows them.
