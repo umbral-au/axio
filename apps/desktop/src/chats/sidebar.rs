@@ -638,6 +638,9 @@ impl Axio {
                 .mt(px(10.)),
             );
         }
+        if !found && query.is_empty() && !self.archived {
+            items.info(muted("No projects open").ml(px(10.)).mt(px(4.)));
+        }
         if query.is_empty()
             && !self.archived
             && self

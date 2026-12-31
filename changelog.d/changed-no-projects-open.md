@@ -1,0 +1,1 @@
+- Without an open project the [sidebar](apps/desktop/README.md) says so below Projects.
