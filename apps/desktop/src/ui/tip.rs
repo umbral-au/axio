@@ -143,13 +143,15 @@ impl Render for Tip {
             .children(keys.map(|(_, keys)| keys));
         #[cfg(feature = "navigation-trial")]
         let words = words.on_children_prepainted(runner::watch("tip".into()));
-        // GPUI puts a tip at the pointer, over the control.
+        // GPUI puts a tip at the pointer, over the control. Above it, a tip leaves the line below the
+        // message box free, which says whether Axio asks before it sends. At the top edge of the window
+        // GPUI moves it below.
         div().when(!quiet, |tip| {
             tip.child(
                 anchored()
-                    .attach(self.at.get(), Anchor::BottomCenter)
-                    .anchor(Anchor::TopCenter)
-                    .offset(point(px(0.), px(6.)))
+                    .attach(self.at.get(), Anchor::TopCenter)
+                    .anchor(Anchor::BottomCenter)
+                    .offset(point(px(0.), px(-6.)))
                     .snap_to_window_with_margin(px(8.))
                     .child(words),
             )

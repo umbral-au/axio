@@ -158,6 +158,9 @@ async fn buttons(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     for (chat, id) in [(0, "send-empty"), (1, "send")] {
         act(handle, cx, Command::Chats(chats::Command::Show(1, chat)));
         says(handle, cx, id, both, None).await;
+        // The line below the box says whether Axio asks before it sends.
+        let (tip, send) = (place(handle, cx, "tip"), place(handle, cx, id));
+        assert!(tip.bottom() < send.top(), "{id}: {tip:?}, {send:?}");
     }
     draft(cx, "");
     handle
