@@ -87,7 +87,7 @@ fn by_reader(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: Point<Pixels>) {
         .unwrap();
 }
 
-fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
+pub(super) fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
     let keystroke = gpui::Keystroke::parse("enter").unwrap();
     let event = if down {
         PlatformInput::KeyDown(gpui::KeyDownEvent {

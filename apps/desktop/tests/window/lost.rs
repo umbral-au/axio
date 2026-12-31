@@ -2,19 +2,20 @@
 //! place, so no shell gets the keyboard, and a file only if the control belonged
 //! to it. A click leaves it where it was. The end lists all that went wrong.
 use super::interaction::{Answer, answered, draw};
-use super::keyboard::{Kept, settled};
+use super::keyboard::{Kept, asked, command, enter, settled, walk};
 use super::names::in_field;
 use super::stopping::{shut, to_box, to_file, to_shell, types};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key};
 use crate::keys::hint;
 use crate::project::{Dock, FollowUp};
-use crate::runner::stand_in::{act, mouse, until};
-use crate::runner::{drawn, press};
+use crate::runner::stand_in::{Turn, act, mouse, ready, until};
+use crate::runner::{as_a_person, came_up, drawn, press};
 use crate::saved::Part;
 use crate::work::queue::Flow;
 use crate::{changes, chats, decision, files, find, settings, terminal};
 use gpui::{Context, Window, point, px};
-use std::time::Duration;
+use serde_json::json;
+use std::time::{Duration, Instant};
 
 const SIDEBAR: &str = hint("cmd-b", "ctrl-b");
 const LINE: &str = "echo ebb-tide";
@@ -472,6 +473,69 @@ impl Lost {
         }
     }
 
+    /// Return is down on the button that runs a command, and the mouse goes down
+    /// somewhere else. That leaves the keyboard there now, but letting go of the
+    /// key is no answer any more. The next whole press is one.
+    async fn on_an_answer(&mut self, cx: &mut AsyncApp) {
+        shut(self.handle, cx).await;
+        let mut turn = Turn::new(self.handle, "review", cx);
+        for (number, button) in [(1, "copy-id"), (2, "dismiss"), (3, "hide")] {
+            turn.says(command(number));
+            until(self.handle, cx, "the command", asked(Some(number))).await;
+            let on_it = |app: &mut Axio, w: &mut Window, cx: &mut Context<Axio>| {
+                app.card.buttons.contains_focused(w, cx)
+            };
+            for tries in 1.. {
+                self.update(cx, |app, _, cx| {
+                    app.layout.sidebar = true;
+                    app.manage = button == "copy-id";
+                    if button == "dismiss" {
+                        app.fail("Synthetic problem");
+                    }
+                    cx.notify();
+                });
+                walk(self.handle, cx, 3);
+                ready(self.handle, cx).await;
+                let at = drawn(self.handle, cx, &button.into()).expect(button);
+                as_a_person("enter");
+                let start = Instant::now();
+                enter(self.handle, cx, true);
+                if button == "copy-id" {
+                    // It comes up beside the button, so nothing is copied.
+                    let beside = at.center() - point(px(0.), px(200.));
+                    mouse(self.handle, cx, at.center(), true, 1);
+                    mouse(self.handle, cx, beside, false, 1);
+                    draw(self.handle, cx);
+                } else {
+                    press(self.handle, cx, button);
+                }
+                assert!(self.update(cx, on_it), "{button} took the keyboard");
+                enter(self.handle, cx, false);
+                came_up("enter");
+                // A longer press is none in any case.
+                if start.elapsed() < Duration::from_millis(350) {
+                    break;
+                }
+                assert!(tries < 5, "this computer is too slow for a short press");
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(30))
+                .await;
+            let what = format!("Return let go after a press on {button}");
+            self.expect(what, turn.answer(number), None);
+            if turn.answer(number).is_none() {
+                ready(self.handle, cx).await;
+                assert!(self.update(cx, on_it), "{button}: the keyboard went");
+                list_key(self.handle, cx, "enter");
+            }
+            until(self.handle, cx, "the answer", asked(None)).await;
+            let yes = json!({"request":number,"allow":true});
+            assert_eq!(turn.answer(number), Some(yes));
+        }
+        self.update(cx, |app, _, _| app.layout.sidebar = true);
+        turn.leave(self.handle, cx);
+    }
+
     /// Find and the tabs belong to the file, so it keeps the keyboard.
     async fn in_the_file(&mut self, cx: &mut AsyncApp) {
         for way in ["escape", "Wider", "a tab"] {
@@ -559,6 +623,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     lost.dismissed(cx).await;
     lost.no_line(cx).await;
     lost.presses(cx).await;
+    lost.on_an_answer(cx).await;
     shut(handle, cx).await;
     assert!(lost.wrong.is_empty(), "wrong: {:#?}", lost.wrong);
     eprintln!("Lost keyboard passed.");
