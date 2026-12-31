@@ -169,10 +169,12 @@ nothing, unless that key came up in the window first or another one shows
 that it is new, such as a letter or Tab. X11 does not mark a key that was
 held since another window. The other systems do, so there that ends after
 three seconds. X11 also has one name for Return and the number pad's Enter.
-If both were down, the one that is left can pass for a new press, so it
-answers nothing. Each request has a button of its own that takes no press
-before then, so a press that began earlier ends nowhere, and a held key
-does not count. The CLI checks the rules before asking and rechecks the path and file snapshot
+If both were down, the one that is left can pass for a new press, so none
+answers for 0.7 seconds after the second went down. With a repeat delay of
+0.7 seconds or more, the first repeat after that still can. Each request
+has a button of its own that takes no press before its time has passed, so a
+press that began earlier ends nowhere, and a held key does not count. The CLI
+checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
