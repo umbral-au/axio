@@ -916,8 +916,115 @@ async fn wrong_clicks(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     click(handle, cx, at, 1);
     assert!(!is(handle, cx, works), "the click did not stop it");
-    told(handle, cx, "Stopping this turn. What it has done stays.");
+    told(handle, cx, STOPPING);
     clean(handle, cx, Some(turn)).await;
+}
+
+const STOPPING: &str = "Stopping this turn. What it has done stays.";
+
+// The words about a stop go once its turn is over, wherever that is by then.
+// Whatever Axio said since stays, and another turn neither keeps them nor
+// brings them back.
+async fn words_go_with_the_turn(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let stop = |cx: &mut AsyncApp| {
+        act(handle, cx, Command::Turns(turns::Command::StopNow));
+        told(handle, cx, STOPPING);
+    };
+    let turn = begins(handle, cx).await;
+    stop(cx);
+    wait(cx, 200).await;
+    told(handle, cx, STOPPING);
+    ends(handle, cx, turn).await;
+    told(handle, cx, "");
+
+    const COPIED: &str = "Reply copied";
+    const PROBLEM: &str = "Could not reload.";
+    let problem = |app: &Axio| app.notice.problem.clone();
+    let turn = begins(handle, cx).await;
+    stop(cx);
+    handle.update(cx, |app, _, _| app.tell(COPIED)).unwrap();
+    ends(handle, cx, turn).await;
+    told(handle, cx, COPIED);
+    let turn = begins(handle, cx).await;
+    handle.update(cx, |app, _, _| app.fail(PROBLEM)).unwrap();
+    stop(cx);
+    ends(handle, cx, turn).await;
+    told(handle, cx, "");
+    assert_eq!(is(handle, cx, problem).as_deref(), Some(PROBLEM));
+    act(handle, cx, Command::Dismiss);
+
+    // The next turn runs before the app looks again.
+    let turn = begins(handle, cx).await;
+    let first = is(handle, cx, target);
+    stop(cx);
+    over_at_once(handle, cx, turn);
+    let turn = Turn::new(handle, "review", cx);
+    told(handle, cx, STOPPING);
+    wait(cx, 200).await;
+    assert!(is(handle, cx, works) && is(handle, cx, target) != first);
+    told(handle, cx, "");
+    ends(handle, cx, turn).await;
+    told(handle, cx, "");
+
+    // Another chat came to the front without anybody's doing.
+    let turn = begins(handle, cx).await;
+    stop(cx);
+    let from = handle
+        .update(cx, |app, _, _| {
+            let p = app.project_mut();
+            let from = p.selected;
+            p.new_chat();
+            from
+        })
+        .unwrap();
+    assert!(!is(handle, cx, runs));
+    wait(cx, 200).await;
+    told(handle, cx, STOPPING);
+    ends(handle, cx, turn).await;
+    told(handle, cx, "");
+    handle
+        .update(cx, |app, _, _| app.project_mut().choose_chat(from))
+        .unwrap();
+
+    // The project closed, and the turn is only in the list of those elsewhere.
+    let turn = begins(handle, cx).await;
+    stop(cx);
+    handle
+        .update(cx, |app, _, _| {
+            let root = app.project().root.clone();
+            let chat = std::mem::take(app.project_mut().chat_mut());
+            app.returned.push(crate::meanwhile::Returned {
+                root,
+                linked: None,
+                chat,
+            });
+        })
+        .unwrap();
+    wait(cx, 200).await;
+    told(handle, cx, STOPPING);
+    ends(handle, cx, turn).await;
+    told(handle, cx, "");
+    handle.update(cx, |app, _, _| app.returned.clear()).unwrap();
+    clean(handle, cx, None).await;
+}
+
+/// The turn is over, and the app has read that but not looked around since.
+fn over_at_once(handle: WindowHandle<Axio>, cx: &mut AsyncApp, mut turn: Turn) {
+    turn.says(json!({"type":"turn.ended","outcome":"completed"}));
+    turn.engine.unlock().unwrap();
+    let folder = turn.dir.clone();
+    drop(turn);
+    let end = Instant::now() + Duration::from_secs(8);
+    while !handle
+        .update(cx, |app, _, _| {
+            app.project_mut().chat_mut().agent.pump();
+            !runs(app) && !folder.exists()
+        })
+        .unwrap()
+    {
+        assert!(Instant::now() < end, "the turn did not end");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// Goes on clicking after one click, in the end with both buttons at once. The
@@ -1268,6 +1375,7 @@ pub async fn run(handle: WindowHandle<Axio>, target: gpui::Size<gpui::Pixels>, c
     took("a held key, and what asks");
     keyboard(handle, cx).await;
     wrong_clicks(handle, cx).await;
+    words_go_with_the_turn(handle, cx).await;
     clicks_on_a_card(handle, cx).await;
     clicks_on_a_row(handle, target, cx).await;
     took("clicks on a turn that is made up");

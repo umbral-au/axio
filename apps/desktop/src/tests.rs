@@ -29,6 +29,38 @@ fn errors_stay_until_dismissed_and_confirmations_clear_themselves() {
 }
 
 #[test]
+fn words_about_a_stop_go_with_their_turn_and_nothing_else_does() {
+    const STOPPING: &str = "Stopping this turn.";
+    let stops = |turn| {
+        let mut notice = Notice::default();
+        notice.failure("Could not reload.".into());
+        notice.confirm(STOPPING.into());
+        notice.stopping = Some(turn);
+        notice
+    };
+    let mut notice = stops(7);
+    assert!(!notice.turn_over(|turn| turn == 7));
+    assert_eq!(notice.text, STOPPING);
+    // The next turn is not the one that stops.
+    assert!(notice.turn_over(|turn| turn == 8));
+    assert!(notice.text.is_empty());
+    assert_eq!(notice.problem.as_deref(), Some("Could not reload."));
+    assert!(!notice.turn_over(|_| false), "it goes only once");
+
+    // Something else was said since, even in the same words.
+    for later in ["Reply copied", STOPPING] {
+        let mut notice = stops(7);
+        notice.confirm(later.into());
+        assert!(!notice.turn_over(|_| false));
+        assert_eq!(notice.text, later);
+    }
+    let mut notice = stops(7);
+    notice.failure("Could not save.".into());
+    assert!(!notice.turn_over(|_| false));
+    assert_eq!(notice.problem.as_deref(), Some("Could not save."));
+}
+
+#[test]
 fn copied_clears_with_the_confirmation() {
     let copied = |link: &str| Some(Copied::new((1, 0), link.into(), None, &[]));
     let mut notice = Notice::default();

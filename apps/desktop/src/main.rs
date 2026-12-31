@@ -29,6 +29,7 @@ mod layout;
 mod markdown;
 mod meanwhile;
 mod models;
+mod notice;
 mod page;
 mod picker;
 mod pictures;
@@ -69,6 +70,7 @@ use gpui::{
     QuitMode, Window, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
 use models::{agents, choice};
+use notice::Notice;
 use project::{Dock, Project};
 use settings::{api_key, sign_in};
 use std::path::{Path, PathBuf};
@@ -219,31 +221,6 @@ impl Command {
 enum Field {
     Search,
     Rename,
-}
-
-#[derive(Default)]
-struct Notice {
-    text: String,
-    problem: Option<String>,
-    copied: Option<ui::messages::Copied>,
-    offers: bool,
-}
-impl Notice {
-    // Typing and each action clear a confirmation. An error stays until the
-    // user dismisses it, so it can still be read.
-    fn settle(&mut self) {
-        self.text.clear();
-        self.copied = None;
-        self.offers = false;
-    }
-    fn confirm(&mut self, text: String) {
-        self.settle();
-        self.text = text;
-    }
-    fn failure(&mut self, text: String) {
-        self.settle();
-        self.problem = Some(text);
-    }
 }
 
 struct Axio {
