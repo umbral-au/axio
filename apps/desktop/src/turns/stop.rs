@@ -267,7 +267,19 @@ impl Axio {
     pub(super) fn stop_now(&mut self, turn: u64, window: &Window) {
         if !self.decision_pending(window) && self.stop_turn(turn) {
             self.tell("Stopping this turn. What it has done stays.");
+            self.notice.stopping = Some(turn);
         }
+    }
+
+    /// Takes back what a click on Stop said once that turn is over, wherever its
+    /// chat is by then.
+    pub fn stop_is_over(&mut self) -> bool {
+        let runs: Vec<_> = self
+            .chats()
+            .filter(|chat| chat.agent.running())
+            .map(|chat| chat.agent.latest_id)
+            .collect();
+        self.notice.turn_over(|turn| runs.contains(&turn))
     }
 }
 

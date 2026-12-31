@@ -31,6 +31,8 @@ impl Copied {
 pub(super) struct Said {
     pub(super) problem: Option<Stateful<Div>>,
     pub(super) notice: Option<Stateful<Div>>,
+    /// The most that both take together.
+    pub(super) height: gpui::Pixels,
 }
 
 impl Axio {
@@ -170,6 +172,15 @@ impl Axio {
                     cx,
                 ))
         });
-        Said { problem, notice }
+        let height = fit.said(Rows {
+            problem: problem.is_some(),
+            notice: show_notice,
+            ..Default::default()
+        });
+        Said {
+            problem,
+            notice,
+            height,
+        }
     }
 }

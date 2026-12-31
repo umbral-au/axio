@@ -374,7 +374,8 @@ to itself until the engine exits. You can type a follow-up while waiting.
 **View run** returns to the only running chat. With two turns running,
 use **Activity** to choose one.
 Click **Stop** to end that turn at once. The partial reply stays, and so
-does everything the turn has done. A click counts once **Stop** has been
+does everything the turn has done. Axio says that the turn is stopping
+until it has stopped. A click counts once **Stop** has been
 there for a moment, and not if it goes on from one on **Send**. So a double
 click there does not end the turn it started. The click that brings Axio to
 the front counts too, if that turn still runs. A click on **Send** counts
@@ -596,7 +597,9 @@ While you read a chat, confirmations appear in its header and clear at
 your next action. One that doesn’t fit there, such as a long sentence in
 a narrow window or with large text, gets its own row above the message
 box. Errors stay above the message box until you choose **Dismiss**. A
-confirmation in the header leaves an open question where it is.
+confirmation in the header leaves an open question where it is. In an
+empty chat the greeting makes way for these messages. In a small window
+or with large text it can lose its logo or go altogether.
 
 ## Move a draft to another chat
 
@@ -653,7 +656,9 @@ or across a page break
 may have no selectable match. Closing the search drops the excerpts.
 
 Use the title menu to pin, rename or archive a chat. Clear a custom
-name and choose **Reset** to use the original title again. Choose a row
+name and choose **Reset** to use the original title again. If Axio can't
+use a name, it says why until you save another one, cancel or go
+somewhere else. Choose a row
 in **Archived chats** to restore it. Archiving leaves the saved session
 intact. To remove it from your device, [delete the chat](#delete-a-chat).
 

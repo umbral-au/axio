@@ -1251,15 +1251,18 @@ pub fn measure_said(items: Rects, _: &mut gpui::Window, _: &mut gpui::App) {
     SAID.set(items);
 }
 
+/// The parts of the composer and the messages above it.
+pub fn composer_and_said(handle: WindowHandle<Axio>, cx: &mut AsyncApp) -> (Rects, Rects) {
+    SAID.take();
+    COMPOSER.take();
+    draw(handle, cx);
+    (COMPOSER.take(), SAID.take())
+}
+
 // A message leaves the composer where it was, so a second press lands on the
 // button that the first one was for.
 fn messages_move_nothing(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
-    let place = |cx: &mut AsyncApp| {
-        SAID.take();
-        COMPOSER.take();
-        draw(handle, cx);
-        (COMPOSER.take(), SAID.take())
-    };
+    let place = |cx: &mut AsyncApp| composer_and_said(handle, cx);
     let sidebar = handle
         .update(cx, |app, w, _| {
             let home = std::path::PathBuf::from(std::env::var_os("AXIO_DIR").unwrap());

@@ -401,6 +401,7 @@ impl Axio {
             return;
         }
         self.end_message_search();
+        self.close_field();
         self.layout.sidebar = true;
         self.input = Some(field);
         let text = if field == Field::Rename {
@@ -423,7 +424,7 @@ impl Axio {
     }
     pub fn cancel_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_message_search();
-        self.input = None;
+        self.close_field();
         if self.page.is_none() && self.work().expanded {
             // The next Return would run what waits in the shell.
             window.focus(&self.focus, cx);

@@ -268,6 +268,7 @@ impl Axio {
                         signal |= attention::needed(active, before, turn.chat.waiting());
                     }
                     redraw |= app.heard();
+                    redraw |= app.stop_is_over();
                     redraw |= app
                         .asked
                         .as_mut()

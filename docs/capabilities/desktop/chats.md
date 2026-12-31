@@ -46,6 +46,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       when one is damaged and offer a retry when the list fails.
       Show progress for slow reads, allow a refresh and reload a page
       displaced by deletion once the outcome is known.
+      Say why a name can't be used while its field is open, and no longer.
+- **Verification for a name that can't be used in 23.** The [trial of chat
+  names](../../../apps/desktop/tests/window/chat_names.rs) tries one that is
+  too long, then saves another one, cancels, starts a search and opens
+  another chat, a new one and the scratchpad. An error about something else
+  stays.
 
 - **38.** Resume each project's saved chat without displacing new drafts.
       Identify recovered follow-ups waiting for a saved chat. Reopen
@@ -141,7 +147,9 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
       longer prompt or a pane beside the chat moves neither the prompt's
       buttons nor the end of the chat, and a row read further up stays on
       screen. A file opened in Changes stays under the pointer although
-      the one above it closes. Say to the person, not to the model, why a
+      the one above it closes. In an empty chat show the logo whole or not
+      at all, and no message or message box on top of the greeting. Say to
+      the person, not to the model, why a
       step was blocked, and offer to change what a **Read only** chat may
       do. Find projects, chats and settings in Commands.
 - **Verification for 70.** The [reading trial](../../../apps/desktop/tests/window/reading.rs)
@@ -159,7 +167,10 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   that only the pressed Copy link changes and the text stays put. The
   [interaction trial](../../../apps/desktop/tests/window/interaction.rs) measures
   the buttons with and without messages and presses the empty part of the
-  prompt box. The [window trial](../../../apps/desktop/tests/window/changes.rs)
+  prompt box. The [trial of an empty
+  chat](../../../apps/desktop/tests/window/empty_chat.rs) measures the logo,
+  the title, the hint and messages at 730 × 470 and 1,024 × 720 pixels, also
+  beside a file, with text at 100 and 150 %. The [window trial](../../../apps/desktop/tests/window/changes.rs)
   opens one long file after another. [Agent tests](../../../apps/desktop/src/agent/tests.rs)
   cover blocked steps and [command tests](../../../apps/desktop/src/picker/commands.rs) what
   Commands finds.
