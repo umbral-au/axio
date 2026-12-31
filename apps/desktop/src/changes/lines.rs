@@ -84,6 +84,9 @@ impl Axio {
         };
         if !self.project().has_changed_lines() {
             self.tell("Open Changes and select a comparison with added lines first.");
+            if let Some(handle) = back.restore {
+                window.focus(&handle, cx);
+            }
             return;
         }
         self.show_list(Lines, "", back, window, cx);
