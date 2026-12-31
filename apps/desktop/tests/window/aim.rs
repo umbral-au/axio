@@ -119,6 +119,8 @@ impl Aim {
                 "conversation"
             } else if app.editor.focused(w, cx) {
                 "message box"
+            } else if app.focus.is_focused(w) {
+                "window"
             } else {
                 "elsewhere"
             }
@@ -326,6 +328,41 @@ impl Aim {
         self.update(cx, |app, _, _| app.manage = false);
     }
 
+    /// Without a message no conversation is drawn that could take the keyboard,
+    /// and the message box would send with the next Return.
+    async fn empty_chat(&mut self, cx: &mut AsyncApp) {
+        act(self.handle, cx, Command::Chats(chats::Command::New));
+        self.draft("Low tide", cx);
+        self.update(cx, |app, w, cx| app.focus_editor(w, cx));
+        paste(self.handle, cx, vec![picture(png(64, 32))]);
+        waiting(self.handle, cx, 1).await;
+        let at = self.at(("remove-picture", 0_usize), cx).center();
+        self.click(at, cx);
+        self.draw(cx);
+        let has = self.keyboard(cx);
+        let what = format!("Remove in an empty chat: the {has} has the keyboard");
+        self.expect(&what, has == "window");
+        for when in ["at once", "after a while"] {
+            if when != "at once" {
+                self.wait(800, cx).await;
+            }
+            list_key(self.handle, cx, "enter");
+            let same = self.update(cx, |app, _, _| {
+                app.editor.text() == "Low tide" && app.project().chat().pictures.len() == 1
+            });
+            let kept = !self.sent(cx) && same;
+            self.expect(
+                &format!("Remove in an empty chat, then Return {when}"),
+                kept,
+            );
+        }
+        look();
+        self.click(at, cx);
+        self.draw(cx);
+        let went = self.update(cx, |app, _, _| app.project().chat().pictures.is_empty());
+        self.expect("Remove in an empty chat", went);
+    }
+
     /// The same button for the same chat keeps its time.
     fn send_next(&mut self, turn: &Turn, cx: &mut AsyncApp) {
         assert!(turn.dir.is_dir());
@@ -454,6 +491,33 @@ impl Aim {
         self.click_to_front(at, cx);
         let declined = turn.answer(4).is_some();
         self.expect("Decline with the click that shows the window", declined);
+    }
+
+    /// Return is down on Run once, which keeps the keyboard, and would run the
+    /// command when it comes up.
+    async fn run_once(&mut self, turn: &mut Turn, cx: &mut AsyncApp) {
+        let run = self.update(cx, |app, _, _| app.project().chat().agent.target());
+        turn.says(command(5));
+        until(self.handle, cx, "the command", asked(Some(5))).await;
+        ready(self.handle, cx).await;
+        walk(self.handle, cx, 3);
+        let at = self.at(named("decline", run.unwrap(), 5), cx).center();
+        look();
+        let start = Instant::now();
+        enter(self.handle, cx, true);
+        for down in [true, false] {
+            self.mouse(MouseButton::Right, at, down, cx);
+        }
+        enter(self.handle, cx, false);
+        eprintln!("Return was down for {:?}", start.elapsed());
+        let kept = turn.answer(5).is_none();
+        self.expect("The right button on Decline, with Return on Run once", kept);
+        self.wait(800, cx).await;
+        for down in [true, false] {
+            enter(self.handle, cx, down);
+        }
+        let runs = turn.answer(5).is_some_and(|answer| answer["allow"] == true);
+        self.expect("Return on Run once", runs);
     }
 
     /// Another open file is under the same Save.
@@ -588,6 +652,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     aim.both_buttons(cx);
     aim.other_chat(cx);
     aim.moves(cx);
+    aim.empty_chat(cx).await;
     aim.save(cx).await;
     aim.replace_all(cx);
     aim.pictures(cx).await;
@@ -595,6 +660,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     aim.send_next(&turn, cx);
     aim.return_held(&mut turn, cx).await;
     aim.decline(&mut turn, cx).await;
+    aim.run_once(&mut turn, cx).await;
     turn.leave(handle, cx);
     assert!(aim.wrong.is_empty(), "wrong: {:#?}", aim.wrong);
     eprintln!("Aim passed.");
