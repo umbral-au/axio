@@ -86,19 +86,19 @@ the button only moves, each point keeps the time since when it has been on the
 button without a break. `button_in` hands a button whose command `acts` to
 `follow`, which asks the note at each press, so every one made there follows
 the rule and the others get none of it. A press that comes too early, of any
-mouse button, gives the keyboard to the conversation instead of the button. A
-later one of another button than the left leaves the keyboard where it was. A
-key makes a click without a press of the mouse and is not asked. The press of
-a screen reader counts at once, since `for_readers` says whose it is.
-`button_in` asks for the mark while the window is drawn, when it can't read
-what is open. So `acts` must not depend on that. What does is left to the
-note: Save on the scratchpad only asks where to, so there is none. Time counts
-here and not frames, since nothing tells when a frame is on the screen, and a
-hidden window may get none. The time also runs while the window is behind
-another one, so what changed there would count as seen. That is one more
-reason why the press that brings the window to the front does nothing else on
-them. `only_shows` in the same file leaves out Decline and what `stops`
-something.
+mouse button, gives the keyboard to the conversation instead of the button,
+also from one in `leaves_keyboard`. A later one of another button than the
+left leaves the keyboard where it was. A key makes a click without a press of
+the mouse and is not asked. The press of a screen reader counts at once, since
+`for_readers` says whose it is. `button_in` asks for the mark while the window
+is drawn, when it can't read what is open. So `acts` must not depend on that.
+The note can: Save on the scratchpad only asks where to, so there is none.
+Time counts here and not frames, since nothing tells when a frame is on the
+screen, and a hidden window may get none. The time also runs while the window
+is behind another one, so what changed there would count as seen. That is one
+more reason why the press that brings the window to the front does nothing
+else on them. `only_shows` in the same file leaves out Decline and what
+`stops` something.
 
 ## How a command runs
 
