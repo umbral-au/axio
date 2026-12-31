@@ -24,10 +24,12 @@ Changes keeps it in its own pane. After every other control it goes to the
 conversation, or to the window’s own container if none is on screen, and
 never into a shell.
 
-By then GPUI can’t tell any more where the control was. So `note_pane` runs
-at the start of every `render`, while the last frame still counts, and
-notes whether the keyboard is in the pane beside the chat. A control that no
-frame ever had counts as outside of it.
+So `note_pane` runs at the start of every `render`, while the last frame still
+counts, and notes whether the keyboard is in the pane beside the chat. A control
+that no frame ever had counts as outside of it. GPUI’s own
+`focus_lost_restore_target` isn’t enough for this, because after a move to such a
+control it still goes by the control before, and it says nothing about the
+project.
 
 A press of the mouse takes the keyboard before the click counts. A button
 that goes away with its own click is wrapped in `leaves_keyboard`, from

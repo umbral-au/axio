@@ -209,14 +209,15 @@ a terminal that is still open, and only then the window. When the side
 pane fills a narrow workspace, hiding the terminal returns keyboard
 focus to that pane. With no file open, ⇧⌘E opens **Files**.
 
-Some buttons go away when you use them. After a click on one such as **Hide
-sidebar** or **Dismiss** you go on typing where you were. If the keyboard
-was on the button itself, it moves to the conversation, or to the window if
-no conversation is showing. Shortcuts keep working there, and Return and
-Space do nothing. The same happens when something else with the keyboard
-goes away, such as a chat in the sidebar. The keyboard never moves into a
-shell that way, and into an open file only from Find or a button above the
-text. **Refresh** and **Save all** in **Changes** leave it in that pane.
+Some buttons go away when you use them. After a click on one such as
+**Hide sidebar** or **Dismiss** you go on typing where you were, also in
+a list or in Find. If the keyboard was on the button itself, it moves to
+the conversation, or to the window if no conversation is showing.
+Shortcuts keep working there, and Return and Space do nothing. The same
+happens when something else with the keyboard goes away, such as a chat
+in the sidebar. The keyboard never moves into a shell that way, and into
+an open file only from Find or a button above the text. **Refresh** and
+**Save all** in **Changes** leave it in that pane.
 
 ⌘S saves the file in the editor. An edited file is also saved while
 Changes, Files or the chat covers it, and a message names it. Without

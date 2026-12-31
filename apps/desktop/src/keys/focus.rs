@@ -23,7 +23,9 @@ impl Axio {
     }
 
     /// Notes the pane that has the keyboard, at the start of a frame. Once a
-    /// control is gone, nothing tells any more where it was.
+    /// control is gone, `focus_lost_restore_target` can still name one around it,
+    /// but not in which project, and for a control that no frame ever had it
+    /// names one around the control before.
     pub(crate) fn note_pane(&mut self, window: &Window, cx: &App) {
         // GPUI has no path to look at before the first frame, and no pane is
         // noted then.

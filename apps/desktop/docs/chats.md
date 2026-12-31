@@ -351,7 +351,10 @@ If you click on after the turn has stopped, that presses no other button.
 ⌘. or Ctrl+. once more to stop the turn, or choose **Stop turn**. Return and
 Escape let it go on. Holding the keys down stops nothing. An open list and a
 name you are typing in the sidebar stay as they are, so a commit message or a
-note is still there afterwards.
+note is still there afterwards. If **Settings** or **Activity** is open behind
+them, they close together with that page. Only a list in front of **Settings**
+stays, unless it is Commands. A file that **Quick open** was still looking for
+doesn’t open any more.
 An action that you or Axio allowed at the same moment then does not run and
 shows **Skipped**. One that was already running is ended.
 The prompt grows to fit up to eight lines, including wrapped text. It
