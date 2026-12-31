@@ -211,7 +211,7 @@ impl Press {
         self.began = Some(Began {
             key,
             at,
-            answers: !again && !waits && !close && !mouse,
+            answers: !again && !waits && !close && !mouse && down != Down::Unsure,
             sends: down == Down::New,
         });
     }
