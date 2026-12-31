@@ -659,11 +659,7 @@ pub(super) async fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncA
     for (key, after) in [("enter", short), ("space", crate::question::READ)] {
         pause(cx, crate::question::READ).await;
         handle
-            .update(cx, |app, w, cx| {
-                app.switched_window(w, cx);
-                // The trial's own window is never the active one.
-                app.back_from_another_app(w, cx);
-            })
+            .update(cx, |app, w, cx| app.switched_window(w, cx))
             .unwrap();
         pause(cx, after).await;
         hold(handle, cx, key, 0);
