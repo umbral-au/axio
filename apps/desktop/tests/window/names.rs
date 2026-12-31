@@ -8,7 +8,7 @@ use crate::runner::stand_in::{Turn, until};
 use crate::runner::{drawn, drawn_each, press};
 use crate::{chats, files, project::Dock, turns};
 use gpui::{Bounds, ElementId, Pixels, PlatformInput, Point, point};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 async fn wait(cx: &mut AsyncApp, time: Duration) {
     cx.background_executor().timer(time).await;
@@ -92,10 +92,7 @@ async fn tips(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         ("settings", false, "Settings", hint("⌘,", "Ctrl+,")),
     ] {
         let control = place(handle, cx, id);
-        move_to(handle, cx, control.center());
-        assert!(!is_drawn(handle, cx, "tip"), "{id} has a tip at once");
-        wait(cx, Duration::from_millis(700)).await;
-        let tip = place(handle, cx, "tip");
+        let tip = tip_comes(handle, cx, id, control.center()).await;
         assert!(!tip.intersects(&control), "the tip of {id} covers it");
         assert_eq!(tip.top() > control.bottom(), below, "{id}");
         assert!(tip.left() >= px(0.) && tip.bottom() <= height, "{id}");
@@ -217,6 +214,33 @@ async fn latest(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     eprintln!("The tip of Latest passed.");
 }
 
+/// Rests the pointer on a control until its tip comes, which is not at once. macOS can tell a hidden
+/// window where the real pointer is, and that ends the wait for a tip. Only there it comes back.
+async fn tip_comes(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    id: &str,
+    position: Point<Pixels>,
+) -> Bounds<Pixels> {
+    move_to(handle, cx, position);
+    let start = Instant::now();
+    let mut moves = 1;
+    assert!(!is_drawn(handle, cx, "tip"), "{id} has a tip at once");
+    loop {
+        wait(cx, Duration::from_millis(50)).await;
+        let (there, waited) = (is_drawn(handle, cx, "tip"), start.elapsed().as_millis());
+        if there {
+            eprintln!("The tip of {id} came after {waited} ms and {moves} moves.");
+            return place(handle, cx, "tip");
+        }
+        assert!(waited < 5000, "{id} has no tip after {moves} moves");
+        if cfg!(target_os = "macos") && waited > 700 * moves {
+            move_to(handle, cx, position);
+            moves += 1;
+        }
+    }
+}
+
 /// The tip of a control, as it is written here.
 async fn says(
     handle: WindowHandle<Axio>,
@@ -226,9 +250,7 @@ async fn says(
     keys: Option<&str>,
 ) {
     let control = place(handle, cx, id).center();
-    move_to(handle, cx, control);
-    wait(cx, Duration::from_millis(700)).await;
-    assert!(is_drawn(handle, cx, "tip"), "{id} has no tip");
+    tip_comes(handle, cx, id, control).await;
     place(handle, cx, &format!("tip-name {name}"));
     if let Some(keys) = keys {
         place(handle, cx, &format!("tip-keys {keys}"));
@@ -236,7 +258,7 @@ async fn says(
 }
 
 /// The field takes the keyboard a frame after it opened, and its keys are known in the one after that.
-async fn in_field(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) async fn in_field(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // Only on Linux does a hidden window get that frame, so this does what it would.
     #[cfg(not(target_os = "linux"))]
     handle
@@ -281,10 +303,7 @@ async fn label(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     ];
     for (what, event) in ends {
         move_to(handle, cx, away);
-        move_to(handle, cx, position);
-        assert!(!is_drawn(handle, cx, "tip"), "the label has a tip at once");
-        wait(cx, Duration::from_millis(700)).await;
-        let tip = place(handle, cx, "tip");
+        let tip = tip_comes(handle, cx, "the label", position).await;
         assert!(!tip.intersects(&label), "the tip covers its label");
         if let Some(event) = event {
             send(handle, cx, vec![event]);
@@ -315,9 +334,7 @@ async fn label(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
 /// A question that comes by itself ends a tip in its own first frame.
 async fn under_a_question(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let files = place(handle, cx, "files").center();
-    move_to(handle, cx, files);
-    wait(cx, Duration::from_millis(700)).await;
-    assert!(is_drawn(handle, cx, "tip"));
+    tip_comes(handle, cx, "files", files).await;
     let answers = vec![("Close", ())];
     let answer = handle
         .update(cx, |_, w, cx| {

@@ -519,13 +519,13 @@ impl Axio {
                 )
                 .aria_label("Decline with note")
             }))
-            .child(question::for_readers(button(
+            .child(button(
                 own("decline"),
                 "Decline",
                 (!compact).then_some(Icon::Close),
                 Command::Turns(turns::Command::DecideAction(run, request, false)),
                 cx,
-            )))
+            ))
             .children(allow)
             // What nobody can see in full, nobody can allow.
             .children((approvable || !opened).then_some(primary_action))

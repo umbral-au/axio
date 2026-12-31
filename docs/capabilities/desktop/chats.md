@@ -230,6 +230,35 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   narrow during a recording with made-up speech, and runs that command and
   lets the words arrive before the next frame.
 
+- Keep the next key harmless when the control with the keyboard goes away.
+  The keyboard then goes to the conversation, or to the window if none is on
+  screen. It never goes into a shell, and into a file only if the control
+  belonged to that file. A click on **Hide sidebar**, **Show sidebar**,
+  **Dismiss**, **Copy ID**, **Search saved**, **Cancel sign-in**, or
+  **Send next** and **Pause** of the queue leaves it where it was. The
+  shortcut for Stop leaves an open list and a name in the sidebar as they
+  are. Over a page they close together with it, except for a list other than
+  Commands in front of Settings, which stays with that page. A Return that
+  still waits in a list opens nothing after the shortcut. **Dismiss** leaves
+  a list, the field in the sidebar and Find open. **Pause** leaves a list
+  open too. The other buttons close it, which gives the keyboard back to
+  where the list was opened, also to a shell. **Jump to changed line** leaves
+  Commands open when there is no such line any more.
+- **Verification for a control that goes away.** The [trial of a lost
+  keyboard](../../../apps/desktop/tests/window/lost.rs) presses Return after
+  each case, with an unsent line in a shell that fills the window and with an
+  open file, and types on after a click. It only presses **Copy ID**, **Send
+  next** and **Search saved**, and lets go beside them. **Pause** and
+  **Cancel sign-in** have no step of their own. It clicks **Dismiss** over
+  Commands, a chat's name and Find, and chooses **Jump to changed line**
+  without such a line, also in front of Settings. It lets go of Return on
+  **Run once** after a press on **Copy ID**, **Dismiss** and **Hide
+  sidebar**, which approves nothing. The [trial of
+  Stop](../../../apps/desktop/tests/window/stopping.rs) presses the shortcut
+  over a commit message, over a list in front of Settings, over a chat's
+  name, over Commands and a search in front of a page, and while **Quick
+  open** waits.
+
 - Take no Return for a list before somebody could see it for 0.7 seconds,
   counted from the first frame that shows it. The shortcut of the list
   itself lifts that, and so does typing or moving to a row in a list that
@@ -247,3 +276,40 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   after another filter of Activity. The [trial of
   set-ups](../../../apps/desktop/tests/window/worktree_setup.rs) presses it
   on Cancel and on what starts the agent.
+
+- Count a click on a button that sends, saves, replaces, archives,
+  declines or removes something at once, or that interrupts or restarts a
+  shell, only if the button had been under that point for 0.3 seconds when
+  the press began. Start the time again when the button means something
+  else at the same place, and keep it when the button moves and the point
+  stays on it. Drop a click that comes too early, and say so for Send.
+  Give the keyboard to the conversation after a press of any mouse button
+  that comes too early, or to the window in a chat without messages, so
+  that the next key does not do it either. Leave it where it was after a
+  later press of another button than the left. Take no click if the right
+  button goes down and up while the left one is held. Count the press of a
+  screen reader at once, and Save on the scratchpad, which only asks where
+  to. Let the click that brings the window to the front do nothing else on
+  these buttons, except on those that decline or interrupt.
+- **Verification for a button that has just appeared.** [Unit
+  tests](../../../apps/desktop/src/ui/aim.rs) cover the time, small moves,
+  another meaning, Save without an open file, and which commands need it
+  whatever is open. The [trial of such
+  clicks](../../../apps/desktop/tests/window/aim.rs) presses the mouse
+  where a file covered Send, at once, held for longer and 0.4 seconds
+  later. After an early press of either button it looks where the keyboard
+  is, and presses Space or Return at once and again 0.8 seconds later. It
+  does the same after an early press on Remove in a chat without messages.
+  It clicks Send after it moved by a line, Resume twice, Send and Archive
+  of another chat, Save of another file, Replace all after its row came
+  back, Remove on the picture that took the place of another, and Decline.
+  It holds the left button on Send and on Decline while it presses the
+  right one, lets go of either first on Send, and holds Return while it
+  clicks Decline with either. With Return down on **Run once** it presses
+  the right button on Decline, which approves nothing. It types in the
+  file after the right button on Save. It clicks Archive, Save and Decline
+  in a window behind another one. It presses Send as a screen reader does
+  as soon as Send is there, and the [trial of the
+  keys](../../../apps/desktop/tests/window/keyboard.rs) does so with
+  Decline. Interrupt and Restart have only unit tests. No trial covers
+  that GPUI hands the press of a screen reader to a button.

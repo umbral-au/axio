@@ -1,6 +1,6 @@
 //! A turn: ask, stop, answer what an agent wants to do.
 use super::*;
-use rules::{OnField, OnList, OnPage, Rules};
+use rules::{On, OnField, OnList, OnPage, Rules};
 
 mod decline;
 pub mod plan;
@@ -34,21 +34,23 @@ pub enum Command {
 }
 
 impl areas::Act for Command {
-    fn rules(&self, _: &rules::Open) -> Rules {
+    fn rules(&self, open: &rules::Open) -> Rules {
         Rules {
             list: match self {
-                Command::DeclineNote(..) => OnList::Stays,
+                // Somebody can be writing in it. Stop asks above it.
+                Command::DeclineNote(..) | Command::Stop => OnList::Stays,
                 _ => OnList::Closes,
             },
             page: match self {
                 Command::Ask => OnPage::Ends,
+                Command::Stop if open.over => OnPage::Stays,
                 _ => OnPage::Closes,
             },
             #[cfg(any(test, feature = "voice-local"))]
             stops_reply: matches!(self, Command::Ask | Command::Stop | Command::StopNow),
             field: match self {
                 // It uses what the text field in the sidebar holds.
-                Command::Ask => OnField::Stays,
+                Command::Ask | Command::Stop => OnField::Stays,
                 _ => OnField::Clears,
             },
             once: matches!(
@@ -60,6 +62,8 @@ impl areas::Act for Command {
                     | Command::Stop
                     | Command::StopNow
             ),
+            acts: matches!(self, Command::Ask | Command::DecideAction(.., false))
+                .then_some(On::Chat),
             ..Rules::default()
         }
     }
@@ -85,6 +89,16 @@ impl areas::Act for Command {
                     app.tell("This request is no longer waiting.");
                     cx.notify();
                     return None;
+                }
+            }
+            // A page closes for Stop. What is open in front of it goes too, or it
+            // would stay on screen without the keyboard.
+            Command::Stop if app.page.is_some() && !rules::Open::now(app).over => {
+                if app.picker.is_some() {
+                    app.dismiss_picker(window, cx);
+                }
+                if app.input.is_some() {
+                    app.cancel_field(window, cx);
                 }
             }
             #[cfg(feature = "voice-local")]
@@ -181,6 +195,10 @@ impl Axio {
                 self.tell("This chat asks before every command again.");
             }
             Command::Stop | Command::StopNow => {
+                // A Return that still waits in a list opens nothing after this.
+                if let Some(picker) = &mut self.picker {
+                    picker.pending_open = None;
+                }
                 let agent = &self.project().chat().agent;
                 let running = agent.running();
                 if let Some(id) = agent.target() {

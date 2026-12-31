@@ -210,6 +210,29 @@ fn returns(key: &str) -> bool {
     key.ends_with("enter")
 }
 
+thread_local! {
+    static LOOKED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    static HELD: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// The time that says how long a button has been there for a click.
+pub fn clock(now: Instant) -> Instant {
+    HELD.get().unwrap_or(now) + LOOKED.get()
+}
+
+/// From now on only `look` moves that time. So it doesn't matter how long the
+/// computer takes to draw.
+#[cfg(feature = "window-trial")]
+pub fn hold_clock() {
+    HELD.set(Some(Instant::now()));
+}
+
+/// As if somebody had looked at what is drawn now for as long as a click on it
+/// needs. What is drawn after this starts anew.
+pub fn look() {
+    LOOKED.set(LOOKED.get() + Duration::from_millis(300));
+}
+
 pub(super) fn list_key(handle: WindowHandle<Axio>, cx: &mut AsyncApp, name: &'static str) {
     as_a_person(name);
     AnyWindowHandle::from(handle)

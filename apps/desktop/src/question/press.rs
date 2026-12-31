@@ -74,8 +74,11 @@ struct Press {
     tab_back: bool,
     // Whether a button got a whole click, with nothing pressed since.
     clicked: bool,
-    // Whether the click that goes on now is that of a screen reader.
-    reader: bool,
+    // What a screen reader presses now, if it is made `for_readers`.
+    reader: Option<gpui::ElementId>,
+    // What had the keyboard, if the mouse went down in the update that goes on now. If it comes up in the
+    // same one, that was a screen reader: GPUI hands over each event of a real mouse in an update of its own.
+    one_go: Option<Option<gpui::FocusHandle>>,
     long: Long,
 }
 
@@ -211,7 +214,7 @@ impl Press {
         self.began = Some(Began {
             key,
             at,
-            answers: !again && !waits && !close && !mouse,
+            answers: !again && !waits && !close && !mouse && down != Down::Unsure,
             sends: down == Down::New,
         });
     }
@@ -262,7 +265,7 @@ impl Press {
     // A key that is still down would go on where the click takes the keyboard.
     fn used(&mut self, click: bool, at: Instant) {
         let down = |since: &Instant| at - *since < LOST;
-        self.clicked = click && !self.reader && !self.held.iter().flatten().any(down);
+        self.clicked = click && self.reader.is_none() && !self.held.iter().flatten().any(down);
     }
 }
 
@@ -302,9 +305,13 @@ pub fn followed<E: InteractiveElement>(view: E) -> E {
     })
     .capture_any_mouse_down(|event, window, cx| {
         let to_front = crate::ui::brings_to_front(event, window);
+        let had = window.focused(cx);
         let press = cx.default_global::<Press>();
         press.clicked = false;
+        press.meets_mouse();
         press.mouse.down(event, to_front, Instant::now());
+        press.one_go = Some(had);
+        cx.defer(|cx| cx.default_global::<Press>().one_go = None);
     })
     .capture_any_mouse_up(mouse::came_up)
     // After a key, GPUI says that the pointer is over nothing.
@@ -708,6 +715,32 @@ mod tests {
         assert_eq!(keys.down, Down::New);
     }
 
+    /// The other of the two went down before what it would answer. It repeats only
+    /// once the first came up, and can come up right after that.
+    #[test]
+    fn a_second_enter_that_is_still_down_answers_nothing() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut keys = x11();
+        keys.down("enter", at(0));
+        keys.down("enter", at(300));
+        // A click opens the question.
+        keys.meets_mouse();
+        keys.up("enter", at(400));
+        assert_eq!(keys.tap, None, "the first of the two answered");
+        keys.down("enter", at(800));
+        assert_eq!(keys.down, Down::Unsure);
+        keys.up("enter", at(810));
+        assert_eq!(keys.tap, None, "a repeat of the second one answered");
+        assert!(!keys.pressed);
+        // The next press is new, and so is one with nothing before it.
+        for mut keys in [keys, x11()] {
+            keys.down("enter", at(3000));
+            keys.up("enter", at(3080));
+            assert_eq!(keys.tap, Some(at(3000)), "a new press was lost");
+        }
+    }
+
     /// X11 doesn't tell a key that was down before from a new press.
     #[test]
     fn a_return_after_the_window_came_back_waits_for_proof() {
@@ -912,7 +945,7 @@ mod tests {
         keys.used(true, at(4000) + LOST);
         assert!(keys.clicked);
         // Whoever has a screen reader goes on with the keyboard.
-        keys.reader = true;
+        keys.reader = Some("run".into());
         keys.used(true, at(9000));
         assert!(!keys.clicked);
     }

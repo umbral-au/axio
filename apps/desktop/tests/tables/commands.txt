@@ -157,7 +157,7 @@ SignIn: as usual
 StopSignIn: as usual
 DeclineNote: list stays
 SendDecline: as usual
-Stop: reply stops; click not the second of two
+Stop: list stays; reply stops; field stays; click not the second of two
 StopNow: reply stops; click not the second of two
 Model: as usual
 Access: as usual
@@ -218,7 +218,7 @@ RemoveFollowUp: list stays
 FollowUpRecovery: reply stops
 CopySession: as usual
 Doctor: as usual
-Dismiss: page stays
+Dismiss: list stays; page stays; find stays; field stays
 Sample: reply stops
 Project.Scratchpad: reply stops
 Project: page stays (own project); reply stops
@@ -286,5 +286,6 @@ Resume
 ChangeSetUp
 ApiKey
 SignIn
+Stop
 Choose
 CheckAgents

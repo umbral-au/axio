@@ -4,6 +4,447 @@ Notable changes to Axio, newest first. Each release lists breaking
 changes first. A newer change waits in `changelog.d` until its release
 ([how to write an entry](CONTRIBUTING.md#changelog-entries)).
 
+## 0.1.0-alpha.4 (31 December 2026)
+
+Axio is a coding agent. You ask for a change in plain words, and it reads
+your project, proposes edits and runs commands. By default it asks you
+before each edit or command. It needs a model: your ChatGPT plan, an API
+key, or a server on your own machine. This is an early alpha for people who
+like to try things.
+
+### If you use the app from `0.1.0-alpha.3`
+
+**Update, because a key or a click could do something you didn't mean.** If
+you hid the sidebar while the keyboard was on a chat there, the next Return
+could run a line that waited in a large terminal, or change an open file.
+The second of two quick presses of Return could choose from a list you had
+not seen yet. And if the question about an action moved under your pointer,
+a click meant for something else could allow it. `0.1.0-alpha.3` has these
+faults. Now such a press does nothing, and you press again
+([#364](https://github.com/umbral-au/axio/pull/364),
+[#368](https://github.com/umbral-au/axio/pull/368),
+[#371](https://github.com/umbral-au/axio/pull/371)).
+
+**[Return now sends](apps/desktop/docs/chats.md#choose-what-return-does).**
+In the message box, Return sends your message, and ⇧Return or ⌥Return makes
+a new line. ⌘Return still sends. If you want Return to make a new line as
+before, choose **Settings → General → Return key**
+([#351](https://github.com/umbral-au/axio/pull/351)).
+
+**[A click on Stop](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
+ends the turn at once.** It no longer asks first. After ⌘. Axio still asks,
+and pressing it once more stops the turn. As before, a stop that is there
+before Axio takes your yes, or goes on without asking, always wins. An edit
+that Axio has already begun is still finished
+([#365](https://github.com/umbral-au/axio/pull/365)).
+
+**[Settings keep each choice](apps/desktop/docs/settings.md#what-axio-keeps)
+as you make it.** You no longer save them yourself. From your first choice
+on, your text size, sidebar and pane sizes count in every project
+([#366](https://github.com/umbral-au/axio/pull/366)).
+
+### What is new
+
+In [the app for Mac](README.md#axio-desktop-on-a-mac):
+
+- **[Your place in a chat
+  stays](apps/desktop/docs/chats.md#keep-your-place)** while a reply
+  arrives. **Latest** takes you back to the end, and **New below** says that
+  more words have come.
+- **Know what is going on.** Axio shows [how full a chat
+  is](apps/desktop/docs/chats.md#how-full-is-this-chat), [how long a reply
+  has been running](apps/desktop/docs/chats.md#read-a-reply) and [what
+  changed beside a
+  turn](apps/desktop/docs/chats.md#what-changed-beside-a-turn), such as a
+  file that changed since Axio's last edit.
+- **[Settings are a page](apps/desktop/docs/settings.md#find-a-setting)**
+  with a search. Each row shows its value.
+- **[Your newest saved chats](apps/desktop/docs/chats.md#return-to-a-chat)
+  are there** when a project opens. You no longer load them first.
+- **[Remove a worktree without losing
+  work](apps/desktop/docs/worktrees.md#remove-a-worktree).** Axio first
+  checks what is saved nowhere else, and the folder goes to the Trash.
+- **[Set up new
+  worktrees](apps/desktop/docs/worktrees.md#set-up-new-worktrees)** with the
+  ignored files and the one command you chose.
+- **[Every question opens inside the
+  window](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)**, with
+  the keyboard on the button that changes nothing.
+- **[Buttons say what they
+  do](apps/desktop/docs/settings.md#names-and-keys-of-buttons)** and which
+  keys do the same, once you rest the pointer on them.
+
+In the command and the app:
+
+- **[A reached spending
+  limit](docs/architecture/providers.md#messages-provider)** of an Anthropic
+  account is named as one, and Axio doesn't try again by itself.
+
+### Good to know
+
+- Mac files are published only once they are signed and Apple has approved
+  them. Linux and Windows files are not signed. Check every download against
+  `SHA256SUMS`.
+- The app needs Apple silicon and macOS 15 or later. There is no app
+  download for Linux or Windows. Spoken replies and voice conversations are
+  not in the download.
+- **A click that comes too early leaves the keyboard in the conversation.**
+  Letters you type then go nowhere. Click the message box to go on writing.
+- **A list can close without your choice**, for example when you click **Hide
+  sidebar** while it is open, or because Git could not be read. The keyboard
+  then goes back to where it was, also to a terminal, where Return runs the
+  line that waits. Look where the cursor is before you press Return.
+- **A key that you hold down can go on in what comes next.** Return held on a
+  row of Commands can write empty lines into an open file. Held Escape can
+  close a question and then the commit message behind it. Let go between two
+  steps.
+- **With a screen reader:** nobody has tried Axio Desktop with VoiceOver or
+  Narrator yet. A press on something that lies behind an open list can
+  choose a row of that list instead. Close the list first with Escape.
+- **If Axio is open twice**, a notification choice in one window replaces
+  those you made in the other. Look at all three in Settings after you
+  change one.
+- When you dictate, let go of the key a moment after your last word.
+  Otherwise the end of it can be missing. Before macOS 26, dictation needs a
+  speech model of 475 MB, which Axio downloads once after you ask for it.
+- Web search costs extra with an API key or uses up your ChatGPT plan. With
+  an API key it has not been tried with a real provider yet. On the plan one
+  search was tried, without Axio's own tools.
+- Pull requests need a signed-in `gh` and a `git push` that asks nothing in
+  a terminal. Axio opens one and reads its checks. You merge, close and
+  comment on GitHub. The tests use a made-up `gh`. It has not been tried
+  with GitHub itself yet.
+- Notifications come only while Axio is open. They were only tried with a
+  stand-in for the system so far. Nobody has seen macOS's question, a real
+  notification or a click on one yet.
+- The Windows command passes the automated tests, but nobody has tried it by
+  hand yet.
+- The app and an `axio-alpha` set up as the README shows keep separate
+  settings and chats.
+- Nothing updates Axio for you. Commands it runs have no sandbox, so read
+  each one before you approve it.
+- Requests go to the provider you choose and may cost money.
+
+### Install, update, go back or remove
+
+[Install the alpha](README.md#install-the-alpha) for your computer. It sits
+beside any earlier Axio and replaces none. To update from an earlier alpha,
+follow the same steps. Your settings, keys and chats stay. [Go back or
+remove it](README.md#update-go-back-or-remove) at any time. That section
+says what the earlier alphas leave out.
+
+### Every change
+
+In Desktop, unless an entry says otherwise. The keys are those of a Mac. On
+Windows and Linux, Return is Enter and ⌘ is Ctrl.
+
+#### Write and send
+
+- [Return sends](apps/desktop/docs/chats.md#choose-what-return-does) from
+  the message box, and ⇧Return or ⌥Return makes a new line. On Windows and
+  Linux that is Enter, and Shift+Enter or Alt+Enter. To keep the earlier
+  way, choose **Settings → General → Return key**. ⌘Return and Ctrl+Enter
+  still send ([#351](https://github.com/umbral-au/axio/pull/351)).
+- [A click counts only on what was already
+  there](apps/desktop/docs/chats.md#click-a-button-that-has-just-appeared).
+  If a file closes and **Send** comes under your pointer, the draft stays,
+  also if you then press Space or Return. The same holds for the buttons
+  that save, replace, archive, decline or remove something. They take a
+  click once they have been there for 0.3 seconds. **Send** and **Decline**
+  also do nothing if you press and release the right mouse button while you
+  hold the left one on them
+  ([#371](https://github.com/umbral-au/axio/pull/371)).
+- [The click that brings Axio
+  back](apps/desktop/docs/chats.md#ask-about-a-project) from another app
+  only shows the window. It no longer sends or queues a draft, saves,
+  replaces or archives something, removes a picture, restarts a shell, runs
+  a row of Commands or lets a turn go on without asking. **Stop**,
+  **Decline**, **Interrupt** and a row that stops something still take it.
+  On Linux with X11 such a click can still count everywhere
+  ([#358](https://github.com/umbral-au/axio/pull/358)).
+- A message no longer goes out if the model or [what the chat may
+  do](apps/desktop/docs/chats.md#choose-what-the-agent-may-do) changed after
+  you sent it, while Axio still checked the model or asked you. Sending
+  again ends the send that still waited, even if the second one is refused
+  ([#340](https://github.com/umbral-au/axio/pull/340)).
+- [Keep typing in the chat](apps/desktop/docs/changes.md#work-beside-a-chat)
+  when the window gets too narrow for the file beside it. The file used to
+  cover the chat and take the keyboard, so the next letters changed it. Now
+  the file makes way and comes back once there is room again. A dictation
+  goes on while you resize the window. Opening the sidebar ends the
+  recording ([#370](https://github.com/umbral-au/axio/pull/370)).
+- [Insert a file path](apps/desktop/docs/chats.md#insert-a-file-path) into
+  the prompt while you edit a file, with ⇧⌘M or Ctrl+Shift+M. Before, the
+  shortcut did nothing there
+  ([#370](https://github.com/umbral-au/axio/pull/370)).
+- See [how full a chat is](apps/desktop/docs/chats.md#how-full-is-this-chat)
+  below the message box, as the provider reports it, with **High** from 80%
+  ([#356](https://github.com/umbral-au/axio/pull/356)).
+- The buttons for the [model and the
+  reasoning](apps/desktop/docs/chats.md#ask-about-a-project) keep their
+  usual width while the words beside them give way, also with larger text.
+  [What dictation says](apps/desktop/docs/voice.md#dictate-into-a-prompt)
+  under the message box starts where the text in the box does
+  ([#342](https://github.com/umbral-au/axio/pull/342),
+  [#360](https://github.com/umbral-au/axio/pull/360)).
+- When the open chat starts its next queued message, Axio says so. If a chat
+  can't be deleted and its follow-ups can't be saved again either, Axio
+  tells you how to keep them before you close the window
+  ([#367](https://github.com/umbral-au/axio/pull/367)).
+- On Linux with X11, a recording with
+  [Ctrl+Space](apps/desktop/docs/voice.md#hold-a-key-to-dictate) no longer
+  goes on after you let go. That could happen if Ctrl was down before you
+  came to the prompt. Axio now asks you to let go and press the keys again.
+  On all of Linux, a click elsewhere during a hold no longer makes Axio
+  ignore the next one ([#358](https://github.com/umbral-au/axio/pull/358)).
+
+#### Answer a question
+
+- [Every question](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
+  that Axio asks opens inside its window, now also on macOS and Windows. The
+  keyboard starts on the button that changes nothing, so a stray Space no
+  longer closes Axio over unsaved work, signs you out or removes a key
+  ([#341](https://github.com/umbral-au/axio/pull/341)).
+- [Approve only what you
+  read](apps/desktop/docs/chats.md#choose-what-the-agent-may-do). If a
+  question moves under your pointer, because the terminal opens or the text
+  gets larger, its buttons wait a moment again. A press that began before
+  then no longer answers, also if you hold it while you switch windows.
+  Neither does a click during which you press or let go of Space or Return
+  ([#364](https://github.com/umbral-au/axio/pull/364)).
+- After a click that came too early, the second of a double click, one that
+  brought the window to the front or one with another mouse button, the
+  keyboard is in the conversation. So the next Return doesn't answer or send
+  anything ([#364](https://github.com/umbral-au/axio/pull/364)).
+- A double click no longer answers a question that came up under the
+  pointer. Any other button than the one that does nothing takes a single
+  click, once the question has been on screen for a moment
+  ([#311](https://github.com/umbral-au/axio/pull/311)).
+- Return or Space right after you come back to the window no longer gives an
+  answer that you had moved to before you left. The keyboard goes back to
+  the button that does nothing. On Linux with X11, a Tab that you still hold
+  from another window no longer moves to an answer. An answer takes a key,
+  like a click, once the question has been on screen for a moment. While a
+  request waits in the chat, a Tab that you hold down moves the keyboard
+  only once ([#345](https://github.com/umbral-au/axio/pull/345)).
+- When [a question of the
+  agent](apps/desktop/docs/agent-turns.md#answer-what-another-agent-asks)
+  goes away while the keyboard is on one of its buttons, or you answer it,
+  the next Return no longer sends or changes your draft or an open file
+  ([#359](https://github.com/umbral-au/axio/pull/359)).
+- The questions about what a chat may do and about web search name the chat.
+  An answer counts for that chat only, and Axio says so if nothing changed
+  ([#363](https://github.com/umbral-au/axio/pull/363)).
+- On Linux with X11, the number pad's Enter no longer answers a question
+  when it starts to repeat after you held it from before the question
+  opened. That could happen when you had held the other Enter key as well
+  and let go of both, one right after the other. If you have set your keys
+  to repeat only after 0.7 seconds or later, it still can
+  ([#371](https://github.com/umbral-au/axio/pull/371)).
+- [Press something behind a question](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
+  with a screen reader in Desktop without answering the question. Such a
+  press could choose the answer that lay over it, such as **Discard**. Now
+  only a press of the answer itself counts
+  ([#371](https://github.com/umbral-au/axio/pull/371)).
+
+#### Lists and the keyboard
+
+- [Press Return
+  twice](apps/desktop/docs/chats.md#return-in-a-list-that-just-opened)
+  without choosing something you haven't seen. The second press could pick
+  the first entry of a list that had just opened, such as the default model,
+  or change files right after ⌘Return in the preview of a replacement. In a
+  question of the agent, a number could choose an answer the same way. All
+  of these now wait 0.7 seconds. ⌘P then Return is as fast as before, and so
+  is Return after typing or an arrow key in a list you opened yourself
+  ([#368](https://github.com/umbral-au/axio/pull/368)).
+- [No key runs or changes something by
+  surprise](apps/desktop/docs/terminal.md#shortcuts) when what had the
+  keyboard goes away, such as a chat when you hide the sidebar. The keyboard
+  used to move into an open file or a large shell, where the next Return
+  changed the file or ran the line you had not sent. After a click on **Hide
+  sidebar**, **Dismiss** and similar buttons you go on typing where you
+  were, and **Dismiss** leaves an open list open
+  ([#371](https://github.com/umbral-au/axio/pull/371)).
+- [A Return that you still
+  hold](apps/desktop/docs/chats.md#choose-what-return-does) no longer picks
+  an entry from a list or follows a link in the conversation, so it can't
+  send a queued message either. **Make next** in the queue takes a new press
+  too ([#351](https://github.com/umbral-au/axio/pull/351)).
+- Holding Return to [choose a
+  terminal](apps/desktop/docs/terminal.md#terminal-and-shortcuts) in
+  Commands no longer runs a line that you pasted there. Let go and press
+  Return again to run it
+  ([#368](https://github.com/umbral-au/axio/pull/368)).
+- A Return right after you open [the search for chats or the field for a
+  chat's name](apps/desktop/docs/chats.md#return-to-a-chat) no longer sends
+  or changes what stands in the message box
+  ([#362](https://github.com/umbral-au/axio/pull/362)).
+- [⌃Tab and ⌃⇧Tab](apps/desktop/docs/terminal.md#shortcuts) no longer clear
+  a note for an agent or a commit message that you are writing
+  ([#369](https://github.com/umbral-au/axio/pull/369)).
+- [Names of buttons, with their
+  keys](apps/desktop/docs/settings.md#names-and-keys-of-buttons). Rest the
+  pointer on a button to see what it does and which keys do the same. On a
+  Mac and on Windows the sidebar slides in and out, unless you ask your
+  system for less motion
+  ([#369](https://github.com/umbral-au/axio/pull/369)).
+
+#### Stop
+
+- A click on
+  [**Stop**](apps/desktop/docs/chats.md#choose-what-the-agent-may-do) ends
+  the turn at once instead of asking while the agent goes on. After ⌘. or
+  Ctrl+. Axio still asks, and pressing it once more stops the turn. What the
+  turn has done stays ([#365](https://github.com/umbral-au/axio/pull/365)).
+- The shortcut for Stop no longer closes a commit message, a note or a
+  chat's name that you are typing
+  ([#371](https://github.com/umbral-au/axio/pull/371)).
+- If Axio cannot [pass on your
+  stop](apps/desktop/docs/agent-turns.md#keep-agents-working-after-you-quit),
+  for example because the disk is full, it says that the turn is still
+  running instead of **Stopping**. The question stays, and **Stop** works
+  again. Until then Axio answers nothing for you, not even in a turn that
+  works without asking. If several turns go on this way, one line names them
+  all. When you close Axio, it stays open the first time, and after that
+  lets you close anyway
+  ([#354](https://github.com/umbral-au/axio/pull/354)).
+- When you stop a turn just after you allowed its action in another window,
+  Axio no longer says **Not run**. It says that the action [may have partly
+  run](apps/desktop/docs/chats.md#choose-what-the-agent-may-do)
+  ([#354](https://github.com/umbral-au/axio/pull/354)).
+
+#### Settings
+
+- Axio [keeps each setting](apps/desktop/docs/settings.md#what-axio-keeps)
+  as you choose it. A project no longer brings back its own text size,
+  sidebar and pane sizes once you have made a choice. **Reset settings…**
+  replaces the two rows for saving and clearing, and asks first
+  ([#366](https://github.com/umbral-au/axio/pull/366)).
+- [Settings](apps/desktop/docs/settings.md#find-a-setting) opens as a page.
+  Search across sections, see each value and press Escape to return to your
+  chat. Commands still changes text size, the sidebar and line wrapping
+  directly ([#356](https://github.com/umbral-au/axio/pull/356)).
+- Settings stays open after a choice. Choosing or cancelling in a list or
+  question leads back to the same row with its value. Only **Resume** leaves
+  it ([#363](https://github.com/umbral-au/axio/pull/363)).
+
+#### Saved chats and projects
+
+- Each project opens with its open chats, pins, chats you left open and the
+  five newest other [saved
+  chats](apps/desktop/docs/chats.md#return-to-a-chat). Choose **Show more**
+  to see the full page until you close the project. **Refresh history**
+  picks up chats started in the terminal
+  ([#343](https://github.com/umbral-au/axio/pull/343)).
+- [New chat](apps/desktop/docs/chats.md#return-to-a-chat) reuses an
+  untouched chat in the same folder, so repeated presses no longer add empty
+  rows ([#347](https://github.com/umbral-au/axio/pull/347)).
+- A chat that is opened again no longer hides or repeats a message when the
+  same question was asked twice
+  ([#349](https://github.com/umbral-au/axio/pull/349)).
+- A chat that Axio could not read when it [opened your projects
+  again](apps/desktop/docs/recovery.md#open-where-you-left-off) is in the
+  list of chats. Before, it was missing there, even after a refresh.
+  Projects that you remove no longer open again if Axio crashes right after
+  ([#362](https://github.com/umbral-au/axio/pull/362)).
+- [See the text on disk](apps/desktop/docs/changes.md#work-beside-a-chat)
+  after you close a project. The file of the project that shows next could
+  still have its old text if another program had changed it meanwhile
+  ([#370](https://github.com/umbral-au/axio/pull/370)).
+- A saved chat with a single turn says **1 turn**, no longer "1 turns"
+  ([#342](https://github.com/umbral-au/axio/pull/342)).
+
+#### Worktrees
+
+- [Remove a worktree without losing
+  work](apps/desktop/docs/worktrees.md#remove-a-worktree). Axio first checks
+  whether every file and commit in it is saved elsewhere, and names what is
+  not. The folder goes to the Trash, and the branch stays. If you put the
+  folder back, Axio shows the command that makes it a worktree again. Not on
+  Windows yet ([#311](https://github.com/umbral-au/axio/pull/311)).
+- [Remove the record of a missing
+  worktree](apps/desktop/docs/worktrees.md#remove-the-record-of-a-missing-worktree).
+  **Switch worktree** now lists a worktree whose folder is gone. Axio says
+  which commits, staged changes and settings only Git's record still holds,
+  and asks before it removes the record. The branch stays. Not on Windows
+  yet ([#311](https://github.com/umbral-au/axio/pull/311)).
+- [Set up new
+  worktrees](apps/desktop/docs/worktrees.md#set-up-new-worktrees). Choose
+  ignored files to copy and one command to run, once per project. The agent
+  starts when that has worked and the folder is still the one you agreed to.
+  If Axio closes in between, the list marks the worktree with **Set-up not
+  finished**. Commands don't run on Windows yet
+  ([#311](https://github.com/umbral-au/axio/pull/311)).
+- [Send in a new
+  worktree](apps/desktop/docs/worktrees.md#send-a-prompt-in-a-new-worktree)
+  keeps chats you named, pinned or set up in the destination folder
+  ([#352](https://github.com/umbral-au/axio/pull/352)).
+
+#### Read a reply
+
+- [Keep your place](apps/desktop/docs/chats.md#keep-your-place) when you
+  scroll up or select words in a reply that is still arriving. Your question
+  stays in view while the first lines of the reply come. Words you select
+  while a saved page or file preview loads stay selected
+  ([#339](https://github.com/umbral-au/axio/pull/339),
+  [#348](https://github.com/umbral-au/axio/pull/348)).
+- Choose [**Latest**](apps/desktop/docs/chats.md#keep-your-place) to return
+  to the end of a chat. **New below** tells you when more words arrive
+  ([#342](https://github.com/umbral-au/axio/pull/342)).
+- The text no longer moves when a confirmation appears or clears. **Copied**
+  appears at the link you pressed
+  ([#348](https://github.com/umbral-au/axio/pull/348)).
+- See [how long a reply has been
+  running](apps/desktop/docs/chats.md#read-a-reply), and **Thinking** at the
+  end when the words pause
+  ([#348](https://github.com/umbral-au/axio/pull/348)).
+- See [what changed beside a
+  turn](apps/desktop/docs/chats.md#what-changed-beside-a-turn): files that
+  changed since Axio's last edit, the `AGENTS.md` files it follows, what a
+  summary of earlier messages did and what the whole chat has cost
+  ([#360](https://github.com/umbral-au/axio/pull/360)).
+- [Tables in replies](apps/desktop/docs/chats.md#read-a-reply) line up their
+  columns and keep emphasis and links inside cells
+  ([#352](https://github.com/umbral-au/axio/pull/352)).
+
+#### Turns of other agents
+
+- Preparation only: you can't choose Codex or Claude Code for a chat, and
+  there is nothing to switch on. Axio has more of the inner parts that such
+  a turn would need, such as [showing its
+  steps](apps/desktop/docs/agent-turns.md#read-a-turn-of-another-agent) and
+  answering its questions. If you installed one of the two, `axio agents
+  --json` tells you in a terminal whether Axio finds it outside your project
+  and whether you are signed in to it. It starts no conversation
+  ([#334](https://github.com/umbral-au/axio/pull/334),
+  [#336](https://github.com/umbral-au/axio/pull/336),
+  [#346](https://github.com/umbral-au/axio/pull/346),
+  [#350](https://github.com/umbral-au/axio/pull/350),
+  [#352](https://github.com/umbral-au/axio/pull/352),
+  [#355](https://github.com/umbral-au/axio/pull/355),
+  [#361](https://github.com/umbral-au/axio/pull/361),
+  [#367](https://github.com/umbral-au/axio/pull/367)).
+
+#### The command
+
+- The last line of `axio --json` has a new field, `items`: how many items
+  the turn had. A script that read fewer knows that it missed one. The
+  fields that were there before stay as they were
+  ([#349](https://github.com/umbral-au/axio/pull/349)).
+- [A reached spending
+  limit](docs/architecture/providers.md#messages-provider) of an Anthropic
+  account is no longer taken for a rate limit. Axio says so and sends
+  nothing again by itself, also in Desktop
+  ([#342](https://github.com/umbral-au/axio/pull/342)).
+
+#### Building from source
+
+- The source of [Axio Desktop](apps/desktop/README.md#build-and-open) is now
+  in `apps/desktop` instead of `desktop`. Run `./apps/desktop/fetch.sh` and
+  `./apps/desktop/build.sh`. The command still builds from the root of the
+  repository ([#318](https://github.com/umbral-au/axio/pull/318)).
+
 ## 0.1.0-alpha.3 (30 December 2026)
 
 Axio is a coding agent. You ask for a change in plain words, and it reads

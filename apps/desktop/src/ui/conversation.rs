@@ -298,13 +298,13 @@ impl Axio {
                         .when(count > 0 && empty && p.chat().queue_paused(), |s| {
                             let running = p.chat().agent.running();
                             s.child(
-                                button(
+                                leaves_keyboard(button(
                                     "send-queued",
                                     if running { "Resume" } else { "Send next" },
                                     Icon::Up,
                                     Command::Prompt(prompt::Command::SendQueued),
                                     cx,
-                                )
+                                ))
                                 .aria_label(if running {
                                     "Let the queue go on after this turn"
                                 } else {
@@ -315,14 +315,14 @@ impl Axio {
                         .when(
                             count > 0 && !p.chat().queue_paused() && !p.chat().agent.running(),
                             |s| {
-                                s.child(named_button(
+                                s.child(leaves_keyboard(named_button(
                                     "pause-queue",
                                     "Pause",
                                     "Keep the next follow-up from sending",
                                     Icon::Stop,
                                     Command::Turns(turns::Command::Stop),
                                     cx,
-                                ))
+                                )))
                             },
                         )
                         .child(if empty {

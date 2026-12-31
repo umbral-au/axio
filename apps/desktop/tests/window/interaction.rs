@@ -93,6 +93,8 @@ pub fn decisions(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     }
     typing(handle, cx);
     hasty(handle, cx);
+    // On X11 the first Tab after coming back moves nothing, so not after the next one.
+    by_readers(handle, cx);
     from_another_app(handle, cx);
     held_tab(handle, cx);
     early_tab(handle, cx);
@@ -328,13 +330,13 @@ fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         click_count: 1,
         ..Default::default()
     };
-    AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| {
-            w.dispatch_event(PlatformInput::MouseDown(down), cx);
-            w.dispatch_event(PlatformInput::MouseUp(up), cx);
-            w.draw(cx).clear(cx);
-        })
-        .unwrap();
+    // Both in one update would be the click of a screen reader.
+    for event in [PlatformInput::MouseDown(down), PlatformInput::MouseUp(up)] {
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+    }
+    draw(handle, cx);
     let first = answered(&mut answer);
     assert!(first.is_none(), "the click to the front answered");
     list_key(handle, cx, "enter");
@@ -368,6 +370,97 @@ fn from_another_app(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     read();
     click(handle, cx, discard, 1);
     assert_eq!(answered(&mut answer), Some(Some(1)));
+}
+
+// A screen reader can press what a question covers. GPUI clicks the middle of
+// that then, and an answer can lie there. No trial can call the listener of GPUI,
+// so this sends what it sends.
+fn by_readers(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    let ask = |cx: &mut AsyncApp| {
+        let detail = "Its edits are lost.";
+        let answers = vec![("Discard and close", 1)];
+        let answer = question(handle, cx, "Keep open", "Close it?", detail, answers);
+        draw(handle, cx);
+        std::thread::sleep(crate::question::READ);
+        let buttons = BUTTONS.take();
+        (answer, buttons[0].center(), buttons[1].center())
+    };
+    // On a control made `for_readers`, or on another one.
+    let press = |cx: &mut AsyncApp, on: Option<gpui::ElementId>, position| {
+        AnyWindowHandle::from(handle)
+            .update(cx, |_, w, cx| {
+                if let Some(on) = on {
+                    return crate::question::reader_click(&on, position, w, cx);
+                }
+                let click_count = 1;
+                let down = gpui::MouseDownEvent {
+                    position,
+                    click_count,
+                    ..Default::default()
+                };
+                let up = gpui::MouseUpEvent {
+                    position,
+                    click_count,
+                    ..Default::default()
+                };
+                w.dispatch_event(PlatformInput::MouseDown(down), cx);
+                w.dispatch_event(PlatformInput::MouseUp(up), cx);
+            })
+            .unwrap();
+        draw(handle, cx);
+    };
+    let mut wrong = Vec::new();
+    for (what, on) in [("a file", None), ("Send", Some("send".into()))] {
+        for discards in [false, true] {
+            let (mut answer, keep, discard) = ask(cx);
+            press(cx, on.clone(), if discards { discard } else { keep });
+            if answered(&mut answer).is_some() {
+                wrong.push(format!("{what} below an answer, discards: {discards}"));
+                continue;
+            }
+            // Nor does it change what comes next.
+            if discards {
+                click(handle, cx, discard, 1);
+            } else {
+                list_key(handle, cx, "tab");
+                list_key(handle, cx, "enter");
+            }
+            if answered(&mut answer) != Some(Some(1)) {
+                wrong.push(format!("the answer after {what}, discards: {discards}"));
+            }
+        }
+        // The keyboard stays on the other answer, and the next Tab goes round.
+        let (mut answer, keep, _) = ask(cx);
+        list_key(handle, cx, "tab");
+        press(cx, on, keep);
+        // On X11 one that comes within 0.1 seconds of the last moves nothing.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        list_key(handle, cx, "tab");
+        list_key(handle, cx, "enter");
+        if answered(&mut answer) != Some(None) {
+            wrong.push(format!("the keyboard after {what}"));
+        }
+    }
+    // A real mouse takes the keyboard along, wherever it comes up.
+    let (mut answer, keep, _) = ask(cx);
+    list_key(handle, cx, "tab");
+    mouse(handle, cx, keep, true, 1);
+    mouse(handle, cx, point(px(5.), px(5.)), false, 1);
+    draw(handle, cx);
+    list_key(handle, cx, "enter");
+    if answered(&mut answer) != Some(None) {
+        wrong.push("the keyboard after a real press".into());
+    }
+    for index in [0_usize, 1] {
+        let (mut answer, keep, discard) = ask(cx);
+        let on = ("decision-button", index).into();
+        press(cx, Some(on), [keep, discard][index]);
+        if answered(&mut answer) != Some((index == 1).then_some(1)) {
+            wrong.push(format!("the answer itself, {index}"));
+        }
+    }
+    assert!(wrong.is_empty(), "wrong: {wrong:#?}");
+    eprintln!("Presses of a screen reader passed.");
 }
 
 // A press that begins too soon, or the second of two, leaves nothing behind: no
@@ -1377,33 +1470,17 @@ pub fn measure_decision(items: Rects, scroll: &gpui::ScrollHandle) {
     DECISION.set(items);
 }
 
+/// Each of the two in an update of its own, as GPUI hands over a real mouse. Both
+/// in one are the click of a screen reader.
 pub fn click(
     handle: WindowHandle<Axio>,
     cx: &mut AsyncApp,
     position: gpui::Point<Pixels>,
     click_count: usize,
 ) {
-    AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| {
-            w.dispatch_event(
-                PlatformInput::MouseDown(gpui::MouseDownEvent {
-                    position,
-                    click_count,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            w.dispatch_event(
-                PlatformInput::MouseUp(gpui::MouseUpEvent {
-                    position,
-                    click_count,
-                    ..Default::default()
-                }),
-                cx,
-            );
-            w.draw(cx).clear(cx);
-        })
-        .unwrap();
+    mouse(handle, cx, position, true, click_count);
+    mouse(handle, cx, position, false, click_count);
+    draw(handle, cx);
 }
 
 // Every button is inside the smallest window, below what there is to read.

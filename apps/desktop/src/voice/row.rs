@@ -70,13 +70,13 @@ impl Axio {
             "Cancelling the sign-in…"
         };
         self.voice_feedback(text, left).when(waiting, |s| {
-            s.child(button(
+            s.child(leaves_keyboard(button(
                 "stop-sign-in",
                 "Cancel sign-in",
                 None,
                 Command::Settings(settings::Command::StopSignIn),
                 cx,
-            ))
+            )))
         })
     }
 

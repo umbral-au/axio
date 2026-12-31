@@ -46,7 +46,7 @@ ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols
 NextSpelling: message=“Dictation uses British spelling.”
 DictationWords: list=empty, keyboard=Picker
 FindOutput: find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-SelectOutput: find=terminal, reader=open, keeps=menu message
+SelectOutput: find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
 ShowReplace: find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
 ReplaceOne: keeps=menu message
 ReplaceAll: keeps=menu message
@@ -190,7 +190,7 @@ ToggleDictationStyle: list=none, message=“Dictation writes commands and code. 
 NextSpelling: list=none, message=“Dictation uses British spelling.”, keyboard=FileEditor
 DictationWords: list=empty
 FindOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-SelectOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=FileEditor
+SelectOutput: list=none, find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
 ShowReplace: list=none, find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
 ReplaceOne: list=none, keeps=menu message, keyboard=FileEditor
 ReplaceAll: list=none, keeps=menu message, keyboard=FileEditor
@@ -217,7 +217,7 @@ OpenOutput: keeps=menu message dictation
 OpenOutputAt: keeps=menu message dictation
 ForgetAllowed: list=none, message=“This chat asks before every command again.”, keyboard=FileEditor
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
-Stop: list=none, message=“No turn is running.”, keyboard=FileEditor
+Stop: message=“No turn is running.”
 StopNow: list=none, message=“No turn is running.”, keyboard=FileEditor
 Access: list=none, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: list=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
@@ -241,7 +241,7 @@ Files: list=none, pane=files, keyboard=ProjectFiles
 Changes: list=none, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
 Compare: list=none, keyboard=FileEditor
 CompareScope.Staged: list=none, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
-ChangedLines: list=none, message=“Open Changes and select a comparison with added lines first.”, keyboard=FileEditor
+ChangedLines: message=“Open Changes and select a comparison with added lines first.”
 ReviewDraft: list=none, keyboard=FileEditor
 HideDock: list=none, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 Editor: list=none, keyboard=FileEditor
@@ -253,7 +253,7 @@ FollowUps: list=empty, keyboard=Picker FollowUps
 FollowUpRecovery: list=none, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, keyboard=Picker DraftPicker
 SendInWorktree: list=none, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: list=none, keyboard=FileEditor
+Dismiss: nothing
 Project.Scratchpad: list=none, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: list=none, folded=true, keyboard=FileEditor
 File: list=none, file=chart.txt, keyboard=FileEditor
@@ -334,7 +334,7 @@ ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols
 NextSpelling: message=“Dictation uses British spelling.”
 DictationWords: list=empty, keyboard=Page > Picker
 FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FileEditor
+SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
 ShowReplace: page=closed, find=file and replace, keeps=menu message, keyboard=DocumentFind > FindBar
 ReplaceOne: page=closed, keeps=menu message, keyboard=FileEditor
 ReplaceAll: page=closed, keeps=menu message, keyboard=FileEditor
@@ -622,7 +622,7 @@ ToggleDictationStyle: message=“Dictation writes commands and code. Say symbols
 NextSpelling: message=“Dictation uses British spelling.”
 DictationWords: list=empty, keyboard=Page > Picker
 FindOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=AgentComposer SpaceKey ReturnSends
+SelectOutput: page=closed, find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
 ShowReplace: page=closed, message=“Open a file in the editor to replace text.”, keeps=menu, keyboard=ProjectFiles
 ReplaceOne: page=closed, keeps=menu message, keyboard=ProjectFiles
 ReplaceAll: page=closed, keeps=menu message, keyboard=ProjectFiles
@@ -766,7 +766,7 @@ ToggleDictationStyle: find=none, message=“Dictation writes commands and code. 
 NextSpelling: find=none, message=“Dictation uses British spelling.”, keyboard=FileEditor
 DictationWords: list=empty, find=none, keyboard=Picker
 FindOutput: find=terminal, reader=open, keeps=menu message, keyboard=FindBar TerminalFind
-SelectOutput: find=terminal, reader=open, keeps=menu message, keyboard=FileEditor
+SelectOutput: find=terminal, reader=open, keeps=menu message, keyboard=elsewhere
 ShowReplace: find=file and replace, keeps=menu message
 ReplaceOne: keeps=menu message
 ReplaceAll: keeps=menu message
@@ -829,7 +829,7 @@ FollowUps: list=empty, find=none, keyboard=Picker FollowUps
 FollowUpRecovery: find=none, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, find=none, keyboard=Picker DraftPicker
 SendInWorktree: find=none, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: find=none, keyboard=FileEditor
+Dismiss: nothing
 Project.Scratchpad: find=none, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
 Project: find=none, folded=true, keyboard=FileEditor
 File: find=none, file=chart.txt, keyboard=FileEditor
@@ -886,7 +886,7 @@ RecentProjects: list=empty, find=none, reader=closed, keyboard=Picker
 SwitchWorktree: list=reading, find=none, reader=closed, keyboard=Picker
 RemoveWorktree: list=reading, find=none, reader=closed, keyboard=Picker
 SetUpWorktrees: list=reading, find=none, reader=closed, keyboard=Picker
-SetUpAct.Hide: find=none, reader=closed, keyboard=FileEditor
+SetUpAct.Hide: find=none, reader=closed, keyboard=elsewhere
 Branches.NewTask: list=reading, find=none, reader=closed, keyboard=Picker
 Branches.Compare: list=reading, find=none, reader=closed, keyboard=Picker
 Branches.History: list=reading, find=none, reader=closed, keyboard=Picker
@@ -897,17 +897,17 @@ MoveFile: list=empty, find=none, reader=closed, keyboard=Picker
 MoveRow: list=empty, find=none, reader=closed, keyboard=Picker
 DeleteFile: find=none, reader=closed, question=“Delete this file?”, keyboard=elsewhere
 DeleteRow: find=none, reader=closed, question=“Delete this file?”, keyboard=elsewhere
-NextReview: find=none, reader=closed, message=“Nothing needs you.”, keyboard=FileEditor
-NextUnread: find=none, reader=closed, message=“No unread replies.”, keyboard=FileEditor
+NextReview: find=none, reader=closed, message=“Nothing needs you.”, keyboard=elsewhere
+NextUnread: find=none, reader=closed, message=“No unread replies.”, keyboard=elsewhere
 LargerText: keeps=menu message dictation, text=110%
 SmallerText: keeps=menu message dictation, text=90%
 DefaultText: keeps=menu message dictation
-ResetLayout: find=none, reader=closed, message=“Restored the default layout and text size.”, keyboard=FileEditor
+ResetLayout: find=none, reader=closed, message=“Restored the default layout and text size.”, keyboard=elsewhere
 Voice: keeps=menu message
 KeptWords: find=none, reader=closed, keyboard=AgentComposer SpaceKey ReturnSends
 SpeechModel: find=none, reader=closed, question=“Download the speech model?”, keyboard=elsewhere
-ToggleDictationStyle: find=none, reader=closed, message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”, keyboard=FileEditor
-NextSpelling: find=none, reader=closed, message=“Dictation uses British spelling.”, keyboard=FileEditor
+ToggleDictationStyle: find=none, reader=closed, message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”, keyboard=elsewhere
+NextSpelling: find=none, reader=closed, message=“Dictation uses British spelling.”, keyboard=elsewhere
 DictationWords: list=empty, find=none, reader=closed, keyboard=Picker
 FindOutput: keeps=menu message
 SelectOutput: keeps=menu message, keyboard=TerminalReader
@@ -924,66 +924,66 @@ FindNext: keeps=menu message
 FindPrevious: keeps=menu message
 CloseFind: find=none, reader=closed, keeps=menu message, keyboard=Terminal TerminalGrid
 Terminal: find=none, reader=closed, terminal=closed, keyboard=AgentComposer SpaceKey ReturnSends
-TallerTerminal: find=none, reader=closed, keyboard=FileEditor
-ShorterTerminal: find=none, reader=closed, keyboard=FileEditor
-ResetTerminal: find=none, reader=closed, keyboard=FileEditor
+TallerTerminal: find=none, reader=closed, keyboard=elsewhere
+ShorterTerminal: find=none, reader=closed, keyboard=elsewhere
+ResetTerminal: find=none, reader=closed, keyboard=elsewhere
 Expand: find=none, reader=closed, terminal=large, keyboard=Terminal TerminalGrid
 SelectTerminal: find=none, reader=closed, keyboard=Terminal TerminalGrid
 RenameTerminal: list=1 from “Restore terminal number”, find=none, reader=closed, keyboard=Picker
 Ask: find=none, reader=closed, question=“Run the offline fixture?”, keyboard=elsewhere
-AddSelection: find=none, reader=closed, message=“Select the text to include in your draft first.”, keyboard=FileEditor
+AddSelection: find=none, reader=closed, message=“Select the text to include in your draft first.”, keyboard=elsewhere
 AddOutput: message=problem “Select text in the terminal snapshot first.”
 OpenOutput: nothing
 OpenOutputAt: find=none, reader=closed, keyboard=FileEditor
-ForgetAllowed: find=none, reader=closed, keyboard=FileEditor
+ForgetAllowed: find=none, reader=closed, keyboard=elsewhere
 DeclineNote: keeps=menu dictation
-Stop: find=none, reader=closed, keyboard=FileEditor
-StopNow: find=none, reader=closed, keyboard=FileEditor
+Stop: find=none, reader=closed, keyboard=elsewhere
+StopNow: find=none, reader=closed, keyboard=elsewhere
 Access: find=none, reader=closed, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: find=none, reader=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: find=none, reader=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Chat: find=none, reader=closed, keyboard=AgentComposer SpaceKey ReturnSends
-Pin: find=none, reader=closed, keeps=menu, keyboard=FileEditor
-ChatOrganization: find=none, reader=closed, keyboard=FileEditor
+Pin: find=none, reader=closed, keeps=menu, keyboard=elsewhere
+ChatOrganization: find=none, reader=closed, keyboard=elsewhere
 Archive: find=none, reader=closed, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
-Archived: find=none, reader=closed, archived=true, keyboard=FileEditor
-DeleteChat: find=none, reader=closed, keyboard=FileEditor
+Archived: find=none, reader=closed, archived=true, keyboard=elsewhere
+DeleteChat: find=none, reader=closed, keyboard=elsewhere
 Rename: find=none, reader=closed, field=rename “When is low tide?”, keyboard=ChatField
-ApplyTitle: find=none, reader=closed, keyboard=FileEditor
+ApplyTitle: find=none, reader=closed, keyboard=elsewhere
 Search: find=none, reader=closed, field=search “”, keyboard=ChatField
 CancelField: find=none, reader=closed, keyboard=FileEditor
-LoadSaved: find=none, reader=closed, keyboard=FileEditor
-ShowMore: find=none, reader=closed, keyboard=FileEditor
-SearchSaved: find=none, reader=closed, keyboard=FileEditor
-SearchMessages: find=none, reader=closed, keyboard=FileEditor
-SavedPage: find=none, reader=closed, keyboard=FileEditor
+LoadSaved: find=none, reader=closed, keyboard=elsewhere
+ShowMore: find=none, reader=closed, keyboard=elsewhere
+SearchSaved: find=none, reader=closed, keyboard=elsewhere
+SearchMessages: find=none, reader=closed, keyboard=elsewhere
+SavedPage: find=none, reader=closed, keyboard=elsewhere
 Files: find=none, reader=closed, pane=files, keyboard=ProjectFiles
 Changes: find=none, reader=closed, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
-Compare: find=none, reader=closed, keyboard=FileEditor
+Compare: find=none, reader=closed, keyboard=elsewhere
 CompareScope.Staged: find=none, reader=closed, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
-ChangedLines: find=none, reader=closed, keyboard=FileEditor
-ReviewDraft: find=none, reader=closed, keyboard=FileEditor
+ChangedLines: find=none, reader=closed, keyboard=elsewhere
+ReviewDraft: find=none, reader=closed, keyboard=elsewhere
 HideDock: find=none, reader=closed, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 Editor: find=none, reader=closed, keyboard=FileEditor
-Manage: find=none, reader=closed, keyboard=FileEditor
+Manage: find=none, reader=closed, keyboard=elsewhere
 QueueFollowUp: find=none, reader=closed, draft=“”, queued=1, keyboard=AgentComposer SpaceKey ReturnSends
-NextFollowUp: find=none, reader=closed, keyboard=FileEditor
-SendQueued: find=none, reader=closed, keyboard=FileEditor
+NextFollowUp: find=none, reader=closed, keyboard=elsewhere
+SendQueued: find=none, reader=closed, keyboard=elsewhere
 FollowUps: list=empty, find=none, reader=closed, keyboard=Picker FollowUps
 FollowUpRecovery: find=none, reader=closed, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, find=none, reader=closed, keyboard=Picker DraftPicker
-SendInWorktree: find=none, reader=closed, keyboard=FileEditor
-Dismiss: find=none, reader=closed, message=none, keyboard=FileEditor
+SendInWorktree: find=none, reader=closed, keyboard=elsewhere
+Dismiss: message=none
 Project.Scratchpad: find=none, reader=closed, project=scratchpad, draft=“”, pane=none, file=none, terminal=closed, keyboard=Prompt SpaceKey
-Project: find=none, reader=closed, folded=true, keyboard=FileEditor
+Project: find=none, reader=closed, folded=true, keyboard=elsewhere
 File: find=none, reader=closed, file=chart.txt, keyboard=FileEditor
 FileAt: find=none, reader=closed, file=chart.txt, keyboard=FileEditor
-Folder: find=none, reader=closed, keyboard=FileEditor
+Folder: find=none, reader=closed, keyboard=elsewhere
 Save: message=“Saved to disk”
 SaveAll: message=“All files are up to date”
-CloseOtherSaved: find=none, reader=closed, message=“Closed 1 saved tabs”, keyboard=FileEditor
-ToggleWrap: find=none, reader=closed, message=“Line wrapping off”, keyboard=FileEditor
-ToggleAttention: find=none, reader=closed, keyboard=FileEditor
+CloseOtherSaved: find=none, reader=closed, message=“Closed 1 saved tabs”, keyboard=elsewhere
+ToggleWrap: find=none, reader=closed, message=“Line wrapping off”, keyboard=elsewhere
+ToggleAttention: find=none, reader=closed, keyboard=elsewhere
 ChooseNotifications: page=Settings, find=none, reader=closed, keyboard=Page
 ActivityList: page=open, find=none, reader=closed, keyboard=Page
 ActivityFilter.All: list=empty, find=none, reader=closed, keyboard=Picker
@@ -996,21 +996,21 @@ LocationForward: message=“No later editor location.”, keeps=menu dictation
 NextFile: find=none, reader=closed, file=chart.txt, keyboard=FileEditor
 PreviousFile: find=none, reader=closed, file=chart.txt, keyboard=FileEditor
 CloseFile: find=none, reader=closed, file=chart.txt, keyboard=FileEditor
-ReopenFile: find=none, reader=closed, message=“No recently closed files.”, keyboard=FileEditor
+ReopenFile: find=none, reader=closed, message=“No recently closed files.”, keyboard=elsewhere
 Review: find=none, reader=closed, review=true, keyboard=FileReview
 Draft: find=none, reader=closed, keyboard=AgentComposer SpaceKey ReturnSends
 Sidebar: sidebar=closed
-Narrower: find=none, reader=closed, keyboard=FileEditor
-Wider: find=none, reader=closed, keyboard=FileEditor
+Narrower: find=none, reader=closed, keyboard=elsewhere
+Wider: find=none, reader=closed, keyboard=elsewhere
 Close: find=none, reader=closed, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 FocusFile: find=none, reader=closed, keyboard=FileEditor
-Step: find=none, reader=closed, keyboard=FileEditor
+Step: find=none, reader=closed, keyboard=elsewhere
 Step: find=none, reader=closed, keyboard=elsewhere
 Region: find=none, reader=closed, keyboard=FileEditor
 Region: find=none, reader=closed, keyboard=elsewhere
-Refresh: find=none, reader=closed, keyboard=FileEditor
+Refresh: find=none, reader=closed, keyboard=elsewhere
 Reload: find=none, reader=closed, message=“Reloaded from disk”, keyboard=FileEditor
-ToggleStartup: find=none, reader=closed, message=“New terminals will skip your shell startup files.”, keyboard=FileEditor  @unix
+ToggleStartup: find=none, reader=closed, message=“New terminals will skip your shell startup files.”, keyboard=elsewhere  @unix
 
 [The chat search has words in it]
 before: list=none, page=closed, find=none, reader=closed, field=search “tide”, question=none, message=none, keeps=menu message dictation, project=open, folded=false, chat=1 of 1, draft=“When is low tide?”, queued=0, pane=editor, file=tide.rs, review=false, unsaved=false, terminal=closed, sidebar=open, archived=false, text=100%, keyboard=ChatField
@@ -1030,7 +1030,7 @@ RecentProjects: list=empty, field=none, keyboard=Picker
 SwitchWorktree: list=reading, field=none, keyboard=Picker
 RemoveWorktree: list=reading, field=none, keyboard=Picker
 SetUpWorktrees: list=reading, field=none, keyboard=Picker
-SetUpAct.Hide: field=none, keyboard=FileEditor
+SetUpAct.Hide: field=none, keyboard=elsewhere
 Branches.NewTask: list=reading, field=none, keyboard=Picker
 Branches.Compare: list=reading, field=none, keyboard=Picker
 Branches.History: list=reading, field=none, keyboard=Picker
@@ -1041,17 +1041,17 @@ MoveFile: list=empty, field=none, keyboard=Picker
 MoveRow: list=empty, field=none, keyboard=Picker
 DeleteFile: field=none, question=“Delete this file?”, keyboard=elsewhere
 DeleteRow: field=none, question=“Delete this file?”, keyboard=elsewhere
-NextReview: field=none, message=“Nothing needs you.”, keyboard=FileEditor
-NextUnread: field=none, message=“No unread replies.”, keyboard=FileEditor
+NextReview: field=none, message=“Nothing needs you.”, keyboard=elsewhere
+NextUnread: field=none, message=“No unread replies.”, keyboard=elsewhere
 LargerText: keeps=menu message dictation, text=110%
 SmallerText: keeps=menu message dictation, text=90%
 DefaultText: keeps=menu message dictation
-ResetLayout: field=none, message=“Restored the default layout and text size.”, keyboard=FileEditor
+ResetLayout: field=none, message=“Restored the default layout and text size.”, keyboard=elsewhere
 Voice: keeps=menu message dictation
 KeptWords: field=none, keyboard=AgentComposer SpaceKey ReturnSends
 SpeechModel: field=none, question=“Download the speech model?”, keyboard=elsewhere
-ToggleDictationStyle: field=none, message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”, keyboard=FileEditor
-NextSpelling: field=none, message=“Dictation uses British spelling.”, keyboard=FileEditor
+ToggleDictationStyle: field=none, message=“Dictation writes commands and code. Say symbols by name, such as “dash dash all”.”, keyboard=elsewhere
+NextSpelling: field=none, message=“Dictation uses British spelling.”, keyboard=elsewhere
 DictationWords: list=empty, field=none, keyboard=Picker
 FindOutput: keeps=menu message
 SelectOutput: keeps=menu message
@@ -1068,66 +1068,66 @@ FindNext: keeps=menu message
 FindPrevious: keeps=menu message
 CloseFind: keeps=menu message, keyboard=AgentComposer SpaceKey ReturnSends
 Terminal: field=none, terminal=open, keyboard=Terminal TerminalGrid
-TallerTerminal: field=none, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
-ShorterTerminal: field=none, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=FileEditor
-ResetTerminal: field=none, keyboard=FileEditor
+TallerTerminal: field=none, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=elsewhere
+ShorterTerminal: field=none, message=“Open the terminal with {⌘J|Ctrl+J}.”, keyboard=elsewhere
+ResetTerminal: field=none, keyboard=elsewhere
 Expand: field=none, keyboard=elsewhere
 SelectTerminal: field=none, terminal=open, keyboard=Terminal TerminalGrid
 RenameTerminal: list=1 from “Restore terminal number”, field=none, keyboard=Picker
 Ask: field=none, keyboard=FileEditor
-AddSelection: field=none, message=“Select the text to include in your draft first.”, keyboard=FileEditor
+AddSelection: field=none, message=“Select the text to include in your draft first.”, keyboard=elsewhere
 AddOutput: keeps=menu message dictation
 OpenOutput: keeps=menu message dictation
 OpenOutputAt: keeps=menu message dictation
-ForgetAllowed: field=none, message=“This chat asks before every command again.”, keyboard=FileEditor
+ForgetAllowed: field=none, message=“This chat asks before every command again.”, keyboard=elsewhere
 DeclineNote: message=“This request is no longer waiting.”, keeps=menu dictation
-Stop: field=none, message=“No turn is running.”, keyboard=FileEditor
-StopNow: field=none, message=“No turn is running.”, keyboard=FileEditor
+Stop: message=“No turn is running.”
+StopNow: field=none, message=“No turn is running.”, keyboard=elsewhere
 Access: field=none, question=“What may this chat do?”, keyboard=elsewhere
 NewChat: field=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 NewChatHere: field=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
 Chat: field=none, keyboard=AgentComposer SpaceKey ReturnSends
-Pin: field=none, keeps=menu, keyboard=FileEditor
-ChatOrganization: field=none, message=“Axio keeps names, pins and archived chats here once you choose one.”, keyboard=FileEditor
+Pin: field=none, keeps=menu, keyboard=elsewhere
+ChatOrganization: field=none, message=“Axio keeps names, pins and archived chats here once you choose one.”, keyboard=elsewhere
 Archive: field=none, chat=2 of 2, draft=“”, keyboard=AgentComposer SpaceKey ReturnSends
-Archived: field=none, archived=true, keyboard=FileEditor
-DeleteChat: field=none, message=“Axio has nothing saved of this chat yet.”, keyboard=FileEditor
+Archived: field=none, archived=true, keyboard=elsewhere
+DeleteChat: field=none, message=“Axio has nothing saved of this chat yet.”, keyboard=elsewhere
 Rename: field=rename “When is low tide?”
 ApplyTitle: nothing
 Search: field=none, keyboard=FileEditor
 CancelField: field=none, keyboard=FileEditor
-LoadSaved: field=none, keyboard=FileEditor
-ShowMore: field=none, keyboard=FileEditor
+LoadSaved: field=none, keyboard=elsewhere
+ShowMore: field=none, keyboard=elsewhere
 SearchSaved: nothing
 SearchMessages: nothing
 SavedPage: nothing
 Files: field=none, pane=files, keyboard=ProjectFiles
 Changes: field=none, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
-Compare: field=none, keyboard=FileEditor
+Compare: field=none, keyboard=elsewhere
 CompareScope.Staged: field=none, pane=changes, keyboard=AgentComposer SpaceKey ReturnSends
-ChangedLines: field=none, message=“Open Changes and select a comparison with added lines first.”, keyboard=FileEditor
-ReviewDraft: field=none, keyboard=FileEditor
+ChangedLines: field=none, message=“Open Changes and select a comparison with added lines first.”, keyboard=elsewhere
+ReviewDraft: field=none, keyboard=elsewhere
 HideDock: field=none, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 Editor: field=none, keyboard=FileEditor
-Manage: field=none, keyboard=FileEditor
+Manage: field=none, keyboard=elsewhere
 QueueFollowUp: field=none, message=“Queued. It sends after this chat’s next turn, or when you choose Send next.”, draft=“”, queued=1, keyboard=AgentComposer SpaceKey ReturnSends
-NextFollowUp: field=none, message=“Open the current follow-up queue.”, keyboard=FileEditor
-SendQueued: field=none, message=“No follow-ups in this chat.”, keyboard=FileEditor
+NextFollowUp: field=none, message=“Open the current follow-up queue.”, keyboard=elsewhere
+SendQueued: field=none, message=“No follow-ups in this chat.”, keyboard=elsewhere
 FollowUps: list=empty, field=none, keyboard=Picker FollowUps
 FollowUpRecovery: field=none, question=“Keep queued follow-ups on this device?”, keyboard=elsewhere
 MoveDraft: list=empty, field=none, keyboard=Picker DraftPicker
-SendInWorktree: field=none, message=“Checking the new worktree…”, keyboard=FileEditor
-Dismiss: field=none, keyboard=FileEditor
+SendInWorktree: field=none, message=“Checking the new worktree…”, keyboard=elsewhere
+Dismiss: nothing
 Project.Scratchpad: field=none, project=scratchpad, draft=“”, pane=none, file=none, keyboard=Prompt SpaceKey
-Project: field=none, folded=true, keyboard=FileEditor
+Project: field=none, folded=true, keyboard=elsewhere
 File: field=none, file=chart.txt, keyboard=FileEditor
 FileAt: field=none, file=chart.txt, keyboard=FileEditor
-Folder: field=none, keyboard=FileEditor
-Save: field=none, message=“Saved to disk”, keyboard=FileEditor
-SaveAll: field=none, message=“All files are up to date”, keyboard=FileEditor
-CloseOtherSaved: field=none, message=“Closed 1 saved tabs”, keyboard=FileEditor
-ToggleWrap: field=none, message=“Line wrapping off”, keyboard=FileEditor
-ToggleAttention: field=none, keyboard=FileEditor
+Folder: field=none, keyboard=elsewhere
+Save: field=none, message=“Saved to disk”, keyboard=elsewhere
+SaveAll: field=none, message=“All files are up to date”, keyboard=elsewhere
+CloseOtherSaved: field=none, message=“Closed 1 saved tabs”, keyboard=elsewhere
+ToggleWrap: field=none, message=“Line wrapping off”, keyboard=elsewhere
+ToggleAttention: field=none, keyboard=elsewhere
 ChooseNotifications: page=Settings, field=none, keyboard=Page
 ActivityList: page=open, field=none, keyboard=Page
 ActivityFilter.All: list=empty, field=none, keyboard=Picker
@@ -1140,18 +1140,18 @@ LocationForward: message=“No later editor location.”, keeps=menu dictation
 NextFile: field=none, file=chart.txt, keyboard=FileEditor
 PreviousFile: field=none, file=chart.txt, keyboard=FileEditor
 CloseFile: field=none, file=chart.txt, keyboard=FileEditor
-ReopenFile: field=none, message=“No recently closed files.”, keyboard=FileEditor
+ReopenFile: field=none, message=“No recently closed files.”, keyboard=elsewhere
 Review: field=none, review=true, keyboard=FileReview
 Draft: field=none, keyboard=AgentComposer SpaceKey ReturnSends
-Sidebar: field=none, sidebar=closed, keyboard=FileEditor
-Narrower: field=none, keyboard=FileEditor
-Wider: field=none, keyboard=FileEditor
+Sidebar: field=none, sidebar=closed, keyboard=elsewhere
+Narrower: field=none, keyboard=elsewhere
+Wider: field=none, keyboard=elsewhere
 Close: field=none, pane=none, keyboard=AgentComposer SpaceKey ReturnSends
 FocusFile: field=none, keyboard=FileEditor
-Step: field=none, keyboard=FileEditor
+Step: field=none, keyboard=elsewhere
 Step: field=none, keyboard=elsewhere
 Region: field=none, keyboard=AgentComposer SpaceKey ReturnSends
 Region: field=none, keyboard=FileEditor
-Refresh: field=none, keyboard=FileEditor
+Refresh: field=none, keyboard=elsewhere
 Reload: field=none, message=“Reloaded from disk”, keyboard=FileEditor
-ToggleStartup: field=none, message=“New terminals will skip your shell startup files.”, keyboard=FileEditor  @unix
+ToggleStartup: field=none, message=“New terminals will skip your shell startup files.”, keyboard=elsewhere  @unix

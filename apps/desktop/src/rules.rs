@@ -25,6 +25,19 @@ pub struct Rules {
     /// The second click of a double click does not count. Another button can be
     /// in the same place by then.
     pub once: bool,
+    /// What a click on a button for it changes at once, if it does. Such a click counts only if the
+    /// button had been there for a moment and meant the same.
+    pub acts: Option<On>,
+}
+
+/// What such a command is about.
+#[derive(Clone, PartialEq)]
+pub enum On {
+    Chat,
+    /// The open one.
+    File,
+    /// The command names it.
+    This(String),
 }
 
 #[derive(Default, PartialEq)]
@@ -70,6 +83,7 @@ pub enum OnField {
 }
 
 /// What is open, as far as a rule asks for it.
+#[derive(Default)]
 pub struct Open {
     pub settings: bool,
     /// The command is a row of Settings that was just pressed.
@@ -161,7 +175,7 @@ impl Command {
         Rules {
             list: match self {
                 Command::CancelField | Command::Close => OnList::Ends,
-                Command::Commands | Command::Shortcuts => OnList::Stays,
+                Command::Commands | Command::Shortcuts | Command::Dismiss => OnList::Stays,
                 _ => OnList::Closes,
             },
             page: match self {
@@ -180,10 +194,12 @@ impl Command {
             },
             #[cfg(any(test, feature = "voice-local"))]
             stops_reply: matches!(self, Command::Sample | Command::CloseWindow),
-            keeps_find: matches!(self, Command::Sidebar),
+            keeps_find: matches!(self, Command::Sidebar | Command::Dismiss),
             field: match self {
                 // It uses what the text field in the sidebar holds.
                 Command::CancelField => OnField::Stays,
+                // It is only about the message.
+                Command::Dismiss => OnField::Stays,
                 _ => OnField::Clears,
             },
             ..Rules::default()

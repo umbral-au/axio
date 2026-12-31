@@ -100,6 +100,9 @@ in the target architecture. The user-facing behaviour is in
   neither (`apps/desktop/tests/window/rights.rs`). It goes back there when the
   user comes back to the window, and no key gives another answer in the first
   700 ms (`chosen_before` in `apps/desktop/tests/window/interaction.rs`).
+  What a screen reader presses behind one of Axio's questions gives none of
+  its answers either and leaves the keyboard where it was (`by_readers` in
+  the same file).
   The click that brings the window to the front lets no turn go on without
   asking, while every Stop button takes it (`clicks_on_links` in
   `apps/desktop/tests/window/agents.rs`). X11 does not mark that click.

@@ -66,9 +66,11 @@ also look up a topic with `axio help auth set`.
 
 Alphas are opt-in prereleases on the [releases page](https://github.com/umbral-au/axio/releases)
 for macOS on Apple silicon, Linux on x86-64 and Windows on x86-64. These
-steps install `0.1.0-alpha.3`. If you use the app from `0.1.0-alpha.2`,
-update it, because [Stop could come too late](CHANGELOG.md) there. The
-older `0.1.0-alpha.1` has no Mac app, and its Mac command is unsigned.
+steps install `0.1.0-alpha.4`. If you use the app from `0.1.0-alpha.3` or
+`0.1.0-alpha.2`, update it, because [a key or a click could do something you
+didn't mean](CHANGELOG.md) there. In `0.1.0-alpha.2`, Stop could also come
+too late. The older `0.1.0-alpha.1` has no Mac app, and its Mac command is
+unsigned.
 
 Check each download against the release's `SHA256SUMS`, which shows that
 the file is the one the release published, not who built it. From
@@ -83,7 +85,7 @@ nothing is installed: delete the files and run the steps again.
 On macOS:
 
 ```sh
-version=0.1.0-alpha.3
+version=0.1.0-alpha.4
 name="axio-$version-aarch64-apple-darwin.tar.gz"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -98,7 +100,7 @@ On Linux you need OpenSSL 3, and the file needs glibc 2.35 or later. So it
 runs on Ubuntu 22.04 and Debian 12, and on later versions of both:
 
 ```sh
-version=0.1.0-alpha.3
+version=0.1.0-alpha.4
 name="axio-$version-x86_64-unknown-linux-gnu.tar.gz"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -127,7 +129,7 @@ On Windows, in PowerShell:
 ```powershell
 & {
     $ErrorActionPreference = "Stop"
-    $version = "0.1.0-alpha.3"
+    $version = "0.1.0-alpha.4"
     $name = "axio-$version-x86_64-pc-windows-msvc.zip"
     $url = "https://github.com/umbral-au/axio/releases/download/v$version"
     Invoke-WebRequest "$url/$name" -OutFile $name
@@ -170,7 +172,7 @@ You need a Mac with Apple silicon and macOS 15 or later. Download the app
 beside the same `SHA256SUMS`, check it and unpack it:
 
 ```sh
-version=0.1.0-alpha.3
+version=0.1.0-alpha.4
 name="axio-desktop-$version-aarch64-apple-darwin.zip"
 url="https://github.com/umbral-au/axio/releases/download/v$version"
 curl -fLO "$url/$name" &&
@@ -197,7 +199,10 @@ those, [build it from source](apps/desktop/docs/voice.md#local-voice-in-the-regu
 
 **Update.** Close any open Axio, then follow the install steps again with
 the new version. It replaces only `axio-alpha` or the app. Settings,
-project trust, saved keys and chats stay where they are. On a Mac, macOS
+project trust, saved keys and chats stay where they are. From
+`0.1.0-alpha.4`, Return sends from the app's message box. To make new lines
+with it as before, choose **Settings → General → [Return
+key](apps/desktop/docs/chats.md#choose-what-return-does)**. On a Mac, macOS
 may ask whether the signed `axio` may use a key that the unsigned
 `0.1.0-alpha.1` saved. Allow it to keep using that key. Before you leave
 `0.1.0-alpha.1`, rename any endpoint of your own called `chatgpt` in
@@ -206,7 +211,22 @@ may ask whether the signed `axio` may use a key that the unsigned
 
 **Go back.** Follow the install steps with the earlier version. Chats and
 settings stay in place, and what the earlier version does not know comes
-back when you update again. While you use `0.1.0-alpha.2`:
+back when you update again. Before you go back, let your agents finish or
+stop them, since an earlier version may not be able to read their turns.
+While you use the app from `0.1.0-alpha.3`, your chats, their names and
+pins, drafts and queued messages stay as they are, and:
+
+- A key or a click can do something you didn't mean, as
+  [the changelog](CHANGELOG.md) describes.
+- Return makes a new line in the message box, and ⌘Return sends.
+- Your other settings count there too, but the app keeps a new choice only
+  once you choose **Save window, editor and dictation preferences** in its
+  Settings. That also drops your choice for Return, so Return sends again
+  after the next update.
+- You can't remove or set up worktrees. The files and the command you chose
+  for new ones stay saved, but the app doesn't use them.
+
+While you use `0.1.0-alpha.2`, all of these points hold too, and:
 
 - If you press **Stop** in the app just after you allowed an action, the
   action can still run.

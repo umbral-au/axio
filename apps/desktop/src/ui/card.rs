@@ -164,7 +164,7 @@ impl Axio {
     }
 
     /// Takes the keyboard where Return does nothing by itself.
-    pub(super) fn focus_conversation(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_conversation(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_chat(window) {
             self.transcript.leave_link();
             window.focus(&self.transcript.view.focus_handle(cx), cx);

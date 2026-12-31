@@ -16,7 +16,7 @@ pub(crate) use go_to::GoTo;
 pub(crate) use naming::Naming;
 pub use outline::SymbolJump;
 use project::Target;
-use rules::{OnList, OnPage, Rules};
+use rules::{On, OnList, OnPage, Rules};
 
 #[derive(Clone)]
 pub enum Command {
@@ -99,6 +99,11 @@ impl areas::Act for Command {
                     | Command::Create(..)
             ),
             reveals_editor: matches!(self, Command::Editor | Command::Focus | Command::Close),
+            acts: match self {
+                Command::Save => Some(On::File),
+                Command::SaveAll => Some(On::Chat),
+                _ => None,
+            },
             ..Rules::default()
         }
     }

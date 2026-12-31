@@ -154,20 +154,27 @@ mouse or a key counts from when it went down, and only if the time had
 passed by then and has not started again since. A press of the mouse
 belongs to the control it went down on, and answers only once. A key that
 goes down or comes up ends it, and a key that is down together with such a
-press is no answer either. A press that is no answer when it goes down gives
-the keyboard to the conversation. The next key is often meant for the answer.
-On the button it could give it later, and where the keyboard was it could
-send a draft or run a command. The buttons are dimmed until the time has
-passed, but the time decides, not how they were drawn last. `Press` in
+press is no answer either. Any press of the mouse, wherever it goes down, ends a
+key that was down before it, because some buttons leave the keyboard on an
+answer. The same key then chooses no row in Commands. A press on a control that
+answers, but is no answer when it goes down, gives the keyboard to the
+conversation. The next key is often meant for the answer. On the button it could
+give it later, and where the keyboard was it could send a draft or run a
+command. The buttons are dimmed until the time has passed, but the time decides,
+not how they were drawn last. `Press` in
 [press.rs](../../../apps/desktop/src/question/press.rs) is the one place
 that knows when and where it went down, also for questions with choices
 and for Axio's own. The first Space or Return after coming back answers
 nothing, unless that key came up in the window first or another one shows
 that it is new, such as a letter or Tab. X11 does not mark a key that was
 held since another window. The other systems do, so there that ends after
-three seconds. Each request has a button of its own that takes no press
-before then, so a press that began earlier ends nowhere, and a held key
-does not count. The CLI checks the rules before asking and rechecks the path and file snapshot
+three seconds. X11 also has one name for Return and the number pad's Enter.
+If both were down, the one that is left can pass for a new press, so none
+answers for 0.7 seconds after the second went down. With a repeat delay of
+0.7 seconds or more, the first repeat after that still can. Each request
+has a button of its own that takes no press before its time has passed, so a
+press that began earlier ends nowhere, and a held key does not count. The CLI
+checks the rules before asking and rechecks the path and file snapshot
 before applying. A denial stands, even in review mode. Closure or an
 invalid answer stops the run. Commands have the user's permissions,
 including access outside the project. Normal headless invocations keep
@@ -212,6 +219,17 @@ button that does nothing, because a system's dialog can start on another
 one. Its answers carry what they mean, so a list that varies cannot shift
 them. While one is open, no other opens, the window does not close, and an
 approval under it has to be read anew. Only file panels are the system's.
+
+A screen reader still lists what such a question covers. GPUI turns a press of
+it into a click in the middle of that control, whatever is drawn there. So an
+answer takes the click of a screen reader only if `reader_missed` in
+[reader.rs](../../../apps/desktop/src/question/press/reader.rs) finds that the
+answer itself was pressed. The sign is no matter of time: GPUI sends the two
+events of such a click in one update of the app, and hands over each event of a
+real mouse in an update of its own. A trial that answers a question by mouse
+therefore sends them in two. GPUI gives a button the keyboard when the mouse
+goes down on it, so `reader_missed` also puts it back where it was. Otherwise
+the next Tab could go to an answer that nobody chose.
 
 The `--json` stream carries tool output as the model gets it, so Desktop
 masks it on arrival and keeps nothing else. Both share the judgement of

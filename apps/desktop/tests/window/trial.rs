@@ -1,6 +1,7 @@
 pub mod access;
 pub mod agent_choice;
 pub mod agents;
+mod aim;
 pub mod changes;
 mod choices;
 pub mod deletion;
@@ -10,6 +11,7 @@ pub mod interaction;
 mod keyboard;
 pub mod launch;
 mod lists;
+mod lost;
 mod message_box;
 mod names;
 pub mod notify;
@@ -78,6 +80,8 @@ pub async fn run(handle: WindowHandle<Axio>, target: Size<Pixels>, cx: &mut Asyn
             "--test-choices" => choices::run(handle, cx).await,
             "--test-launch" => launch::run(handle, cx).await,
             "--test-lists" => lists::run(handle, cx).await,
+            "--test-aim" => aim::run(handle, cx).await,
+            "--test-lost" => lost::run(handle, cx).await,
             "--test-typing" => typing::run(handle, target, cx).await,
             "--test-names" => names::run(handle, cx).await,
             "--test-pictures" => pictures::run(handle, cx).await,

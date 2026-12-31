@@ -490,6 +490,9 @@ async fn clicks_to_the_front(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     };
     let twice = |cx: &mut AsyncApp, at: gpui::Bounds<gpui::Pixels>, what: &str| {
         let before = state(cx);
+        // Only that the window is behind stops these clicks, not that the
+        // button is new.
+        crate::runner::look();
         for marked in [true, false] {
             click_to_the_front(handle, cx, at.center(), marked);
             assert_eq!(state(cx), before, "a click to the front: {what}");

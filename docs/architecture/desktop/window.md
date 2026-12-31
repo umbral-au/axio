@@ -16,13 +16,28 @@ something the user could not see, such as sending, does no more than that.
 GPUI sends keys and menu commands along the path from the root to the
 focused element. If that element is no longer drawn, they stop at the
 root, above the app’s own handlers. `keep_keyboard` in
-[keys.rs](../../../apps/desktop/src/keys.rs) runs only when GPUI reports that loss.
-It focuses the picker’s field, or else the surface in use, and falls back
-to the window’s own container.
+[focus.rs](../../../apps/desktop/src/keys/focus.rs) runs only when GPUI reports that loss.
+Nobody chose the next place, so the next Return must do nothing there. A
+list or a page in front keeps the keyboard. A file gets it only if the lost
+control belonged to its pane, as Find and the buttons above the text do, and
+Changes keeps it in its own pane. After every other control it goes to the
+conversation, or to the window’s own container if none is on screen, and
+never into a shell.
+
+So `note_pane` runs at the start of every `render`, while the last frame still
+counts, and notes whether the keyboard is in the pane beside the chat. A control
+that no frame ever had counts as outside of it. GPUI’s own
+`focus_lost_restore_target` isn’t enough for this, because after a move to such a
+control it still goes by the control before, and it says nothing about the
+project.
+
+A press of the mouse takes the keyboard before the click counts. A button
+that goes away with its own click is wrapped in `leaves_keyboard`, from
+[buttons.rs](../../../apps/desktop/src/ui/buttons.rs), so that whoever writes
+in a file or a shell goes on there.
 
 An approval or a question can go away while the keyboard is on one of its
-controls, and the surface in use can be a draft or an open file, where the next
-Return would send or write something. So
+controls. So
 [card.rs](../../../apps/desktop/src/ui/card.rs) remembers the control that has
 the keyboard together with the request that it was for. It keeps both while a
 list, a page or a question of Axio's own is in front, which gives the keyboard
@@ -38,25 +53,52 @@ answer, so a click on Cancel, on Stop or on a button that only opens the request
 does not count. The button itself tells whether it was a click or a key. A mouse
 that only comes up somewhere is no click, and a click while Return or Space is
 down counts as a key. So does that of a screen reader, out of which GPUI makes
-one of the mouse. `for_readers` on each button that answers sends the same
-events itself and says whose they are. `leave_card` also tells `send_key` that the message box
+one of the mouse. `for_readers` on each button that answers or `acts` sends the
+same events itself and says on which control they are. `leave_card` also tells `send_key` that the message box
 has the keyboard only from now on, since the next Return can come before a frame
 does. An answer to a question goes the same way. Behind a terminal that fills
 the window or a file that covers the chat, the keyboard goes to the window's own
 container, where Return does nothing.
 
-`brings_to_front` in [ui.rs](../../../apps/desktop/src/ui.rs) says whether a press
-only brings the window to the front. The rows of a list ignore such a press,
-and so do Axio’s own questions, the buttons that send a message or a note,
-queue or replace something and the link that lets a turn go on without
-asking. Close, Cancel and the Stop buttons take it, and so does a row whose
-command `stops` something that runs. That row has an identity of its own, so
-a press that began on it can’t run the action that takes its place. On macOS
-the text of a conversation never gets that press. Windows sends the press
-before it says that the window is in front, so both are checked. X11 marks
-nothing and can report the window first, and then the press counts. On
-Wayland GPUI also marks the first press after somebody came back with the
-keyboard, until the pointer moves, so that one is ignored too.
+`brings_to_front` in [ui.rs](../../../apps/desktop/src/ui.rs) says whether a
+press only brings the window to the front. The rows of a list ignore such a
+press, and so do Axio’s own questions, the buttons that send a message or a
+note, queue or replace something, all others whose command `acts` and the link
+that lets a turn go on without asking. Close, Cancel, Decline and the Stop
+buttons take it, and so does a button or a row whose command `stops` something
+that runs. That row has an identity of its own, so a press that began on it
+can’t run the action that takes its place. On macOS the text of a conversation
+never gets that press. Windows sends the press before it says that the window
+is in front, so both are checked. X11 marks nothing and can report the window
+first, and then the press counts. On Wayland GPUI also marks the first press
+after somebody came back with the keyboard, until the pointer moves, so that
+one is ignored too.
+
+A window that changed takes clicks in its new places at once, while whoever
+clicks still aims at the old ones. So a click on a button whose command `acts`
+counts only if the button had been under that point for 300 ms when the press
+began. `acts` stands in the [rules](#how-a-command-runs) and names what the
+command is about: the chat, the open file, or something that it holds, such as
+one picture. [aim.rs](../../../apps/desktop/src/ui/aim.rs) notes while a frame
+is drawn where the button is and what it means. GPUI drops that note with the
+first frame without the button. The time starts again with another meaning. If
+the button only moves, each point keeps the time since when it has been on the
+button without a break. `button_in` hands a button whose command `acts` to
+`follow`, which asks the note at each press, so every one made there follows
+the rule and the others get none of it. A press that comes too early, of any
+mouse button, gives the keyboard to the conversation instead of the button,
+also from one in `leaves_keyboard`. A later one of another button than the
+left leaves the keyboard where it was. A key makes a click without a press of
+the mouse and is not asked. The press of a screen reader counts at once, since
+`for_readers` says whose it is. `button_in` asks for the mark while the window
+is drawn, when it can't read what is open. So `acts` must not depend on that.
+The note can: Save on the scratchpad only asks where to, so there is none.
+Time counts here and not frames, since nothing tells when a frame is on the
+screen, and a hidden window may get none. The time also runs while the window
+is behind another one, so what changed there would count as seen. That is one
+more reason why the press that brings the window to the front does nothing
+else on them. `only_shows` in the same file leaves out Decline and what
+`stops` something.
 
 ## How a command runs
 

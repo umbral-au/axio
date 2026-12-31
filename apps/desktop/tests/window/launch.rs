@@ -246,6 +246,7 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
         .update(cx, |app, w, cx| {
             assert!(!app.creating_worktree, "a choice for another provider held");
             assert_eq!(app.field.text(), "fix-the-tide-table-4");
+            app.dismiss_picker(w, cx);
             app.act(Command::Dismiss, w, cx);
             app.project_mut().chat_mut().agent.consent = Some("".into());
         })
@@ -324,6 +325,7 @@ async fn rules(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
         .update(cx, |app, w, cx| {
             assert!(!app.creating_worktree, "a choice held without its rules");
             assert_eq!(app.field.text(), "fix-the-tide-table-4");
+            app.dismiss_picker(w, cx);
             app.act(Command::Dismiss, w, cx);
             app.project_mut().chat_mut().note.clear();
             app.display(w, cx);

@@ -2,6 +2,7 @@
 pub(crate) mod activity;
 pub(crate) mod browse;
 pub(crate) use browse::Browser;
+mod aim;
 mod buttons;
 mod card;
 mod changes_view;
@@ -22,7 +23,7 @@ use super::*;
 pub(crate) use crate::chats::names::project_label;
 use crate::chats::sidebar;
 use buttons::{answers, face, placed, row_action};
-pub(crate) use buttons::{button, button_in, named_button, stop_button};
+pub(crate) use buttons::{button, button_in, leaves_keyboard, named_button, stop_button};
 pub(crate) use card::Card;
 use gpui::{
     AnyElement, Div, FontWeight, MouseDownEvent, PathBuilder, Render, Role, Stateful, Toggled,
@@ -91,6 +92,7 @@ impl Axio {
 impl Render for Axio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_chat(window, cx);
+        self.note_pane(window, cx);
         if !cx.has_active_drag() || !self.project_composer() {
             self.file_offer.take();
         }
@@ -396,7 +398,7 @@ impl Render for Axio {
             .when(p.chat().agent.session.is_some(), |s| {
                 let copy = Command::Chats(chats::Command::CopySession);
                 let id = button("copy-id", "Copy ID", Icon::Copy, copy.clone(), cx);
-                s.child(tip(id, "Copy session ID", &copy, cx))
+                s.child(leaves_keyboard(tip(id, "Copy session ID", &copy, cx)))
             })
             .when(p.chat().agent.session.is_none(), |s| {
                 let own = muted("This window").truncate();

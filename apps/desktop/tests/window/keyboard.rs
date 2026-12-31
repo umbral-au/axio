@@ -20,7 +20,7 @@ pub(super) fn question(number: u64) -> Value {
         {"text":"Which?","options":[{"label":"High"},{"label":"Low"}]}]})
 }
 
-fn withdrawn(number: u64) -> Value {
+pub(super) fn withdrawn(number: u64) -> Value {
     json!({"type":"request.withdrawn","request":number})
 }
 
@@ -81,13 +81,19 @@ fn mouse(
     sends(handle, cx, event);
 }
 
-fn by_reader(handle: WindowHandle<Axio>, cx: &mut AsyncApp, at: Point<Pixels>) {
+pub(super) fn by_reader(
+    handle: WindowHandle<Axio>,
+    cx: &mut AsyncApp,
+    on: impl Into<ElementId>,
+    at: Point<Pixels>,
+) {
+    let on = on.into();
     AnyWindowHandle::from(handle)
-        .update(cx, |_, w, cx| crate::question::reader_click(at, w, cx))
+        .update(cx, |_, w, cx| crate::question::reader_click(&on, at, w, cx))
         .unwrap();
 }
 
-fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
+pub(super) fn enter(handle: WindowHandle<Axio>, cx: &mut AsyncApp, down: bool) {
     let keystroke = gpui::Keystroke::parse("enter").unwrap();
     let event = if down {
         PlatformInput::KeyDown(gpui::KeyDownEvent {
@@ -126,8 +132,8 @@ pub(super) fn walk(handle: WindowHandle<Axio>, cx: &mut AsyncApp, after: usize) 
 /// the terminal.
 #[derive(Debug, PartialEq)]
 pub(super) struct Kept {
-    draft: String,
-    file: Option<String>,
+    pub(super) draft: String,
+    pub(super) file: Option<String>,
     pub(super) shell: Option<String>,
 }
 
@@ -582,6 +588,8 @@ async fn used(
         let at = place(handle, cx, &named("decline", run, number));
         match how {
             "pulled away" => {
+                // Decline has only just come, and it must take the keyboard along.
+                crate::runner::look();
                 mouse(handle, cx, MouseButton::Left, at, true);
                 let away = gpui::point(at.x, at.y - px(150.));
                 mouse(handle, cx, MouseButton::Left, away, false);
@@ -590,18 +598,20 @@ async fn used(
             "right click" => {
                 walk(handle, cx, 2);
                 enter(handle, cx, true);
+                crate::runner::look();
                 for down in [true, false] {
                     mouse(handle, cx, MouseButton::Right, at, down);
                 }
                 enter(handle, cx, false);
             }
-            "screen reader" => by_reader(handle, cx, at),
+            "screen reader" => by_reader(handle, cx, named("decline", run, number), at),
             _ => {
                 handle
                     .update(cx, |app, w, cx| w.focus(&app.focus, cx))
                     .unwrap();
                 draw(handle, cx);
                 enter(handle, cx, true);
+                crate::runner::look();
                 for down in [true, false] {
                     mouse(handle, cx, MouseButton::Left, at, down);
                 }
@@ -764,7 +774,7 @@ async fn asked_again(
         if reader {
             let at = answer_at(handle, cx, "Run once");
             cx.background_executor().timer(crate::question::READ).await;
-            by_reader(handle, cx, at);
+            by_reader(handle, cx, ("decision-button", 1_usize), at);
         } else {
             choose(handle, cx, "Run once");
         }

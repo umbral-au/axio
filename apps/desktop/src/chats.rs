@@ -15,7 +15,7 @@ use super::*;
 pub use chat::{Added, Chat, ChatData, Earlier, FollowUp, MAX_FOLLOW_UPS, Queued};
 pub use history::SavedRead;
 pub use move_draft::DraftTarget;
-use rules::{OnField, OnList, OnPage, Rules};
+use rules::{On, OnField, OnList, OnPage, Rules};
 
 #[derive(Clone)]
 pub enum Command {
@@ -104,6 +104,7 @@ impl areas::Act for Command {
                 _ => OnField::Clears,
             },
             keeps_manage: matches!(self, Command::Manage | Command::Pin),
+            acts: matches!(self, Command::Archive).then_some(On::Chat),
             ..Rules::default()
         }
     }

@@ -81,8 +81,12 @@ pub(crate) fn button_in(
 ) -> Stateful<Div> {
     // Stop is not one of them. It never waits for a second click.
     let sends = prompt::send_key::sends(&cmd);
+    let shows = aim::only_shows(&cmd);
+    let acts = cmd.rules(&rules::Open::default()).acts;
+    let aim = aim::Aim::default();
     let control = face(id, label, glyph, fill.into())
-        .when(sends, |s| s.capture_any_mouse_down(only_to_front));
+        .when(shows, |s| s.capture_any_mouse_down(only_to_front))
+        .when_some(acts, |s, on| aim.follow(s, on, cx));
     control.on_click(
         cx.listener(move |app, event: &gpui::ClickEvent, window, cx| {
             if turns::stop::goes_on(event, cx) {
@@ -95,17 +99,24 @@ pub(crate) fn button_in(
             if event.click_count() > 1 && cmd.rules(&rules::Open::now(app)).once {
                 return;
             }
-            // Send can be where Stop was a moment ago.
+            // Send can be where Stop was a moment ago, or something else.
+            let aimed = aim.counts(event, cx);
             if matches!(cmd, Command::Turns(turns::Command::Ask))
-                && !turns::stop::may_send(event, cx)
+                && (!turns::stop::may_send(event, cx) || !aimed)
             {
                 app.tell("Click Send again.");
                 cx.notify();
-                return;
+            } else if aimed {
+                app.use_button(event, cmd.clone(), window, cx)
             }
-            app.use_button(event, cmd.clone(), window, cx)
         }),
     )
+}
+
+/// Goes on a button that its own click takes away. Such a click leaves the
+/// keyboard where it is, so whoever writes in a file goes on there.
+pub(crate) fn leaves_keyboard(button: Stateful<Div>) -> Stateful<Div> {
+    button.on_any_mouse_down(|_, window, _| window.prevent_default())
 }
 
 // Stops the turn on screen with a click, which leaves the keyboard where it is.

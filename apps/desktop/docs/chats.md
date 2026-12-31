@@ -69,6 +69,35 @@ list of models, and shows no number before that or if the look fails.
 It only shows what the provider or the agent reported. Without a count
 or the size of the model’s window, it leaves the label out.
 
+### Click a button that has just appeared
+
+A click on **Send** counts if the button had been under that point for 0.3
+seconds when you pressed. So if a file closes and **Send** appears where
+you were about to click, your draft stays and Axio says "Click Send
+again." These buttons need the same time, but say nothing: **Send next**,
+**Resume**, **Save**, **Save all**, **Replace**, **Replace all**,
+**Archive**, **Decline**, the one that removes a picture, and **Interrupt**
+and **Restart** in the terminal.
+
+The time starts again when a button comes to mean something else, for
+example another chat, file or picture. It goes on when the button moves
+a little and the point you click was on it all along. A click that comes
+too early is not kept for later. After one, with any mouse button, the
+keyboard is in the conversation, or in the window if no conversation is
+showing. Space and Return do none of these things there. Later on, a
+click with another mouse button leaves the keyboard where it was. If you
+hold the left button and press and release the right one before you let
+go, neither of them counts. If you let go of the left one first, that is
+a click like any other. Keys and what a screen reader presses don’t need
+the 0.3 seconds. Neither does **Save draft…** on the scratchpad, which
+only asks where to, or **Stop**, which has [a time of its
+own](#choose-what-the-agent-may-do).
+
+A click that [brings Axio back from another app](#ask-about-a-project) does
+nothing more on these buttons, because what is under the pointer can have
+changed while Axio was behind another window. Only **Decline** and
+**Interrupt** take that click too.
+
 ### Choose what Return does
 
 Return sends from the message box, and ⇧Return or ⌥Return makes a new line.
@@ -245,8 +274,11 @@ neither does one within 0.1 seconds of the last. A Tab that moved
 nothing, and the next one after it, start the moment again, so you can
 see which answer has the keyboard. A double click chooses none, so it
 cannot answer two questions in a row. If you press or let go of Space or
-Return during a click, neither of the two chooses one. If a question opens
-while you type or paste, that doesn't answer it. Escape always cancels.
+Return during a click, neither of the two chooses one. A click anywhere
+while one of them is down ends it too. If a question opens while you type
+or paste, that doesn't answer it. Escape always cancels. If a screen
+reader presses something behind the question, that doesn't answer it
+either. It chooses an answer only when you press that answer.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -281,7 +313,8 @@ With **Review actions**:
   answer another question over it or move it, for example with the terminal
   or larger text. A double click, a key you hold down or a press that began
   before that approves nothing, and neither does a click during which you
-  press or let go of Space or Return. The keyboard is in the conversation
+  press or let go of Space or Return. Nor does letting go of one of them
+  after a click somewhere else. The keyboard is in the conversation
   after a click that comes too early, the second of a double click, one that
   brings the window to the front and one with another mouse button. Space
   and Return answer and send nothing there, and a draft stays as it is.
@@ -349,7 +382,12 @@ once **Stop** has been gone for a moment, and Axio tells you if it did not.
 If you click on after the turn has stopped, that presses no other button.
 ⌘. or Ctrl+., the menu, and Space or Return on the button ask first. Press
 ⌘. or Ctrl+. once more to stop the turn, or choose **Stop turn**. Return and
-Escape let it go on. Holding the keys down stops nothing.
+Escape let it go on. Holding the keys down stops nothing. An open list and a
+name you are typing in the sidebar stay as they are, so a commit message or a
+note is still there afterwards. If **Settings** or **Activity** is open behind
+them, they close together with that page. Only a list in front of **Settings**
+stays, unless it is Commands. A file that **Quick open** was still looking for
+doesn’t open any more.
 An action that you or Axio allowed at the same moment then does not run and
 shows **Skipped**. One that was already running is ended.
 The prompt grows to fit up to eight lines, including wrapped text. It

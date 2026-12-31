@@ -716,7 +716,8 @@ async fn leave_model_check(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
             assert!(app.notice.text.starts_with("Choose a model for this chat."));
             assert!(app.notice.problem.is_none() && !app.confirming);
             app.act(Command::Dismiss, w, cx);
-            assert!(app.picker.is_none());
+            assert!(app.picker.is_some(), "the message took the models with it");
+            app.dismiss_picker(w, cx);
             assert_eq!(app.editor.text(), "lagoon draft two");
             app.act(Command::Worktrees(worktrees::Command::Send), w, cx);
             assert!(app.checking.is_some());

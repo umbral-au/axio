@@ -1,6 +1,6 @@
 use super::*;
 use keys::{bind, shortcut};
-use rules::{Before, OnList, Rules};
+use rules::{Before, On, OnList, Rules};
 mod pages;
 pub use pages::History;
 mod view;
@@ -93,6 +93,7 @@ impl areas::Act for Command {
             },
             _ => Rules {
                 before: Before::Dictation,
+                acts: matches!(self, Command::ReplaceOne | Command::ReplaceAll).then_some(On::File),
                 ..Rules::default()
             },
         }

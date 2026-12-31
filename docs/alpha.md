@@ -12,8 +12,13 @@ for Mac, and its Mac files are signed and approved by Apple
 ([decision 30](decisions.md#30--the-second-alpha)).
 
 [`v0.1.0-alpha.3`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.3)
-is the newest alpha, of 30 December 2026. It has the same downloads, and its
-Linux file runs on older systems ([decision 36](decisions.md#36--the-third-alpha)).
+was published on 30 December 2026 from `c288839`. It has the same downloads,
+and its Linux file runs on older systems
+([decision 36](decisions.md#36--the-third-alpha)).
+
+[`v0.1.0-alpha.4`](https://github.com/umbral-au/axio/releases/tag/v0.1.0-alpha.4)
+is the newest alpha, of 31 December 2026, with the same downloads
+([decision 37](decisions.md#37--the-fourth-alpha)).
 The version in Cargo implies no release. Only the owner publishes one.
 
 One manual workflow, [Alpha release](../.github/workflows/release.yml),
@@ -174,7 +179,7 @@ the release run wrote, and `scripts/sign.py ready` refuses another one.
 
 ## Before publication
 
-Publish `v0.1.0-alpha.3` only when all of these hold:
+Publish `v0.1.0-alpha.4` only when all of these hold:
 
 - Every job of one release run, Desktop's too, is green on the commit the
   draft targets. No rehearsal is needed before it. Jobs may have passed in
@@ -230,9 +235,9 @@ Website rollout is a separate review.
    date and merge the result. The run refuses a section without a date,
    and entries that were merged since. For those, put "unreleased
    candidate" back and repeat this step.
-2. Run **Alpha release** from main with the tag `v0.1.0-alpha.3`, from
+2. Run **Alpha release** from main with the tag `v0.1.0-alpha.4`, from
    the Actions tab or with
-   `gh workflow run release.yml --ref main -f tag=v0.1.0-alpha.3`.
+   `gh workflow run release.yml --ref main -f tag=v0.1.0-alpha.4`.
    Running a workflow needs write access to the repository.
 3. The first job checks the request before anything is built. It
    refuses a run from any other branch or tag, a tag other than `v`
@@ -299,8 +304,8 @@ release commit. It needs:
    run's number, the last part of its address on GitHub:
 
    ```sh
-   mkdir ../axio-alpha.3 &&
-     gh run download RUN --name candidate --dir ../axio-alpha.3/candidate
+   mkdir ../axio-alpha.4 &&
+     gh run download RUN --name candidate --dir ../axio-alpha.4/candidate
    ```
 
 2. Sign the Mac files and send them to Apple. The first name is the
@@ -309,7 +314,7 @@ release commit. It needs:
    ```sh
    export AXIO_SIGNING_IDENTITY="..."
    export AXIO_NOTARY_PROFILE="..."
-   python3 -B scripts/sign.py sign RUN ../axio-alpha.3/candidate ../axio-alpha.3/signed
+   python3 -B scripts/sign.py sign RUN ../axio-alpha.4/candidate ../axio-alpha.4/signed
    ```
 
    This first asks GitHub about the run. It goes on only if that is the
@@ -332,7 +337,7 @@ release commit. It needs:
 
    ```sh
    export AXIO_SIGNING_TEAM="..."
-   python3 -B scripts/sign.py ready RUN ../axio-alpha.3/candidate ../axio-alpha.3/signed ../axio-alpha.3/final
+   python3 -B scripts/sign.py ready RUN ../axio-alpha.4/candidate ../axio-alpha.4/signed ../axio-alpha.4/final
    ```
 
    This needs no key. It writes `final` only if all of these hold:
@@ -352,8 +357,8 @@ release commit. It needs:
 4. Complete the draft with what `final` holds:
 
    ```sh
-   tag=v0.1.0-alpha.3
-   final=../axio-alpha.3/final
+   tag=v0.1.0-alpha.4
+   final=../axio-alpha.4/final
    gh release upload "$tag" "$final"/axio-* "$final/SHA256SUMS" --clobber &&
      gh release edit "$tag" --title "Axio ${tag#v}" --notes-file "$final/notes.md"
    ```
@@ -410,7 +415,7 @@ Each prints `OK` beside the archive and exits 0 when it matches. On
 Windows, in PowerShell, this prints `True` when it matches:
 
 ```powershell
-$name = "axio-0.1.0-alpha.3-x86_64-pc-windows-msvc.zip"
+$name = "axio-0.1.0-alpha.4-x86_64-pc-windows-msvc.zip"
 $expected = (Select-String -Path SHA256SUMS -SimpleMatch "  $name").Line.Split(" ")[0]
 (Get-FileHash $name -Algorithm SHA256).Hash -eq $expected
 ```
