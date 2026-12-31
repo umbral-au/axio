@@ -349,7 +349,7 @@ impl Page {
         let head = ["list-name", "list-count"].map(ElementId::from);
         let mut bare = None;
         for step in 0..=12 {
-            let width = 720. + 20. * step as f32;
+            let width = 730. + 20. * step as f32;
             crate::runner::prepare_viewport(window, size(px(width), px(470.)), cx).await;
             act(self.handle, cx, Command::Files(files::Command::QuickOpen));
             self.numbered("Quick open", cx).await;
