@@ -79,16 +79,17 @@ impl Project {
 
 impl Axio {
     pub(super) fn open_changed_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(back) = self.leave_list(window, cx) else {
-            return;
-        };
         if !self.project().has_changed_lines() {
             self.tell("Open Changes and select a comparison with added lines first.");
-            if let Some(handle) = back.restore {
-                window.focus(&handle, cx);
+            // Commands stays open. A page that closed took the keyboard from it.
+            if self.picker.is_some() {
+                self.type_in_field(window, cx);
             }
             return;
         }
+        let Some(back) = self.leave_list(window, cx) else {
+            return;
+        };
         self.show_list(Lines, "", back, window, cx);
     }
 }
