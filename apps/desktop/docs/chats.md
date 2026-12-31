@@ -273,8 +273,9 @@ neither does one within 0.1 seconds of the last. A Tab that moved
 nothing, and the next one after it, start the moment again, so you can
 see which answer has the keyboard. A double click chooses none, so it
 cannot answer two questions in a row. If you press or let go of Space or
-Return during a click, neither of the two chooses one. If a question opens
-while you type or paste, that doesn't answer it. Escape always cancels.
+Return during a click, neither of the two chooses one. A click anywhere
+while one of them is down ends it too. If a question opens while you type
+or paste, that doesn't answer it. Escape always cancels.
 
 **Work without asking** runs commands with your account permissions.
 They can change files outside the project and use the network. Deny rules
@@ -309,7 +310,8 @@ With **Review actions**:
   answer another question over it or move it, for example with the terminal
   or larger text. A double click, a key you hold down or a press that began
   before that approves nothing, and neither does a click during which you
-  press or let go of Space or Return. The keyboard is in the conversation
+  press or let go of Space or Return. Nor does letting go of one of them
+  after a click somewhere else. The keyboard is in the conversation
   after a click that comes too early, the second of a double click, one that
   brings the window to the front and one with another mouse button. Space
   and Return answer and send nothing there, and a draft stays as it is.
@@ -377,7 +379,12 @@ once **Stop** has been gone for a moment, and Axio tells you if it did not.
 If you click on after the turn has stopped, that presses no other button.
 ⌘. or Ctrl+., the menu, and Space or Return on the button ask first. Press
 ⌘. or Ctrl+. once more to stop the turn, or choose **Stop turn**. Return and
-Escape let it go on. Holding the keys down stops nothing.
+Escape let it go on. Holding the keys down stops nothing. An open list and a
+name you are typing in the sidebar stay as they are, so a commit message or a
+note is still there afterwards. If **Settings** or **Activity** is open behind
+them, they close together with that page. Only a list in front of **Settings**
+stays, unless it is Commands. A file that **Quick open** was still looking for
+doesn’t open any more.
 An action that you or Axio allowed at the same moment then does not run and
 shows **Skipped**. One that was already running is ended.
 The prompt grows to fit up to eight lines, including wrapped text. It

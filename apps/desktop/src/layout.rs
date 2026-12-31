@@ -16,6 +16,10 @@ pub struct Sizes {
     pub terminal_height: Option<Pixels>,
     /// The project and its pane that were beside the chat at the last look.
     pub beside: Option<(usize, Dock)>,
+    /// The project and its pane in the last frame.
+    pub drawn: Option<(usize, Dock)>,
+    /// The same, if the keyboard was in that pane when this frame began.
+    pub typed_in: Option<(usize, Dock)>,
     /// Reads a pane again soon after it came back.
     pub refresh: Option<Task<()>>,
 }
@@ -29,6 +33,8 @@ impl Default for Sizes {
             sidebar_width: px(242.),
             terminal_height: None,
             beside: None,
+            drawn: None,
+            typed_in: None,
             refresh: None,
         }
     }

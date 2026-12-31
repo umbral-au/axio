@@ -175,7 +175,7 @@ impl Command {
         Rules {
             list: match self {
                 Command::CancelField | Command::Close => OnList::Ends,
-                Command::Commands | Command::Shortcuts => OnList::Stays,
+                Command::Commands | Command::Shortcuts | Command::Dismiss => OnList::Stays,
                 _ => OnList::Closes,
             },
             page: match self {
@@ -194,10 +194,12 @@ impl Command {
             },
             #[cfg(any(test, feature = "voice-local"))]
             stops_reply: matches!(self, Command::Sample | Command::CloseWindow),
-            keeps_find: matches!(self, Command::Sidebar),
+            keeps_find: matches!(self, Command::Sidebar | Command::Dismiss),
             field: match self {
                 // It uses what the text field in the sidebar holds.
                 Command::CancelField => OnField::Stays,
+                // It is only about the message.
+                Command::Dismiss => OnField::Stays,
                 _ => OnField::Clears,
             },
             ..Rules::default()

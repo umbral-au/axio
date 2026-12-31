@@ -113,6 +113,12 @@ pub(crate) fn button_in(
     )
 }
 
+/// Goes on a button that its own click takes away. Such a click leaves the
+/// keyboard where it is, so whoever writes in a file goes on there.
+pub(crate) fn leaves_keyboard(button: Stateful<Div>) -> Stateful<Div> {
+    button.on_any_mouse_down(|_, window, _| window.prevent_default())
+}
+
 // Stops the turn on screen with a click, which leaves the keyboard where it is.
 pub(crate) fn stop_button(
     fill: impl Into<Option<Fill>>,

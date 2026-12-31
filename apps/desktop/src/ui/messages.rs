@@ -139,6 +139,7 @@ impl Axio {
                 })
                 .child(
                     button("dismiss", "Dismiss", Icon::Close, Command::Dismiss, cx)
+                        .map(leaves_keyboard)
                         .aria_label("Dismiss error"),
                 )
         });

@@ -212,6 +212,10 @@ confirmation view on each platform. It checks keyboard and pointer
 input, focus restoration, scrolling and cancellation. It deletes a file
 during project and workspace decisions and checks that a second
 confirmation can proceed once the warning covers the missing file.
+Another trial takes the control with the keyboard away: with the sidebar,
+behind a list or a question, in Changes and above a file. Then it presses
+Return over a shell with an unsent line and over an open file. It also
+clicks buttons that go away while somebody writes, and types on.
 A made-up agent asks to run a command and asks a question with choices.
 The trial presses the buttons too early, right after they moved, with
 a press from before the window was away, with one that began beside them

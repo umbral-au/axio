@@ -424,6 +424,11 @@ impl Axio {
     pub fn cancel_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.end_message_search();
         self.input = None;
-        self.focus_surface(window, cx);
+        if self.page.is_none() && self.work().expanded {
+            // The next Return would run what waits in the shell.
+            window.focus(&self.focus, cx);
+        } else {
+            self.focus_surface(window, cx);
+        }
     }
 }

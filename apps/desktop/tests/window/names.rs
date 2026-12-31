@@ -236,7 +236,7 @@ async fn says(
 }
 
 /// The field takes the keyboard a frame after it opened, and its keys are known in the one after that.
-async fn in_field(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+pub(super) async fn in_field(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     // Only on Linux does a hidden window get that frame, so this does what it would.
     #[cfg(not(target_os = "linux"))]
     handle

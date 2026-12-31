@@ -16,13 +16,28 @@ something the user could not see, such as sending, does no more than that.
 GPUI sends keys and menu commands along the path from the root to the
 focused element. If that element is no longer drawn, they stop at the
 root, above the app’s own handlers. `keep_keyboard` in
-[keys.rs](../../../apps/desktop/src/keys.rs) runs only when GPUI reports that loss.
-It focuses the picker’s field, or else the surface in use, and falls back
-to the window’s own container.
+[focus.rs](../../../apps/desktop/src/keys/focus.rs) runs only when GPUI reports that loss.
+Nobody chose the next place, so the next Return must do nothing there. A
+list or a page in front keeps the keyboard. A file gets it only if the lost
+control belonged to its pane, as Find and the buttons above the text do, and
+Changes keeps it in its own pane. After every other control it goes to the
+conversation, or to the window’s own container if none is on screen, and
+never into a shell.
+
+So `note_pane` runs at the start of every `render`, while the last frame still
+counts, and notes whether the keyboard is in the pane beside the chat. A control
+that no frame ever had counts as outside of it. GPUI’s own
+`focus_lost_restore_target` isn’t enough for this, because after a move to such a
+control it still goes by the control before, and it says nothing about the
+project.
+
+A press of the mouse takes the keyboard before the click counts. A button
+that goes away with its own click is wrapped in `leaves_keyboard`, from
+[buttons.rs](../../../apps/desktop/src/ui/buttons.rs), so that whoever writes
+in a file or a shell goes on there.
 
 An approval or a question can go away while the keyboard is on one of its
-controls, and the surface in use can be a draft or an open file, where the next
-Return would send or write something. So
+controls. So
 [card.rs](../../../apps/desktop/src/ui/card.rs) remembers the control that has
 the keyboard together with the request that it was for. It keeps both while a
 list, a page or a question of Axio's own is in front, which gives the keyboard
