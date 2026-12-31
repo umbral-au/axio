@@ -54,9 +54,12 @@ impl Sizes {
         ui::clamp_height(viewport, self.terminal(viewport) + step)
     }
 
+    /// As a window of this height shows it, which can be less than was chosen.
     fn terminal(&self, viewport: Pixels) -> Pixels {
-        self.terminal_height
-            .unwrap_or_else(|| ui::terminal_height(viewport, false))
+        match self.terminal_height {
+            Some(height) => ui::clamp_height(viewport, height),
+            None => ui::terminal_height(viewport, false),
+        }
     }
 
     /// Whether the command still changes a size.
@@ -152,6 +155,14 @@ fn a_step_that_would_change_nothing_is_not_offered() {
         sizes.terminal_height = Some(sizes.next_terminal(true, window.height));
     }
     assert_eq!(can(&sizes), [true, false, true, false]);
+    // Both were chosen in a larger window, and a small one shows less.
+    (sizes.sidebar_width, sizes.terminal_height) = (px(420.), Some(px(436.)));
+    let small = gpui::size(px(730.), px(470.));
+    let shell = Command::Terminal;
+    assert!(!sizes.can(&Command::Wider, small) && !sizes.can(&shell(Shell::Taller), small));
+    assert!(sizes.can(&Command::Narrower, small) && sizes.can(&shell(Shell::Shorter), small));
+    // A step goes on from what is there, not from what was chosen.
+    assert_eq!(sizes.next_terminal(false, small.height), px(132.));
     // Each of the two also brings a hidden sidebar back.
     sizes.sidebar = false;
     assert_eq!(can(&sizes)[..2], [true; 2]);
