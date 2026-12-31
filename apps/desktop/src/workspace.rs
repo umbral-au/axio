@@ -341,6 +341,9 @@ impl Axio {
             self.layout.refresh = None;
         }
         if self.project_mut().share(fits, makes_way) {
+            // Before anything else. With the editor as the pane, `capture` writes
+            // what that shows into this project's tab, and after a switch it can
+            // still show another project's file.
             self.show_file(cx);
             // Waits, so that dragging the edge to and fro reads it once.
             let pause = std::time::Duration::from_millis(200);

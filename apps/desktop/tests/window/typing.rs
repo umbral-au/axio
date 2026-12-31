@@ -101,6 +101,20 @@ impl Typing {
         now
     }
 
+    fn open(&self, name: &str, cx: &mut AsyncApp) {
+        let open = files::Command::Open(name.into());
+        act(self.handle, cx, Command::Files(open));
+    }
+
+    fn focus(
+        &self,
+        cx: &mut AsyncApp,
+        put: impl FnOnce(&mut Axio, &mut gpui::Window, &mut gpui::Context<Axio>),
+    ) {
+        self.handle.update(cx, put).unwrap();
+        self.draw(cx);
+    }
+
     fn draw(&self, cx: &mut AsyncApp) {
         super::interaction::draw(self.handle, cx);
     }
@@ -186,15 +200,8 @@ impl Typing {
     /// What changed on disk while the file was away is there soon after.
     async fn reads_again(&mut self, cx: &mut AsyncApp) {
         self.beside(cx);
-        act(
-            self.handle,
-            cx,
-            Command::Files(files::Command::Open("two.txt".into())),
-        );
-        self.handle
-            .update(cx, |app, w, cx| app.focus_editor(w, cx))
-            .unwrap();
-        self.draw(cx);
+        self.open("two.txt", cx);
+        self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
         self.key(SIDEBAR, cx);
         let root = self
             .handle
@@ -243,12 +250,9 @@ impl Typing {
 
     async fn conversation(&mut self, cx: &mut AsyncApp) {
         let before = self.beside(cx);
-        self.handle
-            .update(cx, |app, w, cx| {
-                w.focus(&app.transcript.view.focus_handle(cx), cx)
-            })
-            .unwrap();
-        self.draw(cx);
+        self.focus(cx, |app, w, cx| {
+            w.focus(&app.transcript.view.focus_handle(cx), cx)
+        });
         assert_eq!(self.now(cx).keyboard, "conversation");
         self.key(SIDEBAR, cx);
         self.key("enter", cx);
@@ -262,12 +266,9 @@ impl Typing {
         ] {
             let before = self.beside(cx);
             if from == "conversation" {
-                self.handle
-                    .update(cx, |app, w, cx| {
-                        w.focus(&app.transcript.view.focus_handle(cx), cx)
-                    })
-                    .unwrap();
-                self.draw(cx);
+                self.focus(cx, |app, w, cx| {
+                    w.focus(&app.transcript.view.focus_handle(cx), cx)
+                });
             }
             self.key(hint("cmd-f", "ctrl-f"), cx);
             let is = |app: &Axio| app.find.surface == Some(surface);
@@ -296,12 +297,9 @@ impl Typing {
         })
         .await;
         let before = self.beside(cx);
-        self.handle
-            .update(cx, |app, w, cx| {
-                w.focus(&app.answer.view.focus_handle(cx), cx)
-            })
-            .unwrap();
-        self.draw(cx);
+        self.focus(cx, |app, w, cx| {
+            w.focus(&app.answer.view.focus_handle(cx), cx)
+        });
         self.key("t", cx);
         self.key(SIDEBAR, cx);
         self.key("i", cx);
@@ -311,10 +309,7 @@ impl Typing {
         assert_eq!(turn.answer(1), None);
 
         self.beside(cx);
-        self.handle
-            .update(cx, |app, w, cx| w.focus(&app.card.choices, cx))
-            .unwrap();
-        self.draw(cx);
+        self.focus(cx, |app, w, cx| w.focus(&app.card.choices, cx));
         self.key(SIDEBAR, cx);
         let on = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
             app.has_chat(w) && app.card.choices.contains_focused(w, cx)
@@ -336,11 +331,7 @@ impl Typing {
         self.expect(cx, "Nothing comes back once a pane was closed", none);
 
         self.beside(cx);
-        let focus = |app: &mut Axio, w: &mut gpui::Window, cx: &mut gpui::Context<Axio>| {
-            app.focus_surface(w, cx);
-        };
-        self.handle.update(cx, focus).unwrap();
-        self.draw(cx);
+        self.focus(cx, |app, w, cx| app.focus_surface(w, cx));
         self.key(SIDEBAR, cx);
         let now = self.now(cx);
         let front = !now.chat && now.keyboard == "file" && now.dock == "file";
@@ -348,34 +339,32 @@ impl Typing {
 
         self.beside(cx);
         self.key(SIDEBAR, cx);
-        act(
-            self.handle,
-            cx,
-            Command::Files(files::Command::Open("one.txt".into())),
-        );
+        self.open("one.txt", cx);
         let now = self.now(cx);
         let front = !now.chat && now.keyboard == "file" && now.dock == "file";
         self.expect(cx, "A file opened in a narrow window is in front", front);
     }
 
-    /// Each project keeps its own file, also while that is not on screen.
+    /// Each project keeps its own text, also while its file is not on screen.
     async fn projects(&mut self, cx: &mut AsyncApp) {
-        let before = self.beside(cx);
+        self.beside(cx);
+        // The last letters in the file, right before the message box.
+        self.focus(cx, |app, w, cx| app.focus_surface(w, cx));
+        self.key("z", cx);
+        self.focus(cx, |app, w, cx| app.focus_editor(w, cx));
+        let before = self.now(cx);
+        assert!(before.file.contains('z') && before.keyboard == "message box");
         let here = self.handle.read_with(cx, |app, _| app.index).unwrap();
         self.key(SIDEBAR, cx);
         self.handle
             .update(cx, |app, w, cx| {
                 let other = app.project().root.join("bay");
                 assert!(app.open(&other, w, cx) && app.index != here);
-                app.act(
-                    Command::Files(files::Command::Open("sand.txt".into())),
-                    w,
-                    cx,
-                );
             })
             .unwrap();
-        self.draw(cx);
+        self.open("sand.txt", cx);
         assert_eq!(self.now(cx).file, "sand\n");
+        let other = self.handle.read_with(cx, |app, _| app.index).unwrap();
         act(
             self.handle,
             cx,
@@ -387,11 +376,14 @@ impl Typing {
         let own = self
             .handle
             .read_with(cx, |app, _| {
-                app.index == here && app.project().buffers["one.txt"].text == before.file
+                let text = |i: usize, name| app.projects[i].buffers[name].text.clone();
+                app.index == here
+                    && text(here, "one.txt") == before.file
+                    && text(other, "sand.txt") == "sand\n"
             })
             .unwrap();
         let right = own && now.dock == "file" && now.file == before.file;
-        self.expect(cx, "The file is the project's own", right);
+        self.expect(cx, "Each project has its own text", right);
     }
 
     async fn insert_path(&mut self, cx: &mut AsyncApp) {

@@ -25,7 +25,9 @@ impl Project {
         } else if self.dock.is_some() {
             self.aside = None;
         } else if fits {
-            self.dock = self.aside.take();
+            // Somebody can delete the last file while its pane is away.
+            let file = self.active.is_some();
+            self.dock = self.aside.take().filter(|it| file || *it != Dock::Editor);
             return self.dock.is_some();
         }
         false
@@ -584,6 +586,7 @@ mod tests {
             dock: Some(Dock::Editor),
             ..Default::default()
         };
+        p.active = Some("tide.txt".into());
         let (narrow, wide) = (false, true);
         assert!(!p.share(wide, false));
         assert!(p.dock == Some(Dock::Editor));
@@ -615,6 +618,24 @@ mod tests {
         p.dock = None;
         assert!(!p.share(true, false));
         assert!(p.dock.is_none());
+    }
+
+    #[test]
+    fn a_file_deleted_while_its_pane_made_way_brings_no_empty_editor_back() {
+        let root = fixture();
+        let mut p = Project::open(&root).unwrap();
+        for (path, left) in [("README.md", true), ("src/clock.rs", false)] {
+            p.select("src/clock.rs").unwrap();
+            p.select(path).unwrap();
+            p.dock = Some(Dock::Editor);
+            p.share(false, true);
+            let target = p.target(path).unwrap();
+            p.delete_file(&target).unwrap();
+            assert_eq!(p.active.is_some(), left);
+            assert_eq!(p.share(true, false), left);
+            assert_eq!(p.editing(), left);
+            assert_eq!(p.dock.is_some(), left, "an editor without a file");
+        }
     }
 
     #[test]
