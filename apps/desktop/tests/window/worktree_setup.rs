@@ -495,5 +495,60 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     let trash = PathBuf::from(std::env::var_os("AXIO_TRIAL_TRASH").unwrap());
     assert!(!made.exists() && trash.join("0 paint-the-buoys/wave.txt").is_file());
     kept(handle, cx, prompt);
+    super::access::clear_draft(handle, cx);
+    early_keys(handle, cx, &root).await;
     eprintln!("Worktree set-up passed.");
+}
+
+/// Keys right after the list of steps opened by itself. The set-up works soon
+/// after them, once the gate is there, and only Cancel keeps the prompt.
+async fn early_keys(handle: WindowHandle<Axio>, cx: &mut AsyncApp, root: &Path) {
+    let gate = root.with_file_name("gate");
+    run_in_each(handle, cx, "until [ -e ../gate ]; do sleep 0.05; done").await;
+    let steps = |app: &Axio| {
+        let list = app.picker.as_ref();
+        list.is_some_and(|p| p.shown::<Steps>().is_some())
+    };
+    let cases: [(&str, &[&'static str], bool); 2] = [
+        ("Sound the horn", &["enter", "c", "a", "n", "enter"], false),
+        ("Haul the lines", &["down", "enter"], true),
+    ];
+    for (prompt, keys, cancels) in cases {
+        let made = send(handle, cx, root, prompt).await;
+        until(handle, cx, "the steps", steps).await;
+        let shown = Instant::now();
+        under_way(handle, cx).await;
+        for key in keys {
+            list_key(handle, cx, key);
+        }
+        let took = shown.elapsed();
+        assert!(
+            took < crate::question::READ,
+            "too slow to be early: {took:?}"
+        );
+        let (open, typed, runs) = handle
+            .read_with(cx, |app, _| {
+                let set_up = app.setting_up.as_ref();
+                let runs = set_up.is_some_and(|s| s.steps().iter().any(|(_, now)| *now == "Now…"));
+                (steps(app), app.field.text(), runs)
+            })
+            .unwrap();
+        eprintln!("{keys:?} after {took:?}: open {open}, typed {typed:?}, runs {runs}");
+        std::fs::write(&gate, "").unwrap();
+        if cancels {
+            until(handle, cx, "the end", |app| app.setting_up.is_none()).await;
+            let sent = |app: &Axio, _: &gpui::App| app.projects.iter().any(|p| p.root == made);
+            assert!(
+                !handle.read_with(cx, sent).unwrap(),
+                "Cancel was lost and the prompt went out"
+            );
+            assert!(!runs);
+            says(handle, cx, "Cancelled.").await;
+            kept(handle, cx, prompt);
+        } else {
+            assert_eq!((open, &*typed, runs), (true, "can", true));
+            sent(handle, cx, &made, prompt).await;
+        }
+        std::fs::remove_file(&gate).unwrap();
+    }
 }

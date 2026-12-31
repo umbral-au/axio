@@ -105,4 +105,38 @@ mod tests {
             assert_eq!(list.over(5, false, now), used, "typed");
         }
     }
+
+    // It can end while the list is open, and then the prompt goes out.
+    #[test]
+    fn an_arrow_to_cancel_counts_at_once_in_steps_that_came_by_themselves() {
+        use crate::Command;
+        use crate::picker::{Entry, Picker, Rows};
+        use crate::worktrees::{self, setup::Act, steps::Steps};
+        let acts = [Act::Hide, Act::Cancel, Act::Again, Act::Start, Act::Leave];
+        let row = |act: &Act| {
+            let command = Command::Worktrees(worktrees::Command::SetUpAct(*act));
+            Entry::new(format!("{act:?}"), "", command)
+        };
+        let open = || {
+            let rows = Rows {
+                entries: acts.iter().map(row).collect(),
+                ..Rows::default()
+            };
+            let mut list = Picker::with(Steps, rows);
+            list.search("");
+            list.drawn();
+            list
+        };
+        let mut list = open();
+        assert!(!list.takes_return(0), "no arrow");
+        for act in &acts[1..] {
+            list.step(true);
+            let cancels = *act == Act::Cancel;
+            assert_eq!(list.takes_return(0), cancels, "an arrow to {act:?}");
+        }
+        let mut list = open();
+        list.search("cancel");
+        assert_eq!(list.matches.len(), 1);
+        assert!(!list.takes_return(1), "letters alone");
+    }
 }
