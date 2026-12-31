@@ -252,6 +252,7 @@ impl Axio {
             && let Some((list, rows)) = self.picker.as_mut().and_then(|p| p.shown_mut::<Activity>())
         {
             list.apply(rows, filter, &self.projects, &self.returned);
+            self.wait_for_eyes(picker::Lifts::Use);
             window.focus(&self.field.view.focus_handle(cx), cx);
             self.field.focus_text();
             cx.notify();
