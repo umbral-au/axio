@@ -583,7 +583,8 @@ impl Axio {
                 Command::Turns(turns::Command::ForgetAllowed),
             ));
         }
-        rows.entries.extend(self.terminal_rows());
+        rows.entries
+            .extend(self.work().terminals.command_rows(self.index));
         rows.entries.extend(self.undo_replace_row());
         if let Some(target) = self.line_target() {
             if symbols::supported(&target.path) {

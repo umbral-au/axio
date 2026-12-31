@@ -98,36 +98,32 @@ impl Axio {
         let list = self.picker.as_ref().and_then(|p| p.shown::<Name>());
         list.is_some_and(|(list, _)| list.0 == id)
     }
+}
 
+impl Terminals {
     /// The rows in Commands that depend on the tabs.
-    pub(crate) fn terminal_rows(&self) -> Vec<Entry> {
+    pub(crate) fn command_rows(&self, project: usize) -> Vec<Entry> {
         let mut rows = Vec::new();
-        let tabs = &self.work().terminals;
-        if self.index != 0 && !tabs.full() {
+        if project != 0 && !self.full() {
             rows.push(Entry::new(
                 "New terminal".into(),
                 "",
-                crate::Command::Terminal(Command::New(self.index, tabs.current())),
+                crate::Command::Terminal(Command::New(project, self.current())),
             ));
         }
-        if let Some(current) = tabs.current() {
+        if let Some(current) = self.current() {
             rows.push(Entry::new(
                 "Rename terminal…".into(),
                 "",
                 crate::Command::Terminal(Command::Rename(current)),
             ));
-            if let Some(partner) = tabs.partner() {
+            if let Some(partner) = self.partner() {
                 rows.push(Entry::new(
                     "Unsplit terminal".into(),
                     "Keep both tabs",
                     crate::Command::Terminal(Command::Single(current, partner)),
                 ));
-                rows.push(Entry::new(
-                    "Focus other terminal pane".into(),
-                    "",
-                    crate::Command::Terminal(Command::Select(partner)),
-                ));
-            } else if !tabs.full() {
+            } else if !self.full() {
                 rows.push(Entry::new(
                     "Split terminal".into(),
                     "Start another shell",
@@ -135,13 +131,13 @@ impl Axio {
                 ));
             }
         }
-        for (n, id, running) in tabs.list() {
-            let name = tabs
+        for (n, id, running) in self.list() {
+            let name = self
                 .label(id)
                 .map_or_else(|| n.to_string(), |label| format!("{n} · {label}"));
-            if let Some(current) = tabs.current()
+            if let Some(current) = self.current()
                 && current != id
-                && tabs.pair().is_none()
+                && self.pair().is_none()
             {
                 rows.push(Entry::new(
                     format!("Show terminal {name} beside current"),
@@ -150,16 +146,20 @@ impl Axio {
                 ));
             }
             let hint = if running {
-                tabs.shell_name(id)
+                self.shell_name(id)
             } else {
                 "Exited"
             };
-            rows.push(Entry::new(
+            let mut select = Entry::new(
                 format!("Switch to terminal {name}"),
                 hint,
                 crate::Command::Terminal(Command::Select(id)),
-            ));
-            if tabs.current() == Some(id) {
+            );
+            if self.partner() == Some(id) {
+                select.searchable.push_str(" focus other terminal pane");
+            }
+            rows.push(select);
+            if self.current() == Some(id) {
                 rows.push(Entry::new(
                     format!("Close terminal {name}…"),
                     hint,
