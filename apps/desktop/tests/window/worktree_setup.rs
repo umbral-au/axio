@@ -540,6 +540,12 @@ impl EarlyKeys<'_> {
         app.setting_up.as_ref().is_some_and(now)
     }
 
+    fn copies(app: &Axio) -> bool {
+        let step = ("Copy 1 ignored file".into(), "Now…");
+        let set_up = app.setting_up.as_ref();
+        set_up.is_some_and(|s| s.steps().contains(&step))
+    }
+
     fn failed(app: &Axio) -> bool {
         let stopped = |s: &SetUp| !s.running() && s.problem().is_some();
         Self::open(app) && app.setting_up.as_ref().is_some_and(stopped)
@@ -558,19 +564,42 @@ impl EarlyKeys<'_> {
         }
     }
 
-    /// Sends a prompt, and returns its folder and when the steps appeared.
+    /// Waits for new rows. No frame showed them before the time that this
+    /// returns: the last look without them, or `from`.
+    async fn since(
+        &self,
+        cx: &mut AsyncApp,
+        what: &str,
+        from: Instant,
+        done: impl Fn(&Axio) -> bool,
+    ) -> Instant {
+        let (start, mut since) = (Instant::now(), from);
+        loop {
+            let now = Instant::now();
+            if self.read(cx, &done) {
+                return since;
+            }
+            assert!(start.elapsed().as_secs() < 20, "waited too long: {what}");
+            since = now;
+            let wait = cx.background_executor().timer(Duration::from_millis(5));
+            wait.await;
+        }
+    }
+
+    /// Sends a prompt. Returns its folder, and since when the steps can be on
+    /// screen.
     async fn send(&self, cx: &mut AsyncApp, prompt: &str) -> (PathBuf, Instant) {
         act(self.handle, cx, Command::Chats(chats::Command::Show(1, 0)));
         super::access::clear_draft(self.handle, cx);
+        let from = Instant::now();
         let made = send(self.handle, cx, self.root, prompt).await;
-        until(self.handle, cx, "the steps", Self::open).await;
-        let shown = Instant::now();
-        draw(self.handle, cx);
-        (made, shown)
+        let since = self.since(cx, "the steps", from, Self::open).await;
+        (made, since)
     }
 
-    fn early(shown: Instant) {
-        let took = shown.elapsed();
+    /// Only where a Return has to wait. One that comes later may count.
+    fn early(since: Instant) {
+        let took = since.elapsed();
         assert!(took < READ, "too slow to be early: {took:?}");
     }
 
@@ -608,18 +637,28 @@ impl EarlyKeys<'_> {
         let handle = self.handle;
         let waits = "until [ -e ../gate ]; do sleep 0.02; done; [ ! -e ../fails ]";
         run_in_each(handle, cx, waits).await;
-        let cases: [(&str, &[&'static str], bool); 3] = [
-            ("Sound the horn", &["enter"], false),
-            ("Haul the lines", &["down", "enter"], true),
-            ("Stow the oars", &["c", "enter"], true),
+
+        let prompt = "Sound the horn";
+        let (made, since) = self.send(cx, prompt).await;
+        draw(handle, cx);
+        self.keys(cx, &["enter"]);
+        Self::early(since);
+        let what = "Return right after the steps appeared";
+        if !self.read(cx, Self::open) {
+            self.wrong.push(format!("{what} closed them"));
+        }
+        self.end(cx, what, (&made, prompt), false).await;
+
+        let cases: [(&str, &[&'static str]); 2] = [
+            ("Haul the lines", &["down", "enter"]),
+            ("Stow the oars", &["c", "enter"]),
         ];
-        for (prompt, keys, cancels) in cases {
-            let (made, shown) = self.send(cx, prompt).await;
+        for (prompt, keys) in cases {
+            let (made, since) = self.send(cx, prompt).await;
             under_way(handle, cx).await;
             self.keys(cx, keys);
-            Self::early(shown);
-            let what = format!("{keys:?} right after the steps appeared");
-            self.end(cx, &what, (&made, prompt), cancels).await;
+            let what = format!("{keys:?} after {:?}", since.elapsed());
+            self.end(cx, &what, (&made, prompt), true).await;
         }
         self.other_rows(cx).await;
         self.copying_ends(cx).await;
@@ -627,29 +666,49 @@ impl EarlyKeys<'_> {
         assert!(self.wrong.is_empty(), "wrong: {:#?}", self.wrong);
     }
 
-    // A set-up that failed at once offers these, and they still wait.
+    /// Goes down to a row and presses Return, which has to wait.
+    fn waits(&mut self, cx: &mut AsyncApp, since: Instant, downs: usize, label: &str) -> bool {
+        draw(self.handle, cx);
+        self.keys(cx, &["down"; 2][..downs]);
+        assert_eq!(self.chosen(cx), label);
+        self.keys(cx, &["enter"]);
+        Self::early(since);
+        let waits = self.read(cx, Self::failed);
+        eprintln!("{label} right after a failure: waits {waits}");
+        if !waits {
+            self.wrong.push(format!("{label} right after a failure"));
+        }
+        waits
+    }
+
+    // A set-up that fails at once. Every failure shows new rows.
     async fn other_rows(&mut self, cx: &mut AsyncApp) {
         for file in [&self.fails, &self.gate] {
             std::fs::write(file, "").unwrap();
         }
         let prompt = "Grease the winch";
-        let (_, shown) = self.send(cx, prompt).await;
-        until(self.handle, cx, "the failure", Self::failed).await;
-        draw(self.handle, cx);
-        for label in ["Try again", "Start the agent anyway"] {
-            self.keys(cx, &["down"]);
-            assert_eq!(self.chosen(cx), label);
-            self.keys(cx, &["enter"]);
-            Self::early(shown);
-            assert!(self.read(cx, Self::failed), "{label} did not wait");
+        let (made, from) = self.send(cx, prompt).await;
+        let since = self.since(cx, "the failure", from, Self::failed).await;
+        let from = Instant::now();
+        if self.waits(cx, since, 1, "Try again") {
             kept(self.handle, cx, prompt);
+            act_on_set_up(self.handle, cx, Act::Again);
         }
-        act_on_set_up(self.handle, cx, Act::Leave);
+        let what = "the second failure";
+        let since = self.since(cx, what, from, Self::failed).await;
+        if self.waits(cx, since, 2, "Start the agent anyway") {
+            kept(self.handle, cx, prompt);
+            act_on_set_up(self.handle, cx, Act::Leave);
+        } else {
+            sent(self.handle, cx, &made, prompt).await;
+        }
         for file in [&self.fails, &self.gate] {
             std::fs::remove_file(file).unwrap();
         }
     }
 
+    // Copying one file can be over before anybody sees it. Then this goes
+    // again. From the look at it until after the arrow nothing else runs.
     async fn copying_ends(&mut self, cx: &mut AsyncApp) {
         let handle = self.handle;
         act(handle, cx, Command::Chats(chats::Command::Show(1, 0)));
@@ -660,20 +719,24 @@ impl EarlyKeys<'_> {
         says(handle, cx, "get a copy of .env.local").await;
         act(handle, cx, Command::CancelField);
 
-        let prompt = "Furl the sails";
-        let (made, shown) = self.send(cx, prompt).await;
-        self.keys(cx, &["down"]);
-        assert_eq!(self.chosen(cx), "Cancel the set-up");
-        let copies = self.read(cx, |app| {
-            let steps = app.setting_up.as_ref().unwrap().steps();
-            steps.contains(&("Copy 1 ignored file".into(), "Now…"))
-        });
-        assert!(copies, "copying was over before the arrow");
-        under_way(handle, cx).await;
-        self.keys(cx, &["enter"]);
-        Self::early(shown);
-        let what = "Copying ends between an arrow to Cancel and Return";
-        self.end(cx, what, (&made, prompt), true).await;
+        for prompt in ["Furl the sails", "Coil the ropes", "Swab the deck"] {
+            let (made, _) = self.send(cx, prompt).await;
+            let copies = self.read(cx, Self::copies);
+            if copies {
+                self.keys(cx, &["down"]);
+                assert_eq!(self.chosen(cx), "Cancel the set-up");
+            }
+            under_way(handle, cx).await;
+            if copies {
+                self.keys(cx, &["enter"]);
+                let what = "Copying ends between an arrow to Cancel and Return";
+                return self.end(cx, what, (&made, prompt), true).await;
+            }
+            act_on_set_up(handle, cx, Act::Cancel);
+            let what = "Copying was over too soon, so this goes again";
+            self.end(cx, what, (&made, prompt), true).await;
+        }
+        panic!("copying was always over before the arrow");
     }
 
     // The letters find Cancel first, and the row that sends the prompt after
@@ -685,13 +748,15 @@ impl EarlyKeys<'_> {
         self.keys(cx, &["a", "n"]);
         assert_eq!(self.chosen(cx), "Cancel the set-up");
         cx.background_executor().timer(READ).await;
+        let from = Instant::now();
         for file in [&self.fails, &self.gate] {
             std::fs::write(file, "").unwrap();
         }
-        until(self.handle, cx, "the failure", Self::failed).await;
+        let since = self.since(cx, "the failure", from, Self::failed).await;
         draw(self.handle, cx);
         assert_eq!(self.chosen(cx), "Start the agent anyway");
         self.keys(cx, &["enter"]);
+        Self::early(since);
         let waits = self.read(cx, Self::failed);
         eprintln!("The set-up fails between “an” and Return: waits {waits}");
         if waits {
