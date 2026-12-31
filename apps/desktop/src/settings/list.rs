@@ -31,21 +31,28 @@ pub(crate) enum Form {
     Door,
 }
 
+fn voice_form(command: &voice::Command) -> Form {
+    use voice::Command as Voice;
+    match command {
+        #[cfg(feature = "voice-local")]
+        Voice::Toggle | Voice::ToggleReplies | Voice::ToggleInterruption => Form::Switch,
+        #[cfg(feature = "voice-local")]
+        Voice::ToggleShortReplies => Form::Value,
+        Voice::ToggleKey | Voice::ToggleStyle | Voice::NextSpelling => Form::Value,
+        _ => Form::Door,
+    }
+}
+
 impl Form {
     /// Only the command decides. The link in Commands is the same for all rows.
     fn of(command: &Command) -> Self {
-        use {activity::Command as Tell, terminal::Command as Shell, voice::Command as Voice};
+        use {activity::Command as Tell, terminal::Command as Shell};
         match command {
             Command::Sidebar
             | Command::Files(files::Command::ToggleWrap)
             | Command::Activity(Tell::ToggleAttention | Tell::Notify(_))
             | Command::Terminal(Shell::ToggleStartup) => Self::Switch,
-            #[cfg(feature = "voice-local")]
-            Command::Voice(Voice::Toggle | Voice::ToggleReplies | Voice::ToggleInterruption) => {
-                Self::Switch
-            }
-            #[cfg(feature = "voice-local")]
-            Command::Voice(Voice::ToggleShortReplies) => Self::Value,
+            Command::Voice(command) => voice_form(command),
             Command::LargerText
             | Command::SmallerText
             | Command::DefaultText
@@ -53,7 +60,6 @@ impl Form {
             | Command::Narrower
             | Command::ResetLayout
             | Command::Terminal(Shell::Taller | Shell::Shorter | Shell::Reset)
-            | Command::Voice(Voice::ToggleKey | Voice::ToggleStyle | Voice::NextSpelling)
             | Command::Settings(settings::Command::ReturnKey)
             | Command::Chats(chats::Command::ForgetRecent(_)) => Self::Value,
             _ => Self::Door,
@@ -565,8 +571,8 @@ impl Axio {
                 n => format!("{n} chats"),
             };
             section.add(
-                "Names and pins…",
-                "Manage saved chat names, pins and archive choices.",
+                "Delete names and pins…",
+                "Forget the names, pins and archive choices of this project’s chats.",
                 &kept,
                 Command::Chats(chats::Command::ChatOrganization),
             );

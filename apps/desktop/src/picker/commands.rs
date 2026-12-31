@@ -250,7 +250,7 @@ impl Commands {
                         Command::Prompt(prompt::Command::DraftRecovery),
                     ),
                     (
-                        "Names and pins…",
+                        "Delete names and pins…",
                         "",
                         Command::Chats(chats::Command::ChatOrganization),
                     ),

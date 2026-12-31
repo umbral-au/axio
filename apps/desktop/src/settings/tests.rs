@@ -199,7 +199,7 @@ fn commands_act_directly_on_the_view_and_open_lists_and_questions() {
             Command::Prompt(prompt::Command::DraftRecovery),
         ),
         (
-            "Names and pins…",
+            "Delete names and pins…",
             Command::Chats(chats::Command::ChatOrganization),
         ),
         (

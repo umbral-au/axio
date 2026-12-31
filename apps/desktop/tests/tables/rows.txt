@@ -32,7 +32,7 @@ Refresh history = LoadSaved, in a project
 Toggle files ({⌘1|Ctrl+1}) = Files, in a project
 Recover File Edits… = Recover, in a project
 Draft recovery… = DraftRecovery, in a project
-Names and pins… = ChatOrganization, in a project
+Delete names and pins… = ChatOrganization, in a project
 Close project… = CloseProject, in a project
 Follow-up recovery… = FollowUpRecovery, in a project
 Remove project… = RemoveProject, in a project
@@ -153,7 +153,7 @@ Speech model… (…) = SpeechModel, opens
 [Projects]
 Draft recovery… (Off) = DraftRecovery, opens
 Remember this project… (Off) = RememberProject, opens
-Names and pins… (None saved) = ChatOrganization, opens
+Delete names and pins… (None saved) = ChatOrganization, opens
 Follow-up recovery… (Off) = FollowUpRecovery, opens
 Set up new worktrees… (…) = SetUpWorktrees, opens
 [Terminal]
