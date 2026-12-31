@@ -485,6 +485,20 @@ impl Axio {
             )
             .aria_label(review)
         };
+        // The longest words go first. Everything else keeps its place then.
+        let note = "Decline with note…";
+        let last = if opened || shown {
+            "Allow once"
+        } else {
+            review
+        };
+        let mut words = vec!["Stop", note, "Decline", last];
+        words.extend(opened.then_some("Chat"));
+        words.extend(allow.is_some().then_some("Allow in chat…"));
+        let words = words
+            .iter()
+            .map(|it| button_width(it, 13., window) + px(4.));
+        let noted = !compact && words.sum::<gpui::Pixels>() <= question_width(width);
         let placed = placed(question::Part::Buttons, cx);
         row()
             .on_children_prepainted(move |items, window, cx| {
@@ -512,7 +526,7 @@ impl Axio {
             .children(takes_note.then(|| {
                 button(
                     own("decline-note"),
-                    if compact { "" } else { "Note…" },
+                    if noted { note } else { "" },
                     Icon::Pen,
                     Command::Turns(turns::Command::DeclineNote(run, request)),
                     cx,

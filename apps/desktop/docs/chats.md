@@ -348,9 +348,9 @@ With **Review actions**:
   identifies a refusal by Axio. A deny rule in your settings also stops a
   command that you allowed in this chat, and an allow rule in your settings
   cannot skip review. **Stop** ends the turn, and the action does not run.
-- To suggest an alternative, choose **Note…** (the pen in a narrow
-  pane) or **Decline with note…**
-  in the command palette. Write one line, choose **Review note…** and
+- To suggest an alternative, choose **Decline with note…** (the pen
+  where there is little room), also in the command palette. Write one
+  line, choose **Review note…** and
   confirm **Decline and send**. Cancel keeps the request pending. The
   action cannot run on that decision. Your provider receives the note
   as part of the tool result and the session keeps it. Avoid secrets.
