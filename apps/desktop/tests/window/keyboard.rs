@@ -797,6 +797,12 @@ async fn narrow(
     prepare_viewport(handle.into(), small, cx).await;
     let open = crate::files::Command::Open("wave.txt".into());
     act(handle, cx, Command::Files(open));
+    // Behind a list such as the note the chat never counts as on screen.
+    let covers = |cx: &mut AsyncApp| {
+        let chat = handle.update(cx, |app, w, _| app.picker.is_some() || app.has_chat(w));
+        assert!(!chat.unwrap(), "the file does not cover the chat");
+    };
+    covers(cx);
     let kept = handle.read_with(cx, |app, _| Kept::now(app)).unwrap();
     select(handle, cx);
     turn.says(command(number));
@@ -805,7 +811,6 @@ async fn narrow(
     handle
         .update(cx, |app, w, cx| {
             assert!(app.project().editing() && app.compact(w));
-            assert!(!app.has_chat(w), "the file does not cover the chat");
             app.choose(w, cx);
             assert!(app.confirming);
         })
@@ -814,6 +819,7 @@ async fn narrow(
     until(handle, cx, "the note", asked(None)).await;
     wait_for_answer(handle, cx).await;
     draw(handle, cx);
+    covers(cx);
     kept.harmless(handle, cx, "a note from behind a file").await;
     prepare_viewport(handle.into(), target, cx).await;
     draw(handle, cx);
@@ -843,7 +849,7 @@ async fn narrows(
         handle
             .update(cx, |app, w, cx| {
                 assert!(app.project().dock.is_none(), "the file stays, {when}");
-                assert!(app.has_chat(w) && app.picker.is_some(), "{when}");
+                assert!(app.picker.is_some(), "{when}");
                 assert_eq!(app.field.text(), "Wait for the ebb", "{when}");
                 assert!(app.field.focused(w, cx), "{when}");
             })
@@ -870,6 +876,8 @@ async fn narrows(
     until(handle, cx, "the note", asked(None)).await;
     let sent = json!({"request":number,"allow":false,"note":"Wait for the ebb"});
     assert_eq!(turn.answer(number), Some(sent));
+    let chat = handle.update(cx, |app, w, _| app.has_chat(w)).unwrap();
+    assert!(chat, "the chat is not on screen after the note");
     away.harmless(handle, cx, "a note after a file made way")
         .await;
     prepare_viewport(handle.into(), target, cx).await;
