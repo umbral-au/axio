@@ -424,7 +424,7 @@ extern void axio_text_changed(void *context, bool edited);
         NSString *prompt = @"Ask Axio about this project…";
 #endif
         NSString *placeholder=_agent?prompt:[self.accessibilityLabel isEqual:@"Draft"]?@"Write a note or start a prompt…":self.accessibilityLabel;
-        [placeholder drawAtPoint:NSMakePoint(_field?9:16, _field?7:12)
+        [placeholder drawAtPoint:NSMakePoint(_field?9:16, _field?self.textContainerOrigin.y:12)
             withAttributes:@{NSFontAttributeName:self.font,
                NSForegroundColorAttributeName:[NSColor colorWithWhite:.62 alpha:1]}];
     }
@@ -535,9 +535,22 @@ static void watchWorkspace(NSWindow *window) {
     workspaceWindow = window;
 }
 
+// The app gives each short field its own height.
+static void centreLine(AxioTextView *text) {
+    if (!text.field) return;
+    CGFloat line=ceil(text.font.ascender-text.font.descender);
+    CGFloat height=text.enclosingScrollView.contentSize.height;
+    text.textContainerInset=NSMakeSize(4,MAX(1,floor((height-line)/2)));
+    [text sizeToFit];
+}
+
 @interface AxioScroll : NSScrollView
 @end
 @implementation AxioScroll
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    if ([self.documentView isKindOfClass:AxioTextView.class]) centreLine(self.documentView);
+}
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     watchWorkspace(self.window);
@@ -561,6 +574,9 @@ void *axio_text_create(void *context) {
     AxioScroll *scroll=[[AxioScroll alloc] initWithFrame:NSMakeRect(0,0,500,120)];
     scroll.hasVerticalScroller=YES;
     scroll.autohidesScrollers=YES;
+    // The app lays out its own title bar. AppKit would move the text of a view
+    // that reaches under it down by the height of the bar.
+    scroll.automaticallyAdjustsContentInsets=NO;
     scroll.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     scroll.borderType=NSNoBorder;
     AxioTextView *text=[[AxioTextView alloc] initWithFrame:scroll.contentView.bounds];
@@ -942,7 +958,7 @@ static void applyFont(AxioTextView *text) {
     text.font=text.field?[NSFont systemFontOfSize:13*scale]:
         text.draft?[NSFont systemFontOfSize:15*scale]:
         [NSFont monospacedSystemFontOfSize:14*scale weight:NSFontWeightRegular];
-    if (text.field) text.textContainerInset=NSMakeSize(4,MAX(1,floor((32-ceil(text.font.ascender-text.font.descender))/2)));
+    centreLine(text);
 }
 
 void axio_text_scale(void *view,double scale) {
@@ -961,7 +977,7 @@ void axio_text_set(void *view,const char *s,size_t length,int mode,
     [text setAside];
     text.agent=mode==3;
     text.field=mode>=4 && mode!=9 && mode!=33;
-    text.textContainerInset=text.field?NSMakeSize(4,7):NSMakeSize(11,12);
+    if (!text.field) text.textContainerInset=NSMakeSize(11,12);
     text.draft=mode==0||mode==33||text.agent||text.field;
     text.editable=mode!=2 && mode!=9;
     [text updateDragTypeRegistration];
