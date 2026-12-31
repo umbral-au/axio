@@ -162,6 +162,37 @@ fn a_decline_note_reaches_the_model_and_approves_nothing() {
     }
 }
 
+/// Desktop shows stderr as the turn's details.
+#[test]
+fn a_decline_has_its_line_on_stderr_and_never_the_note() {
+    let w = Workspace::new();
+    let mut again = write();
+    again["tool_call"]["id"] = json!("again");
+    let mut turn = super::runs::begin(&w, "review", json!([write(), again]), &[]);
+    for (request, answer) in [
+        (
+            1,
+            json!({"request":1,"allow":false,"note":"Use \"plan.txt\" instead"}),
+        ),
+        (2, json!({"request":2,"allow":false})),
+    ] {
+        turn.asked(request);
+        super::runs::answer(&turn.dir, request, &format!("{answer}\n"));
+    }
+    turn.child.wait().unwrap();
+    let errors = turn.errors();
+    let lines: Vec<&str> = errors.lines().collect();
+    assert_eq!(
+        lines[..2],
+        [
+            "Refused write_file (file): Declined in Desktop.",
+            "Refused write_file (again): Declined in Desktop."
+        ],
+        "{errors}"
+    );
+    assert!(!errors.contains("plan.txt"), "{errors}");
+}
+
 #[test]
 fn an_inexact_answer_stops_the_run_before_the_action() {
     let noted = |note: Value| json!({"request":1,"allow":false,"note":note}).to_string();

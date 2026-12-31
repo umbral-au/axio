@@ -134,33 +134,42 @@ pub fn tool_rule_allows(rules: &Rules, files: &Files, name: &str, arguments: &st
 }
 
 /// What the user and the model are told about a call the rules refused.
-/// A call that needs approval is refused only where no one can answer. The
-/// user is told how to allow it, with the tool's own rule if `tool_rule`
-/// says that this is enough.
-pub fn refusal(tool: &str, verdict: &Verdict, tool_rule: bool) -> (String, String) {
+/// A call that needs approval is refused only where no one can answer.
+pub fn refusal(call_id: &str, tool: &str, verdict: &Verdict) -> (String, String) {
     let reason = &verdict.reason;
     if verdict.decision == Decision::Deny {
         (
-            format!("Refused {tool}: {reason}."),
+            format!("Refused {tool} ({call_id}): {reason}."),
             format!("Refused: {reason}. {}", advice(reason)),
         )
     } else {
-        let rule = match tool_rule {
-            true => format!("add --allow {tool} or "),
-            false => String::new(),
-        };
         (
-            format!(
-                "Refused {tool}: {reason}, and a headless run cannot ask. To allow it, {rule}run \
-                 {} in a terminal and answer there.",
-                crate::launcher::name()
-            ),
+            format!("Refused {tool} ({call_id}): {reason}, and a headless run cannot ask."),
             format!(
                 "Refused: {reason}, and this run cannot ask the user. Do not try the same \
                  call again; continue without it, or say which approval the task needs."
             ),
         )
     }
+}
+
+/// What a person reads in place of the first half of [`refusal`], which
+/// programs read: no call ID, and how to allow the call, with the tool's own
+/// rule if `tool_rule` says that this is enough.
+pub fn refused(tool: &str, verdict: &Verdict, tool_rule: bool) -> String {
+    let reason = &verdict.reason;
+    if verdict.decision == Decision::Deny {
+        return format!("Refused {tool}: {reason}.");
+    }
+    let rule = match tool_rule {
+        true => format!("add --allow {tool} or "),
+        false => String::new(),
+    };
+    format!(
+        "Refused {tool}: {reason}, and a headless run cannot ask. To allow it, {rule}run {} in a \
+         terminal and answer there.",
+        crate::launcher::name()
+    )
 }
 
 /// What the model can do about a call that was refused for `reason`.

@@ -151,20 +151,38 @@ fn a_refusal_says_the_narrowest_way_to_allow_the_call() {
     );
 }
 
+/// Programs read these lines, and Axio Desktop shows them as a turn's
+/// details, so only the plain form got the words for people.
 #[test]
-fn json_leaves_refusals_to_the_events() {
+fn json_keeps_the_line_of_each_refusal_on_stderr_word_for_word() {
     let workspace = Workspace::new();
     workspace.put("work/notes.txt", "a draft\n");
-    let output = ask(&workspace, Some(&fixture("task.json")), &["--json", "Go"]);
-    assert_eq!(output.status.code(), Some(0));
-    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
-    let events = events(&output);
-    let refused: Vec<_> = events
-        .iter()
-        .filter(|event| event["type"] == "tool.refused")
-        .collect();
-    assert_eq!(refused.len(), 2);
-    assert_eq!(refused[0]["call_id"], "edit-1");
+    let headless = "needs approval by default, and a headless run cannot ask.";
+    for (rules, edit, shell) in [
+        (
+            &[][..],
+            format!("changing files {headless}"),
+            format!("running commands {headless}"),
+        ),
+        (
+            &["--deny", "edit_file", "--deny", "shell"],
+            "the rule deny edit_file forbids it.".into(),
+            "the rule deny shell forbids it.".into(),
+        ),
+    ] {
+        let args: Vec<&str> = ["--json", "Go"].iter().chain(rules).copied().collect();
+        let output = ask(&workspace, Some(&fixture("task.json")), &args);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            text(&output.stderr),
+            format!("Refused edit_file (edit-1): {edit}\nRefused shell (shell-1): {shell}\n")
+        );
+        let refused = events(&output)
+            .into_iter()
+            .filter(|event| event["type"] == "tool.refused")
+            .count();
+        assert_eq!(refused, 2);
+    }
 }
 
 #[test]

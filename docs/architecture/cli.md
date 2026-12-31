@@ -760,8 +760,11 @@ cannot ask, so it refuses those calls.
   It names a rule only for one of the five file tools, and only when
   that rule would let the call run. An `--allow shell` would let every
   command run, so for any other tool it names the session alone, and a
-  denied call gets no advice. With `--json`, `tool.refused` and the
-  result carry the refusal and stderr has no line for it. A refusal
+  denied call gets no advice. With `--json` the line has the call's ID
+  and no advice, such as
+  `Refused edit_file (edit-1): changing files needs approval by default, and a headless run cannot ask.`
+  Programs read it beside `tool.refused` and the result, and Desktop
+  shows it in a turn's details, never with a decline's note. A refusal
   does not end the run. By default a completed turn exits 0.
 - **Protected paths.** Rules never widen the file tools' own refusals.
   Writes inside `.git`, `.hg`, `.jj` and `.svn`, to links and to
@@ -784,9 +787,9 @@ an answer line is still open on stdout, it ends first, so a row never
 runs into it, not even where both streams go to one file. An answer
 whose text lacks a final line end gets one, and no answer gets none.
 With `--json` nothing is added: stdout carries only the event stream,
-whose texts are the model's, and stderr has no line for a call or a
-refusal. In both modes the final failure goes to stderr, and a closed
-stdout ends the run quietly with exit code 1. Text bound for a terminal
+whose texts are the model's, and stderr has a line for a refused call
+but for no other. In both modes the final failure goes to stderr, and a
+closed stdout ends the run quietly with exit code 1. Text bound for a terminal
 on stdout, and every stderr line, first passes through the interactive
 session's [sanitiser](../../crates/axio-term/src/sanitize.rs): control
 characters and escape sequences are removed, even when fragments split
@@ -794,8 +797,8 @@ them, and bidirectional overrides are shown as escapes such as
 `<U+202E>`. Each message starts afresh, so a sequence one leaves open
 hides nothing of the next. Answer text redirected to a file or a pipe
 keeps the model's bytes, with the final line end if it lacked one, so
-`axio ask "…" > answer.md` saves what the model wrote. Stderr carries only messages for people, so it is cleaned
-wherever it goes. Without `--json`, once
+`axio ask "…" > answer.md` saves what the model wrote. Stderr carries
+only messages, no answer, so it is cleaned wherever it goes. Without `--json`, once
 the turn ends, one stderr line before any failure sums the turn's
 [usage and cost](providers.md#model-registry-and-usage), as the interactive
 session shows them, such as `1,250 tokens in (730 cached, 490 written) ·

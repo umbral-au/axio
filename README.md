@@ -498,9 +498,9 @@ excluding one final LF or CRLF. Both forms take the same options and
 single prompt argument as `ask`.
 
 Answer text goes to stdout and diagnostics to stderr, including a line
-for each call, such as `Ran cargo test · done in 4.2 s`, unless `--json`
-is given. If the answer does not end its last line, Axio does. By
-default, reads inside the working
+for each call, such as `Ran cargo test · done in 4.2 s`. With `--json`,
+only a refused call has a line there. If the answer does not end its
+last line, Axio does. By default, reads inside the working
 directory run and every other call needs approval, which a headless run
 cannot give, so it refuses them and says how to allow each. Rules widen
 or narrow that:

@@ -36,7 +36,7 @@ use crate::provider::{self, Provider};
 use crate::reasoning::{self, View};
 use crate::session::{self, Choice, Found};
 use crate::turn::end::{SHUTDOWN_GRACE, stopped};
-use crate::turn::gate::{gate, refusal, tool_rule_allows};
+use crate::turn::gate::{gate, refusal, refused, tool_rule_allows};
 use crate::turn::wording::{self, Call};
 use crate::{context, flags, report, stdio};
 
@@ -1180,32 +1180,29 @@ impl Host<'_> {
     }
 
     /// Reports a refusal to the user and returns what the model is told.
-    fn refuse(
-        &mut self,
-        call_id: String,
-        tool: String,
-        mut verdict: Verdict,
-        tool_rule: bool,
-    ) -> String {
-        let (user, model) = refusal(&tool, &verdict, tool_rule);
-        // The instruction stays in the tool result. Refusal summaries can outlive the chat.
+    fn refuse(&mut self, id: String, tool: String, mut verdict: Verdict, rule: bool) -> String {
+        // The instruction belongs in the tool result only. Diagnostics and
+        // structured refusal summaries can outlive the conversation.
+        let (mut user, model) = refusal(&id, &tool, &verdict);
         if self.review.is_some() && verdict.reason.starts_with(desktop::NOTED) {
             verdict.reason = desktop::DECLINED.into();
+            user = refusal(&id, &tool, &verdict).0;
         }
         if self.json {
             let _ = self.replied();
             let _ = self.out.line(&json!({
                 "type": EventName::ToolRefused.name(),
-                "call_id": call_id,
+                "call_id": id,
                 "tool": tool,
                 "decision": verdict.decision.as_str(),
                 "reason": verdict.reason,
             }));
         } else {
-            self.say(&user);
+            user = refused(&tool, &verdict, rule);
         }
+        self.say(&user);
         self.refusals.push(Refusal {
-            call_id,
+            call_id: id,
             tool,
             verdict,
         });
