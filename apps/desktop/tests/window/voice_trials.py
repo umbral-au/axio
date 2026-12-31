@@ -15,7 +15,21 @@ def show(output):
     sys.stdout.flush()
 
 
+def short_prompt(home):
+    """Gives the shells of a trial a prompt that is as long on every machine.
+
+    A system's own can hold the machine's name. If the typed line then ends in the
+    last column, zsh adds a space when it draws the line again.
+    """
+    for name in [".zshrc", ".bash_profile"]:
+        if not (home / name).exists():
+            (home / name).write_text("PS1='reef> '\n")
+
+
 def run_trial(command, *, cwd, env, timeout, stdin=None):
+    if os.name == "posix":
+        # The app takes this folder for the home of its shells.
+        short_prompt(Path(env["AXIO_DIR"]))
     try:
         return subprocess.run(command, cwd=cwd, env=env, timeout=timeout, stdin=stdin,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

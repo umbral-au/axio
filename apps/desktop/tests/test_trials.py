@@ -31,6 +31,20 @@ class TrialsTests(unittest.TestCase):
                 voice_trials.main(Path(folder))
             self.assertEqual(output.buffer.getvalue().splitlines(), [b"Opening a project"])
 
+    @unittest.skipUnless(os.name == "posix", "Windows has no startup files for its shell")
+    def test_every_shell_of_a_trial_gets_a_short_prompt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            (home / ".zshrc").write_text("PS1='shoal> '\n")
+            voice_trials.run_trial([sys.executable, "-c", ""], cwd=home, timeout=30,
+                                   env=dict(os.environ, AXIO_DIR=folder))
+            # A trial that writes its own keeps it.
+            self.assertEqual((home / ".zshrc").read_text(), "PS1='shoal> '\n")
+            env = {"HOME": folder, "PS1": "p" * 80}
+            said = subprocess.run(["/bin/bash", "--login", "-i", "-c", 'printf %s "$PS1"'], env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            self.assertEqual(said.stdout, "reef> ")
+
     def run_script(self, *args, script=SCRIPT):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("AXIO_", "CARGO_"))}
         return subprocess.run([sys.executable, "-B", str(script), *args], env=env,
