@@ -107,8 +107,12 @@ enum Action<'a> {
 }
 
 pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
-    const UNSUPPORTED: &str = "Unsupported arguments for axio config. Run axio config --help for \
-                               its options.";
+    let unsupported = || {
+        crate::launcher::hint(
+            "Unsupported arguments for axio config. Run axio config --help for its options.",
+        )
+        .into_owned()
+    };
     let mut json = false;
     let mut words: Vec<String> = Vec::new();
     for arg in args {
@@ -116,7 +120,10 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             Some("-h" | "--help") => return crate::print_help(crate::help::CONFIG),
             Some("--json") => json = true,
             Some(word) if word == "--user" || !word.starts_with('-') => words.push(word.to_owned()),
-            _ => return report(2, &crate::launcher::hint(UNSUPPORTED)),
+            option => {
+                let unknown = option.and_then(|option| crate::flags::unknown("config", option));
+                return report(2, &unknown.unwrap_or_else(unsupported));
+            }
         }
     }
     let words: Vec<_> = words.iter().map(String::as_str).collect();
@@ -127,7 +134,19 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             (Some(*key), Action::Write(Some(value)))
         }
         ["unset", "--user", key] => (Some(*key), Action::Write(None)),
-        _ => return report(2, &crate::launcher::hint(UNSUPPORTED)),
+        [change @ ("set" | "unset"), rest @ ..] if !rest.contains(&"--user") => {
+            let value = if *change == "set" { " VALUE" } else { "" };
+            let command = format!("{} config {change}", crate::launcher::name());
+            return report(
+                2,
+                &format!(
+                    "{command} needs --user, since it changes only your own defaults. Write \
+                     {command} --user NAME{value}, or run {} config --help.",
+                    crate::launcher::name()
+                ),
+            );
+        }
+        _ => return report(2, &unsupported()),
     };
     let key = match name {
         None => None,

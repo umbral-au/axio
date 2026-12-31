@@ -37,6 +37,18 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
     };
     match args.as_slice() {
         ["-h" | "--help"] => crate::print_help(crate::help::AUTH),
+        ["set", provider::CHATGPT, ..] => report(
+            2,
+            &crate::launcher::hint(
+                "ChatGPT takes a sign-in, not a key. Run axio auth login chatgpt.",
+            ),
+        ),
+        ["remove", provider::CHATGPT] => report(
+            2,
+            &crate::launcher::hint(
+                "ChatGPT has no saved key. To sign out, run axio auth logout chatgpt.",
+            ),
+        ),
         ["set", provider] => set(provider, false),
         ["set", provider, "--stdin"] | ["set", "--stdin", provider] => set(provider, true),
         ["list"] => list(),

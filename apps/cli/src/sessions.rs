@@ -17,9 +17,9 @@ use axio_runtime::session::{Body, Delivery, Log, Record, Store, Summary, deliver
 use serde_json::json;
 
 use crate::redact::Redactor;
-use crate::report;
 use crate::session::text::{one_line, tag, turns};
 use crate::session::{self, Choice, Found};
+use crate::{flags::unknown, report};
 
 fn output_redactor() -> Result<Redactor, String> {
     let places = axio_runtime::places::Places::from_env().map_err(|error| error.to_string())?;
@@ -59,7 +59,12 @@ pub(crate) fn main(mut args: impl Iterator<Item = OsString>) -> u8 {
     if command != Kind::List {
         first = args.next();
     }
-    let parsed = Flags::parse(first.into_iter().chain(args));
+    let name = match command {
+        Kind::List => "sessions",
+        Kind::Export => "sessions export",
+        Kind::Delete => "sessions delete",
+    };
+    let parsed = Flags::parse(first.into_iter().chain(args), name);
     let flags = match parsed {
         Ok(flags) => flags,
         Err(message) if message == UNSUPPORTED => {
@@ -140,7 +145,10 @@ struct Flags {
 }
 
 impl Flags {
-    fn parse(mut args: impl Iterator<Item = Result<String, OsString>>) -> Result<Flags, String> {
+    fn parse(
+        mut args: impl Iterator<Item = Result<String, OsString>>,
+        command: &str,
+    ) -> Result<Flags, String> {
         let mut flags = Flags::default();
         while let Some(arg) = args.next() {
             let arg = arg.map_err(|_| "Expected UTF-8 arguments.")?;
@@ -224,7 +232,7 @@ impl Flags {
                     flags.output = Some(value("a file")?);
                 }
                 "--json" | "--latest" | "--full" if inline.is_some() => {
-                    return Err(UNSUPPORTED.into());
+                    return Err(unknown(command, &arg).unwrap_or(UNSUPPORTED.into()));
                 }
                 "--json" => {
                     once(flags.json)?;
@@ -239,7 +247,7 @@ impl Flags {
                     flags.full = true;
                 }
                 _ if !arg.starts_with('-') && flags.id.is_none() => flags.id = Some(arg),
-                _ => return Err(UNSUPPORTED.into()),
+                _ => return Err(unknown(command, &arg).unwrap_or(UNSUPPORTED.into())),
             }
         }
         if flags.select_stdin && (flags.search.is_some() || flags.search_stdin) {

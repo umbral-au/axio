@@ -321,9 +321,9 @@ fn a_trusted_project_chooses_among_the_user_endpoints_but_cannot_add_one() {
 /// What a model setting from `source` naming provider `elsewhere` says.
 fn unknown_provider(source: &str) -> String {
     format!(
-        "{source} names an unknown provider, elsewhere. Use openai:, anthropic:, opencode-go: \
-         or an endpoint from your user settings. To keep a model ID that contains a colon, \
-         write openai:elsewhere:fixture-model."
+        "{source} names an unknown provider, elsewhere. Use openai:, anthropic:, opencode-go:, \
+         chatgpt: or an endpoint from your user settings. To keep a model ID that contains a \
+         colon, write openai:elsewhere:fixture-model."
     )
 }
 

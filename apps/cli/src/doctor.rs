@@ -139,7 +139,8 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             out.extend(crate::json::line(&json!({
                 "check": finding.check,
                 "status": finding.status.name(),
-                "message": finding.message,
+                // Programs know this sentence as it was before it named every provider.
+                "message": finding.message.replace(":, chatgpt: or an", ": or an"),
                 "fix": finding.fix,
             })));
             continue;

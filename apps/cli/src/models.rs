@@ -80,7 +80,7 @@ pub(crate) fn parse(
                 }
             }
             word if filters && !word.starts_with('-') => options.words.push(word.to_owned()),
-            _ => return Err(unsupported()),
+            _ => return Err(crate::flags::unknown(command, arg).unwrap_or_else(unsupported)),
         }
     }
     Ok(options)

@@ -2,6 +2,34 @@
 
 use crate::session::Choice;
 
+/// What `command`, such as `sessions export` or nothing for `axio` itself,
+/// says about the option `arg` that it does not take, or `None` when only
+/// its usage helps. A key can be typed in the wrong place, so nothing else
+/// of `arg` is repeated: no value, and no name that no option could have.
+pub(crate) fn unknown(command: &str, arg: &str) -> Option<String> {
+    let name = arg.split('=').next()?;
+    let word = |text: &str| text.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    let could_be = match name.strip_prefix("--") {
+        Some(long) => (2..=24).contains(&long.len()) && word(long),
+        None => name.len() == 2 && name.starts_with('-') && word(name),
+    };
+    if !could_be {
+        return None;
+    }
+    let launcher = crate::launcher::name();
+    let topic: Vec<&str> = command.split_whitespace().collect();
+    let command = format!("{launcher} {command}").trim_end().to_owned();
+    let takes = crate::help::topic(&topic)?
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .any(|documented| documented == name);
+    let problem = match (takes, arg.contains('=')) {
+        (true, false) => return None,
+        (true, true) => format!("{name} takes no value."),
+        (false, _) => format!("{command} has no option {name}."),
+    };
+    Some(format!("{problem} Run {command} --help for its options."))
+}
+
 /// Takes `flag` if it is a session flag, reading its value with `value`.
 /// Returns whether it was one.
 pub(crate) fn flag(
@@ -39,7 +67,7 @@ pub(crate) fn parse(
             None => (arg.as_str(), None),
         };
         if name == "--continue" && inline.is_some() {
-            return Err(unsupported());
+            return Err(unknown("", &arg).unwrap_or_else(unsupported));
         }
         let mut value = |what: &str| match inline.take() {
             Some(value) => Ok(value),
@@ -57,7 +85,7 @@ pub(crate) fn parse(
             continue;
         }
         if !flag(&mut choice, name, || value("session id"))? {
-            return Err(unsupported());
+            return Err(unknown("", &arg).unwrap_or_else(unsupported));
         }
     }
     Ok((choice, model))

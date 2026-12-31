@@ -503,7 +503,7 @@ fn no_turns_and_wrong_arguments_say_so() {
         &["--json", "--json"],
         &["answer", "a"],
         &["keep", "a"],
-        &["--bogus-secret"],
+        &["--bogus-option=secret"],
     ] {
         let output = runs(&w, args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");

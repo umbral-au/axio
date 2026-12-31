@@ -507,7 +507,8 @@ fn ask_names_an_unsupported_option_and_repeats_nothing_else() {
     let workspace = Workspace::new();
     let script = fixture("answer.json");
     for args in [
-        &["--sample-prompt"][..],
+        &["--sample-option", "sample-prompt"][..],
+        &["--sample-option=sample-prompt"],
         &["sample-prompt", "second"],
         &["--allow"],
         &["--allow", "sample-prompt"],
@@ -520,6 +521,8 @@ fn ask_names_an_unsupported_option_and_repeats_nothing_else() {
         let error = text(&output.stderr);
         assert_eq!(error.lines().count(), 1, "{error}");
         assert!(!error.contains("sample-prompt"), "{error}");
+        let unknown = args[0].starts_with("--sample-option");
+        assert_eq!(error.contains("no option --sample-option."), unknown);
     }
 }
 

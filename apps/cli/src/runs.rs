@@ -16,6 +16,7 @@ use axio_runtime::places::Places;
 use axio_runtime::runs::{self, Seen, State};
 use serde_json::{Value, json};
 
+use crate::flags;
 use crate::help;
 use crate::launcher::hint;
 use crate::report;
@@ -44,7 +45,14 @@ pub(crate) fn main(args: impl Iterator<Item = OsString>) -> u8 {
             );
         }
         [Some("stop"), Some(id)] if !id.starts_with('-') => stop,
-        _ => return report(2, &hint(UNSUPPORTED)),
+        _ => {
+            let mut given = words.iter().flatten();
+            let unknown = given.find_map(|word| flags::unknown("runs", word));
+            return report(
+                2,
+                &unknown.unwrap_or_else(|| hint(UNSUPPORTED).into_owned()),
+            );
+        }
     };
     let data = match Places::from_env() {
         Ok(places) => places.data,

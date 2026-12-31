@@ -33,9 +33,9 @@ fn resolve_takes_exact_names_unique_parts_and_named_providers() {
     // A provider prefix is explicit, even if it matches part of a known name.
     assert_eq!(
         resolved("elsewhere:other-model").unwrap_err(),
-        "/model names an unknown provider, elsewhere. Use openai:, anthropic:, opencode-go: \
-         or an endpoint from your user settings. To keep a model ID that contains a colon, \
-         write openai:elsewhere:other-model."
+        "/model names an unknown provider, elsewhere. Use openai:, anthropic:, opencode-go:, \
+         chatgpt: or an endpoint from your user settings. To keep a model ID that contains a \
+         colon, write openai:elsewhere:other-model."
     );
     assert!(
         resolved("ai:gpt-wide-m")

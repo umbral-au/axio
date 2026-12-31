@@ -54,6 +54,7 @@ mod explain;
 mod retry;
 mod script;
 
+pub use explain::NO_MODEL;
 pub use retry::retrying;
 
 /// Names a compatible Responses endpoint instead of the official one, for
@@ -78,10 +79,6 @@ const ANTHROPIC: &str = "anthropic:";
 const OPENAI: &str = "openai:";
 const CHATGPT: &str = "chatgpt:";
 const GO: &str = "opencode-go:";
-
-pub const NO_MODEL: &str = "No model is configured. Choose one with --model, AXIO_MODEL or the model \
-                        setting, and put an API key in OPENAI_API_KEY, or in ANTHROPIC_API_KEY for \
-                        an anthropic: model.";
 
 pub enum Provider {
     Script {
@@ -161,6 +158,7 @@ impl SelectionError {
                 "{variable} is not set to a usable API key. Run {} auth set {provider} in your shell.",
                 crate::launcher::name()
             ),
+            Self::Other(message) if message == NO_MODEL => crate::launcher::hint(NO_MODEL).into(),
             Self::Other(message) => message,
         }
     }
@@ -483,9 +481,9 @@ pub(crate) fn searches_with_a_key(provider: &str) -> bool {
 /// secret, so it shows how to keep `given` as an OpenAI id.
 fn unknown(name: &str, given: &str, source: &str) -> String {
     format!(
-        "{source} names an unknown provider, {name}. Use openai:, anthropic:, opencode-go: or \
-         an endpoint from your user settings. To keep a model ID that contains a colon, write \
-         {OPENAI}{given}."
+        "{source} names an unknown provider, {name}. Use openai:, anthropic:, opencode-go:, \
+         chatgpt: or an endpoint from your user settings. To keep a model ID that contains a \
+         colon, write {OPENAI}{given}."
     )
 }
 
@@ -567,7 +565,9 @@ fn chat(
     })?;
     if !endpoint.models.iter().any(|model| model == id) {
         return Err(format!(
-            "{source} names a model that endpoint {name} does not list in its models."
+            "{source} names a model that endpoint {name} does not list in its models. Run {} \
+             models --provider {name} to see them.",
+            crate::launcher::name()
         ));
     }
     let key = endpoint.key_variable.as_deref().map(key).transpose()?;

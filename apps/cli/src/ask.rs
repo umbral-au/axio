@@ -93,7 +93,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                 None => (arg, None),
             };
             if flag == "--continue" && inline.is_some() {
-                return Err(unsupported());
+                return Err(flags::unknown("ask", arg).unwrap_or_else(unsupported));
             }
             let value = || match inline.take() {
                 Some(value) => Ok(value),
@@ -170,7 +170,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> {
                 "--allow" => Some(Decision::Allow),
                 "--ask" => Some(Decision::Ask),
                 "--deny" => Some(Decision::Deny),
-                _ => return Err(unsupported()),
+                _ => return Err(flags::unknown("ask", arg).unwrap_or_else(unsupported)),
             };
             let value = match inline {
                 Some(value) => value,

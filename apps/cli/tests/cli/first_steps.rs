@@ -166,3 +166,117 @@ fn json_leaves_refusals_to_the_events() {
     assert_eq!(refused.len(), 2);
     assert_eq!(refused[0]["call_id"], "edit-1");
 }
+
+#[test]
+fn an_unknown_option_is_named_and_its_value_never_is() {
+    let workspace = Workspace::new();
+    let ask = refused(&workspace, &["ask", "--bogus-flag", "Hello"]);
+    assert!(
+        ask.contains("--bogus-flag") && ask.contains("axio ask --help"),
+        "{ask}"
+    );
+    for args in [
+        &["--bogus-flag"][..],
+        &["--continue", "--bogus-flag"],
+        &["models", "--bogus-flag"],
+        &["providers", "--bogus-flag"],
+        &["doctor", "--bogus-flag"],
+        &["config", "--bogus-flag"],
+        &["config", "get", "model", "--bogus-flag"],
+        &["sessions", "--bogus-flag"],
+        &["sessions", "export", "--bogus-flag"],
+        &["runs", "--bogus-flag"],
+    ] {
+        let error = refused(&workspace, args);
+        assert!(error.contains("--bogus-flag"), "{args:?}: {error}");
+        assert!(error.contains("--help"), "{args:?}: {error}");
+    }
+    let joined = format!("--key={SECRET}");
+    let glued = format!("--{SECRET}");
+    for args in [
+        &["ask", &joined, "Hello"][..],
+        &["doctor", &joined],
+        &[&joined],
+    ] {
+        let error = refused(&workspace, args);
+        assert!(error.contains("--key"), "{args:?}: {error}");
+    }
+    // Neither a key typed as an option nor any other word is repeated.
+    for word in [
+        glued.as_str(),
+        SECRET,
+        "-pmypassword",
+        "--m\u{1b}[31mred",
+        "--PassWord1",
+    ] {
+        for command in [
+            &["ask", "Hello"][..],
+            &["doctor"],
+            &["config"],
+            &["sessions"],
+            &[],
+        ] {
+            let args: Vec<&str> = command.iter().copied().chain([word]).collect();
+            if command.is_empty() && word == "-pmypassword" {
+                continue;
+            }
+            let error = refused(&workspace, &args);
+            let shown = word.trim_start_matches('-');
+            assert!(
+                !error.contains(shown) && !error.contains("mypassword"),
+                "{error}"
+            );
+        }
+    }
+    let set = refused(&workspace, &["auth", "set", "openai", SECRET]);
+    assert!(set.contains("A key is never an argument"), "{set}");
+    // An option that exists but takes no value says that.
+    let valued = refused(&workspace, &["ask", "--json=yes", "Hello"]);
+    assert!(valued.contains("--json takes no value"), "{valued}");
+}
+
+#[test]
+fn setup_errors_say_what_to_do_next() {
+    let workspace = Workspace::new();
+    let none = refused(&workspace, &["ask", "Hello"]);
+    let doctor = text(&run(&workspace, &["doctor"]).stdout);
+    let fix = doctor
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Fix: "))
+        .unwrap();
+    assert!(none.starts_with("No model is configured. "), "{none}");
+    assert!(none.contains(fix), "{none}\n{doctor}");
+    assert!(none.contains("axio providers"), "{none}");
+
+    let unknown = refused(&workspace, &["ask", "--model", "bogus:model", "Hello"]);
+    for provider in ["openai:", "anthropic:", "opencode-go:", "chatgpt:"] {
+        assert!(unknown.contains(provider), "{provider}: {unknown}");
+    }
+
+    for args in [
+        &["config", "set", "model", SECRET][..],
+        &["config", "unset", "model"],
+    ] {
+        let error = refused(&workspace, args);
+        assert!(error.contains("--user"), "{error}");
+        assert!(error.contains("axio config"), "{error}");
+    }
+
+    for args in [
+        &["auth", "set", "chatgpt"][..],
+        &["auth", "remove", "chatgpt"],
+    ] {
+        let error = refused(&workspace, args);
+        assert!(error.contains("axio auth log"), "{args:?}: {error}");
+    }
+
+    workspace.put(
+        "data/user-settings.json",
+        r#"{"endpoints":{"local":{"base_url":"http://127.0.0.1:9/v1","models":["coder"],"local":true}}}"#,
+    );
+    let unlisted = refused(&workspace, &["ask", "--model", "local:wrong", "Hello"]);
+    assert!(
+        unlisted.contains("axio models --provider local"),
+        "{unlisted}"
+    );
+}
