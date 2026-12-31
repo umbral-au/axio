@@ -5,7 +5,7 @@ use super::access::until;
 use super::interaction::draw;
 use super::pictures::{act, says};
 use super::{AsyncApp, Axio, Command, WindowHandle, list_key, stay};
-use crate::runner::{down, up};
+use crate::runner::{down, read_list, up};
 use crate::{agents, models, terminal};
 use gpui::{AnyWindowHandle, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
 use std::path::PathBuf;
@@ -36,6 +36,7 @@ fn select(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
 
 fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, label: &str) {
     select(handle, cx, label);
+    read_list(handle, cx);
     list_key(handle, cx, "enter");
 }
 
@@ -148,6 +149,7 @@ pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     })
     .await;
     draw(handle, cx);
+    read_list(handle, cx);
     down(handle, cx, "enter", true);
     if x11 {
         down(handle, cx, "enter", false);

@@ -130,6 +130,7 @@ pub async fn models(handle: WindowHandle<Axio>, cx: &mut AsyncApp, openai: usize
         for _ in 0..down {
             list_key(handle, cx, "down");
         }
+        crate::runner::read_list(handle, cx);
         list_key(handle, cx, "enter");
         let chosen = row(handle, cx);
         assert_eq!(chosen.0, MODEL);
@@ -149,6 +150,7 @@ pub async fn models(handle: WindowHandle<Axio>, cx: &mut AsyncApp, openai: usize
     pause(cx, READ).await;
     list(handle, cx, LEVEL).await;
     list_key(handle, cx, "down");
+    crate::runner::read_list(handle, cx);
     list_key(handle, cx, "enter");
     let (label, level) = row(handle, cx);
     assert_eq!(label, LEVEL);

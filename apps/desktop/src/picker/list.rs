@@ -188,6 +188,12 @@ impl Picker {
         self.early.over(text, self.moved, Instant::now())
     }
 
+    /// As if somebody had read it, for trials of something else.
+    #[cfg(feature = "navigation-trial")]
+    pub fn read(&self) {
+        self.early.read();
+    }
+
     /// Goes into every frame that shows it.
     pub fn drawn(&self) {
         self.early.drawn(Instant::now());

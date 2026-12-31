@@ -15,6 +15,7 @@ pub(super) async fn run(handle: WindowHandle<Axio>, option: &str, cx: &mut Async
                 list.entries[list.matches[0]].command,
                 Command::Chats(chats::Command::Resume(_))
             ));
+            list.read();
             app.choose(w, cx);
             assert_eq!(app.project().root, entry.path);
             if option == "--test-resume" {

@@ -52,6 +52,7 @@ fn pick(handle: WindowHandle<Axio>, cx: &mut AsyncApp, row: usize) {
     for _ in 0..row {
         list_key(handle, cx, "down");
     }
+    crate::runner::read_list(handle, cx);
     list_key(handle, cx, "enter");
 }
 

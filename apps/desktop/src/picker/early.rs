@@ -38,6 +38,11 @@ impl Early {
         self.seen.set(self.seen.get().or(Some(at)));
     }
 
+    #[cfg(feature = "navigation-trial")]
+    pub fn read(&self) {
+        self.seen.set(Instant::now().checked_sub(question::READ));
+    }
+
     /// Whether Return counts now, for the text in the field and after a person
     /// `moved` to a row or not.
     pub fn over(&self, text: u64, moved: bool, at: Instant) -> bool {

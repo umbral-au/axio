@@ -762,6 +762,7 @@ async fn workspace(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     key(cx, "enter");
     assert_eq!(draft(cx), "second 🌊");
     act(cx, Command::Prompt(prompt::Command::FollowUps));
+    crate::runner::read_list(handle, cx);
     key(cx, "enter");
     assert_eq!(draft(cx), "second 🌊");
     handle

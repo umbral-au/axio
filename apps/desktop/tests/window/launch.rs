@@ -257,6 +257,7 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
             assert_eq!(app.field.text(), "fix-the-tide-table-4");
             app.field
                 .set("shore-main", (27, "New branch name"), 10, "", cx);
+            app.picker.as_ref().unwrap().read();
             app.choose(w, cx);
         })
         .unwrap();
@@ -270,6 +271,7 @@ async fn renamed(handle: WindowHandle<Axio>, cx: &mut AsyncApp, made: &Path) {
         .update(cx, |app, w, cx| {
             app.field
                 .set("high-tide", (27, "New branch name"), 9, "", cx);
+            app.picker.as_ref().unwrap().read();
             app.choose(w, cx);
         })
         .unwrap();
