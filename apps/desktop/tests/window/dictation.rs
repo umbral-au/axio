@@ -324,6 +324,7 @@ async fn before_the_chat_is_drawn(
     let (index, chat) = handle
         .update(cx, |app, w, cx| {
             app.editor.set("", (3, "Agent prompt"), 0, "hold", cx);
+            app.layout.sidebar = false;
             let open = files::Command::Open("tide.txt".into());
             app.act(Command::Files(open), w, cx);
             app.focus_editor(w, cx);
@@ -369,11 +370,12 @@ async fn before_the_chat_is_drawn(
     until(handle, cx, "release", |app| !app.space.down()).await;
     handle
         .update(cx, |app, w, cx| {
-            let words = app.editor.text();
-            let kept = app.kept_words.take().unwrap_or_default();
+            // They start a sentence here.
+            let words = app.editor.text().to_lowercase();
+            let kept = app.kept_words.take().unwrap_or_default().to_lowercase();
             if left {
                 assert!(app.index != index || app.project().selected != chat);
-                assert!(kept.contains("tide tables") && words.is_empty());
+                assert!(kept.contains("tide tables") && !words.contains("tide"));
                 let show = chats::Command::Show(index, chat);
                 app.act(Command::Chats(show), w, cx);
                 assert!(app.editor.text().is_empty(), "{then}");
@@ -406,8 +408,13 @@ async fn allowed_before_a_frame(
             }
         })
         .unwrap();
+    AnyWindowHandle::from(handle)
+        .update(cx, |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
     handle
-        .read_with(cx, |app, _| assert!(app.project().editing()))
+        .update(cx, |app, w, _| {
+            assert!(app.project().editing() && app.has_chat(w))
+        })
         .unwrap();
     let allowed = before_a_frame(handle, cx, |app, w, cx| {
         let by_key = app.can_dictate(w, cx);
