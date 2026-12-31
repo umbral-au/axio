@@ -42,6 +42,7 @@ use crate::{context, flags, report, stdio};
 
 pub(crate) mod desktop;
 pub(crate) mod json;
+mod line_end;
 #[cfg(test)]
 mod tests;
 pub(crate) mod turn_files;
@@ -747,6 +748,7 @@ impl Run {
         }
         // What the last reply streamed before the turn stopped.
         host.out.finish_reply();
+        host.out.end_answer();
         // Commands and everything they started end before the result.
         let lingering = self.runtime.shutdown(SHUTDOWN_GRACE).is_err();
 
@@ -1038,7 +1040,7 @@ impl Host<'_> {
             return;
         }
         let (title, body, _) = report.row();
-        stdio::diagnostic(&title);
+        self.say(&title);
         if !body.is_empty() {
             stdio::diagnostic(&body);
         }
@@ -1144,14 +1146,10 @@ impl Host<'_> {
     }
 
     /// Reports a call's row on stderr without `--json`, with `body`
-    /// indented below it. On a terminal, an answer line still open on
-    /// stdout ends first, so the row does not run into it.
+    /// indented below it.
     fn activity(&mut self, title: &str, body: &str) {
         if self.json {
             return;
-        }
-        if self.out.terminal.is_some() && self.out.last.is_some_and(|last| last != b'\n') {
-            let _ = self.out.write(b"\n");
         }
         let mut text = title.to_owned();
         for line in body.lines() {
@@ -1161,7 +1159,7 @@ impl Host<'_> {
                 text.push_str(line);
             }
         }
-        stdio::diagnostic(&text);
+        self.say(&text);
     }
 
     /// Reports that the step's request is sent again after a wait. On a
@@ -1174,13 +1172,10 @@ impl Host<'_> {
             let _ = self
                 .out
                 .line(&json::step_retrying(step, purpose, retry, &discarded));
-        } else if self.out.terminal.is_some() {
+        } else {
             let _ = self.out.end_text();
-            if self.out.last.is_some_and(|last| last != b'\n') {
-                let _ = self.out.write(b"\n");
-            }
         }
-        stdio::diagnostic(&provider::retrying(name, retry, Some(retry.delay), true));
+        self.say(&provider::retrying(name, retry, Some(retry.delay), true));
     }
 
     /// Reports a refusal to the user and returns what the model is told.

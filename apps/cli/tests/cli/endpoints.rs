@@ -164,7 +164,7 @@ fn a_local_endpoint_sends_only_the_key_configured_for_it() {
     let args = ["--model", "local:fixture-model", "Say hello"];
     let output = run(command(&workspace, &args).env(LOCAL_VARIABLE, LOCAL_KEY));
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert_eq!(text(&output.stdout), "Hello, world. 雪🌱");
+    assert_eq!(text(&output.stdout), "Hello, world. 雪🌱\n");
     let request = server.request();
     server.closed();
     assert_no_cloud_key(&request);
@@ -284,7 +284,7 @@ fn a_trusted_project_chooses_among_the_user_endpoints_but_cannot_add_one() {
     decide(&workspace, true);
     let output = run(&mut command(&workspace, &["Say hello"]));
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert_eq!(text(&output.stdout), "Hello, world. 雪🌱");
+    assert_eq!(text(&output.stdout), "Hello, world. 雪🌱\n");
     let error = text(&output.stderr);
     assert_eq!(
         error,

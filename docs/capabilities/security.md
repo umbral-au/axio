@@ -616,8 +616,8 @@ in the target architecture. The user-facing behaviour is in
   renderer, and for `axio ask`, which passes answer text bound for a
   terminal and every stderr line through the same sanitiser. It removes
   escape sequences even when a delta splits them. An answer redirected
-  to a file or a pipe keeps the model's bytes, so a saved answer is what
-  the model wrote. The `--json` stream escapes C1 and bidirectional
+  to a file or a pipe keeps the model's bytes, and gets a final line end
+  if it has none, so a saved answer is what the model wrote. The `--json` stream escapes C1 and bidirectional
   controls as JSON escapes C0 controls, so no line carries one raw. Axio
   adds no links of its own, so statement 3 waits. Evidence:
   `crates/axio-term/src/sanitize.rs`

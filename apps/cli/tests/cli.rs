@@ -37,6 +37,8 @@ mod endpoints;
 mod environment;
 #[path = "cli/find.rs"]
 mod find;
+#[path = "cli/first_steps.rs"]
+mod first_steps;
 #[path = "cli/help.rs"]
 mod help;
 #[cfg(unix)]
@@ -501,7 +503,7 @@ fn ask_streams_one_message_across_a_pause() {
 }
 
 #[test]
-fn ask_rejects_unsupported_options_without_echoing_them() {
+fn ask_names_an_unsupported_option_and_repeats_nothing_else() {
     let workspace = Workspace::new();
     let script = fixture("answer.json");
     for args in [
@@ -1460,7 +1462,7 @@ fn ask_edits_a_file_through_the_responses_provider_under_its_rules() {
     assert_eq!(workspace.get("work/notes.txt"), "two\n");
     assert_eq!(
         text(&output.stdout),
-        "Editing notes.txt.\nnotes.txt now says two."
+        "Editing notes.txt.\nnotes.txt now says two.\n"
     );
     // The bundled catalogue has no price for the fixture's model.
     assert_eq!(
@@ -2097,7 +2099,7 @@ fn an_anthropic_model_edits_a_file_through_the_messages_provider() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "Editing notes.txt.\nnotes.txt now says two."
+        "Editing notes.txt.\nnotes.txt now says two.\n"
     );
     let (_, body) = request_parts(&server.request());
     assert_eq!(body["model"], "fixture-model");

@@ -775,10 +775,12 @@ cargo test`, and every call when it ends, such as `Read notes.txt`,
 `Edited notes.txt +1 −1` or `Ran cargo test · done in 4.2 s`. A call
 that fails has its message, or a command the last five lines of its
 result, indented below. A refused call has only its refusal line. When
-stdout is a terminal, an answer line still open there ends first, so a
-row never runs into it. With `--json` nothing is added and stderr stays
-as before. With `--json`, stdout carries only the event stream. In
-both modes refusals and the final failure go to stderr, and a closed
+an answer line is still open on stdout, it ends first, so a row never
+runs into it, not even where both streams go to one file. An answer
+whose text lacks a final line end gets one, and no answer gets none.
+With `--json` nothing is added: stdout carries only the event stream,
+whose texts are the model's, and stderr has no line for a call or a
+refusal. In both modes the final failure goes to stderr, and a closed
 stdout ends the run quietly with exit code 1. Text bound for a terminal
 on stdout, and every stderr line, first passes through the interactive
 session's [sanitiser](../../crates/axio-term/src/sanitize.rs): control
@@ -786,8 +788,8 @@ characters and escape sequences are removed, even when fragments split
 them, and bidirectional overrides are shown as escapes such as
 `<U+202E>`. Each message starts afresh, so a sequence one leaves open
 hides nothing of the next. Answer text redirected to a file or a pipe
-keeps the model's bytes, so `axio ask "…" > answer.md` saves what the
-model wrote. Stderr carries only messages for people, so it is cleaned
+keeps the model's bytes, with the final line end if it lacked one, so
+`axio ask "…" > answer.md` saves what the model wrote. Stderr carries only messages for people, so it is cleaned
 wherever it goes. Without `--json`, once
 the turn ends, one stderr line before any failure sums the turn's
 [usage and cost](providers.md#model-registry-and-usage), as the interactive

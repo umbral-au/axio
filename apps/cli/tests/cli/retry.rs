@@ -474,7 +474,7 @@ fn text_mode_prints_only_the_reply_that_completed() {
         let output = service.ask(&workspace, &server, &[]);
         let stderr = text(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{service:?} {stderr}");
-        assert_eq!(text(&output.stdout), GOOD, "{service:?}");
+        assert_eq!(text(&output.stdout), format!("{GOOD}\n"), "{service:?}");
         assert!(
             stderr.contains("discarding the partial reply"),
             "{service:?} {stderr}"
