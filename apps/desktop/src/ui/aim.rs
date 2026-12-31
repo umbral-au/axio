@@ -4,8 +4,8 @@ use crate::project::Added;
 use crate::rules::{self, On};
 use crate::{Axio, Command, question, turns};
 use gpui::{
-    App, Bounds, ClickEvent, Entity, IntoElement, MouseButton, MouseDownEvent, Pixels, Point,
-    Styled, canvas, px,
+    App, Bounds, ClickEvent, Context, Div, Entity, InteractiveElement, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, Point, Stateful, Styled, Window, canvas, px,
 };
 use std::cell::OnceCell;
 use std::rc::Rc;
@@ -14,11 +14,13 @@ use std::time::{Duration, Instant};
 /// About as long as a click takes from the decision to the finger.
 const AIMED: Duration = Duration::from_millis(300);
 
+/// What a click changes, the chat on screen, and the open file if it is about that.
+type Means = (On, Added, Option<String>);
+
 /// A button as it was drawn. GPUI forgets this with the first frame without the button.
 #[derive(Default)]
 struct Shown {
-    /// What a click changes, the chat on screen, and the open file if it is about that.
-    means: Option<(On, Added, Option<String>)>,
+    means: Option<Means>,
     /// Where it was, and since when. The last one is where it is.
     places: Vec<(Bounds<Pixels>, Instant)>,
     /// Whether the left button went down last on a place that was in it for long enough.
@@ -26,7 +28,7 @@ struct Shown {
 }
 
 impl Shown {
-    fn drawn(&mut self, means: (On, Added, Option<String>), area: Bounds<Pixels>, at: Instant) {
+    fn drawn(&mut self, means: Means, area: Bounds<Pixels>, at: Instant) {
         if self.means.as_ref() != Some(&means) {
             *self = Self::default();
             self.means = Some(means);
@@ -61,31 +63,43 @@ pub fn only_shows(cmd: &Command) -> bool {
     crate::prompt::send_key::sends(cmd) || acts && !no && !cmd.stops()
 }
 
+/// What a click is about. Nothing if it is about a file and none is open: Save then only asks where to.
+fn means(on: On, chat: Added, file: Option<String>) -> Option<Means> {
+    let file = file.filter(|_| on == On::File);
+    (on != On::File || file.is_some()).then_some((on, chat, file))
+}
+
 /// What one frame knows about its button. Nothing if a click may come at any time.
 #[derive(Clone, Default)]
 pub struct Aim(Rc<OnceCell<Entity<Shown>>>);
 
 impl Aim {
-    /// Goes into the button and covers all of it, also the border.
-    pub fn note(&self, cmd: Command, app: Entity<Axio>) -> impl IntoElement + use<> {
-        let aim = self.0.clone();
-        let note = move |area, window: &mut gpui::Window, cx: &mut App| {
-            let app = app.read(cx);
-            let Some(on) = cmd.rules(&rules::Open::now(app)).acts else {
-                return;
-            };
-            let project = app.project();
-            let file = project.active.clone().filter(|_| on == On::File);
-            let means = (on, project.chat().added, file);
-            let shown = window.use_keyed_state("shown", cx, |_, _| Shown::default());
-            shown.update(cx, |shown, _| shown.drawn(means, area, now()));
-            let _ = aim.set(shown);
+    /// Goes on a button that does `on` at once, and covers all of it, also the border.
+    pub fn follow(&self, button: Stateful<Div>, on: On, cx: &Context<Axio>) -> Stateful<Div> {
+        let (aim, press, app) = (self.clone(), self.clone(), cx.entity());
+        let note = move |area, window: &mut Window, cx: &mut App| {
+            let project = app.read(cx).project();
+            if let Some(means) = means(on, project.chat().added, project.active.clone()) {
+                let shown = window.use_keyed_state("shown", cx, |_, _| Shown::default());
+                shown.update(cx, |shown, _| shown.drawn(means, area, now()));
+                let _ = aim.0.set(shown);
+            }
         };
-        canvas(note, |_, _, _, _| {}).absolute().inset(px(-2.))
+        question::for_readers(button)
+            .child(canvas(note, |_, _, _, _| {}).absolute().inset(px(-2.)))
+            .capture_any_mouse_down(cx.listener(move |app, event, window, cx| {
+                // On the button, the next key could still do what this press can't.
+                match press.early(event, cx) {
+                    Some(true) => app.focus_conversation(window, cx),
+                    Some(false) if event.button != MouseButton::Left => {}
+                    _ => return,
+                }
+                window.prevent_default();
+            }))
     }
 
     /// Notes a press of the left button. Says of any press whether it came too early, if that matters.
-    pub fn early(&self, event: &MouseDownEvent, cx: &mut App) -> Option<bool> {
+    fn early(&self, event: &MouseDownEvent, cx: &mut App) -> Option<bool> {
         let shown = self.0.get()?;
         let aimed = shown.read(cx).long_at(event.position, now()) || question::by_reader(cx);
         if event.button == MouseButton::Left {
@@ -159,6 +173,21 @@ mod tests {
             shown.drawn(next, area(100.), at(from + 299));
             from += 300;
             assert!(aimed(&mut shown, 105., from), "the same started again");
+        }
+    }
+
+    #[test]
+    fn save_needs_no_moment_where_it_only_asks_where_to() {
+        let chat = Added::default();
+        let file = Some("one.txt".to_string());
+        assert!(means(On::File, chat, None).is_none());
+        let save = means(On::File, chat, file.clone()).unwrap();
+        assert!(save == (On::File, chat, file.clone()));
+        // Another file in the editor says nothing about the chat.
+        for on in [On::Chat, On::This("reef".into())] {
+            for file in [None, file.clone()] {
+                assert!(means(on.clone(), chat, file).unwrap() == (on.clone(), chat, None));
+            }
         }
     }
 
