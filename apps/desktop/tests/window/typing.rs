@@ -422,6 +422,12 @@ impl Typing {
         self.key("l", cx);
         let came = self.next_frame(cx).await;
         eprintln!("A frame came by itself: {came}");
+        if !came {
+            self.focus(cx, |app, w, cx| {
+                let at = Some(app.editor.view.focus_handle(cx));
+                app.focus_text_again(at, w, cx);
+            });
+        }
         self.key("o", cx);
         let now = self.now(cx);
         let kept = now.dock == "file" && now.file == before.file && now.draft == "lo";

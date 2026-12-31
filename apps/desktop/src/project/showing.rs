@@ -18,21 +18,30 @@ impl Axio {
         self.display_chat(window, cx);
         self.show_file(cx);
         self.focus_surface(window, cx);
-        // Native editors may attach on the following frame. Don't take
-        // focus back if a keyboard or pointer action already moved it.
-        let original = window.focused(cx);
+        // Native editors may attach on the following frame.
+        let at = window.focused(cx);
         let this = cx.weak_entity();
         window.on_next_frame(move |window, cx| {
-            let _ = this.update(cx, |app, cx| {
-                if !app.terminal_focus.is_focused(window)
-                    && original.is_some_and(|focus| focus.is_focused(window))
-                {
-                    app.focus_surface(window, cx);
-                }
-            });
+            let _ = this.update(cx, |app, cx| app.focus_text_again(at, window, cx));
         });
         window.set_window_edited(self.projects.iter().any(Project::dirty));
         cx.notify();
+    }
+
+    /// Gives the text that has the keyboard the native one too, unless somebody
+    /// moved it since. It never chooses another place: a file can be back beside
+    /// the chat by now, and the next letter still belongs to the message box.
+    pub(crate) fn focus_text_again(
+        &self,
+        at: Option<gpui::FocusHandle>,
+        window: &Window,
+        cx: &App,
+    ) {
+        for text in [&self.editor, &self.document] {
+            if text.focused(window, cx) && at == Some(text.view.focus_handle(cx)) {
+                text.focus_text();
+            }
+        }
     }
 
     /// Loads the file or its review, and leaves the keyboard where it is.
