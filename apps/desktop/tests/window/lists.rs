@@ -198,6 +198,11 @@ impl Lists {
         self.row(FIND, cx);
         assert_eq!(self.list(cx).as_deref(), Some(FIND));
         self.too_early("Return twice on Find in project", cx).await;
+        // Without a row neither press could do anything, early or not.
+        self.read(cx, |app| {
+            assert_eq!(app.project().buffers["one.txt"].text, "reef one\n");
+            assert_eq!(app.picker.as_ref().unwrap().matches.len(), 1);
+        });
         self.seen(cx).await;
         list_key(self.handle, cx, "enter");
         let gone = self.list(cx).is_none();
