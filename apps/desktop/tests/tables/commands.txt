@@ -218,7 +218,7 @@ RemoveFollowUp: list stays
 FollowUpRecovery: reply stops
 CopySession: as usual
 Doctor: as usual
-Dismiss: page stays
+Dismiss: list stays; page stays; find stays; field stays
 Sample: reply stops
 Project.Scratchpad: reply stops
 Project: page stays (own project); reply stops
