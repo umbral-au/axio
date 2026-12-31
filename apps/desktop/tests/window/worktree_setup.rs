@@ -746,7 +746,17 @@ impl EarlyKeys<'_> {
         let (made, _) = self.send(cx, prompt).await;
         under_way(self.handle, cx).await;
         self.keys(cx, &["a", "n"]);
-        assert_eq!(self.chosen(cx), "Cancel the set-up");
+        // The rows follow the letters a moment later.
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.chosen(cx) != "Cancel the set-up" {
+            assert!(
+                Instant::now() < end,
+                "the letters found {}",
+                self.chosen(cx)
+            );
+            let wait = cx.background_executor().timer(Duration::from_millis(5));
+            wait.await;
+        }
         cx.background_executor().timer(READ).await;
         let from = Instant::now();
         for file in [&self.fails, &self.gate] {
