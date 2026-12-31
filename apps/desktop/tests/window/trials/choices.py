@@ -9,22 +9,25 @@ ORDER = 7
 # Each launch is a new process. The projects keep copies with sizes of their own.
 def run(ctx):
     projects, state = ctx.root / "projects", ctx.root / "choices-data"
-    for folder in [projects, state, *(projects / name for name in ["cove", "shore", "reef"])]:
+    failed = ctx.root / "failed-data"
+    for folder in [projects, state, failed, *(projects / name for name in ["cove", "shore", "reef"])]:
         folder.mkdir(mode=0o700)
-    env = dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
 
-    def start(option, folder="-"):
+    def start(option, folder="-", state=state):
+        env = dict(ctx.env, HOME=str(state), USERPROFILE=str(state), AXIO_DIR=str(state))
         run = run_trial([ctx.bin_dir / app.name, "--window-trial", folder, "--test-choices", option],
                         cwd=ctx.root, env=env, timeout=45)
         verify(run)
         if b"Choices passed." not in run.stdout:
             sys.exit(f"Keeping choices did not finish: {option}")
     start("--copies")
+    start("--left")
     start("--first", projects / "reef")
     start("--again", projects / "cove")
     start("--reset", projects / "reef")
     if os.name != "posix":  # Windows encrypts the file.
         return
+    start("--failed", projects / "cove", failed)
     file = state / "desktop/preferences/local/settings.json"
     kept = json.loads(file.read_text())
     del kept["sizes_kept"]

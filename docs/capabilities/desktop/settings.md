@@ -58,11 +58,12 @@ These acceptance points belong to [AUT-037](README.md). See the [shared checks](
   and the [dictation trial](../../../apps/desktop/tests/window/dictation.rs)
   check that their rows show what was just chosen.
 - **Verification for keeping in 27.** [Preference tests](../../../apps/desktop/src/storage/preferences.rs)
-  cover unknown names and values, damaged and newer files, two windows at
-  once and what an earlier version needs. The [choices trial](../../../apps/desktop/tests/window/choices.rs)
-  starts Axio five times, with copies of projects that have other sizes. It
-  drags the sidebar's edge and lets go inside and outside the window, writes
-  to a locked folder and resets.
+  cover unknown names and values, files that are damaged, unreadable or
+  newer, two windows at once and what an earlier version needs. The [choices trial](../../../apps/desktop/tests/window/choices.rs)
+  starts Axio seven times, with copies of projects that have other sizes. It
+  drags the sidebar's edge and lets go inside and outside the window. It also
+  locks the folder for the first choice, later ones and a reset, while the
+  file gets a choice from another window.
 
 - **31.** Choose the model and reasoning per chat. Distinguish retry output,
       declines, blocks, errors and stops. Show reported usage and cost.

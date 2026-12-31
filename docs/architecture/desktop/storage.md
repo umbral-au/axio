@@ -23,9 +23,10 @@ project keeps the stores, while removing it erases the local project
 records. [Presentation preferences](../../../apps/desktop/src/storage/preferences.rs)
 are written one by one as somebody chooses them. That changes only the
 chosen names in the document on disk, so what another version keeps there
-stays. A mark in it says that its sizes count and no longer those in a
-project's layout. The file contains no paths, credentials, transcript or
-microphone grants.
+stays. A choice that can't be written isn't tried again later, because
+another window may have kept a newer one. A mark in the file says that
+its sizes count and no longer those in a project's layout. The file
+contains no paths, credentials, transcript or microphone grants.
 
 [Recent projects](../../../apps/desktop/src/storage/recent.rs) keeps at most eight
 explicitly requested paths and optional saved session hashes for seven

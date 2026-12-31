@@ -1,6 +1,6 @@
 // Each choice keeps itself for the next start. Every start is a process of its
 // own, with projects whose saved copies have other sizes than the choices.
-use super::access::{answer, reset};
+use super::access::{answer, next_question, reset};
 use super::interaction::draw;
 use super::pictures::act;
 use super::place::opened;
@@ -15,10 +15,13 @@ const COPIED: u64 = 120;
 pub async fn run(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     match std::env::args().nth(4).unwrap().as_str() {
         "--copies" => copies(handle, cx).await,
+        "--left" => left(handle, cx).await,
         "--first" => first(handle, cx).await,
         "--again" => again(handle, cx).await,
         "--reset" => sizes(handle, cx, (100, 242., true)),
         "--unknown" => unknown(handle, cx),
+        #[cfg(unix)]
+        "--failed" => failed(handle, cx).await,
         mode => panic!("unknown mode {mode}"),
     }
     handle
@@ -80,6 +83,14 @@ async fn copies(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     assert!(!data.join("desktop/preferences").exists(), "nobody chose");
 }
 
+// Nobody names a project at this start, so the last one comes back by itself.
+async fn left(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+    opened(handle, cx, 3).await;
+    sizes(handle, cx, (COPIED as u8, 242., true));
+    let data = data_dir().unwrap();
+    assert!(!data.join("desktop/preferences").exists(), "nobody chose");
+}
+
 async fn first(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     opened(handle, cx, 3).await;
     // Until somebody chooses, a project brings its sizes along.
@@ -101,6 +112,9 @@ async fn first(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     sizes(handle, cx, (110, 266., true));
+    act(handle, cx, Command::Wider);
+    sizes(handle, cx, (110, 290., true));
+    act(handle, cx, Command::Narrower);
     act(handle, cx, Command::LargerText);
     act(handle, cx, Command::SmallerText);
     let kept = on_disk();
@@ -116,6 +130,14 @@ async fn again(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     opened(handle, cx, 3).await;
     // This project's copy came with the old sizes.
     sizes(handle, cx, (110, 306., false));
+    // A wider one that was away is there from now on.
+    act(handle, cx, Command::Wider);
+    let kept = on_disk();
+    assert_eq!(
+        (&kept["visible"], &kept["sidebar"]),
+        (&true.into(), &330.into())
+    );
+    act(handle, cx, Command::Sidebar);
     act(handle, cx, Command::LargerText);
     act(handle, cx, Command::LargerText);
     // Nor do they come back when somebody takes up a project's own copy later.
@@ -130,8 +152,12 @@ async fn again(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
         })
         .unwrap();
     drag(handle, cx, 130, 300.);
-    #[cfg(unix)]
-    locked(handle, cx);
+    let before = on_disk();
+    act(handle, cx, Command::Settings(settings::Command::Reset));
+    next_question(handle, cx, "Reset settings?").await;
+    answer(handle, cx, 0).await;
+    assert_eq!(on_disk(), before);
+    sizes(handle, cx, (130, 370., true));
     reset(handle, cx).await;
     sizes(handle, cx, (100, 242., true));
     let kept = on_disk();
@@ -187,33 +213,109 @@ fn drag(handle: WindowHandle<Axio>, cx: &mut AsyncApp, text: u8, height: f32) {
     assert_eq!(on_disk()["sidebar"], before as u64 + 40);
 }
 
-// The choice counts in this window, and the next one tries both again.
+// Every window writes a choice once. What it could not write stays in this
+// window only, because another one may have chosen since.
 #[cfg(unix)]
-fn locked(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
+async fn failed(handle: WindowHandle<Axio>, cx: &mut AsyncApp) {
     use std::os::unix::fs::PermissionsExt;
-    let folder = data_dir().unwrap().join("desktop/preferences/local");
-    let allow = |mode| {
-        std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+    let data = data_dir().unwrap();
+    let folder = data.join("desktop/preferences");
+    let allow = |folder: &std::path::Path, mode| {
+        std::fs::set_permissions(folder, PermissionsExt::from_mode(mode)).unwrap();
     };
-    let before = on_disk();
-    allow(0o500);
-    act(handle, cx, Command::LargerText);
-    allow(0o700);
-    assert_eq!(on_disk(), before);
+    let problem = |cx: &mut AsyncApp, start: &str| {
+        let said = handle
+            .read_with(cx, |app, _| app.notice.problem.clone())
+            .unwrap();
+        let said = said.unwrap_or_default();
+        assert!(
+            said.starts_with(start) && said.is_empty() == start.is_empty(),
+            "{said}"
+        );
+    };
+    let signals = || Command::Activity(activity::Command::ToggleAttention);
+    let text = "Axio couldn’t keep the text size. ";
+
+    // The project has a copy of its own with other sizes.
     handle
-        .read_with(cx, |app, _| {
-            let said = app.notice.problem.as_deref().unwrap();
-            assert!(said.starts_with("Axio couldn’t keep this choice"), "{said}");
-            assert_eq!(app.text_size.percent(), 140);
+        .update(cx, |app, _, _| {
+            app.apply_panes(Panes {
+                text_size: TextSize::read(COPIED).unwrap(),
+                ..Panes::default()
+            });
         })
         .unwrap();
-    let signals = Command::Activity(activity::Command::ToggleAttention);
-    act(handle, cx, signals);
-    let after = on_disk();
+    for choice in [1, 2] {
+        act(handle, cx, Command::Settings(settings::Command::KeepPlace));
+        answer(handle, cx, choice).await;
+    }
+    std::fs::create_dir(&folder).unwrap();
+    allow(&folder, 0o500);
+    act(handle, cx, Command::LargerText);
+    problem(cx, text);
+    // The first choice counts in this window, although it is in no file.
+    handle
+        .update(cx, |app, w, cx| {
+            app.begin_recovery(&data, true, true, w, cx);
+            let copied = app.project().panes.unwrap().text_size;
+            assert_eq!((copied.percent(), app.text_size.percent()), (120, 130));
+        })
+        .unwrap();
+    allow(&folder, 0o700);
+    // Nobody ever chose in this file, so it takes all the sizes on screen.
+    act(handle, cx, signals());
+    problem(cx, "");
+    let kept = on_disk();
     assert_eq!(
-        (&after["text_percent"], &after["quiet"]),
-        (&140.into(), &true.into())
+        (&kept["text_percent"], &kept["quiet"]),
+        (&130.into(), &true.into())
     );
+
+    let folder = folder.join("local");
+    allow(&folder, 0o500);
+    act(handle, cx, Command::LargerText);
+    act(handle, cx, Command::LargerText);
+    act(handle, cx, signals());
+    problem(
+        cx,
+        "Axio couldn’t keep the text size and background signals. ",
+    );
+    allow(&folder, 0o700);
+    assert_eq!(on_disk(), kept);
+    // Another choice is kept, and this one still isn't.
+    act(handle, cx, signals());
+    act(handle, cx, signals());
+    let mut now = kept;
+    now["quiet"] = false.into();
+    assert_eq!(on_disk(), now);
+    problem(cx, text);
+    // Choosing it again keeps it, although the window has it already.
+    act(handle, cx, Command::LargerText);
+    now["text_percent"] = 150.into();
+    assert_eq!(on_disk(), now);
+    problem(cx, "");
+
+    allow(&folder, 0o500);
+    reset(handle, cx).await;
+    allow(&folder, 0o700);
+    problem(cx, "Axio couldn’t reset your settings for its next start. ");
+    assert_eq!(on_disk(), now);
+    // Another window chooses what Return does, and another build mutes.
+    now["return_new_line"] = true.into();
+    now["muted"] = true.into();
+    std::fs::write(folder.join("settings.json"), now.to_string()).unwrap();
+    act(handle, cx, signals());
+    now["quiet"] = true.into();
+    assert_eq!(on_disk(), now);
+    problem(cx, "Axio couldn’t reset your settings for its next start. ");
+    // This window has the defaults already, and the file gets them now.
+    reset(handle, cx).await;
+    problem(cx, "");
+    now["text_percent"] = 100.into();
+    now["quiet"] = false.into();
+    now["return_new_line"] = false.into();
+    now["muted"] = (!cfg!(feature = "voice-local")).into();
+    assert_eq!(on_disk(), now);
 }
 
 // The script put values there that this version doesn't know, and took the mark
